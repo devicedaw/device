@@ -136,8 +136,12 @@ pub fn wave_segments(p: &Project, clip: &Clip, engine_rate: f64) -> Vec<WaveSeg>
 }
 
 /// The pieces of a looping clip: the content to the loop end, then the loop's pieces again
-/// and again until the clip ends (the engine's clip_content).
+/// and again until the clip ends (the engine's clip_content). Capped to bound UI memory.
 fn unroll(segs: &[WaveSeg], start: f64, end: f64, length: f64) -> Vec<WaveSeg> {
+    const MAX_UNROLLED_SEGS: usize = 200_000;
+    if !start.is_finite() || !end.is_finite() || !length.is_finite() || length <= 0.0 {
+        return Vec::new();
+    }
     let end = end.min(segs.last().map_or(0.0, |s| s.beats.1));
     let cut = |a: f64, b: f64, shift: f64| {
         segs.iter().filter(move |s| s.beats.1 > a && s.beats.0 < b).map(move |s| {
@@ -146,15 +150,29 @@ fn unroll(segs: &[WaveSeg], start: f64, end: f64, length: f64) -> Vec<WaveSeg> {
             WaveSeg { beats: (x0 + shift, x1 + shift), frames: (f(x0), f(x1)) }
         })
     };
-    let mut out: Vec<WaveSeg> = cut(0.0, end.min(length), 0.0).collect();
+    let mut out: Vec<WaveSeg> = cut(0.0, end.min(length), 0.0).take(MAX_UNROLLED_SEGS).collect();
     let period = end - start;
-    if period <= 0.0 {
+    if period <= 0.0 || !period.is_finite() {
         return out;
     }
     let mut at = end;
-    while at < length {
-        out.extend(cut(start, start + (length - at).min(period), at - start));
-        at += period;
+    while at < length && out.len() < MAX_UNROLLED_SEGS {
+        let mut added = false;
+        for seg in cut(start, start + (length - at).min(period), at - start) {
+            if out.len() >= MAX_UNROLLED_SEGS {
+                return out;
+            }
+            out.push(seg);
+            added = true;
+        }
+        if !added {
+            break;
+        }
+        let next = at + period;
+        if next <= at {
+            break;
+        }
+        at = next;
     }
     out
 }
@@ -283,5 +301,14 @@ mod tests {
         assert!(segs[0].beats.0.abs() < 1e-9 && (segs[0].beats.1 - (total - 6.0)).abs() < 1e-6, "{segs:?}");
         assert!(segs[0].frames.0.abs() < 1e-6 && (segs[0].frames.1 - 4.0 * 44_100.0).abs() < 1e-6, "{segs:?}");
         assert!((segs[1].beats.1 - total).abs() < 1e-6 && (segs[1].frames.1 - 8.0 * 44_100.0).abs() < 1e-6, "{segs:?}");
+    }
+
+    #[test]
+    fn unroll_caps_segments_and_ignores_non_finite_bounds() {
+        let segs = [WaveSeg { beats: (0.0, 1.0), frames: (0.0, 1000.0) }];
+        assert!(unroll(&segs, f64::NAN, 1.0, 4.0).is_empty());
+        assert!(unroll(&segs, 0.0, 1.0, 0.0).is_empty());
+        let capped = unroll(&segs, 0.0, 1.0, 1e15);
+        assert_eq!(capped.len(), 200_000);
     }
 }

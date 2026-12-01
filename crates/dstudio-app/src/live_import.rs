@@ -731,6 +731,7 @@ pub fn build(
         p.tracks.push(track);
         report.tracks += 1;
     }
+    dstudio_core::persist::repair_project(&mut p);
     (p, files, report)
 }
 
@@ -1167,5 +1168,17 @@ mod tests {
         std::fs::write(&als, "<Other />").unwrap();
         assert!(read_file(&als).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn imported_project_is_repaired_before_returning() {
+        let mut s = parse(&to_xml(&set())).unwrap();
+        s.bpm = 5000.0;
+        s.tracks[0].pan = -99.0;
+        s.tracks[0].volume = 999.0;
+        let (p, _, _) = build(&s, "Repaired", &|_| None, &|_| None);
+        assert_eq!(p.transport.bpm, 999.0);
+        assert_eq!(p.tracks[0].pan, -1.0);
+        assert_eq!(p.tracks[0].gain, dstudio_core::command::MAX_GAIN);
     }
 }

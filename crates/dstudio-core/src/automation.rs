@@ -323,8 +323,8 @@ impl AutomationLane {
         let (lo, hi) = self.target.range();
         let mut prev = Ticks::MIN;
         for (i, q) in self.points.iter().enumerate() {
-            if q.time < 0 {
-                return Err(format!("point {i}: time < 0"));
+            if q.time < 0 || q.time > crate::command::MAX_TICKS {
+                return Err(format!("point {i}: time {} outside 0..={}", q.time, crate::command::MAX_TICKS));
             }
             if q.time < prev {
                 return Err(format!("point {i}: points must be sorted by time"));

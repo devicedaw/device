@@ -88,7 +88,9 @@ the AI assistant:
   is refused there instead of playing at one tempo.
 - Compatibility is tested, not assumed: `crates/dstudio-core/tests/compat.rs` loads projects saved by each
   released version (`tests/fixtures/compat/`, made by that release's own code and never edited) and
-  checks they keep their content and survive a save. `tests/param_lock.rs` locks the built-in device
+  checks they keep their content and survive a save. `persist::repair_project` sanitises out-of-range
+  project bounds, automation lanes, loops, warps, asset metadata, and invalid or duplicate ids cleanly
+  on load and Live set import. `tests/param_lock.rs` locks the built-in device
   parameter ids (`tests/fixtures/builtin_params.lock`): ids may be added, never removed or renamed;
   `DSTUDIO_BLESS=1 cargo test -p dstudio-core --test param_lock` adds new ones to the lock.
 - **SQLite** (planned) is for the sample-library index, analysis caches and plugin scan results: data

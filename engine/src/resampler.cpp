@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numbers>
 
 namespace dstudio {
@@ -27,8 +28,14 @@ double bessel_i0(double x) noexcept {
 } // namespace
 
 uint64_t resampled_length(uint64_t input_frames, double src_rate, double dst_rate) noexcept {
-    if (src_rate <= 0.0 || dst_rate <= 0.0) return 0;
-    return static_cast<uint64_t>(std::llround(static_cast<double>(input_frames) * dst_rate / src_rate));
+    if (!std::isfinite(src_rate) || !std::isfinite(dst_rate) || src_rate <= 0.0 || dst_rate <= 0.0) return 0;
+    const double scaled = static_cast<double>(input_frames) * dst_rate / src_rate;
+    if (!std::isfinite(scaled) || scaled <= 0.0) return 0;
+    const double rounded = std::round(scaled);
+    if (!(rounded < static_cast<double>(std::numeric_limits<uint64_t>::max()))) {
+        return std::numeric_limits<uint64_t>::max();
+    }
+    return static_cast<uint64_t>(rounded);
 }
 
 SincResampler::SincResampler(double src_rate, double dst_rate) : src_rate_(src_rate), dst_rate_(dst_rate) {

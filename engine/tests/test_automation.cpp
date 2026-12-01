@@ -5,6 +5,7 @@
 //
 // Audio tracks play a DC clip (1.0) panned hard left, so the left channel is
 // the fader gain itself.
+#include "automation.hpp"
 #include "test_harness.hpp"
 #include "test_hooks.hpp"
 #include "test_util.hpp"
@@ -14,6 +15,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <string>
 #include <thread>
 #include <vector>
@@ -858,4 +860,56 @@ TEST_CASE(automation_strip_lanes_set_trim_width_and_mono) {
     s.tracks[0].lanes = {lane(SE_AUTO_TRIM, {{0, 40.0f, 0.0f}})};
     REQUIRE(s.publish(e) == SE_OK);
     CHECK_NEAR(chan(play(e, 300, 0), 0)[200], std::pow(10.0, 24.0 / 20.0) * k, 1e-3);
+}
+
+TEST_CASE(automation_rejects_extreme_frames_and_volume_above_6db) {
+    EngineHandle e(48000, 256);
+    const uint64_t a = dc_asset(e, 1000);
+    ASession s;
+    const int64_t f = 0;
+    float out = 0.0f;
+
+    Lane over_hi = lane(SE_AUTO_VOLUME, {{SE_MAX_TIMELINE_FRAME + 1, 0.0f, 0.0f}});
+    over_hi.d.points = over_hi.points.data();
+    over_hi.d.point_count = 1;
+    CHECK(se_automation_eval(&over_hi.d, &f, 1, &out) == SE_ERR_INVALID_ARG);
+    s.audio(1, {clip(1, a, 0, 0, 1000)}, {over_hi});
+    CHECK(s.publish(e) == SE_ERR_INVALID_ARG);
+
+    Lane over_lo = lane(SE_AUTO_VOLUME, {{-SE_MAX_TIMELINE_FRAME - 1, 0.0f, 0.0f}});
+    over_lo.d.points = over_lo.points.data();
+    over_lo.d.point_count = 1;
+    CHECK(se_automation_eval(&over_lo.d, &f, 1, &out) == SE_ERR_INVALID_ARG);
+    s.tracks[0].lanes = {over_lo};
+    CHECK(s.publish(e) == SE_ERR_INVALID_ARG);
+
+    // Track and master volume above +6 dB are rejected.
+    s.tracks[0].lanes = {lane(SE_AUTO_VOLUME, {{0, 6.1f, 0.0f}})};
+    CHECK(s.publish(e) == SE_ERR_INVALID_ARG);
+    s.tracks[0].lanes.clear();
+    s.master = {lane(SE_AUTO_VOLUME, {{0, 12.0f, 0.0f}})};
+    CHECK(s.publish(e) == SE_ERR_INVALID_ARG);
+
+    // Exact boundary values are accepted.
+    s.master = {lane(SE_AUTO_VOLUME, {{-SE_MAX_TIMELINE_FRAME, -60.0f, 0.0f}, {SE_MAX_TIMELINE_FRAME, 6.0f, 0.0f}})};
+    CHECK(s.publish(e) == SE_OK);
+}
+
+TEST_CASE(automation_auto_fill_and_db_to_gain_bounds) {
+    CHECK_NEAR(dstudio::auto_db_to_gain(6.0f), std::pow(10.0, 6.0 / 20.0), 1e-5);
+    CHECK_EQ(dstudio::auto_db_to_gain(40.0f), dstudio::auto_db_to_gain(6.0f));
+
+    const dstudio::AutoPoint pts[2] = {
+        {std::numeric_limits<int64_t>::min() / 2, 0.25f, 0.0f},
+        {std::numeric_limits<int64_t>::max(), 0.75f, 0.0f},
+    };
+    const dstudio::LaneView view{pts, 2, false, false};
+    float buf[16]{};
+    dstudio::auto_fill(view, -10, 16, [](float v) { return v; }, buf);
+    for (float v : buf) CHECK(v >= 0.24f && v <= 0.76f);
+
+    const dstudio::AutoPoint single[1] = {{std::numeric_limits<int64_t>::max(), 0.5f, 0.0f}};
+    const dstudio::LaneView hold_view{single, 1, false, false};
+    dstudio::auto_fill(hold_view, -100, 16, [](float v) { return v; }, buf);
+    for (float v : buf) CHECK_EQ(v, 0.5f);
 }

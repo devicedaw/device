@@ -63,10 +63,9 @@ fn invalid(field: &'static str, reason: impl Into<String>) -> EditError {
 pub const MAX_GAIN: f32 = 3.981_071_7; // +12 dB
 pub const MIN_BPM: f64 = 20.0;
 pub const MAX_BPM: f64 = 999.0;
-/// Latest clip start and longest clip length, in ticks: far past any song (over 10 000 hours
-/// at the fastest tempo), and small enough that a clip's end and its position in frames
-/// cannot overflow.
-pub const MAX_TICKS: Ticks = 1 << 40;
+/// Latest clip start and longest clip length, in ticks (100,000 4/4 bars at 960 PPQ): far past
+/// any song, and small enough that a clip's end and its position in frames cannot overflow.
+pub const MAX_TICKS: Ticks = 384_000_000;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
@@ -642,18 +641,20 @@ impl Command {
                 if name.is_empty() || name.chars().count() > 128 {
                     return Err(invalid("name", "must be 1..=128 characters"));
                 }
-                if section.length < PPQ {
-                    return Err(invalid("length", "at least one beat"));
+                if !(PPQ..=MAX_TICKS).contains(&section.length) {
+                    return Err(invalid("length", format!("must be in {PPQ}..={MAX_TICKS}")));
                 }
                 if section.color > 0xff_ffff {
                     return Err(invalid("color", "0xRRGGBB"));
                 }
                 if section.id.0 == 0 {
                     section.id = SectionId(p.alloc_id());
-                } else if p.section_index(section.id).is_some() {
-                    return Err(EditError::DuplicateId(section.id.0));
                 } else {
-                    p.next_id = p.next_id.max(section.id.0 + 1);
+                    validate_id("section", section.id.0)?;
+                    if p.section_index(section.id).is_some() {
+                        return Err(EditError::DuplicateId(section.id.0));
+                    }
+                    p.next_id = p.next_id.max(section.id.0.saturating_add(1));
                 }
                 section.name = name;
                 let id = section.id;
@@ -684,8 +685,8 @@ impl Command {
                 Ok(Command::SetSectionColor { section, color: old })
             }
             Command::SetSectionLength { section, length } => {
-                if length < PPQ {
-                    return Err(invalid("length", "at least one beat"));
+                if !(PPQ..=MAX_TICKS).contains(&length) {
+                    return Err(invalid("length", format!("must be in {PPQ}..={MAX_TICKS}")));
                 }
                 let i = p.section_index(section).ok_or(EditError::SectionNotFound(section))?;
                 let old = std::mem::replace(&mut p.sections[i].length, length);
@@ -786,10 +787,12 @@ impl Command {
             Command::AddAsset { mut asset } => {
                 if asset.id.0 == 0 {
                     asset.id = AssetId(p.alloc_id());
-                } else if p.asset(asset.id).is_some() {
-                    return Err(EditError::DuplicateId(asset.id.0));
                 } else {
-                    p.next_id = p.next_id.max(asset.id.0 + 1);
+                    validate_id("asset", asset.id.0)?;
+                    if p.asset(asset.id).is_some() {
+                        return Err(EditError::DuplicateId(asset.id.0));
+                    }
+                    p.next_id = p.next_id.max(asset.id.0.saturating_add(1));
                 }
                 if asset.sample_rate.is_nan() || asset.sample_rate <= 0.0 || asset.channels == 0 {
                     return Err(invalid("asset", "sample_rate and channels must be positive"));
@@ -839,10 +842,12 @@ impl Command {
                 }
                 if clip.id.0 == 0 {
                     clip.id = ClipId(p.alloc_id());
-                } else if p.clip_id_in_use(clip.id) {
-                    return Err(EditError::DuplicateId(clip.id.0));
                 } else {
-                    p.next_id = p.next_id.max(clip.id.0 + 1);
+                    validate_id("clip", clip.id.0)?;
+                    if p.clip_id_in_use(clip.id) {
+                        return Err(EditError::DuplicateId(clip.id.0));
+                    }
+                    p.next_id = p.next_id.max(clip.id.0.saturating_add(1));
                 }
                 validate_clip(p, &clip)?;
                 let id = clip.id;
@@ -886,14 +891,14 @@ impl Command {
             }
             Command::SetClipLoop { clip, clip_loop } => {
                 if let Some(l) = &clip_loop {
-                    l.validate().map_err(|r| invalid("loop", r))?;
+                    validate_audio_loop(l)?;
                 }
                 let (ti, ci) = p.find_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
                 let old = std::mem::replace(&mut p.tracks[ti].clips[ci].clip_loop, clip_loop);
                 Ok(Command::SetClipLoop { clip, clip_loop: old })
             }
             Command::SetClipFades { clip, fades } => {
-                fades.validate().map_err(|r| invalid("fades", r))?;
+                validate_fades(fades)?;
                 let (ti, ci) = p.find_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
                 let old = std::mem::replace(&mut p.tracks[ti].clips[ci].fades, fades);
                 Ok(Command::SetClipFades { clip, fades: old })
@@ -982,8 +987,8 @@ impl Command {
                 Ok(Command::SetProjectKey { key: old })
             }
             Command::SetLoop { enabled, start, end } => {
-                if start < 0 || end <= start {
-                    return Err(invalid("loop", "requires 0 <= start < end"));
+                if !(0..=MAX_TICKS).contains(&start) || end <= start || end > 2 * MAX_TICKS {
+                    return Err(invalid("loop", format!("requires 0 <= start <= {MAX_TICKS} and start < end <= {}", 2 * MAX_TICKS)));
                 }
                 let t = &mut p.transport;
                 let old = Command::SetLoop { enabled: t.loop_enabled, start: t.loop_start, end: t.loop_end };
@@ -999,10 +1004,12 @@ impl Command {
                 }
                 if clip.id.0 == 0 {
                     clip.id = ClipId(p.alloc_id());
-                } else if p.clip_id_in_use(clip.id) {
-                    return Err(EditError::DuplicateId(clip.id.0));
                 } else {
-                    p.next_id = p.next_id.max(clip.id.0 + 1);
+                    validate_id("clip", clip.id.0)?;
+                    if p.clip_id_in_use(clip.id) {
+                        return Err(EditError::DuplicateId(clip.id.0));
+                    }
+                    p.next_id = p.next_id.max(clip.id.0.saturating_add(1));
                 }
                 validate_midi_clip(&clip)?;
                 midi::sort_notes(&mut clip.notes);
@@ -1075,7 +1082,7 @@ impl Command {
             }
             Command::SetMidiLoop { clip, clip_loop, length } => {
                 if let Some(l) = &clip_loop {
-                    l.validate().map_err(|r| invalid("loop", r))?;
+                    validate_midi_loop(l)?;
                 }
                 if !(1..=MAX_TICKS).contains(&length) {
                     return Err(invalid("clip", format!("requires length 1..={MAX_TICKS}")));
@@ -1172,10 +1179,12 @@ impl Command {
                 sanitize_builtin(p, &mut device)?;
                 if device.id.0 == 0 {
                     device.id = DeviceId(p.alloc_id());
-                } else if p.find_device(device.id).is_some() {
-                    return Err(EditError::DuplicateId(device.id.0));
                 } else {
-                    p.next_id = p.next_id.max(device.id.0 + 1);
+                    validate_id("device", device.id.0)?;
+                    if p.find_device(device.id).is_some() {
+                        return Err(EditError::DuplicateId(device.id.0));
+                    }
+                    p.next_id = p.next_id.max(device.id.0.saturating_add(1));
                 }
                 let n = p.tracks[ti].devices.len();
                 let idx = index.unwrap_or(n);
@@ -1249,10 +1258,12 @@ impl Command {
                     sanitize_builtin(p, d)?;
                     if d.id.0 == 0 {
                         d.id = DeviceId(p.alloc_id());
-                    } else if p.find_device(d.id).is_some_and(|(t, s)| !(t == ti && s == DeviceSlot::Instrument)) {
-                        return Err(EditError::DuplicateId(d.id.0));
                     } else {
-                        p.next_id = p.next_id.max(d.id.0 + 1);
+                        validate_id("device", d.id.0)?;
+                        if p.find_device(d.id).is_some_and(|(t, s)| !(t == ti && s == DeviceSlot::Instrument)) {
+                            return Err(EditError::DuplicateId(d.id.0));
+                        }
+                        p.next_id = p.next_id.max(d.id.0.saturating_add(1));
                     }
                 }
                 let old = std::mem::replace(&mut p.tracks[ti].instrument_plugin, device);
@@ -1418,10 +1429,12 @@ impl Command {
                 sanitize_builtin(p, &mut with)?;
                 if with.id.0 == 0 {
                     with.id = DeviceId(p.alloc_id());
-                } else if with.id != device && p.find_device(with.id).is_some() {
-                    return Err(EditError::DuplicateId(with.id.0));
                 } else {
-                    p.next_id = p.next_id.max(with.id.0 + 1);
+                    validate_id("device", with.id.0)?;
+                    if with.id != device && p.find_device(with.id).is_some() {
+                        return Err(EditError::DuplicateId(with.id.0));
+                    }
+                    p.next_id = p.next_id.max(with.id.0.saturating_add(1));
                 }
                 let old = &p.tracks[ti].devices[i];
                 if old.chain.is_some() && crate::modulation::outputs(&with) > 0 {
@@ -1689,13 +1702,19 @@ fn validate_pan(pan: f32) -> Result<(), EditError> {
 /// Insert a track: `AddTrack`, or with `restore` the undo of `RemoveTrack`, which puts the
 /// track back as it was.
 fn add_track(p: &mut Project, index: Option<usize>, mut track: Track, restore: bool) -> Result<Command, EditError> {
-    if track.id.0 != 0 && p.track(track.id).is_some() {
-        return Err(EditError::DuplicateId(track.id.0));
+    if track.id.0 != 0 {
+        validate_id("track", track.id.0)?;
+        if p.track(track.id).is_some() {
+            return Err(EditError::DuplicateId(track.id.0));
+        }
     }
     validate_gain("gain", track.gain)?;
     validate_pan(track.pan)?;
     validate_trim(track.trim_db)?;
     validate_width(track.width)?;
+    if !restore {
+        validate_track_fields(p, &mut track)?;
+    }
     for c in &track.clips {
         validate_clip(p, c)?;
     }
@@ -1734,7 +1753,7 @@ fn add_track(p: &mut Project, index: Option<usize>, mut track: Track, restore: b
         .map(|c| c.id.0)
         .chain(track.midi_clips.iter().map(|c| c.id.0))
         .chain(track.devices.iter().chain(track.instrument_plugin.as_ref()).map(|d| d.id.0));
-    p.next_id = ids.chain([track.id.0]).fold(p.next_id, |n, id| n.max(id + 1));
+    p.next_id = ids.chain([track.id.0]).fold(p.next_id, |n, id| n.max(id.saturating_add(1)));
     let id = track.id;
     if !restore {
         // New clips and devices without an id get one (a restored track keeps its own).
@@ -1762,7 +1781,8 @@ fn add_track(p: &mut Project, index: Option<usize>, mut track: Track, restore: b
     Ok(Command::RemoveTrack { track: id })
 }
 
-fn replace_track(p: &mut Project, track: Track) -> Result<Command, EditError> {
+fn replace_track(p: &mut Project, mut track: Track) -> Result<Command, EditError> {
+    validate_id("track", track.id.0)?;
     let i = p.track_index(track.id).ok_or(EditError::TrackNotFound(track.id))?;
     if p.tracks[i].is_bus() || track.is_bus() {
         return Err(invalid("track", "only audio and instrument tracks can be replaced"));
@@ -1774,6 +1794,7 @@ fn replace_track(p: &mut Project, track: Track) -> Result<Command, EditError> {
     validate_pan(track.pan)?;
     validate_trim(track.trim_db)?;
     validate_width(track.width)?;
+    validate_track_fields(p, &mut track)?;
     for c in &track.clips {
         validate_clip(p, c)?;
     }
@@ -1793,25 +1814,86 @@ fn replace_track(p: &mut Project, track: Track) -> Result<Command, EditError> {
         .map(|c| c.id.0)
         .chain(track.midi_clips.iter().map(|c| c.id.0))
         .chain(track.devices.iter().chain(track.instrument_plugin.as_ref()).map(|d| d.id.0));
-    p.next_id = ids.fold(p.next_id, |n, id| n.max(id + 1));
+    p.next_id = ids.fold(p.next_id, |n, id| n.max(id.saturating_add(1)));
     let old = std::mem::replace(&mut p.tracks[i], track);
     Ok(Command::ReplaceTrack { track: old })
 }
 
+fn validate_id(field: &'static str, id: u64) -> Result<(), EditError> {
+    if id >= crate::persist::MAX_ID {
+        return Err(invalid(field, format!("id {id} must be < {}", crate::persist::MAX_ID)));
+    }
+    Ok(())
+}
+
+fn validate_height(h: f32) -> Result<(), EditError> {
+    let (lo, hi) = Track::HEIGHT_RANGE;
+    if !h.is_finite() || !(lo..=hi).contains(&h) {
+        return Err(invalid("height", format!("{h} outside {lo}..={hi}")));
+    }
+    Ok(())
+}
+
+fn validate_track_fields(p: &Project, track: &mut Track) -> Result<(), EditError> {
+    let name = track.name.trim().to_string();
+    if name.is_empty() || name.chars().count() > 128 {
+        return Err(invalid("name", "must be 1..=128 characters"));
+    }
+    track.name = name;
+    validate_height(track.height)?;
+    if let Some(i) = track.input {
+        if track.kind != TrackKind::Audio {
+            return Err(invalid("input", "only audio tracks take an audio input"));
+        }
+        if i.stereo && i.channel == u16::MAX {
+            return Err(invalid("input", "stereo pair exceeds channel range"));
+        }
+    }
+    track.synth.validate().map_err(|r| invalid("synth", r))?;
+    for d in &mut track.devices {
+        if d.plugin.kind != PluginKind::Effect {
+            return Err(invalid("device", "only effect plugins go in the insert chain"));
+        }
+        sanitize_builtin(p, d)?;
+    }
+    let is_bus = track.is_bus();
+    if let Some(d) = track.instrument_plugin.as_mut() {
+        if is_bus {
+            return Err(invalid("track", "return and group tracks have no instrument"));
+        }
+        if d.plugin.kind != PluginKind::Instrument {
+            return Err(invalid("device", "not an instrument plugin"));
+        }
+        sanitize_builtin(p, d)?;
+    }
+    for lane in &track.automation {
+        if lane.target == AutomationTarget::Tempo {
+            return Err(invalid("automation", "tempo automation belongs on the transport"));
+        }
+        if matches!(lane.target, AutomationTarget::Synth { .. }) && track.is_bus() {
+            return Err(invalid("automation", "synth automation does not belong on a bus track"));
+        }
+        lane.validate().map_err(|r| invalid("automation", r))?;
+    }
+    Ok(())
+}
+
 /// A new track's MIDI clips are valid, and its clip and device ids (other than 0, which
-/// means allocate one) are not used anywhere else.
+/// means allocate one) are `< MAX_ID` and not used anywhere else.
 fn validate_new_track_content(p: &Project, track: &Track) -> Result<(), EditError> {
     for c in &track.midi_clips {
         validate_midi_clip(c)?;
     }
     let mut clip_ids = std::collections::HashSet::new();
     for id in track.clips.iter().map(|c| c.id).chain(track.midi_clips.iter().map(|c| c.id)).filter(|id| id.0 != 0) {
+        validate_id("clip", id.0)?;
         if p.clip_id_in_use(id) || !clip_ids.insert(id) {
             return Err(EditError::DuplicateId(id.0));
         }
     }
     let mut device_ids = std::collections::HashSet::new();
     for id in track.devices.iter().chain(track.instrument_plugin.as_ref()).map(|d| d.id).filter(|id| id.0 != 0) {
+        validate_id("device", id.0)?;
         if p.find_device(id).is_some() || !device_ids.insert(id) {
             return Err(EditError::DuplicateId(id.0));
         }
@@ -1820,8 +1902,11 @@ fn validate_new_track_content(p: &Project, track: &Track) -> Result<(), EditErro
 }
 
 fn split_clip(p: &mut Project, clip: ClipId, at: Ticks, new_id: ClipId) -> Result<Command, EditError> {
-    if new_id.0 != 0 && p.clip_id_in_use(new_id) {
-        return Err(EditError::DuplicateId(new_id.0));
+    if new_id.0 != 0 {
+        validate_id("new_id", new_id.0)?;
+        if p.clip_id_in_use(new_id) {
+            return Err(EditError::DuplicateId(new_id.0));
+        }
     }
     if let Some((ti, ci)) = p.find_clip(clip) {
         return split_audio_clip(p, ti, ci, at, new_id);
@@ -1958,7 +2043,7 @@ fn split_audio_clip(p: &mut Project, ti: usize, ci: usize, at: Ticks, new_id: Cl
         .enumerate()
         .map(|(i, (start, from, to, clip_loop))| {
             let id = if i == 0 && new_id.0 != 0 { new_id } else { ClipId(p.alloc_id()) };
-            p.next_id = p.next_id.max(id.0 + 1);
+            p.next_id = p.next_id.max(id.0.saturating_add(1));
             ids.push(id);
             let fades = ClipFades { fade_in: 0, fade_out: if i + 1 == n { fades.fade_out } else { 0 } };
             Clip { id, start, source_offset: from, source_length: to - from, clip_loop, fades, ..c.clone() }
@@ -1988,9 +2073,42 @@ fn validate_span(start: Ticks, length: Ticks) -> Result<(), EditError> {
     Ok(())
 }
 
+fn validate_audio_loop(l: &AudioLoop) -> Result<(), EditError> {
+    l.validate().map_err(|r| invalid("loop", r))?;
+    if l.start > MAX_TICKS || l.end > MAX_TICKS || l.length > MAX_TICKS {
+        return Err(invalid("loop", format!("points and length must be <= {MAX_TICKS}")));
+    }
+    Ok(())
+}
+
+fn validate_midi_loop(l: &midi::ClipLoop) -> Result<(), EditError> {
+    l.validate().map_err(|r| invalid("loop", r))?;
+    if l.start > MAX_TICKS || l.end > MAX_TICKS || l.span > MAX_TICKS {
+        return Err(invalid("loop", format!("points and span must be <= {MAX_TICKS}")));
+    }
+    Ok(())
+}
+
+fn validate_fades(fades: ClipFades) -> Result<(), EditError> {
+    fades.validate().map_err(|r| invalid("fades", r))?;
+    if fades.fade_in > MAX_TICKS || fades.fade_out > MAX_TICKS {
+        return Err(invalid("fades", format!("fades must be <= {MAX_TICKS}")));
+    }
+    Ok(())
+}
+
 fn validate_midi_clip(c: &MidiClip) -> Result<(), EditError> {
     validate_span(c.start, c.length)?;
     midi::validate_notes(&c.notes).map_err(|r| invalid("notes", r))?;
+    if let Some(l) = &c.clip_loop {
+        validate_midi_loop(l)?;
+    }
+    if let Some(k) = &c.composer {
+        k.validate().map_err(|r| invalid("composer", r))?;
+    }
+    if let Some(s) = &c.scale {
+        s.validate().map_err(|r| invalid("scale", r))?;
+    }
     match &c.pattern {
         Some(p) => p.validate().map_err(|r| invalid("pattern", r)),
         None => Ok(()),
@@ -2009,6 +2127,10 @@ fn validate_clip(p: &Project, c: &Clip) -> Result<(), EditError> {
             format!("offset {} + length {} exceeds asset length {}", c.source_offset, c.source_length, a.frames),
         ));
     }
+    if let Some(l) = &c.clip_loop {
+        validate_audio_loop(l)?;
+    }
+    validate_fades(c.fades)?;
     c.warp.validate(a).map_err(|r| invalid("warp", r))?;
     validate_gain("clip_gain", c.gain)
 }

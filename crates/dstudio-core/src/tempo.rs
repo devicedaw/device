@@ -26,7 +26,7 @@ use crate::model::{PPQ, Ticks};
 use serde::{Deserialize, Serialize};
 
 /// Latest tick a tempo point may sit at (far beyond any song; positions stay convertible).
-pub const MAX_TEMPO_TICK: Ticks = 1 << 40;
+pub const MAX_TEMPO_TICK: Ticks = crate::command::MAX_TICKS;
 /// Most points a map may have.
 pub const MAX_TEMPO_POINTS: usize = 4096;
 

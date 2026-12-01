@@ -372,3 +372,23 @@ TEST_CASE(wav_decode_rf64_without_ds64_is_rejected) {
     CHECK_EQ(dstudio::decode_wav_memory(bytes.data(), bytes.size(), d, err), SE_ERR_UNSUPPORTED_FORMAT);
     CHECK(err.find("ds64") != std::string::npos);
 }
+
+TEST_CASE(wav_rejects_out_of_range_sample_rate) {
+    for (uint32_t bad : {0u, 999u, 768001u, 10000000u}) {
+        WavSpec s;
+        s.rate = bad;
+        const std::vector<uint8_t> bytes = make_wav(s, {0, 0, 1, 0});
+        dstudio::DecodedAudio d;
+        std::string err;
+        CHECK_EQ(dstudio::decode_wav_memory(bytes.data(), bytes.size(), d, err), SE_ERR_UNSUPPORTED_FORMAT);
+    }
+    for (uint32_t ok : {1000u, 768000u}) {
+        WavSpec s;
+        s.rate = ok;
+        const std::vector<uint8_t> bytes = make_wav(s, {0, 0, 1, 0});
+        dstudio::DecodedAudio d;
+        std::string err;
+        CHECK_EQ(dstudio::decode_wav_memory(bytes.data(), bytes.size(), d, err), SE_OK);
+        CHECK_EQ(d.sample_rate, static_cast<double>(ok));
+    }
+}

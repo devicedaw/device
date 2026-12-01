@@ -271,9 +271,10 @@ pub fn build_full(
                     {
                         w.points = project.reversed_warp_map_in(&map, c, engine_rate, frames);
                     }
+                    cs.length = cs.length.max(0);
                     if let Some(l) = c.clip_loop.filter(|l| l.on) {
                         let (ls, le) = (frames_at(l.start).max(0), frames_at(l.end).min(cs.length));
-                        cs.length = frames_at(l.length);
+                        cs.length = frames_at(l.length).max(0);
                         cs.clip_loop = (le > ls).then_some((ls, le));
                     }
                     // Fades follow the clip on the timeline (a reversed clip keeps its fades where they are).
@@ -391,4 +392,43 @@ fn varispeed_snapshot(project: &Project, map: &TempoMap, c: &Clip, ratio: f64, e
     let source = c.source_offset as f64 * ratio;
     let points = vec![(start, source), (end, source + c.source_length as f64 * ratio)];
     WarpSnapshot { mode: engine_mode(WarpMode::Repitch), points, slices: Vec::new(), transpose: 0.0 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{Asset, AssetId, AudioLoop, Clip, ClipFades, ClipId, Project};
+    use crate::warp::ClipWarp;
+
+    #[test]
+    fn negative_or_zero_loop_length_with_fades_does_not_panic() {
+        let mut p = Project::default();
+        p.assets.push(Asset {
+            id: AssetId(100),
+            relative_path: None,
+            absolute_path: "a.wav".into(),
+            sample_rate: 48_000.0,
+            channels: 1,
+            frames: 48_000,
+        });
+        p.tracks[0].clips.push(Clip {
+            id: ClipId(101),
+            asset: AssetId(100),
+            name: "bad".into(),
+            start: 0,
+            source_offset: 0,
+            source_length: 48_000,
+            gain: 1.0,
+            warp: ClipWarp::default(),
+            disabled: false,
+            clip_loop: Some(AudioLoop { on: true, start: 0, end: 1920, length: -100 }),
+            fades: ClipFades { fade_in: 480, fade_out: 480 },
+            takes: Vec::new(),
+        });
+        let assets = HashMap::from([(AssetId(100), 1u64)]);
+        let (snap, skipped) = build(&p, 48_000.0, &assets);
+        assert!(skipped.is_empty());
+        assert_eq!(snap.tracks[0].clips[0].length, 0);
+        assert_eq!(snap.tracks[0].clips[0].fades, (0, 0));
+    }
 }

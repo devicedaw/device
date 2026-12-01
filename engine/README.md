@@ -876,6 +876,9 @@ Odd-sized chunks/padding and unknown chunks are handled. A `data` chunk that
 claims more bytes than the file holds is clamped. **Mono and stereo only:
 files with more than 2 channels are rejected** with
 `SE_ERR_UNSUPPORTED_FORMAT` (a real downmix needs a channel-layout policy).
+Audio import (`decode_wav_memory`, `decode_audio_memory`, `Engine::asset_add_decoded`)
+also rejects sample rates outside `1 000..=768 000 Hz` and assets exceeding
+`256 000 000` frames per channel (before or after resampling to the engine rate).
 RF64/BW64 and compressed formats are rejected.
 
 Writer: streaming `WAVE_FORMAT_IEEE_FLOAT` 32-bit with a `fact` chunk
@@ -1555,8 +1558,9 @@ PLUGIN/BUILTIN/MUTE/DEVICE_ON/TRIM/WIDTH/MONO`), `logarithmic`, `synth_param` (`
 and `points` (`se_auto_point {int64 frame, float value, float curve}`, 16
 bytes). v1..v5
 publishes are v6 without lanes. Validation: target/synth index in range,
-frames non-decreasing, finite values and curves, curve in −1..1, synth values
-in the parameter's range (else `SE_ERR_INVALID_ARG`); empty lanes are
+point frames sorted and within `±SE_MAX_TIMELINE_FRAME`, finite values and
+curves, curve in −1..1, volume values `<= +6 dB` (`auto_db_to_gain` also clamps
+at `+6 dB`), synth values in the parameter's range (else `SE_ERR_INVALID_ARG`); empty lanes are
 ignored; with several lanes for one target the last wins; a plugin lane whose
 device is not on the track, did not load or lacks the parameter is inactive.
 Layouts: `static_assert`s in `c_api.cpp`, Rust

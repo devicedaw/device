@@ -92,13 +92,19 @@ impl ClipLoop {
         }
     }
 
+    /// Cap on notes materialized by repeating a clip loop (`M3`).
+    pub const MAX_UNROLLED_NOTES: usize = 200_000;
+
     /// Notes as they play over a clip of this length: the first pass to the loop end, then
     /// the loop again and again, each cut at the loop end and at the clip end. The flag
-    /// marks repeats.
+    /// marks repeats. Capped at [ClipLoop::MAX_UNROLLED_NOTES].
     pub fn unroll(&self, notes: &[Note], length: Ticks) -> Vec<(Note, bool)> {
         let mut out = Vec::new();
         let first = self.end.min(length);
         for n in notes.iter().filter(|n| n.start >= 0 && n.start < first) {
+            if out.len() >= Self::MAX_UNROLLED_NOTES {
+                return out;
+            }
             out.push((Note { length: n.length.min(first - n.start), ..*n }, false));
         }
         let period = self.len();
@@ -107,14 +113,20 @@ impl ClipLoop {
         }
         let looped: Vec<&Note> = notes.iter().filter(|n| n.start >= self.start && n.start < self.end).collect();
         let mut at = self.end;
-        while at < length && !looped.is_empty() {
+        while at < length && !looped.is_empty() && out.len() < Self::MAX_UNROLLED_NOTES {
             for n in &looped {
+                if out.len() >= Self::MAX_UNROLLED_NOTES {
+                    return out;
+                }
                 let t = at + (n.start - self.start);
                 if t < length {
                     out.push((Note { start: t, length: n.length.min(self.end - n.start).min(length - t), ..**n }, true));
                 }
             }
-            at += period;
+            at = match at.checked_add(period) {
+                Some(next) => next,
+                None => break,
+            };
         }
         out
     }
@@ -434,5 +446,13 @@ mod tests {
         let out = glue(&notes, &[2, 1, 3]);
         assert_eq!(out, vec![n(1, 60, 0, 300), n(3, 64, 0, 50), n(4, 60, 400, 50), n(5, 67, 0, 10)]);
         assert_eq!(glue(&notes, &[]), notes);
+    }
+
+    #[test]
+    fn clip_loop_unroll_caps_at_limit() {
+        let lp = ClipLoop::whole(ClipLoop::MIN_LEN);
+        let notes = [n(1, 60, 0, ClipLoop::MIN_LEN)];
+        let out = lp.unroll(&notes, i64::MAX);
+        assert_eq!(out.len(), ClipLoop::MAX_UNROLLED_NOTES);
     }
 }
