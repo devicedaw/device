@@ -41,6 +41,7 @@ pub fn setup(c: &mut Controller) -> ClipId {
                 version: String::new(),
                 kind: PluginKind::Effect,
             };
+            c.trust_test_plugin(plugin.clone());
             c.execute(Command::AddDevice { track: TrackId(id), index: None, device: Device::new(plugin) });
         }
         return ClipId(id + 1);

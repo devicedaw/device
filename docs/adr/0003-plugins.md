@@ -53,3 +53,8 @@ Details in engine/README.md "Plugins". Where the implementation refines or devia
   metronome's click grid, which is one time-signature denominator note), 120 BPM until one is set.
 - **Export** with plugins uses the live instances and therefore needs the audio device stopped.
 - **Failed instrument plugins** render silence (they do not fall back to the built-in synth).
+- **Catalogue-only path resolution (spec 028):** `dstudio-engine` (`Engine::set_plugin_catalog`,
+  `Engine::publish`, `Engine::prepare_plugin`, `offline::Session`) resolves external plugins (AU,
+  VST3, CLAP) strictly by `(format, id)` through the scanned catalogue and ignores any `path`
+  stored in the project file or supplied by an edit command. Uncatalogued or blocklisted plugins
+  never reach the C++ loader and are reported via `Engine::plugin_load_errors()`.

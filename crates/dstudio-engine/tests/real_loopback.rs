@@ -78,7 +78,7 @@ fn loopback(pdc_latency: Option<u32>) {
         lat.track_id = 2;
         lat.arm = false;
         lat.input = None;
-        let mut dev = Device::new(PluginRef {
+        let plugin = PluginRef {
             format: PluginFormat::Clap,
             id: "studio.dstudio.test.latency".into(),
             path: Some(dstudio_engine::test_plugin_dir().join("DStudioTestLatency.clap").to_string_lossy().into_owned()),
@@ -86,7 +86,14 @@ fn loopback(pdc_latency: Option<u32>) {
             vendor: "DStudio".into(),
             version: "1.0.0".into(),
             kind: PluginKind::Effect,
-        });
+        };
+        engine.set_plugin_catalog(&[dstudio_engine::PluginInfo {
+            plugin: plugin.clone(),
+            has_editor: false,
+            audio_inputs: 2,
+            audio_outputs: 2,
+        }]);
+        let mut dev = Device::new(plugin);
         dev.id = DeviceId(100);
         dev.state = Some(dstudio_core::device::b64::encode(&n.to_le_bytes()));
         lat.devices = vec![dev];

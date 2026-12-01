@@ -7,7 +7,7 @@
 use dstudio_core::render_plan::{self, RenderMode};
 use dstudio_core::*;
 use dstudio_engine::offline::{self, OfflineError, OfflineRender};
-use dstudio_engine::{Config, Engine};
+use dstudio_engine::{Config, Engine, PluginInfo};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Instant;
@@ -58,11 +58,28 @@ fn rig(secs: f64) -> Rig {
 }
 
 impl Rig {
+    fn catalog(&self) -> Vec<PluginInfo> {
+        let p = self.doc.project();
+        p.tracks
+            .iter()
+            .flat_map(|t| t.devices.iter().chain(t.instrument_plugin.iter()))
+            .filter(|d| d.plugin.format != PluginFormat::Builtin)
+            .map(|d| PluginInfo { plugin: d.plugin.clone(), has_editor: false, audio_inputs: 2, audio_outputs: 2 })
+            .collect()
+    }
+
     fn job(&self, span: &render_plan::ClipSpan, mode: RenderMode, tail_s: f64) -> OfflineRender {
         let p = self.doc.project();
         let start = p.ticks_to_frames(span.start, RATE);
         let body = (p.ticks_to_frames(span.end, RATE) - start) as usize + (tail_s * RATE) as usize;
-        OfflineRender { project: render_plan::render_project(p, span, mode), rate: RATE, transients: HashMap::new(), start, frames: body }
+        OfflineRender {
+            project: render_plan::render_project(p, span, mode),
+            rate: RATE,
+            transients: HashMap::new(),
+            plugins: self.catalog(),
+            start,
+            frames: body,
+        }
     }
 
     fn render(&self, span: &render_plan::ClipSpan, mode: RenderMode, tail_s: f64) -> Vec<f32> {
@@ -281,6 +298,7 @@ fn the_plugin_starts_from_the_live_instances_current_state_not_the_saved_one() {
     let (r, span) = audio_rig(Some(gain_plugin(Some(0.25))));
     let device = r.doc.project().tracks[0].devices[0].clone();
     let live = Engine::new(Config { sample_rate: RATE, max_block_size: 512 }).unwrap();
+    live.set_plugin_catalog(&r.catalog());
     let info = live.load_file(&r.wav).unwrap();
     let map = HashMap::from([(r.doc.project().assets[0].id, info.asset_id)]);
     live.publish(&snapshot::build(r.doc.project(), RATE, &map).0).unwrap();
@@ -419,6 +437,18 @@ fn an_instrument_plugin_is_rendered_and_a_plugin_on_another_track_is_left_out() 
     );
     drop(session);
     assert!(peak(&r.render(&span, RenderMode::Bounce, 0.0)) > 0.02, "the plugin instrument sounds");
+}
+
+#[test]
+fn offline_session_refuses_uncatalogued_plugin_even_with_valid_path() {
+    let (r, span) = audio_rig(Some(gain_plugin(Some(0.25))));
+    let mut job = r.job(&span, RenderMode::Bounce, 0.0);
+    job.plugins.clear();
+    let mut session = offline::Session::new(job).unwrap();
+    match session.prepare_next(None) {
+        Err(OfflineError::Failed(msg)) => assert!(msg.contains("catalogue"), "{msg}"),
+        other => panic!("expected catalogue rejection, got {other:?}"),
+    }
 }
 
 #[test]

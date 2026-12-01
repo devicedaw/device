@@ -6,7 +6,7 @@
 //! are N frames apart, as before compensation existed.
 
 use dstudio_core::*;
-use dstudio_engine::{Config, Engine, LatencyReport};
+use dstudio_engine::{Config, Engine, LatencyReport, PluginInfo};
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -61,6 +61,7 @@ fn latency_plugin_on_one_of_two_tracks_is_compensated_and_toggle_off_restores_th
     write_impulse_wav(&wav, 9600, IMPULSE_AT as u32);
 
     let engine = Engine::new(Config { sample_rate: 48_000.0, max_block_size: 512 }).unwrap();
+    engine.set_plugin_catalog(&[PluginInfo { plugin: latency_plugin(), has_editor: false, audio_inputs: 2, audio_outputs: 2 }]);
     assert!(engine.delay_compensation_enabled(), "on by default");
     let mut doc = Document::new(Project::default());
     let info = engine.load_file(&wav).unwrap();

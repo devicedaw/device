@@ -68,6 +68,7 @@ impl Controller {
             project: preview_project(index),
             rate,
             transients: Default::default(),
+            plugins: Vec::new(),
             start: 0,
             frames: ((NOTE_S + TAIL_S) * rate) as usize,
         };

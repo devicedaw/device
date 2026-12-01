@@ -22,7 +22,7 @@
 //! Plugins run in real-time process mode, like in playback: a plugin that sounds different when
 //! it knows it is offline would make the file differ from what the user hears.
 
-use crate::{Config, Engine, EngineError};
+use crate::{Config, Engine, EngineError, PluginInfo};
 use dstudio_core::snapshot;
 use dstudio_core::{AssetId, Device, PPQ, PluginFormat, Project, Transient};
 use std::collections::{HashMap, HashSet};
@@ -43,6 +43,8 @@ pub struct OfflineRender {
     pub rate: f64,
     /// Detected transients by asset, for warped clips (as in the live session).
     pub transients: HashMap<AssetId, Vec<Transient>>,
+    /// Scanned plugin catalogue for resolving any third-party plugins in `project`.
+    pub plugins: Vec<PluginInfo>,
     pub start: i64,
     pub frames: usize,
 }
@@ -89,6 +91,7 @@ impl Session {
     /// Makes the private engine and lists the plugins to prepare. Cheap.
     pub fn new(job: OfflineRender) -> Result<Session, OfflineError> {
         let engine = Engine::new(Config { sample_rate: job.rate, ..Config::default() })?;
+        engine.set_plugin_catalog(&job.plugins);
         let todo = job.plugin_devices().into_iter().map(|(d, instrument)| (d.clone(), instrument)).collect();
         Ok(Session { engine, job, todo, next: 0 })
     }

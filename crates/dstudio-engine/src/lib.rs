@@ -10,6 +10,7 @@ pub mod offline;
 use dstudio_core::automation::{AutomationTarget, SynthParam};
 use dstudio_core::instrument::{FilterMode, SynthParams, Waveform};
 use dstudio_core::snapshot::{LaneSnapshot, SessionSnapshot};
+use std::collections::HashMap;
 use std::ffi::{CStr, CString};
 use std::path::{Path, PathBuf};
 use thiserror::Error;
@@ -129,6 +130,13 @@ pub struct Engine {
     /// engine-owned buffer `se_plugin_saved_state` points into is replaced by
     /// the next save, and `Engine` is `Sync`.
     saved_state: std::sync::Mutex<()>,
+    /// Scanned external plugins (`(format, id) -> path`), empty until
+    /// [`Engine::set_plugin_catalog`] populates it. External plugins absent
+    /// from this map are never passed to C++.
+    trusted_plugins: std::sync::Mutex<HashMap<(dstudio_core::PluginFormat, String), Option<String>>>,
+    /// Devices omitted from the latest publish because they were absent from
+    /// [`Engine::trusted_plugins`].
+    catalog_errors: std::sync::Mutex<Vec<(dstudio_core::DeviceId, String)>>,
 }
 
 // SAFETY: the C ABI is documented thread-safe for non-RT callers; the handle
@@ -149,7 +157,27 @@ impl Engine {
         if raw.is_null() {
             check(ffi::SE_ERR_STATE)?;
         }
-        Ok(Engine { raw, saved_state: std::sync::Mutex::new(()) })
+        Ok(Engine {
+            raw,
+            saved_state: std::sync::Mutex::new(()),
+            trusted_plugins: std::sync::Mutex::new(HashMap::new()),
+            catalog_errors: std::sync::Mutex::new(Vec::new()),
+        })
+    }
+
+    /// Replaces the engine's trusted plugin catalogue (the result of scanning
+    /// plugins out of process). External plugins (VST3, CLAP, Audio Unit) are
+    /// resolved solely against this catalogue; stored project `plugin.path`
+    /// values are ignored, and plugins absent from the catalogue are never
+    /// loaded.
+    pub fn set_plugin_catalog(&self, plugins: &[PluginInfo]) {
+        let mut map = self.trusted_plugins.lock().unwrap_or_else(|e| e.into_inner());
+        map.clear();
+        for p in plugins {
+            if p.plugin.format != dstudio_core::PluginFormat::Builtin {
+                map.insert((p.plugin.format, p.plugin.id.clone()), p.plugin.path.clone());
+            }
+        }
     }
 
     pub fn abi_version() -> u32 {
@@ -277,11 +305,56 @@ impl Engine {
                     .collect()
             })
             .collect();
-        let note_descs: Vec<Vec<ffi::se_note_desc>> = s
+        let catalog = self.trusted_plugins.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let mut new_catalog_errors: Vec<(dstudio_core::DeviceId, String)> = Vec::new();
+        // Plugin devices: owned strings / decoded states first, then the
+        // C descriptors pointing into them (both outlive the call).
+        let dev_store: Vec<Vec<DeviceStore>> = s
             .tracks
             .iter()
             .map(|t| {
-                if !t.instrument {
+                let mut v = Vec::with_capacity(t.devices.len());
+                for d in &t.devices {
+                    match resolve_catalog_path(&catalog, d) {
+                        Ok(path) => {
+                            v.push(self.device_store(d, path.as_deref(), &t.devices, t.instrument_plugin.as_ref(), &s.device_assets)?)
+                        }
+                        Err(why) => new_catalog_errors.push((d.id, why)),
+                    }
+                }
+                Ok(v)
+            })
+            .collect::<Result<_, EngineError>>()?;
+        let mut instrument_blocked = vec![false; s.tracks.len()];
+        let inst_store: Vec<Option<DeviceStore>> = s
+            .tracks
+            .iter()
+            .enumerate()
+            .map(|(i, t)| {
+                if t.instrument {
+                    match t.instrument_plugin.as_ref() {
+                        Some(d) => match resolve_catalog_path(&catalog, d) {
+                            Ok(path) => Ok(Some(self.device_store(d, path.as_deref(), &[], None, &s.device_assets)?)),
+                            Err(why) => {
+                                // Blocked instrument plugins must render silence, never fall back to the built-in synth.
+                                instrument_blocked[i] = true;
+                                new_catalog_errors.push((d.id, why));
+                                Ok(None)
+                            }
+                        },
+                        None => Ok(None),
+                    }
+                } else {
+                    Ok(None)
+                }
+            })
+            .collect::<Result<_, EngineError>>()?;
+        let note_descs: Vec<Vec<ffi::se_note_desc>> = s
+            .tracks
+            .iter()
+            .enumerate()
+            .map(|(i, t)| {
+                if !t.instrument || instrument_blocked[i] {
                     return Vec::new();
                 }
                 t.notes
@@ -291,31 +364,12 @@ impl Engine {
             })
             .collect();
         // Parameters only matter on instrument tracks; the engine copies them.
-        let synth_descs: Vec<Option<ffi::se_synth_params>> =
-            s.tracks.iter().map(|t| if t.instrument { t.synth.as_ref().map(synth_params_to_ffi) } else { None }).collect();
-        // Plugin devices: owned strings / decoded states first, then the
-        // C descriptors pointing into them (both outlive the call).
-        let dev_store: Vec<Vec<DeviceStore>> = s
+        let synth_descs: Vec<Option<ffi::se_synth_params>> = s
             .tracks
             .iter()
-            .map(|t| {
-                t.devices
-                    .iter()
-                    .map(|d| self.device_store(d, &t.devices, t.instrument_plugin.as_ref(), &s.device_assets))
-                    .collect::<Result<_, _>>()
-            })
-            .collect::<Result<_, _>>()?;
-        let inst_store: Vec<Option<DeviceStore>> = s
-            .tracks
-            .iter()
-            .map(|t| {
-                if t.instrument {
-                    t.instrument_plugin.as_ref().map(|d| self.device_store(d, &[], None, &s.device_assets)).transpose()
-                } else {
-                    Ok(None)
-                }
-            })
-            .collect::<Result<_, _>>()?;
+            .enumerate()
+            .map(|(i, t)| if t.instrument && !instrument_blocked[i] { t.synth.as_ref().map(synth_params_to_ffi) } else { None })
+            .collect();
         let dev_descs: Vec<Vec<ffi::se_device_desc>> = dev_store.iter().map(|v| v.iter().map(DeviceStore::desc).collect()).collect();
         let inst_descs: Vec<Option<ffi::se_device_desc>> = inst_store.iter().map(|d| d.as_ref().map(DeviceStore::desc)).collect();
         // Automation: points first, then the lane descriptors pointing at them.
@@ -340,7 +394,7 @@ impl Engine {
                 pan: t.pan,
                 mute: t.mute as u8,
                 solo: t.solo as u8,
-                instrument: t.instrument as u8,
+                instrument: (t.instrument && !instrument_blocked[i]) as u8,
                 arm: t.arm as u8,
                 monitor: t.monitor as u8,
                 input_mode: match t.input {
@@ -487,12 +541,15 @@ impl Engine {
             click_quarters: if s.click_quarters.is_finite() && s.click_quarters > 0.0 { s.click_quarters } else { 1.0 },
         };
         // SAFETY: all pointers stay valid for the duration of the call; the engine copies.
-        check(unsafe { ffi::se_session_publish_v12(self.raw, &desc) })
+        check(unsafe { ffi::se_session_publish_v12(self.raw, &desc) })?;
+        *self.catalog_errors.lock().unwrap_or_else(|e| e.into_inner()) = new_catalog_errors;
+        Ok(())
     }
 
     fn device_store(
         &self,
         d: &dstudio_core::Device,
+        resolved_path: Option<&str>,
         devices: &[dstudio_core::Device],
         instrument: Option<&dstudio_core::Device>,
         assets: &std::collections::HashMap<dstudio_core::AssetId, u64>,
@@ -512,7 +569,7 @@ impl Engine {
         } else {
             d.state.as_deref().and_then(dstudio_core::device::b64::decode)
         };
-        store_of(d, state)
+        store_of(d, resolved_path, state)
     }
 
     pub fn play(&self) -> Result<(), EngineError> {
@@ -716,13 +773,38 @@ impl Engine {
     }
 }
 
-fn store_of(d: &dstudio_core::Device, state: Option<Vec<u8>>) -> Result<DeviceStore, EngineError> {
+fn resolve_catalog_path(
+    catalog: &HashMap<(dstudio_core::PluginFormat, String), Option<String>>,
+    d: &dstudio_core::Device,
+) -> Result<Option<String>, String> {
+    match d.plugin.format {
+        dstudio_core::PluginFormat::Builtin => Ok(None),
+        dstudio_core::PluginFormat::AudioUnit => {
+            if catalog.contains_key(&(d.plugin.format, d.plugin.id.clone())) {
+                Ok(None)
+            } else {
+                Err("not found in the scanned plugin catalogue".into())
+            }
+        }
+        dstudio_core::PluginFormat::Vst3 | dstudio_core::PluginFormat::Clap => {
+            let Some(entry) = catalog.get(&(d.plugin.format, d.plugin.id.clone())) else {
+                return Err("not found in the scanned plugin catalogue".into());
+            };
+            let Some(path) = entry.as_deref().filter(|p| !p.is_empty()) else {
+                return Err("scanned plugin has no library path".into());
+            };
+            Ok(Some(path.to_owned()))
+        }
+    }
+}
+
+fn store_of(d: &dstudio_core::Device, path: Option<&str>, state: Option<Vec<u8>>) -> Result<DeviceStore, EngineError> {
     let cs = |s: &str| CString::new(s).map_err(|_| nul_error());
     Ok(DeviceStore {
         id: d.id.0,
         name: cs(&d.plugin.name)?,
         plugin_id: cs(&d.plugin.id)?,
-        path: d.plugin.path.as_deref().map(cs).transpose()?,
+        path: path.map(cs).transpose()?,
         state,
         format: match d.plugin.format {
             dstudio_core::PluginFormat::AudioUnit => ffi::SE_PLUGIN_AU,
@@ -1711,7 +1793,15 @@ impl Engine {
     /// instrument plugin. MAIN THREAD. A plugin that fails to load is an
     /// error with the plugin's reason. See [`Engine::set_plugin_detached`].
     pub fn prepare_plugin(&self, device: &dstudio_core::Device, instrument: bool, state: Option<Vec<u8>>) -> Result<(), EngineError> {
-        let store = store_of(device, state)?;
+        let resolved = {
+            let catalog = self.trusted_plugins.lock().unwrap_or_else(|e| e.into_inner());
+            resolve_catalog_path(&catalog, device).map_err(|message| EngineError {
+                code: ffi::SE_ERR_NOT_FOUND,
+                kind: kind_name(ffi::SE_ERR_NOT_FOUND),
+                message,
+            })?
+        };
+        let store = store_of(device, resolved.as_deref(), state)?;
         let desc = store.desc();
         // SAFETY: valid handle; `desc` points into `store`, which outlives the call; the engine copies.
         check(unsafe { ffi::se_plugin_prepare(self.raw, &desc, instrument as u8) })
@@ -1731,23 +1821,25 @@ impl Engine {
     /// Devices whose plugin could not be instantiated (missing, failed to
     /// load, wrong format) with a reason. They are passed through silently.
     pub fn plugin_load_errors(&self) -> Vec<(dstudio_core::DeviceId, String)> {
-        loop {
+        let mut errors = loop {
             let mut total = 0usize;
             // SAFETY: capacity 0 only queries the count.
             if unsafe { ffi::se_plugin_load_errors(self.raw, std::ptr::null_mut(), 0, &mut total) } != ffi::SE_OK {
-                return Vec::new();
+                break Vec::new();
             }
             let mut raw = vec![ffi::se_plugin_message::default(); total];
             let mut n = 0usize;
             // SAFETY: `raw` has `total` elements.
             if unsafe { ffi::se_plugin_load_errors(self.raw, raw.as_mut_ptr(), raw.len(), &mut n) } != ffi::SE_OK {
-                return Vec::new();
+                break Vec::new();
             }
             if n > raw.len() {
                 continue; // changed in between
             }
-            return raw[..n].iter().map(|m| (dstudio_core::DeviceId(m.device_id), c_chars_to_string(&m.message))).collect();
-        }
+            break raw[..n].iter().map(|m| (dstudio_core::DeviceId(m.device_id), c_chars_to_string(&m.message))).collect();
+        };
+        errors.extend(self.catalog_errors.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned());
+        errors
     }
 
     /// Open the plugin's native editor in its own window (or bring it to

@@ -349,6 +349,7 @@ fn plugin_lane_and_parameter_queries_through_the_document() {
         version: "1.0.0".into(),
         kind: PluginKind::Effect,
     };
+    engine.set_plugin_catalog(&[dstudio_engine::PluginInfo { plugin: gain.clone(), has_editor: false, audio_inputs: 2, audio_outputs: 2 }]);
     doc.execute(Command::AddDevice { track, index: None, device: Device::new(gain) }, Origin::User).unwrap();
     let dev = doc.project().track(track).unwrap().devices[0].id;
     let publish = |doc: &Document| {

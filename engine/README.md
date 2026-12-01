@@ -1108,10 +1108,20 @@ for devices that already have an instance), `se_plugin_load_errors`,
 `se_plugin_save_states` + `se_plugin_saved_state` (snapshot of every live
 instance's state into an engine-owned buffer), `se_plugin_editor_open/close/
 is_open`, `se_plugin_latency`, `se_plugin_idle`. Rust: `Engine::publish`
-(now v5), `plugin_states`, `plugin_load_errors`, `open_plugin_editor`,
-`close_plugin_editor`, `plugin_editor_is_open`, `plugin_latency`,
-`plugin_idle` (new, optional), `scan_plugins`, `plugin_scanner_path`,
-`test_plugin_dir`.
+(now v12), `set_plugin_catalog`, `plugin_states`, `plugin_load_errors`,
+`open_plugin_editor`, `close_plugin_editor`, `plugin_editor_is_open`,
+`plugin_latency`, `plugin_idle` (new, optional), `scan_plugins`,
+`plugin_scanner_path`, `test_plugin_dir`.
+
+The Rust wrapper (`Engine::set_plugin_catalog`) is fail-closed: it starts
+empty and resolves every non-built-in device in `Engine::publish`,
+`Engine::prepare_plugin` and `offline::Session` (`OfflineRender::plugins`)
+by `(format, id)` against the scanned catalogue, passing the catalogue's
+path and ignoring `Device::plugin.path`. Uncatalogued or blocklisted
+effects are omitted from the C++ publish (passing audio through), and
+uncatalogued instrument plugins are omitted with `instrument = 0` so the
+track renders silence rather than falling back to the built-in synth; both
+appear in `Engine::plugin_load_errors()`.
 
 ### Threads and lifetime
 
