@@ -1597,13 +1597,24 @@ fn sanitize_builtin(p: &Project, d: &mut Device) -> Result<(), EditError> {
             return Err(EditError::AssetNotFound(s.asset));
         }
     }
-    let mut values = def.defaults();
-    for (k, v) in std::mem::take(&mut d.params) {
-        if let Some(q) = def.param(&k) {
-            values.insert(k, q.snap(v));
+    let mut matched = 0usize;
+    let mut missing = false;
+    for q in def.params {
+        if let Some(v) = d.params.get_mut(q.id) {
+            *v = q.snap(*v);
+            matched += 1;
+        } else {
+            missing = true;
         }
     }
-    d.params = values;
+    if missing || matched != d.params.len() {
+        let mut values = std::collections::BTreeMap::new();
+        for q in def.params {
+            let v = d.params.get(q.id).copied().map_or(q.default, |v| q.snap(v));
+            values.insert(q.id.to_string(), v);
+        }
+        d.params = values;
+    }
     if !def.sidechain {
         d.sidechain = None;
     }

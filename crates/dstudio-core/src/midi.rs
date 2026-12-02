@@ -101,32 +101,40 @@ impl ClipLoop {
     pub fn unroll(&self, notes: &[Note], length: Ticks) -> Vec<(Note, bool)> {
         let mut out = Vec::new();
         let first = self.end.min(length);
-        for n in notes.iter().filter(|n| n.start >= 0 && n.start < first) {
-            if out.len() >= Self::MAX_UNROLLED_NOTES {
-                return out;
-            }
+        for n in notes.iter().filter(|n| n.start >= 0 && n.start < first).take(Self::MAX_UNROLLED_NOTES) {
             out.push((Note { length: n.length.min(first - n.start), ..*n }, false));
         }
         let period = self.len();
-        if period < Self::MIN_LEN {
+        if period < Self::MIN_LEN || out.len() >= Self::MAX_UNROLLED_NOTES {
             return out;
         }
         let looped: Vec<&Note> = notes.iter().filter(|n| n.start >= self.start && n.start < self.end).collect();
+        if looped.is_empty() {
+            return out;
+        }
         let mut at = self.end;
-        while at < length && !looped.is_empty() && out.len() < Self::MAX_UNROLLED_NOTES {
-            for n in &looped {
-                if out.len() >= Self::MAX_UNROLLED_NOTES {
-                    return out;
+        while at < length && out.len() < Self::MAX_UNROLLED_NOTES {
+            let rem = Self::MAX_UNROLLED_NOTES - out.len();
+            if rem >= looped.len() {
+                for n in &looped {
+                    let t = at + (n.start - self.start);
+                    if t < length {
+                        out.push((Note { start: t, length: n.length.min(self.end - n.start).min(length - t), ..**n }, true));
+                    }
                 }
-                let t = at + (n.start - self.start);
-                if t < length {
-                    out.push((Note { start: t, length: n.length.min(self.end - n.start).min(length - t), ..**n }, true));
+            } else {
+                for n in &looped {
+                    let t = at + (n.start - self.start);
+                    if t < length {
+                        out.push((Note { start: t, length: n.length.min(self.end - n.start).min(length - t), ..**n }, true));
+                        if out.len() >= Self::MAX_UNROLLED_NOTES {
+                            return out;
+                        }
+                    }
                 }
             }
-            at = match at.checked_add(period) {
-                Some(next) => next,
-                None => break,
-            };
+            let Some(next) = at.checked_add(period) else { break };
+            at = next;
         }
         out
     }

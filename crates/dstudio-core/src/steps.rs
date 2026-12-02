@@ -703,28 +703,34 @@ pub fn tile(notes: &[Note], period: Ticks, clip_length: Ticks) -> Vec<Note> {
     }
     // Sized up front: a long clip repeats its pattern thousands of times.
     let per_period = notes.iter().filter(|n| n.start < period).count();
+    if per_period == 0 {
+        return Vec::new();
+    }
     let repeats = usize::try_from(clip_length.saturating_add(period - 1) / period).unwrap_or(cap);
     let mut out = Vec::with_capacity(per_period.saturating_mul(repeats).min(cap));
     let mut at = 0;
-    while at < clip_length && !notes.is_empty() && out.len() < cap {
-        let mut pushed = false;
-        for n in notes.iter().filter(|n| n.start < period) {
-            if out.len() >= cap {
-                return finish(out, 1);
+    while at < clip_length && out.len() < cap {
+        let rem = cap - out.len();
+        if rem >= per_period {
+            for n in notes.iter().filter(|n| n.start < period) {
+                let start = at + n.start;
+                if start < clip_length {
+                    out.push(Note { start, length: n.length.min(clip_length - start), ..*n });
+                }
             }
-            let start = at + n.start;
-            if start < clip_length {
-                out.push(Note { start, length: n.length.min(clip_length - start), ..*n });
-                pushed = true;
+        } else {
+            for n in notes.iter().filter(|n| n.start < period) {
+                let start = at + n.start;
+                if start < clip_length {
+                    out.push(Note { start, length: n.length.min(clip_length - start), ..*n });
+                    if out.len() >= cap {
+                        return finish(out, 1);
+                    }
+                }
             }
         }
-        if !pushed {
-            break;
-        }
-        at = match at.checked_add(period) {
-            Some(next) => next,
-            None => break,
-        };
+        let Some(next) = at.checked_add(period) else { break };
+        at = next;
     }
     finish(out, 1)
 }
