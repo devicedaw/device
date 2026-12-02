@@ -108,7 +108,11 @@ impl ClipLoop {
         if period < Self::MIN_LEN || out.len() >= Self::MAX_UNROLLED_NOTES {
             return out;
         }
-        let looped: Vec<&Note> = notes.iter().filter(|n| n.start >= self.start && n.start < self.end).collect();
+        let looped: Vec<Note> = notes
+            .iter()
+            .filter(|n| n.start >= self.start && n.start < self.end)
+            .map(|n| Note { start: n.start - self.start, length: n.length.min(self.end - n.start), ..*n })
+            .collect();
         if looped.is_empty() {
             return out;
         }
@@ -116,26 +120,26 @@ impl ClipLoop {
         if remaining_span == 0 {
             return out;
         }
-        let max_passes = (remaining_span + period as i128 - 1) / period as i128;
+        let period128 = period as i128;
+        let whole_passes = remaining_span / period128;
         let extra_cap = Self::MAX_UNROLLED_NOTES - out.len();
-        let max_notes = max_passes.saturating_mul(looped.len() as i128).min(extra_cap as i128) as usize;
-        out.reserve(max_notes);
-        let full_passes = max_passes.min((extra_cap / looped.len()) as i128) as usize;
-        for pass in 0..full_passes {
-            let at = self.end + (pass as i64) * period;
+        let interior_passes = whole_passes.min((extra_cap / looped.len()) as i128) as usize;
+        let has_boundary =
+            (interior_passes as i128) * period128 < remaining_span && out.len() + interior_passes * looped.len() < Self::MAX_UNROLLED_NOTES;
+        let reserve_extra = (interior_passes + usize::from(has_boundary)).saturating_mul(looped.len()).min(extra_cap);
+        out.reserve_exact(reserve_extra);
+        let mut at = self.end;
+        for _ in 0..interior_passes {
             for n in &looped {
-                let t = at.saturating_add(n.start - self.start);
-                if t < length {
-                    out.push((Note { start: t, length: n.length.min(self.end - n.start).min(length - t), ..**n }, true));
-                }
+                out.push((Note { start: at + n.start, ..*n }, true));
             }
+            at += period;
         }
-        if (full_passes as i128) < max_passes && out.len() < Self::MAX_UNROLLED_NOTES {
-            let at = self.end + (full_passes as i64) * period;
+        if has_boundary {
             for n in &looped {
-                let t = at.saturating_add(n.start - self.start);
+                let t = at.saturating_add(n.start);
                 if t < length {
-                    out.push((Note { start: t, length: n.length.min(self.end - n.start).min(length - t), ..**n }, true));
+                    out.push((Note { start: t, length: n.length.min(length - t), ..*n }, true));
                     if out.len() >= Self::MAX_UNROLLED_NOTES {
                         break;
                     }
