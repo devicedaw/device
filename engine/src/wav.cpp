@@ -168,8 +168,9 @@ int32_t decode_wav_memory(const uint8_t* data, std::size_t size, DecodedAudio& o
         err = "only mono and stereo WAV files are supported (got " + std::to_string(fmt.channels) + " channels)";
         return SE_ERR_UNSUPPORTED_FORMAT;
     }
-    if (fmt.sample_rate == 0) {
-        err = "fmt chunk declares a zero sample rate";
+    if (fmt.sample_rate < static_cast<uint32_t>(kMinSampleRate) ||
+        fmt.sample_rate > static_cast<uint32_t>(kMaxSampleRate)) {
+        err = "unsupported WAV sample rate: " + std::to_string(fmt.sample_rate);
         return SE_ERR_UNSUPPORTED_FORMAT;
     }
     if (fmt.bits == 0 || fmt.bits % 8 != 0) {
@@ -183,6 +184,10 @@ int32_t decode_wav_memory(const uint8_t* data, std::size_t size, DecodedAudio& o
     }
 
     const uint64_t frames = pcm_bytes / fmt.block_align;
+    if (frames > kMaxAssetFrames) {
+        err = "WAV frame count exceeds maximum (" + std::to_string(kMaxAssetFrames) + " frames)";
+        return SE_ERR_UNSUPPORTED_FORMAT;
+    }
     out.channels = fmt.channels;
     out.sample_rate = fmt.sample_rate;
     out.frames = frames;

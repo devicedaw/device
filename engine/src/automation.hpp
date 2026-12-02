@@ -53,7 +53,10 @@ inline float auto_lerp(float a, float b, float s, bool log) noexcept {
 
 // Value of the segment a -> b (a.frame < b.frame) at a.frame <= t <= b.frame.
 inline float auto_segment(const AutoPoint& a, const AutoPoint& b, int64_t t, bool log) noexcept {
-    const float s = auto_shape(static_cast<float>(t - a.frame) / static_cast<float>(b.frame - a.frame), a.curve);
+    // Unsigned deltas avoid signed int64_t overflow UB while matching signed subtraction bit-for-bit in valid ranges.
+    const uint64_t span = static_cast<uint64_t>(b.frame) - static_cast<uint64_t>(a.frame);
+    const uint64_t dt = static_cast<uint64_t>(t) - static_cast<uint64_t>(a.frame);
+    const float s = auto_shape(static_cast<float>(dt) / static_cast<float>(span), a.curve);
     return auto_lerp(a.value, b.value, s, log);
 }
 
@@ -88,8 +91,15 @@ inline constexpr uint32_t kAutoRampFrames = 32;
 // limit, so vertical steps stay steps). Constant stretches are filled flat;
 // a run whose mapped ends are zero and non-zero (leaving / entering
 // silence) is evaluated per sample.
+inline uint32_t bounded_span(int64_t lo, int64_t hi, uint32_t limit) noexcept {
+    if (hi <= lo) return 0;
+    const uint64_t diff = static_cast<uint64_t>(hi) - static_cast<uint64_t>(lo);
+    return static_cast<uint32_t>(std::min<uint64_t>(diff, limit));
+}
+
 template <class Map>
 void auto_fill(const LaneView& l, int64_t t0, uint32_t n, Map&& map, float* dst) noexcept {
+    if (n == 0 || l.n == 0) return;
     const AutoPoint* p = l.p;
     uint32_t i = 0;
     const auto flat = [&](uint32_t to, float v) {
@@ -98,8 +108,9 @@ void auto_fill(const LaneView& l, int64_t t0, uint32_t n, Map&& map, float* dst)
     };
     // Hold before (and at) the first point.
     if (t0 <= p[0].frame) {
-        const int64_t run = p[0].frame - t0 + 1;
-        flat(static_cast<uint32_t>(std::min<int64_t>(run, n)), p[0].value);
+        const uint64_t ahead = static_cast<uint64_t>(p[0].frame) - static_cast<uint64_t>(t0);
+        const uint32_t run = ahead >= n ? n : static_cast<uint32_t>(ahead + 1);
+        flat(run, p[0].value);
         if (i >= n) return;
     }
     uint32_t idx = auto_upper(l, t0 + i);
@@ -112,7 +123,7 @@ void auto_fill(const LaneView& l, int64_t t0, uint32_t n, Map&& map, float* dst)
         }
         const AutoPoint& a = p[idx - 1];
         const AutoPoint& b = p[idx];
-        const uint32_t seg_left = static_cast<uint32_t>(std::min<int64_t>(b.frame - t, n - i));
+        const uint32_t seg_left = bounded_span(t, b.frame, n - i);
         if (a.value == b.value || l.step) { // flat segment (any curve, or a held value)
             flat(i + seg_left, a.value);
             continue;
@@ -132,9 +143,10 @@ void auto_fill(const LaneView& l, int64_t t0, uint32_t n, Map&& map, float* dst)
     }
 }
 
-// dB -> linear gain; <= -60 dB is silence.
+// dB -> linear gain; <= -60 dB is silence, capped at +6 dB (matches the core lane range).
 inline float auto_db_to_gain(float db) noexcept {
     if (!(db > -60.0f)) return 0.0f;
+    if (db > 6.0f) db = 6.0f;
     return std::pow(10.0f, db * 0.05f);
 }
 

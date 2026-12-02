@@ -1,8 +1,10 @@
 #include "resampler.hpp"
 #include "test_harness.hpp"
 #include "test_util.hpp"
+#include "wav.hpp"
 
 #include <cmath>
+#include <limits>
 #include <numbers>
 
 using namespace testutil;
@@ -112,4 +114,18 @@ TEST_CASE(asset_import_resamples_to_engine_rate) {
     }
     CHECK_NEAR(estimate_frequency(l, 1000, 47000, 48000.0), 1000.0, 0.01);
     CHECK(tone_amplitude(r, 1000, 32768, 2000.0, 48000.0) < 1e-6); // hard left: right silent
+}
+
+TEST_CASE(resampler_overflow_and_engine_frame_cap) {
+    // Huge resampled ratio must saturate cleanly rather than wrap or fail llround UB.
+    CHECK(dstudio::resampled_length(dstudio::kMaxAssetFrames, 1000.0, 768000.0) > dstudio::kMaxAssetFrames);
+    CHECK_EQ(dstudio::resampled_length(std::numeric_limits<uint64_t>::max(), 1000.0, 768000.0),
+             std::numeric_limits<uint64_t>::max());
+
+    // 1.4M frames @ 1000 Hz resampled to 192000 Hz = 268.8M > kMaxAssetFrames (256M) must fail before allocating.
+    EngineHandle e(192000.0);
+    TempFile f("blowup.wav");
+    write_float_wav(f.path, {std::vector<float>(1'400'000, 0.0f)}, 1000);
+    se_asset_info info{};
+    CHECK_EQ(se_asset_load_file(e, f.path.c_str(), &info), SE_ERR_UNSUPPORTED_FORMAT);
 }

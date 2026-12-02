@@ -314,9 +314,12 @@ fn load_repairs_values_the_commands_would_refuse() {
     d.undo().unwrap();
     assert_eq!((d.project().transport.time_signature, d.project().transport.bpm), (sig, bpm));
 
-    // A stale next_id beyond any use is pulled back; ids that leave no room are refused.
+    // A stale next_id beyond any use is pulled back; out-of-range track ids are renumbered cleanly.
     assert_eq!(load_edited(|p| p["next_id"] = u64::MAX.into()).unwrap().project.next_id, 5);
-    assert!(matches!(load_edited(|p| p["tracks"][0]["id"] = u64::MAX.into()), Err(persist::PersistError::Damaged(_))));
+    let repaired = load_edited(|p| p["tracks"][0]["id"] = u64::MAX.into()).unwrap().project;
+    assert!(repaired.tracks[0].id.0 > 0 && repaired.tracks[0].id.0 < persist::MAX_ID);
+    assert_ne!(repaired.tracks[0].id, repaired.tracks[1].id);
+    assert!(repaired.next_id < persist::MAX_ID);
 }
 
 #[test]
@@ -578,8 +581,8 @@ fn import_track_gives_fresh_ids_and_keeps_references() {
         sidechain: Some(TrackId(9)),
         ..Device::new(PluginRef {
             format: PluginFormat::Builtin,
-            id: "gain".into(),
-            name: "Gain".into(),
+            id: "compressor".into(),
+            name: "Compressor".into(),
             path: None,
             vendor: String::new(),
             version: String::new(),
@@ -589,8 +592,8 @@ fn import_track_gives_fresh_ids_and_keeps_references() {
     src.tracks[0].devices = vec![lfo, gain];
     src.tracks[0].automation.push(AutomationLane::new(AutomationTarget::Builtin {
         device: DeviceId(503),
-        device_type: "gain".into(),
-        param: "gain".into(),
+        device_type: "compressor".into(),
+        param: "makeup".into(),
     }));
     src.tracks[0].solo = true;
 
@@ -762,4 +765,131 @@ fn a_file_with_two_copies_of_a_track_loads_with_unique_ids() {
     assert_eq!(d.project().tracks[1].midi_clips.len(), 1);
     d.undo().unwrap();
     assert_eq!(d.project().tracks[n - 1].id, copy);
+}
+
+#[test]
+fn commands_reject_max_id_invalid_nested_tracks_and_overlong_loops() {
+    use dstudio_core::automation::{AutoPoint, AutomationLane, AutomationTarget, SynthParam};
+    use dstudio_core::device::{Device, DeviceId, PluginFormat, PluginKind, PluginRef};
+    use dstudio_core::midi::ClipLoop;
+    use dstudio_core::model::{AudioLoop, ClipFades, InputSource, Section, SectionId};
+
+    let (mut d, track, a) = doc_with_asset();
+    let inst = d.project().tracks[1].id;
+    let inst_dev_id = d.project().tracks[1].instrument_plugin.as_ref().unwrap().id;
+    d.execute(Command::AddClip { track, clip: clip(a, 0, 48_000) }, Origin::User).unwrap();
+    let clip_id = d.project().tracks[0].clips[0].id;
+    d.execute(Command::AddMidiClip { track: inst, clip: MidiClip::empty(0, 4 * PPQ) }, Origin::User).unwrap();
+    let midi_id = d.project().tracks[1].midi_clips[0].id;
+    let fx = Device::new(PluginRef {
+        format: PluginFormat::Builtin,
+        id: "compressor".into(),
+        path: None,
+        name: "Compressor".into(),
+        vendor: "DStudio".into(),
+        version: "1".into(),
+        kind: PluginKind::Effect,
+    });
+    d.execute(Command::AddDevice { track, index: None, device: fx.clone() }, Origin::User).unwrap();
+    let fx_id = d.project().tracks[0].devices[0].id;
+
+    let before = d.project().clone();
+    let too_high = persist::MAX_ID;
+
+    let high_cmds = [
+        Command::AddAsset { asset: Asset { id: AssetId(too_high), ..asset(1000, 48_000.0) } },
+        Command::AddTrack { index: None, track: Track::new(TrackId(too_high), TrackKind::Audio, "Hi", ColorIndex::FIRST) },
+        Command::ReplaceTrack { track: Track::new(TrackId(too_high), TrackKind::Audio, "Hi", ColorIndex::FIRST) },
+        Command::AddClip { track, clip: Clip { id: ClipId(too_high), ..clip(a, 0, 48_000) } },
+        Command::AddMidiClip { track: inst, clip: MidiClip { id: ClipId(too_high), ..MidiClip::empty(0, PPQ) } },
+        Command::SplitClip { clip: clip_id, at: PPQ / 2, new_id: ClipId(too_high) },
+        Command::AddDevice { track, index: None, device: Device { id: DeviceId(too_high), ..fx.clone() } },
+        Command::ReplaceDevice { device: fx_id, with: Device { id: DeviceId(too_high), ..fx.clone() } },
+        Command::SetInstrumentPlugin {
+            track: inst,
+            device: Some(Device {
+                id: DeviceId(too_high),
+                plugin: PluginRef { kind: PluginKind::Instrument, ..fx.plugin.clone() },
+                ..fx.clone()
+            }),
+        },
+        Command::InsertSection {
+            index: None,
+            section: Section { id: SectionId(too_high), name: "Intro".into(), color: 0x112233, length: PPQ * 4 },
+        },
+    ];
+    for cmd in high_cmds {
+        assert!(d.execute(cmd.clone(), Origin::Assistant).is_err(), "expected MAX_ID rejection: {cmd:?}");
+    }
+
+    // Invalid nested track fields on AddTrack & ReplaceTrack.
+    let mut bad_tracks = Vec::new();
+    let mut base_audio = d.project().tracks[0].clone();
+    base_audio.name = "   ".into();
+    bad_tracks.push(base_audio.clone());
+    base_audio.name = "Valid".into();
+    base_audio.height = 99.0;
+    bad_tracks.push(base_audio.clone());
+    base_audio.height = 1.0;
+    base_audio.input = Some(InputSource { channel: u16::MAX, stereo: true });
+    bad_tracks.push(base_audio.clone());
+    base_audio.input = None;
+    base_audio.synth.output = f32::NAN;
+    bad_tracks.push(base_audio.clone());
+    base_audio.synth = Default::default();
+    base_audio.devices.push(Device {
+        id: DeviceId(before.next_id + 5),
+        plugin: PluginRef { id: "missing_builtin".into(), ..fx.plugin.clone() },
+        ..fx.clone()
+    });
+    bad_tracks.push(base_audio.clone());
+    base_audio.devices.clear();
+    base_audio.automation.push(AutomationLane {
+        target: AutomationTarget::Volume,
+        enabled: true,
+        points: vec![AutoPoint { time: 0, value: 40.0, curve: 0.0 }],
+    });
+    bad_tracks.push(base_audio.clone());
+    base_audio.automation.clear();
+    base_audio.automation.push(AutomationLane::new(AutomationTarget::Tempo));
+    bad_tracks.push(base_audio.clone());
+    base_audio.automation.clear();
+    base_audio.instrument_plugin = Some(Device { id: DeviceId(before.next_id + 6), ..fx.clone() });
+    bad_tracks.push(base_audio.clone());
+    base_audio.instrument_plugin = None;
+    let mut bad_inst = d.project().tracks[1].clone();
+    bad_inst.input = Some(InputSource { channel: 0, stereo: false });
+    bad_tracks.push(bad_inst);
+
+    for t in &bad_tracks {
+        assert!(d.execute(Command::ReplaceTrack { track: t.clone() }, Origin::Assistant).is_err());
+        let as_new = Track {
+            id: TrackId(0),
+            clips: Vec::new(),
+            midi_clips: Vec::new(),
+            devices: t.devices.iter().map(|d| Device { id: DeviceId(0), ..d.clone() }).collect(),
+            instrument_plugin: t.instrument_plugin.as_ref().map(|d| Device { id: DeviceId(0), ..d.clone() }),
+            ..t.clone()
+        };
+        assert!(d.execute(Command::AddTrack { index: None, track: as_new }, Origin::Assistant).is_err());
+    }
+    let _ = (inst_dev_id, SynthParam::FilterCutoff);
+
+    // Loop / fade limits.
+    for cmd in [
+        Command::SetClipLoop {
+            clip: clip_id,
+            clip_loop: Some(AudioLoop { on: true, start: 0, end: 1000, length: command::MAX_TICKS + 1 }),
+        },
+        Command::SetClipFades { clip: clip_id, fades: ClipFades { fade_in: -1, fade_out: 0 } },
+        Command::SetClipFades { clip: clip_id, fades: ClipFades { fade_in: 0, fade_out: command::MAX_TICKS + 1 } },
+        Command::SetMidiLoop {
+            clip: midi_id,
+            clip_loop: Some(ClipLoop { on: true, start: 0, end: command::MAX_TICKS + 1, span: 0 }),
+            length: 4 * PPQ,
+        },
+    ] {
+        assert!(d.execute(cmd.clone(), Origin::Assistant).is_err(), "expected loop/fade rejection: {cmd:?}");
+    }
+    assert_eq!(d.project(), &before);
 }

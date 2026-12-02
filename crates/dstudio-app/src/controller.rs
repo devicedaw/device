@@ -1177,10 +1177,10 @@ impl Controller {
         self.request_onsets();
         self.ensure_reversed_assets();
         let snap = self.current_snapshot();
-        if let Err(e) = self.engine.publish(&snap) {
-            self.set_status(format!("Engine rejected the session: {e}"), 6);
+        match self.engine.publish(&snap) {
+            Ok(()) => self.published_rev = Some(self.doc.revision()),
+            Err(e) => self.set_status(format!("Engine rejected the session: {e}"), 6),
         }
-        self.published_rev = Some(self.doc.revision());
         self.restore_mod_bases();
         self.sync_loop_and_click();
     }
@@ -1939,6 +1939,16 @@ impl Controller {
         self.view = View::default();
         self.published_rev = None;
         self.after_change();
+        if self.published_rev.is_none() {
+            let _ = self.engine.publish(&snapshot::SessionSnapshot {
+                tracks: Vec::new(),
+                master_gain: 1.0,
+                master_automation: Vec::new(),
+                device_assets: HashMap::new(),
+                tempo: Vec::new(),
+                click_quarters: 1.0,
+            });
+        }
         self.devices_after_open();
         let missing: std::collections::HashSet<String> = loaded.missing_media.iter().cloned().collect();
         self.asset_paths.clear();
@@ -3305,5 +3315,37 @@ mod tests {
         assert_eq!(fmt_pan(0.0), "C");
         assert_eq!(fmt_pan(-0.5), "50L");
         assert_eq!(fmt_pan(1.0), "100R");
+    }
+
+    #[test]
+    fn open_clears_previous_session_when_publish_fails() {
+        let engine = Arc::new(Engine::new(dstudio_engine::Config::default()).unwrap());
+        let mut c = Controller::new(Arc::clone(&engine), Project::default());
+        let inst = c.project().tracks[1].id;
+        let mut mc = dstudio_core::MidiClip::empty(0, dstudio_core::PPQ * 4);
+        mc.notes.push(dstudio_core::Note { id: 1, pitch: 60, start: 0, length: dstudio_core::PPQ * 2, velocity: 100 });
+        assert!(c.execute(Command::AddMidiClip { track: inst, clip: mc }));
+        assert!(c.published_rev.is_some());
+        engine.play().unwrap();
+        let mut buf = vec![0.0f32; 512 * 2];
+        engine.render_offline(&mut buf).unwrap();
+        assert!(buf.iter().any(|&s| s.abs() > 1e-4), "first project renders audio");
+        engine.stop().unwrap();
+
+        // Save a project whose session is rejected by the engine on publish (synth out of range).
+        let mut bad = Project::default();
+        bad.tracks[1].synth.output = 999.0;
+        let dir = std::env::temp_dir().join(format!("dstudio-open-fail-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        persist::save(&bad, &dir).unwrap();
+
+        assert!(c.open(&dir));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(c.published_rev.is_none(), "rejected publish must leave published_rev unset");
+        engine.seek(0).unwrap();
+        engine.play().unwrap();
+        buf.fill(0.0);
+        engine.render_offline(&mut buf).unwrap();
+        assert!(buf.iter().all(|&s| s == 0.0), "previous project must stop playing");
     }
 }

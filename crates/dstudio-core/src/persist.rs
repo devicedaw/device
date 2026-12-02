@@ -104,7 +104,7 @@ pub fn load(dir: &Path) -> Result<Loaded, PersistError> {
     }
     let value = migrate(env.schema_version, env.project);
     let mut project = deserialize(value)?;
-    repair(&mut project)?;
+    repair_project(&mut project);
     // Resolve media: prefer the project-relative path (project was moved
     // together with its media), fall back to the absolute path.
     let abs_dir = resolved(dir);
@@ -153,25 +153,33 @@ fn deserialize(value: serde_json::Value) -> Result<Project, PersistError> {
     Err(first.into())
 }
 
-/// Ids from here on leave too little room to allocate new ones; `repair` moves a `next_id`
-/// beyond it back and refuses a project using such an id.
-const MAX_ID: u64 = u64::MAX / 2;
-/// Latest timeline position a loaded clip, note or loop may have (far beyond any real song), so
-/// positions can be added and converted to frames without overflowing.
-const MAX_TICKS: crate::Ticks = 1 << 40;
+/// Ids from here on leave too little room to allocate new ones; commands reject them and
+/// [repair_project] renumbers them into the valid range.
+pub const MAX_ID: u64 = u64::MAX / 2;
+/// Latest timeline position a loaded clip, note or loop may have.
+const MAX_TICKS: crate::Ticks = crate::command::MAX_TICKS;
+pub const MIN_ASSET_RATE: f64 = 1_000.0;
+pub const MAX_ASSET_RATE: f64 = 768_000.0;
+pub const MAX_ASSET_FRAMES: u64 = 256_000_000;
 
-/// Repairs what a hand-edited, damaged or older file could hold that the commands would never
-/// produce, so the project opens and every edit (and its undo) works: values out of the ranges
-/// the commands accept are clamped, invalid notes dropped or fixed, and the id allocator moved past
-/// every id in use. Valid projects are unchanged. Fails only when the ids are exhausted.
-fn repair(project: &mut Project) -> Result<(), PersistError> {
+/// Repairs what a hand-edited, damaged, imported or older file could hold that commands would
+/// never produce, so the project opens cleanly and every edit (and undo) works: out-of-range
+/// values are clamped or reset, invalid notes/loops/lanes fixed or dropped, and invalid (`0`,
+/// `>= MAX_ID`) or duplicate ids renumbered while keeping all internal references intact.
+/// Valid projects are unchanged.
+pub fn repair_project(project: &mut Project) {
     use crate::command::{MAX_BPM, MAX_GAIN, MIN_BPM};
-    use crate::model::{TimeSignature, Track};
+    use crate::model::{AssetId, TimeSignature, Track};
     let fin = |v: f32, lo: f32, hi: f32, default: f32| if v.is_finite() { v.clamp(lo, hi) } else { default };
 
-    project.sanitize_routing();
-    // Instrument tracks saved with the classic synth get the Synth device.
+    // Sanitize ids first so any Synth upgrade allocations can safely advance `next_id`.
+    sanitize_ids(project);
     crate::builtin::synth_v2::upgrade_project(project);
+    sanitize_ids(project);
+    project.sanitize_routing();
+
+    repair_assets(project);
+    let asset_frames: std::collections::HashMap<AssetId, u64> = project.assets.iter().map(|a| (a.id, a.frames)).collect();
 
     // Transport: the same ranges SetTempo, SetTimeSignature and SetLoop accept, so undoing a
     // change to them can restore the loaded value.
@@ -203,6 +211,10 @@ fn repair(project: &mut Project) -> Result<(), PersistError> {
         t.loop_end = t.loop_start + 8 * crate::PPQ * 4 * ts.numerator as i64 / ts.denominator as i64;
     }
     project.master_gain = fin(project.master_gain, 0.0, MAX_GAIN, 1.0);
+    repair_lanes(&mut project.master_automation, true);
+    for s in &mut project.sections {
+        s.length = s.length.clamp(1, MAX_TICKS);
+    }
 
     for track in &mut project.tracks {
         track.gain = fin(track.gain, 0.0, MAX_GAIN, 1.0);
@@ -210,129 +222,308 @@ fn repair(project: &mut Project) -> Result<(), PersistError> {
         track.trim_db = fin(track.trim_db, Track::TRIM_RANGE_DB.0, Track::TRIM_RANGE_DB.1, 0.0);
         track.width = fin(track.width, Track::WIDTH_RANGE.0, Track::WIDTH_RANGE.1, 1.0);
         track.height = fin(track.height, Track::HEIGHT_RANGE.0, Track::HEIGHT_RANGE.1, 1.0);
-        for c in &mut track.clips {
-            c.start = c.start.clamp(0, MAX_TICKS);
-            c.gain = fin(c.gain, 0.0, MAX_GAIN, 1.0);
-        }
-        for c in &mut track.midi_clips {
-            c.start = c.start.clamp(0, MAX_TICKS);
-            c.length = c.length.clamp(1, MAX_TICKS);
-            // The engine refuses a whole session over one note it can't play, so notes the
-            // commands would refuse are fixed where that keeps the note, and dropped otherwise.
-            if crate::midi::validate_notes(&c.notes).is_err() {
-                let mut ids = std::collections::HashSet::new();
-                let mut next = c.notes.iter().map(|n| n.id).max().map_or(1, |m| m.saturating_add(1));
-                c.notes.retain_mut(|n| {
-                    n.velocity = n.velocity.clamp(1, 127);
-                    n.length = n.length.min(MAX_TICKS);
-                    if !ids.insert(n.id) {
-                        n.id = next;
-                        next = next.saturating_add(1);
-                        ids.insert(n.id);
-                    }
-                    n.pitch <= 127 && (0..=MAX_TICKS).contains(&n.start) && n.length > 0
-                });
-            }
-            // A step pattern the editor can't hold is dropped: the notes are the clip's content,
-            // so the clip loads as plain MIDI with nothing lost.
-            if c.pattern.as_ref().is_some_and(|p| p.validate().is_err()) {
-                c.pattern = None;
-            }
-            // Likewise a pattern list the sidebar can't show: the clip keeps the notes it plays.
-            if c.composer.as_ref().is_some_and(|k| k.validate().is_err()) {
-                c.composer = None;
-            }
-        }
+        repair_audio_clips(&mut track.clips, &asset_frames);
+        repair_midi_clips(&mut track.midi_clips);
+        repair_lanes(&mut track.automation, false);
     }
-
-    // Every id the shared allocator hands out: a stale `next_id` would hand out one in use.
-    let ids = project.tracks.iter().flat_map(|t| {
-        let clips = t.clips.iter().map(|c| c.id.0).chain(t.midi_clips.iter().map(|c| c.id.0));
-        let devices = t.devices.iter().chain(t.instrument_plugin.as_ref()).map(|d| d.id.0);
-        std::iter::once(t.id.0).chain(clips).chain(devices)
-    });
-    let max = ids.chain(project.assets.iter().map(|a| a.id.0)).chain(project.sections.iter().map(|s| s.id.0)).max().unwrap_or(0);
-    if max >= MAX_ID {
-        return Err(PersistError::Damaged(format!("id {max} leaves no room for new ids")));
-    }
-    if project.next_id <= max || project.next_id >= MAX_ID {
-        project.next_id = max + 1;
-    }
-    if dedupe_ids(project) {
-        // Sends, outputs and sidechains name the first track with an id; checked again now
-        // that the later ones have their own.
-        project.sanitize_routing();
-    }
-    Ok(())
 }
 
-/// Gives a fresh id to every track, clip and device whose id an earlier one of its kind
-/// already has (a merge or hand edit can leave two). The first keeps the id, so references
-/// from other tracks stay where they were; a renumbered device's own track (chains, mod
-/// links, automation lanes) follows it. Returns whether anything changed.
-fn dedupe_ids(project: &mut Project) -> bool {
+fn repair_assets(project: &mut Project) {
+    for a in &mut project.assets {
+        a.sample_rate =
+            if a.sample_rate.is_finite() && a.sample_rate > 0.0 { a.sample_rate.clamp(MIN_ASSET_RATE, MAX_ASSET_RATE) } else { 48_000.0 };
+        a.channels = a.channels.clamp(1, 2);
+        a.frames = a.frames.min(MAX_ASSET_FRAMES);
+    }
+}
+
+fn repair_lanes(lanes: &mut Vec<crate::automation::AutomationLane>, master: bool) {
+    use crate::automation::AutomationTarget;
+    lanes.retain(|l| if master { l.target == AutomationTarget::Volume } else { l.target != AutomationTarget::Tempo });
+    for lane in lanes {
+        let (lo, hi) = lane.target.range();
+        lane.points.retain(|q| q.value.is_finite() && q.curve.is_finite());
+        for q in &mut lane.points {
+            q.time = q.time.clamp(0, MAX_TICKS);
+            q.value = q.value.clamp(lo, hi);
+            q.curve = q.curve.clamp(-1.0, 1.0);
+        }
+        if !lane.points.is_sorted_by_key(|q| q.time) {
+            lane.points.sort_by_key(|q| q.time);
+        }
+    }
+}
+
+fn repair_warp(warp: &mut crate::warp::ClipWarp, asset_frames: Option<u64>) {
+    use crate::warp::{MAX_ORIGINAL_BPM, MAX_SPEED, MAX_TRANSPOSE, MIN_ORIGINAL_BPM, MIN_SPEED};
+    if warp.is_default() {
+        return;
+    }
+    warp.original_bpm = if warp.original_bpm.is_finite() { warp.original_bpm.clamp(MIN_ORIGINAL_BPM, MAX_ORIGINAL_BPM) } else { 120.0 };
+    warp.speed = if warp.speed.is_finite() { warp.speed.clamp(MIN_SPEED, MAX_SPEED) } else { 1.0 };
+    warp.transpose = warp.transpose.clamp(-MAX_TRANSPOSE, MAX_TRANSPOSE);
+    let cap = asset_frames.unwrap_or(MAX_ASSET_FRAMES);
+    let bad_markers = warp.markers.iter().any(|m| !m.beat.is_finite() || m.source > cap)
+        || warp.markers.windows(2).any(|w| w[1].source <= w[0].source || w[1].beat <= w[0].beat);
+    if bad_markers {
+        warp.markers.retain(|m| m.beat.is_finite() && m.source <= cap);
+        warp.markers.sort_by_key(|m| m.source);
+        let mut kept = Vec::with_capacity(warp.markers.len());
+        let mut last: Option<crate::warp::WarpMarker> = None;
+        for m in warp.markers.drain(..) {
+            if last.is_none_or(|p| m.source > p.source && m.beat > p.beat) {
+                kept.push(m);
+                last = Some(m);
+            }
+        }
+        warp.markers = kept;
+    }
+    for list in [&mut warp.transients_added, &mut warp.transients_removed] {
+        if list.windows(2).any(|w| w[1] <= w[0]) || list.last().is_some_and(|&t| t >= cap) {
+            list.retain(|&t| t < cap);
+            list.sort_unstable();
+            list.dedup();
+        }
+    }
+}
+
+fn repair_audio_clips(clips: &mut [crate::model::Clip], asset_frames: &std::collections::HashMap<crate::model::AssetId, u64>) {
+    use crate::command::MAX_GAIN;
+    for c in clips {
+        c.start = c.start.clamp(0, MAX_TICKS);
+        c.gain = if c.gain.is_finite() { c.gain.clamp(0.0, MAX_GAIN) } else { 1.0 };
+        let frames = asset_frames.get(&c.asset).copied();
+        if let Some(n) = frames {
+            c.source_offset = c.source_offset.min(n);
+            c.source_length = c.source_length.min(n - c.source_offset);
+        } else {
+            c.source_offset = c.source_offset.min(MAX_ASSET_FRAMES);
+            c.source_length = c.source_length.min(MAX_ASSET_FRAMES);
+        }
+        c.fades.fade_in = c.fades.fade_in.clamp(0, MAX_TICKS);
+        c.fades.fade_out = c.fades.fade_out.clamp(0, MAX_TICKS);
+        if let Some(mut l) = c.clip_loop {
+            l.start = l.start.clamp(0, MAX_TICKS);
+            l.end = l.end.clamp(0, MAX_TICKS);
+            l.length = l.length.clamp(1, MAX_TICKS);
+            c.clip_loop = l.validate().is_ok().then_some(l);
+        }
+        repair_warp(&mut c.warp, frames);
+    }
+}
+
+fn repair_midi_clips(clips: &mut [crate::midi::MidiClip]) {
+    for c in clips {
+        c.start = c.start.clamp(0, MAX_TICKS);
+        c.length = c.length.clamp(1, MAX_TICKS);
+        // The engine refuses a whole session over one note it can't play, so notes the
+        // commands would refuse are fixed where that keeps the note, and dropped otherwise.
+        if crate::midi::validate_notes(&c.notes).is_err() {
+            let mut ids = std::collections::HashSet::new();
+            let mut next = c.notes.iter().map(|n| n.id).max().map_or(1, |m| m.saturating_add(1));
+            c.notes.retain_mut(|n| {
+                n.velocity = n.velocity.clamp(1, 127);
+                n.length = n.length.min(MAX_TICKS);
+                if !ids.insert(n.id) {
+                    n.id = next;
+                    next = next.saturating_add(1);
+                    ids.insert(n.id);
+                }
+                n.pitch <= 127 && (0..=MAX_TICKS).contains(&n.start) && n.length > 0
+            });
+        }
+        if let Some(mut l) = c.clip_loop {
+            l.start = l.start.clamp(0, MAX_TICKS);
+            l.end = l.end.clamp(0, MAX_TICKS);
+            l.span = l.span.clamp(0, MAX_TICKS);
+            c.clip_loop = l.validate().is_ok().then_some(l);
+        }
+        // A step pattern the editor can't hold is dropped: the notes are the clip's content,
+        // so the clip loads as plain MIDI with nothing lost.
+        if c.pattern.as_ref().is_some_and(|p| p.validate().is_err()) {
+            c.pattern = None;
+        }
+        // Likewise a pattern list the sidebar can't show: the clip keeps the notes it plays.
+        if c.composer.as_ref().is_some_and(|k| k.validate().is_err()) {
+            c.composer = None;
+        }
+    }
+}
+
+struct IdAlloc {
+    used: std::collections::HashSet<u64>,
+    next: u64,
+}
+
+impl IdAlloc {
+    fn new(used: std::collections::HashSet<u64>) -> Self {
+        let max_valid = used.iter().copied().max().unwrap_or(0);
+        let mut next = max_valid.saturating_add(1).max(1);
+        if next >= MAX_ID {
+            next = 1;
+        }
+        Self { used, next }
+    }
+
+    fn alloc(&mut self) -> u64 {
+        while self.used.contains(&self.next) || self.next == 0 || self.next >= MAX_ID {
+            self.next = if self.next + 1 >= MAX_ID { 1 } else { self.next + 1 };
+        }
+        let id = self.next;
+        self.used.insert(id);
+        self.next += 1;
+        id
+    }
+}
+
+/// Gives a fresh valid id (`1..MAX_ID`) to every track, clip, device, asset and section whose
+/// id is invalid (`0`, `>= MAX_ID`) or already in use by an earlier entity of its kind, updating
+/// all internal references (`output`, `sends`, `sidechain`, `chain`, `links`, `samples`,
+/// `Clip::asset`, track automation device targets) and pulling `project.next_id` into `1..MAX_ID`.
+fn sanitize_ids(project: &mut Project) -> bool {
     use crate::automation::AutomationTarget;
     use crate::device::DeviceId;
-    use crate::model::{ClipId, TrackId};
+    use crate::model::{AssetId, ClipId, SectionId, TrackId};
     use std::collections::{HashMap, HashSet};
-    let (mut tracks, mut clips, mut devices) = (HashSet::new(), HashSet::new(), HashSet::new());
-    let mut next = project.next_id;
-    let mut changed = false;
-    let mut fresh = || {
-        let id = next;
-        next += 1;
-        id
-    };
+
+    let valid = |id: u64| id > 0 && id < MAX_ID;
+    let mut used = HashSet::new();
+    for &id in project
+        .tracks
+        .iter()
+        .flat_map(|t| {
+            let clips = t.clips.iter().map(|c| c.id.0).chain(t.midi_clips.iter().map(|c| c.id.0));
+            let devices = t.devices.iter().chain(t.instrument_plugin.as_ref()).map(|d| d.id.0);
+            std::iter::once(t.id.0).chain(clips).chain(devices)
+        })
+        .chain(project.assets.iter().map(|a| a.id.0))
+        .chain(project.sections.iter().map(|s| s.id.0))
+        .collect::<Vec<_>>()
+        .iter()
+    {
+        if valid(id) {
+            used.insert(id);
+        }
+    }
+    let mut alloc = IdAlloc::new(used);
+
+    let (mut seen_tracks, mut seen_clips, mut seen_devices, mut seen_assets, mut seen_sections) =
+        (HashSet::new(), HashSet::new(), HashSet::new(), HashSet::new(), HashSet::new());
+    let (mut track_map, mut asset_map) = (HashMap::new(), HashMap::new());
+    let mut tracks_changed = false;
+
+    for a in &mut project.assets {
+        if !valid(a.id.0) || !seen_assets.insert(a.id) {
+            let new = AssetId(alloc.alloc());
+            asset_map.entry(a.id).or_insert(new);
+            a.id = new;
+            seen_assets.insert(new);
+        }
+    }
     for t in &mut project.tracks {
-        if !tracks.insert(t.id) {
-            t.id = TrackId(fresh());
-            tracks.insert(t.id);
-            changed = true;
+        if !valid(t.id.0) || !seen_tracks.insert(t.id) {
+            let new = TrackId(alloc.alloc());
+            track_map.entry(t.id).or_insert(new);
+            t.id = new;
+            seen_tracks.insert(new);
+            tracks_changed = true;
         }
         for id in t.clips.iter_mut().map(|c| &mut c.id).chain(t.midi_clips.iter_mut().map(|c| &mut c.id)) {
-            if !clips.insert(*id) {
-                *id = ClipId(fresh());
-                clips.insert(*id);
-                changed = true;
+            if !valid(id.0) || !seen_clips.insert(*id) {
+                let new = ClipId(alloc.alloc());
+                *id = new;
+                seen_clips.insert(new);
             }
         }
-        let mut map = HashMap::new();
+        let mut dev_map = HashMap::new();
         for d in t.devices.iter_mut().chain(t.instrument_plugin.as_mut()) {
-            if !devices.insert(d.id) {
-                let new = DeviceId(fresh());
-                map.insert(d.id, new);
+            if !valid(d.id.0) || !seen_devices.insert(d.id) {
+                let new = DeviceId(alloc.alloc());
+                dev_map.entry(d.id).or_insert(new);
                 d.id = new;
-                devices.insert(new);
+                seen_devices.insert(new);
             }
         }
-        if map.is_empty() {
-            continue;
-        }
-        changed = true;
-        let remap = |d: &mut DeviceId| {
-            if let Some(n) = map.get(d) {
-                *d = *n;
+        if !dev_map.is_empty() {
+            let remap_dev = |d: &mut DeviceId| {
+                if let Some(&n) = dev_map.get(d) {
+                    *d = n;
+                }
+            };
+            for d in t.devices.iter_mut().chain(t.instrument_plugin.as_mut()) {
+                if let Some(c) = d.chain.as_mut() {
+                    remap_dev(c);
+                }
+                for l in &mut d.links {
+                    remap_dev(&mut l.target);
+                }
             }
-        };
-        for d in t.devices.iter_mut().chain(t.instrument_plugin.as_mut()) {
-            if let Some(c) = d.chain.as_mut() {
-                remap(c);
-            }
-            for l in &mut d.links {
-                remap(&mut l.target);
-            }
-        }
-        for lane in &mut t.automation {
-            match &mut lane.target {
-                AutomationTarget::Plugin { device, .. }
-                | AutomationTarget::Builtin { device, .. }
-                | AutomationTarget::DeviceOn { device, .. } => remap(device),
-                _ => {}
+            for lane in &mut t.automation {
+                match &mut lane.target {
+                    AutomationTarget::Plugin { device, .. }
+                    | AutomationTarget::Builtin { device, .. }
+                    | AutomationTarget::DeviceOn { device, .. } => remap_dev(device),
+                    _ => {}
+                }
             }
         }
     }
-    project.next_id = next;
-    changed
+    for s in &mut project.sections {
+        if !valid(s.id.0) || !seen_sections.insert(s.id) {
+            let new = SectionId(alloc.alloc());
+            s.id = new;
+            seen_sections.insert(new);
+        }
+    }
+
+    if !track_map.is_empty() || !asset_map.is_empty() {
+        for t in &mut project.tracks {
+            if let Some(out) = t.output.as_mut()
+                && let Some(&n) = track_map.get(out)
+            {
+                *out = n;
+            }
+            for s in &mut t.sends {
+                if let Some(&n) = track_map.get(&s.target) {
+                    s.target = n;
+                }
+            }
+            for c in &mut t.clips {
+                if let Some(&n) = asset_map.get(&c.asset) {
+                    c.asset = n;
+                }
+            }
+            for d in t.devices.iter_mut().chain(t.instrument_plugin.as_mut()) {
+                if let Some(sc) = d.sidechain.as_mut()
+                    && let Some(&n) = track_map.get(sc)
+                {
+                    *sc = n;
+                }
+                for s in &mut d.samples {
+                    if let Some(&n) = asset_map.get(&s.asset) {
+                        s.asset = n;
+                    }
+                }
+            }
+        }
+    }
+
+    let max = project
+        .tracks
+        .iter()
+        .flat_map(|t| {
+            let clips = t.clips.iter().map(|c| c.id.0).chain(t.midi_clips.iter().map(|c| c.id.0));
+            let devices = t.devices.iter().chain(t.instrument_plugin.as_ref()).map(|d| d.id.0);
+            std::iter::once(t.id.0).chain(clips).chain(devices)
+        })
+        .chain(project.assets.iter().map(|a| a.id.0))
+        .chain(project.sections.iter().map(|s| s.id.0))
+        .max()
+        .unwrap_or(0);
+    if project.next_id <= max || project.next_id >= MAX_ID {
+        project.next_id = if max + 1 < MAX_ID { max + 1 } else { alloc.alloc() };
+    }
+    tracks_changed
 }
 
 /// The project folder as an absolute path with symlinks and `..` resolved, the way media paths
@@ -396,5 +587,126 @@ mod tests {
     fn relative_paths() {
         assert_eq!(relative_to(&abs("/a/b/p.dsproj"), &abs("/a/b/media/x.wav")).as_deref(), Some("../media/x.wav"));
         assert_eq!(relative_to(&abs("/a/p"), &abs("/a/p/x.wav")).as_deref(), Some("x.wav"));
+    }
+
+    #[test]
+    fn repair_project_sanitizes_bounds_ids_and_lanes() {
+        use crate::automation::{AutoPoint, AutomationLane, AutomationTarget};
+        use crate::device::{Device, DeviceId, PluginFormat, PluginKind, PluginRef};
+        use crate::midi::ClipLoop;
+        use crate::model::{Asset, AssetId, AudioLoop, Clip, ClipFades, ClipId, TrackId, TrackSend};
+        use crate::warp::{ClipWarp, WarpMarker};
+
+        let mut p = Project::default();
+        p.tracks[0].id = TrackId(u64::MAX);
+        p.tracks[1].output = Some(TrackId(u64::MAX));
+        p.tracks[1].sends.push(TrackSend::new(TrackId(u64::MAX)));
+        p.assets.push(Asset {
+            id: AssetId(MAX_ID),
+            relative_path: None,
+            absolute_path: "x.wav".into(),
+            sample_rate: 100.0,
+            channels: 9,
+            frames: 500_000_000,
+        });
+        let dev = Device::new(PluginRef {
+            format: PluginFormat::Builtin,
+            id: "gain".into(),
+            path: None,
+            name: "Gain".into(),
+            vendor: "DStudio".into(),
+            version: "1".into(),
+            kind: PluginKind::Effect,
+        });
+        p.tracks[0].devices.push(Device { sidechain: Some(TrackId(u64::MAX)), ..dev });
+        p.tracks[0].clips.push(Clip {
+            id: ClipId(u64::MAX - 1),
+            asset: AssetId(MAX_ID),
+            name: "c".into(),
+            start: -50,
+            source_offset: MAX_ASSET_FRAMES + 100,
+            source_length: 999,
+            gain: f32::NAN,
+            warp: ClipWarp {
+                enabled: true,
+                original_bpm: 9999.0,
+                speed: 0.001,
+                transpose: 99,
+                markers: vec![
+                    WarpMarker { source: 100, beat: f64::NAN },
+                    WarpMarker { source: 200, beat: 1.0 },
+                    WarpMarker { source: 150, beat: 2.0 },
+                    WarpMarker { source: 300, beat: 2.0 },
+                ],
+                ..ClipWarp::default()
+            },
+            disabled: false,
+            clip_loop: Some(AudioLoop { on: true, start: 500, end: 100, length: -10 }),
+            fades: ClipFades { fade_in: -20, fade_out: MAX_TICKS + 1 },
+            takes: Vec::new(),
+        });
+        p.tracks[0].automation.push(AutomationLane {
+            target: AutomationTarget::Volume,
+            enabled: true,
+            points: vec![
+                AutoPoint { time: 200, value: 40.0, curve: 3.0 },
+                AutoPoint { time: 100, value: -12.0, curve: 0.0 },
+                AutoPoint { time: 100, value: -6.0, curve: 0.0 },
+                AutoPoint { time: 300, value: f32::NAN, curve: 0.0 },
+            ],
+        });
+        p.tracks[0].automation.push(AutomationLane {
+            target: AutomationTarget::Builtin { device: DeviceId(0), device_type: "gain".into(), param: "gain".into() },
+            enabled: true,
+            points: vec![AutoPoint { time: -5, value: 0.5, curve: 0.0 }],
+        });
+        p.tracks[0].automation.push(AutomationLane::new(AutomationTarget::Tempo));
+        p.master_automation.push(AutomationLane::new(AutomationTarget::Pan));
+        p.master_automation.push(AutomationLane {
+            target: AutomationTarget::Volume,
+            enabled: true,
+            points: vec![AutoPoint { time: MAX_TICKS + 5, value: 25.0, curve: -2.0 }],
+        });
+        p.tracks[1].midi_clips.push(crate::midi::MidiClip {
+            clip_loop: Some(ClipLoop { on: true, start: 100, end: 100, span: -5 }),
+            ..crate::midi::MidiClip::empty(0, 1920)
+        });
+
+        repair_project(&mut p);
+
+        assert!(p.tracks[0].id.0 > 0 && p.tracks[0].id.0 < MAX_ID);
+        assert!(p.assets[0].id.0 > 0 && p.assets[0].id.0 < MAX_ID);
+        assert_eq!(p.tracks[0].clips[0].asset, p.assets[0].id);
+        assert!(p.tracks[0].devices[0].id.0 > 0 && p.tracks[0].devices[0].id.0 < MAX_ID);
+        assert_eq!(p.tracks[0].devices[0].sidechain, Some(p.tracks[0].id));
+        assert!(p.next_id < MAX_ID);
+
+        assert_eq!(p.assets[0].sample_rate, MIN_ASSET_RATE);
+        assert_eq!(p.assets[0].channels, 2);
+        assert_eq!(p.assets[0].frames, MAX_ASSET_FRAMES);
+
+        let c = &p.tracks[0].clips[0];
+        assert_eq!(c.start, 0);
+        assert_eq!(c.source_offset, MAX_ASSET_FRAMES);
+        assert_eq!(c.source_length, 0);
+        assert!(c.clip_loop.is_none());
+        assert_eq!(c.fades, ClipFades { fade_in: 0, fade_out: MAX_TICKS });
+        assert!(c.warp.validate(&p.assets[0]).is_ok());
+
+        assert_eq!(p.tracks[0].automation.len(), 2);
+        assert_eq!(p.tracks[0].automation[0].points.len(), 3); // vertical step at 100 preserved
+        assert_eq!(p.tracks[0].automation[0].points[0].time, 100);
+        assert_eq!(p.tracks[0].automation[0].points[1].time, 100);
+        assert_eq!(p.tracks[0].automation[0].points[2].value, 6.0);
+        assert_eq!(p.tracks[0].automation[0].points[2].curve, 1.0);
+        match &p.tracks[0].automation[1].target {
+            AutomationTarget::Builtin { device, .. } => assert_eq!(*device, p.tracks[0].devices[0].id),
+            other => panic!("unexpected target: {other:?}"),
+        }
+        assert_eq!(p.master_automation.len(), 1);
+        assert_eq!(p.master_automation[0].points[0].time, MAX_TICKS);
+        assert_eq!(p.master_automation[0].points[0].value, 6.0);
+        assert_eq!(p.master_automation[0].points[0].curve, -1.0);
+        assert!(p.tracks[1].midi_clips[0].clip_loop.is_none());
     }
 }

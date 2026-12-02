@@ -236,6 +236,22 @@ int32_t Engine::asset_add_decoded(DecodedAudio&& audio, se_asset_info* out, std:
         err = "asset must be mono or stereo";
         return SE_ERR_UNSUPPORTED_FORMAT;
     }
+    if (!std::isfinite(audio.sample_rate) || audio.sample_rate < kMinSampleRate ||
+        audio.sample_rate > kMaxSampleRate) {
+        err = "asset sample rate outside supported 1000..768000 Hz range";
+        return SE_ERR_UNSUPPORTED_FORMAT;
+    }
+    if (audio.frames > kMaxAssetFrames) {
+        err = "asset frame count exceeds maximum (" + std::to_string(kMaxAssetFrames) + " frames)";
+        return SE_ERR_UNSUPPORTED_FORMAT;
+    }
+    const uint64_t out_frames = (audio.sample_rate == sample_rate_)
+                                    ? audio.frames
+                                    : resampled_length(audio.frames, audio.sample_rate, sample_rate_);
+    if (out_frames > kMaxAssetFrames) {
+        err = "resampled asset frame count exceeds maximum (" + std::to_string(kMaxAssetFrames) + " frames)";
+        return SE_ERR_UNSUPPORTED_FORMAT;
+    }
     auto asset = std::make_shared<Asset>();
     asset->channels = audio.channels;
     asset->source_sample_rate = audio.sample_rate;

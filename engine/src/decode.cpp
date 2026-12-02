@@ -5,7 +5,9 @@
 #include "dstudio_engine.h"
 
 #include <climits>
+#include <cmath>
 #include <cstring>
+#include <utility>
 
 #define DR_MP3_NO_STDIO
 #include "dr_mp3.h"
@@ -31,6 +33,15 @@ bool looks_like_mp3(const uint8_t* d, std::size_t size) {
     return has_tag(d, size, "ID3") || (size >= 2 && d[0] == 0xFF && (d[1] & 0xE0) == 0xE0);
 }
 
+template <class Fn>
+struct ScopeGuard {
+    Fn fn;
+    explicit ScopeGuard(Fn f) noexcept : fn(std::move(f)) {}
+    ~ScopeGuard() { fn(); }
+    ScopeGuard(const ScopeGuard&) = delete;
+    ScopeGuard& operator=(const ScopeGuard&) = delete;
+};
+
 // Pulls interleaved float frames from `read(buffer, max_frames) -> frames` until it returns 0
 // and stores them planar. Shared by every decoder.
 template <class Read>
@@ -39,8 +50,8 @@ int32_t collect(uint32_t channels, double rate, Read&& read, DecodedAudio& out, 
         err = std::string(what) + ": " + std::to_string(channels) + " channels (only mono and stereo are supported)";
         return SE_ERR_UNSUPPORTED_FORMAT;
     }
-    if (!(rate > 0.0)) {
-        err = std::string(what) + ": invalid sample rate";
+    if (!std::isfinite(rate) || rate < kMinSampleRate || rate > kMaxSampleRate) {
+        err = std::string(what) + ": unsupported sample rate";
         return SE_ERR_UNSUPPORTED_FORMAT;
     }
     constexpr std::size_t kChunk = 4096;
@@ -51,6 +62,11 @@ int32_t collect(uint32_t channels, double rate, Read&& read, DecodedAudio& out, 
     for (;;) {
         const std::size_t got = read(buf.data(), kChunk);
         if (got == 0) break;
+        if (out.frames + got > kMaxAssetFrames) {
+            out = DecodedAudio{};
+            err = std::string(what) + ": decoded frame count exceeds maximum";
+            return SE_ERR_UNSUPPORTED_FORMAT;
+        }
         for (uint32_t c = 0; c < channels; ++c) {
             auto& p = out.planar[c];
             const std::size_t base = p.size();
@@ -72,11 +88,10 @@ int32_t decode_aiff(const uint8_t* data, std::size_t size, DecodedAudio& out, st
         err = "unreadable AIFF file";
         return SE_ERR_UNSUPPORTED_FORMAT;
     }
-    const int32_t rc = collect(w.channels, w.sampleRate, [&](float* b, std::size_t n) {
+    ScopeGuard close_wav{[&] { drwav_uninit(&w); }};
+    return collect(w.channels, w.sampleRate, [&](float* b, std::size_t n) {
         return static_cast<std::size_t>(drwav_read_pcm_frames_f32(&w, n, b));
     }, out, err, "AIFF");
-    drwav_uninit(&w);
-    return rc;
 }
 
 int32_t decode_flac(const uint8_t* data, std::size_t size, DecodedAudio& out, std::string& err) {
@@ -85,11 +100,10 @@ int32_t decode_flac(const uint8_t* data, std::size_t size, DecodedAudio& out, st
         err = "unreadable FLAC file";
         return SE_ERR_UNSUPPORTED_FORMAT;
     }
-    const int32_t rc = collect(f->channels, f->sampleRate, [&](float* b, std::size_t n) {
+    ScopeGuard close_flac{[&] { drflac_close(f); }};
+    return collect(f->channels, f->sampleRate, [&](float* b, std::size_t n) {
         return static_cast<std::size_t>(drflac_read_pcm_frames_f32(f, n, b));
     }, out, err, "FLAC");
-    drflac_close(f);
-    return rc;
 }
 
 int32_t decode_vorbis(const uint8_t* data, std::size_t size, DecodedAudio& out, std::string& err) {
@@ -103,14 +117,13 @@ int32_t decode_vorbis(const uint8_t* data, std::size_t size, DecodedAudio& out, 
         err = "unreadable Ogg file (only Ogg Vorbis is supported)";
         return SE_ERR_UNSUPPORTED_FORMAT;
     }
+    ScopeGuard close_vorbis{[&] { stb_vorbis_close(v); }};
     const stb_vorbis_info info = stb_vorbis_get_info(v);
     const auto ch = static_cast<uint32_t>(info.channels);
-    const int32_t rc = collect(ch, info.sample_rate, [&](float* b, std::size_t n) {
+    return collect(ch, info.sample_rate, [&](float* b, std::size_t n) {
         const int got = stb_vorbis_get_samples_float_interleaved(v, info.channels, b, static_cast<int>(n * ch));
         return got > 0 ? static_cast<std::size_t>(got) : 0;
     }, out, err, "Ogg Vorbis");
-    stb_vorbis_close(v);
-    return rc;
 }
 
 int32_t decode_mp3(const uint8_t* data, std::size_t size, DecodedAudio& out, std::string& err) {
@@ -119,11 +132,10 @@ int32_t decode_mp3(const uint8_t* data, std::size_t size, DecodedAudio& out, std
         err = "unreadable MP3 file";
         return SE_ERR_UNSUPPORTED_FORMAT;
     }
-    const int32_t rc = collect(m.channels, m.sampleRate, [&](float* b, std::size_t n) {
+    ScopeGuard close_mp3{[&] { drmp3_uninit(&m); }};
+    return collect(m.channels, m.sampleRate, [&](float* b, std::size_t n) {
         return static_cast<std::size_t>(drmp3_read_pcm_frames_f32(&m, n, b));
     }, out, err, "MP3");
-    drmp3_uninit(&m);
-    return rc;
 }
 
 } // namespace

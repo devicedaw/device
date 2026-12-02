@@ -92,29 +92,60 @@ impl ClipLoop {
         }
     }
 
+    /// Cap on notes materialized by repeating a clip loop (`M3`).
+    pub const MAX_UNROLLED_NOTES: usize = 200_000;
+
     /// Notes as they play over a clip of this length: the first pass to the loop end, then
     /// the loop again and again, each cut at the loop end and at the clip end. The flag
-    /// marks repeats.
+    /// marks repeats. Capped at [ClipLoop::MAX_UNROLLED_NOTES].
+    #[inline(never)]
     pub fn unroll(&self, notes: &[Note], length: Ticks) -> Vec<(Note, bool)> {
         let mut out = Vec::new();
         let first = self.end.min(length);
-        for n in notes.iter().filter(|n| n.start >= 0 && n.start < first) {
+        for n in notes.iter().filter(|n| n.start >= 0 && n.start < first).take(Self::MAX_UNROLLED_NOTES) {
             out.push((Note { length: n.length.min(first - n.start), ..*n }, false));
         }
         let period = self.len();
-        if period < Self::MIN_LEN {
+        if period < Self::MIN_LEN || out.len() >= Self::MAX_UNROLLED_NOTES {
             return out;
         }
-        let looped: Vec<&Note> = notes.iter().filter(|n| n.start >= self.start && n.start < self.end).collect();
+        let looped: Vec<Note> = notes
+            .iter()
+            .filter(|n| n.start >= self.start && n.start < self.end)
+            .map(|n| Note { start: n.start - self.start, length: n.length.min(self.end - n.start), ..*n })
+            .collect();
+        if looped.is_empty() {
+            return out;
+        }
+        let remaining_span = (length as i128 - self.end as i128).max(0);
+        if remaining_span == 0 {
+            return out;
+        }
+        let period128 = period as i128;
+        let whole_passes = remaining_span / period128;
+        let extra_cap = Self::MAX_UNROLLED_NOTES - out.len();
+        let interior_passes = whole_passes.min((extra_cap / looped.len()) as i128) as usize;
+        let has_boundary =
+            (interior_passes as i128) * period128 < remaining_span && out.len() + interior_passes * looped.len() < Self::MAX_UNROLLED_NOTES;
+        let reserve_extra = (interior_passes + usize::from(has_boundary)).saturating_mul(looped.len()).min(extra_cap);
+        out.reserve_exact(reserve_extra);
         let mut at = self.end;
-        while at < length && !looped.is_empty() {
+        for _ in 0..interior_passes {
             for n in &looped {
-                let t = at + (n.start - self.start);
-                if t < length {
-                    out.push((Note { start: t, length: n.length.min(self.end - n.start).min(length - t), ..**n }, true));
-                }
+                out.push((Note { start: at + n.start, ..*n }, true));
             }
             at += period;
+        }
+        if has_boundary {
+            for n in &looped {
+                let t = at.saturating_add(n.start);
+                if t < length {
+                    out.push((Note { start: t, length: n.length.min(length - t), ..*n }, true));
+                    if out.len() >= Self::MAX_UNROLLED_NOTES {
+                        break;
+                    }
+                }
+            }
         }
         out
     }
@@ -171,12 +202,15 @@ impl MidiClip {
             Some(p) => crate::steps::tile(&self.notes, p.length(), self.length),
             None => match self.clip_loop.filter(|l| l.on) {
                 Some(l) => l.unroll(&self.notes, self.length).into_iter().map(|(n, _)| n).collect(),
-                None => self
-                    .notes
-                    .iter()
-                    .filter(|n| n.start < self.length)
-                    .map(|n| Note { length: n.length.min(self.length - n.start), ..*n })
-                    .collect(),
+                None => {
+                    let mut out = Vec::with_capacity(self.notes.len());
+                    for n in &self.notes {
+                        if n.start < self.length {
+                            out.push(Note { length: n.length.min(self.length - n.start), ..*n });
+                        }
+                    }
+                    out
+                }
             },
         }
     }
@@ -434,5 +468,13 @@ mod tests {
         let out = glue(&notes, &[2, 1, 3]);
         assert_eq!(out, vec![n(1, 60, 0, 300), n(3, 64, 0, 50), n(4, 60, 400, 50), n(5, 67, 0, 10)]);
         assert_eq!(glue(&notes, &[]), notes);
+    }
+
+    #[test]
+    fn clip_loop_unroll_caps_at_limit() {
+        let lp = ClipLoop::whole(ClipLoop::MIN_LEN);
+        let notes = [n(1, 60, 0, ClipLoop::MIN_LEN)];
+        let out = lp.unroll(&notes, i64::MAX);
+        assert_eq!(out.len(), ClipLoop::MAX_UNROLLED_NOTES);
     }
 }

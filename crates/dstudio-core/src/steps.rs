@@ -692,24 +692,45 @@ pub fn rederive(pattern: &StepPattern, old: &[Note], new: &[Note]) -> StepPatter
 }
 
 /// Notes of a pattern clip as they play: the first `period` ticks repeated
-/// up to `clip_length` (notes are cut at the clip end).
+/// up to `clip_length` (notes are cut at the clip end, capped at [crate::midi::ClipLoop::MAX_UNROLLED_NOTES]).
 pub fn tile(notes: &[Note], period: Ticks, clip_length: Ticks) -> Vec<Note> {
+    let cap = crate::midi::ClipLoop::MAX_UNROLLED_NOTES;
     if period <= 0 {
-        return notes.to_vec();
+        return notes.iter().take(cap).cloned().collect();
+    }
+    if clip_length <= 0 {
+        return Vec::new();
     }
     // Sized up front: a long clip repeats its pattern thousands of times.
     let per_period = notes.iter().filter(|n| n.start < period).count();
-    let repeats = usize::try_from((clip_length.max(0) + period - 1) / period).unwrap_or(0);
-    let mut out = Vec::with_capacity(per_period.saturating_mul(repeats));
+    if per_period == 0 {
+        return Vec::new();
+    }
+    let repeats = usize::try_from(clip_length.saturating_add(period - 1) / period).unwrap_or(cap);
+    let mut out = Vec::with_capacity(per_period.saturating_mul(repeats).min(cap));
     let mut at = 0;
-    while at < clip_length {
-        for n in notes.iter().filter(|n| n.start < period) {
-            let start = at + n.start;
-            if start < clip_length {
-                out.push(Note { start, length: n.length.min(clip_length - start), ..*n });
+    while at < clip_length && out.len() < cap {
+        let rem = cap - out.len();
+        if rem >= per_period {
+            for n in notes.iter().filter(|n| n.start < period) {
+                let start = at + n.start;
+                if start < clip_length {
+                    out.push(Note { start, length: n.length.min(clip_length - start), ..*n });
+                }
+            }
+        } else {
+            for n in notes.iter().filter(|n| n.start < period) {
+                let start = at + n.start;
+                if start < clip_length {
+                    out.push(Note { start, length: n.length.min(clip_length - start), ..*n });
+                    if out.len() >= cap {
+                        return finish(out, 1);
+                    }
+                }
             }
         }
-        at += period;
+        let Some(next) = at.checked_add(period) else { break };
+        at = next;
     }
     finish(out, 1)
 }
@@ -937,5 +958,8 @@ mod tests {
             StepPattern::from_notes(&[Note { id: 1, pitch: 60, start: 0, length: 240, velocity: 80 }], 6 * PPQ, StepRows::Pitches);
         assert_eq!(pitched.steps, 24);
         assert_eq!(pitched.cells.len(), 1);
+
+        let capped = tile(&notes, PPQ / 4, i64::MAX);
+        assert_eq!(capped.len(), crate::midi::ClipLoop::MAX_UNROLLED_NOTES);
     }
 }

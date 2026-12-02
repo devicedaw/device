@@ -151,3 +151,12 @@ TEST_CASE(asset_load_file_reads_compressed_formats) {
     CHECK_EQ(info.source_sample_rate, 48000.0);
     CHECK(info.frames >= 4700);
 }
+
+TEST_CASE(decode_rejects_out_of_range_aiff_sample_rate) {
+    for (uint32_t bad : {500u, 800000u}) {
+        const auto bytes = aiff16({1, 2, 3, 4}, 1, bad);
+        int32_t rc = 0;
+        decode(bytes.data(), bytes.size(), &rc);
+        CHECK_EQ(rc, SE_ERR_UNSUPPORTED_FORMAT);
+    }
+}

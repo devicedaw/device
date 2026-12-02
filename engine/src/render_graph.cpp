@@ -198,9 +198,13 @@ const char* validate_lane(const se_auto_lane_desc& d) noexcept {
     if (d.target == SE_AUTO_SYNTH) synth_param_range(d.synth_param, lo, hi);
     for (uint32_t i = 0; i < d.point_count; ++i) {
         const se_auto_point& q = d.points[i];
+        if (q.frame < -SE_MAX_TIMELINE_FRAME || q.frame > SE_MAX_TIMELINE_FRAME) {
+            return "automation point frame out of range";
+        }
         if (i > 0 && q.frame < d.points[i - 1].frame) return "automation points must be sorted by frame";
         if (!std::isfinite(q.value) || !std::isfinite(q.curve)) return "automation point is not finite";
         if (q.curve < -1.0f || q.curve > 1.0f) return "automation curve must be -1..1";
+        if (d.target == SE_AUTO_VOLUME && q.value > 6.0f) return "volume automation value exceeds +6 dB";
         if (q.value < lo || q.value > hi) return "synth automation value outside the parameter's range";
     }
     return nullptr;

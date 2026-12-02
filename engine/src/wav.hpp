@@ -20,6 +20,10 @@
 
 namespace dstudio {
 
+inline constexpr double kMinSampleRate = 1000.0;
+inline constexpr double kMaxSampleRate = 768000.0;
+inline constexpr uint64_t kMaxAssetFrames = 256'000'000ULL;
+
 struct DecodedAudio {
     uint32_t channels = 0;
     double sample_rate = 0.0;
