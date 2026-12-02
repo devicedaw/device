@@ -51,10 +51,13 @@ const clap_input_events_t kNoInputEvents{
 class ClapInstance final : public PluginInstance, public std::enable_shared_from_this<ClapInstance> {
 public:
     static constexpr uint32_t kMaxParamEvents = 64;
+    static constexpr uint32_t kMaxPorts = 64;
+    static constexpr uint32_t kMaxPortChannels = 64;
 
     ClapInstance(PluginSpec spec, double rate, uint32_t max_block)
         : PluginInstance(std::move(spec)), rate_(rate), max_block_(max_block), in_l_(max_block), in_r_(max_block),
-          out_l_(max_block), out_r_(max_block), main_thread_(std::this_thread::get_id()),
+          out_l_(max_block), out_r_(max_block), scratch_in_(max_block, 0.0f), scratch_out_(max_block, 0.0f),
+          main_thread_(std::this_thread::get_id()),
           event_store_(kMaxEvents + kMaxParamEvents + PluginInstance::kMaxParamEvents) {
         host_.clap_version = CLAP_VERSION;
         host_.host_data = this;
@@ -101,18 +104,7 @@ public:
         gui_ = static_cast<const clap_plugin_gui_t*>(ext(CLAP_EXT_GUI));
         params_ = static_cast<const clap_plugin_params_t*>(ext(CLAP_EXT_PARAMS));
 
-        // Audio ports: main input (effects) and main output, stereo or mono.
-        in_channels_ = port_channels(true);
-        out_channels_ = port_channels(false);
-        if (out_channels_ == 0 || out_channels_ > 2) {
-            err = "unsupported CLAP output layout (need a mono or stereo main output)";
-            return false;
-        }
-        if (!spec_.instrument && (in_channels_ == 0 || in_channels_ > 2)) {
-            err = "unsupported CLAP input layout (an effect needs a mono or stereo main input)";
-            return false;
-        }
-        if (in_channels_ > 2) in_channels_ = 0;
+        if (!setup_audio_ports(err)) return false;
         if (note_ports_ != nullptr && note_ports_->count(plugin_, true) > 0) {
             clap_note_port_info_t info{};
             if (note_ports_->get(plugin_, 0, true, &info)) {
@@ -142,12 +134,6 @@ public:
         }
         activated_ = true;
 
-        in_ptrs_[0] = in_l_.data();
-        in_ptrs_[1] = in_r_.data();
-        out_ptrs_[0] = out_l_.data();
-        out_ptrs_[1] = out_r_.data();
-        in_buf_ = clap_audio_buffer_t{in_ptrs_, nullptr, in_channels_, 0, 0};
-        out_buf_ = clap_audio_buffer_t{out_ptrs_, nullptr, out_channels_, 0, 0};
         in_events_.ctx = this;
         in_events_.size = [](const clap_input_events* l) -> uint32_t {
             return static_cast<const ClapInstance*>(l->ctx)->event_count_;
@@ -224,14 +210,17 @@ public:
         } else if (in_channels_ == 1) {
             for (uint32_t i = 0; i < frames; ++i) in_l_[i] = 0.5f * (l[i] + r[i]);
         }
+        if (has_aux_in_) std::memset(scratch_in_.data(), 0, sizeof(float) * frames);
+        for (clap_audio_buffer_t& b : in_bufs_) b.constant_mask = 0;
+        for (clap_audio_buffer_t& b : out_bufs_) b.constant_mask = 0;
         clap_process_t p{};
         p.steady_time = steady_time_;
         p.frames_count = frames;
         p.transport = &transport_;
-        p.audio_inputs = in_channels_ > 0 ? &in_buf_ : nullptr;
-        p.audio_inputs_count = in_channels_ > 0 ? 1 : 0;
-        p.audio_outputs = &out_buf_;
-        p.audio_outputs_count = 1;
+        p.audio_inputs = in_bufs_.empty() ? nullptr : in_bufs_.data();
+        p.audio_inputs_count = static_cast<uint32_t>(in_bufs_.size());
+        p.audio_outputs = out_bufs_.data();
+        p.audio_outputs_count = static_cast<uint32_t>(out_bufs_.size());
         p.in_events = &in_events_;
         p.out_events = &out_events_;
         const clap_process_status st = plugin_->process(plugin_, &p);
@@ -459,11 +448,82 @@ private:
         std::memset(r, 0, sizeof(float) * frames);
     }
 
-    uint32_t port_channels(bool input) {
-        if (audio_ports_ == nullptr || audio_ports_->count(plugin_, input) == 0) return 0;
-        clap_audio_port_info_t info{};
-        if (!audio_ports_->get(plugin_, 0, input, &info)) return 0;
-        return info.channel_count;
+    bool setup_audio_ports(std::string& err) {
+        const uint32_t n_in = audio_ports_ != nullptr ? audio_ports_->count(plugin_, true) : 0;
+        const uint32_t n_out = audio_ports_ != nullptr ? audio_ports_->count(plugin_, false) : 0;
+        if (n_out == 0) {
+            err = "the CLAP plugin has no audio output port";
+            return false;
+        }
+        if (n_in > kMaxPorts || n_out > kMaxPorts) {
+            err = "CLAP plugin declares too many audio ports";
+            return false;
+        }
+        std::vector<uint32_t> in_ch(n_in, 0), out_ch(n_out, 0);
+        for (uint32_t i = 0; i < n_in; ++i) {
+            clap_audio_port_info_t info{};
+            if (!audio_ports_->get(plugin_, i, true, &info)) {
+                err = "failed to query CLAP input audio port " + std::to_string(i);
+                return false;
+            }
+            if (info.channel_count > kMaxPortChannels) {
+                err = "CLAP input audio port exceeds " + std::to_string(kMaxPortChannels) + " channels";
+                return false;
+            }
+            in_ch[i] = info.channel_count;
+        }
+        for (uint32_t i = 0; i < n_out; ++i) {
+            clap_audio_port_info_t info{};
+            if (!audio_ports_->get(plugin_, i, false, &info)) {
+                err = "failed to query CLAP output audio port " + std::to_string(i);
+                return false;
+            }
+            if (info.channel_count > kMaxPortChannels) {
+                err = "CLAP output audio port exceeds " + std::to_string(kMaxPortChannels) + " channels";
+                return false;
+            }
+            out_ch[i] = info.channel_count;
+        }
+        out_channels_ = out_ch[0];
+        if (out_channels_ == 0 || out_channels_ > 2) {
+            err = "unsupported CLAP output layout (need a mono or stereo main output)";
+            return false;
+        }
+        const uint32_t main_in = n_in > 0 ? in_ch[0] : 0;
+        if (!spec_.instrument && (main_in == 0 || main_in > 2)) {
+            err = "unsupported CLAP input layout (an effect needs a mono or stereo main input)";
+            return false;
+        }
+        in_channels_ = main_in <= 2 ? main_in : 0;
+
+        // Wire port 0 to track audio and every auxiliary port/channel to scratch
+        // buffers, so multi-port plugins never index past single-buffer storage.
+        in_ptrs_.assign(n_in, {});
+        out_ptrs_.assign(n_out, {});
+        in_bufs_.assign(n_in, clap_audio_buffer_t{});
+        out_bufs_.assign(n_out, clap_audio_buffer_t{});
+        has_aux_in_ = false;
+        for (uint32_t i = 0; i < n_in; ++i) {
+            const uint32_t ch = in_ch[i];
+            in_ptrs_[i].assign(ch, scratch_in_.data());
+            if (i == 0 && in_channels_ > 0) {
+                in_ptrs_[i][0] = in_l_.data();
+                if (in_channels_ > 1) in_ptrs_[i][1] = in_r_.data();
+            } else if (ch > 0) {
+                has_aux_in_ = true;
+            }
+            in_bufs_[i] = clap_audio_buffer_t{in_ptrs_[i].empty() ? nullptr : in_ptrs_[i].data(), nullptr, ch, 0, 0};
+        }
+        for (uint32_t i = 0; i < n_out; ++i) {
+            const uint32_t ch = out_ch[i];
+            out_ptrs_[i].assign(ch, scratch_out_.data());
+            if (i == 0) {
+                out_ptrs_[i][0] = out_l_.data();
+                if (out_channels_ > 1) out_ptrs_[i][1] = out_r_.data();
+            }
+            out_bufs_[i] = clap_audio_buffer_t{out_ptrs_[i].empty() ? nullptr : out_ptrs_[i].data(), nullptr, ch, 0, 0};
+        }
+        return true;
     }
 
     bool load_state(const std::vector<uint8_t>& bytes) {
@@ -626,10 +686,10 @@ private:
     bool use_midi_ = false;
     bool note_port_ = false;
     bool activated_ = false;
-    std::vector<float> in_l_, in_r_, out_l_, out_r_;
-    float* in_ptrs_[2] = {};
-    float* out_ptrs_[2] = {};
-    clap_audio_buffer_t in_buf_{}, out_buf_{};
+    bool has_aux_in_ = false;
+    std::vector<float> in_l_, in_r_, out_l_, out_r_, scratch_in_, scratch_out_;
+    std::vector<std::vector<float*>> in_ptrs_, out_ptrs_;
+    std::vector<clap_audio_buffer_t> in_bufs_, out_bufs_;
     clap_input_events_t in_events_{};
     clap_output_events_t out_events_{};
     std::thread::id main_thread_;

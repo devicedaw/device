@@ -419,9 +419,11 @@ if(DSTUDIO_ENGINE_BUILD_TEST_PLUGINS AND APPLE)
   target_compile_definitions(DStudioTestGainClap PRIVATE DSTUDIO_TEST_CLAP_GAIN=1)
   dstudio_test_bundle(DStudioTestSineClap DStudioTestSine clap test_plugins/dstudio_test_clap.cpp)
   target_compile_definitions(DStudioTestSineClap PRIVATE DSTUDIO_TEST_CLAP_SINE=1)
+  dstudio_test_bundle(DStudioTestMultiPortClap DStudioTestMultiPort clap test_plugins/dstudio_test_clap.cpp)
+  target_compile_definitions(DStudioTestMultiPortClap PRIVATE DSTUDIO_TEST_CLAP_MULTIPORT=1)
   dstudio_test_bundle(DStudioTestCrashClap DStudioTestCrash clap test_plugins/dstudio_test_crash.cpp)
   dstudio_test_bundle(DStudioTestLatencyClap DStudioTestLatency clap test_plugins/dstudio_test_latency_clap.cpp)
-  foreach(t DStudioTestGainClap DStudioTestSineClap DStudioTestCrashClap DStudioTestLatencyClap)
+  foreach(t DStudioTestGainClap DStudioTestSineClap DStudioTestMultiPortClap DStudioTestCrashClap DStudioTestLatencyClap)
     target_include_directories(${t} SYSTEM PRIVATE ${DSTUDIO_CLAP_INCLUDE})
   endforeach()
   dstudio_test_bundle(DStudioTestGainVst3 DStudioTestGain vst3 test_plugins/dstudio_test_vst3.cpp ${DSTUDIO_VST3_IID_SOURCES})
@@ -429,8 +431,8 @@ if(DSTUDIO_ENGINE_BUILD_TEST_PLUGINS AND APPLE)
   dstudio_test_bundle(DStudioTestLatencyVst3 DStudioTestLatency vst3 test_plugins/dstudio_test_latency_vst3.cpp
     ${DSTUDIO_VST3_IID_SOURCES})
   target_include_directories(DStudioTestLatencyVst3 SYSTEM PRIVATE ${DSTUDIO_VST3SDK_DIR})
-  add_custom_target(dstudio_test_plugins DEPENDS DStudioTestGainClap DStudioTestSineClap DStudioTestCrashClap DStudioTestGainVst3
-    DStudioTestLatencyClap DStudioTestLatencyVst3)
+  add_custom_target(dstudio_test_plugins DEPENDS DStudioTestGainClap DStudioTestSineClap DStudioTestMultiPortClap
+    DStudioTestCrashClap DStudioTestGainVst3 DStudioTestLatencyClap DStudioTestLatencyVst3)
 elseif(DSTUDIO_ENGINE_BUILD_TEST_PLUGINS)
   # Windows / Linux: a CLAP is a single shared library named *.clap; a VST3
   # is a bundle folder <name>.vst3/Contents/<arch>-win/<name>.vst3 (DLL) or
@@ -480,12 +482,14 @@ elseif(DSTUDIO_ENGINE_BUILD_TEST_PLUGINS)
   target_compile_definitions(DStudioTestGainClap PRIVATE DSTUDIO_TEST_CLAP_GAIN=1)
   dstudio_test_clap(DStudioTestSineClap DStudioTestSine test_plugins/dstudio_test_clap.cpp)
   target_compile_definitions(DStudioTestSineClap PRIVATE DSTUDIO_TEST_CLAP_SINE=1)
+  dstudio_test_clap(DStudioTestMultiPortClap DStudioTestMultiPort test_plugins/dstudio_test_clap.cpp)
+  target_compile_definitions(DStudioTestMultiPortClap PRIVATE DSTUDIO_TEST_CLAP_MULTIPORT=1)
   dstudio_test_clap(DStudioTestCrashClap DStudioTestCrash test_plugins/dstudio_test_crash.cpp)
   dstudio_test_clap(DStudioTestLatencyClap DStudioTestLatency test_plugins/dstudio_test_latency_clap.cpp)
   dstudio_test_vst3(DStudioTestGainVst3 DStudioTestGain test_plugins/dstudio_test_vst3.cpp)
   dstudio_test_vst3(DStudioTestLatencyVst3 DStudioTestLatency test_plugins/dstudio_test_latency_vst3.cpp)
-  add_custom_target(dstudio_test_plugins DEPENDS DStudioTestGainClap DStudioTestSineClap DStudioTestCrashClap DStudioTestGainVst3
-    DStudioTestLatencyClap DStudioTestLatencyVst3)
+  add_custom_target(dstudio_test_plugins DEPENDS DStudioTestGainClap DStudioTestSineClap DStudioTestMultiPortClap
+    DStudioTestCrashClap DStudioTestGainVst3 DStudioTestLatencyClap DStudioTestLatencyVst3)
   if(WIN32)
     # Win32 clap.gui for the editor host test (plugin_editor_window_win32_*).
     dstudio_test_clap(DStudioTestGuiClap DStudioTestGui test_plugins/dstudio_test_gui_clap.cpp)

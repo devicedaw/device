@@ -5,6 +5,7 @@
 #include "test_harness.hpp"
 #include "test_util.hpp"
 
+#include "platform/audio_device.hpp"
 #include "platform/linux_audio_select.hpp"
 #include "platform/pcm_convert.hpp"
 
@@ -93,6 +94,25 @@ TEST_CASE(pcm_convert_round_trips_every_format) {
             CHECK_EQ(back[3][i], 0.0f);
         }
     }
+}
+
+TEST_CASE(linux_audio_alsa_hw_params_rejects_over_limit_capture_channels) {
+    constexpr uint32_t kMaxPeriod = 8192;
+    constexpr uint32_t kMaxOut = 64;
+    constexpr uint32_t kMaxIn = dstudio::kMaxDeviceInputChannels;
+
+    CHECK(la::alsa_hw_params_usable(true, 256, kMaxPeriod, 2, kMaxOut, kMaxIn));
+    CHECK(la::alsa_hw_params_usable(false, 256, kMaxPeriod, kMaxIn, kMaxOut, kMaxIn));
+
+    // Zero / out-of-range period or zero channels are rejected for both directions.
+    CHECK(!la::alsa_hw_params_usable(false, 0, kMaxPeriod, 2, kMaxOut, kMaxIn));
+    CHECK(!la::alsa_hw_params_usable(false, kMaxPeriod + 1, kMaxPeriod, 2, kMaxOut, kMaxIn));
+    CHECK(!la::alsa_hw_params_usable(false, 256, kMaxPeriod, 0, kMaxOut, kMaxIn));
+
+    // Over-limit channels are rejected for BOTH playback and capture (M9).
+    CHECK(!la::alsa_hw_params_usable(true, 256, kMaxPeriod, kMaxOut + 1, kMaxOut, kMaxIn));
+    CHECK(!la::alsa_hw_params_usable(false, 256, kMaxPeriod, kMaxIn + 1, kMaxOut, kMaxIn));
+    CHECK(!la::alsa_hw_params_usable(false, 256, kMaxPeriod, 128, kMaxOut, kMaxIn));
 }
 
 #if defined(__linux__) && defined(DSTUDIO_HAVE_ALSA)

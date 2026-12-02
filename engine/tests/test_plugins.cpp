@@ -1228,3 +1228,32 @@ TEST_CASE(plugin_editor_window_x11_open_resize_close) {
     SKIP("X11 editor host test (Linux with libX11 only)");
 }
 #endif
+
+TEST_CASE(clap_multi_port_uses_scratch_buffers_and_stays_rt_safe) {
+    EngineHandle e(48000, 256);
+    const uint64_t a = load_asset(e, {constant(2000, 1.0f), constant(2000, 0.5f)});
+    const std::string multi_path = kPluginDir + "/DStudioTestMultiPort.clap";
+    Session5 s;
+    s.audio(1, {clip(1, a, 0, 0, 2000)}, {clap(30, multi_path, "studio.dstudio.test.multiport")});
+    s.tracks[0].d.pan = 0.0f; // center pan so both L and R reach the master
+    REQUIRE(s.publish(e) == SE_OK);
+    CHECK_EQ(error_count(e), std::size_t{0});
+
+    REQUIRE(se_transport_play(e) == SE_OK);
+    std::vector<float> buf(2 * 256);
+    REQUIRE(se_render_offline(e, buf.data(), 256) == SE_OK);
+    // Main port scales (1.0, 0.5) by default gain 0.5 and constant-power center pan sqrt(0.5);
+    // auxiliary input port 1 must be zero and auxiliary output writes (0.75) must stay isolated.
+    const float cp = std::sqrt(0.5f);
+    CHECK_NEAR(buf[0], 0.5f * cp, 1e-5);
+    CHECK_NEAR(buf[1], 0.25f * cp, 1e-5);
+    CHECK_NEAR(buf[2 * 255], 0.5f * cp, 1e-5);
+    CHECK_NEAR(buf[2 * 255 + 1], 0.25f * cp, 1e-5);
+
+    const long before = rt_alloc_count();
+    {
+        RtAllocGuard g;
+        REQUIRE(se_render_offline(e, buf.data(), 256) == SE_OK);
+    }
+    CHECK_EQ(rt_alloc_count() - before, 0L);
+}

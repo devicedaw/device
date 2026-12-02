@@ -285,7 +285,9 @@ hardware PCM opened directly has the lowest latency possible.
   with a float32, S32, S24, S24_3 or S16 format (`pcm_convert.hpp` converts),
   else through ALSA's plug plugin (`plughw:`). Playback asks for 2 channels
   (more device channels get silence), capture for all of the device's (up to
-  64). Period = `buffer_size`, else the preferred block (at least 256); playback
+  64) and rejects `hw:` captures returning more than 64 channels (checked
+  via `alsa_hw_params_usable` in `linux_audio_select.hpp`), falling through
+  to `plughw:`. Period = `buffer_size`, else the preferred block (at least 256); playback
   has 2 periods, capture 4.
 * **Cycle.** One thread (SCHED_FIFO when allowed): output only, wait for a free
   period, render, write; duplex, read one captured period, render with it,
@@ -1153,8 +1155,10 @@ destroy queued instances when
   which must be the app's main thread (VST3/CLAP main-thread APIs; AU uses the
   synchronous `AudioComponentInstanceNew`). Instances are prepared at the
   engine rate and `max_block_size`, stereo in/out; mono main buses are mapped
-  (L+R)/2 in, mono out to both sides; other layouts are rejected with a load
-  error. The saved state is applied once, at creation. Instances are keyed by
+  (L+R)/2 in, mono out to both sides; auxiliary CLAP audio ports (`port >= 1`,
+  up to 64 ports / 64 channels per port) receive pre-allocated zeroed input
+  scratch and discard output scratch buffers; other layouts are rejected with
+  a load error. The saved state is applied once, at creation. Instances are keyed by
   `DeviceId` and reused across republishes (also when a device moves to
   another track or is reordered); the same id with a different plugin or role
   is re-created.

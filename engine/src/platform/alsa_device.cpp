@@ -193,8 +193,9 @@ bool open_configured(const AlsaPcmApi& a, const std::string& name, snd_pcm_strea
     a.snd_pcm_hw_params_get_period_size(hw, &got_period, &dir);
     a.snd_pcm_hw_params_get_buffer_size(hw, &got_buffer);
     a.snd_pcm_hw_params_get_channels(hw, &got_ch);
-    if (got_period == 0 || got_period > kMaxPeriod || got_ch == 0 ||
-        (stream == SND_PCM_STREAM_PLAYBACK && got_ch > kMaxOutChannels))
+    if (!linux_audio::alsa_hw_params_usable(stream == SND_PCM_STREAM_PLAYBACK, static_cast<uint64_t>(got_period),
+                                            kMaxPeriod, static_cast<uint32_t>(got_ch), kMaxOutChannels,
+                                            kMaxDeviceInputChannels))
         return fail("unusable period size or channel count", 0);
 
     Blob swb(a.snd_pcm_sw_params_sizeof());
