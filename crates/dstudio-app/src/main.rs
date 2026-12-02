@@ -2661,6 +2661,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 version: String::new(),
                 kind: dstudio_core::PluginKind::Effect,
             };
+            c.trust_test_plugin(plugin.clone());
             c.add_item_to_track(&devices::Item::Plugin(plugin), t, None);
         }
         c.set_bottom_tab(BottomTab::Devices);
@@ -3051,6 +3052,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         version: "1.0.0".into(),
                         kind: dstudio_core::PluginKind::Effect,
                     };
+                    c.trust_test_plugin(gain.clone());
                     c.add_to_chain(head, devices::Item::Plugin(gain));
                     let ids: Vec<dstudio_core::DeviceId> =
                         c.project().track(t).map(|t| t.devices.iter().map(|d| d.id).collect()).unwrap_or_default();

@@ -151,6 +151,8 @@ pub struct Catalog {
     pub last_rescan: bool,
     /// The custom plugin folders changed while a scan ran: check again when it ends.
     pub check_again: bool,
+    /// Synthetic test/review plugins explicitly trusted by self-tests and review states.
+    pub(crate) test_plugins: Vec<PluginInfo>,
 }
 
 impl Catalog {
@@ -735,6 +737,37 @@ fn fmt_latency(frames: u32, rate: f64) -> String {
 // ------------------------------------------------------------------ controller glue
 
 impl Controller {
+    fn sync_engine_catalog(&self) {
+        if self.devices.catalog.test_plugins.is_empty() {
+            self.engine.set_plugin_catalog(&self.devices.catalog.plugins);
+        } else {
+            let mut all = self.devices.catalog.plugins.clone();
+            all.extend(self.devices.catalog.test_plugins.iter().cloned());
+            self.engine.set_plugin_catalog(&all);
+        }
+    }
+
+    /// Explicitly trust a synthetic test or review-state plugin without running a scan.
+    pub(crate) fn trust_test_plugin(&mut self, plugin: PluginRef) {
+        if plugin.format != PluginFormat::Builtin
+            && !self.devices.catalog.test_plugins.iter().any(|p| p.plugin.format == plugin.format && p.plugin.id == plugin.id)
+        {
+            self.devices.catalog.test_plugins.push(PluginInfo { plugin, has_editor: false, audio_inputs: 2, audio_outputs: 2 });
+        }
+        self.sync_engine_catalog();
+    }
+
+    fn has_external_plugins(&self) -> bool {
+        self.project()
+            .tracks
+            .iter()
+            .any(|t| t.devices.iter().chain(t.instrument_plugin.iter()).any(|d| d.plugin.format != PluginFormat::Builtin))
+    }
+
+    fn plugin_failed_scan(&self, p: &PluginRef) -> bool {
+        self.devices.catalog.failed.iter().any(|(target, _)| target == &p.id || p.path.as_deref() == Some(target.as_str()))
+    }
+
     // ---------------------------------------------------------------- scanning
 
     /// Start a catalogue scan on a worker thread (`rescan`: ignore the cache).
@@ -819,6 +852,7 @@ impl Controller {
                 self.devices.catalog.failed = rep.failed;
                 self.devices.catalog.from_cache = rep.from_cache;
                 self.devices.catalog.state = ScanState::Done;
+                self.sync_engine_catalog();
                 let src = if self.devices.catalog.fixture.is_some() { " (TEST fixture)" } else { "" };
                 self.set_background_status(
                     format!(
@@ -831,7 +865,12 @@ impl Controller {
             Err(e) => {
                 self.set_status(format!("Plugin scan failed: {e}"), 8);
                 self.devices.catalog.state = ScanState::Failed(e);
+                self.sync_engine_catalog();
             }
+        }
+        if self.has_external_plugins() {
+            self.publish();
+            self.devices_after_open();
         }
         self.ui_dirty = true;
         if std::mem::take(&mut self.devices.catalog.check_again) {
@@ -876,7 +915,8 @@ impl Controller {
         }
         let errors = self.engine.plugin_load_errors();
         if errors != self.devices.load_errors {
-            if self.devices.report_until.is_some_and(|t| now < t) && !errors.is_empty() {
+            if self.devices.catalog.state != ScanState::Scanning && self.devices.report_until.is_some_and(|t| now < t) && !errors.is_empty()
+            {
                 self.report_load_errors(&errors);
             }
             self.devices.load_errors = errors;
@@ -913,7 +953,7 @@ impl Controller {
         self.devices.chain_scroll = 0.0;
         self.devices.latency.clear();
         let errors = self.engine.plugin_load_errors();
-        if !errors.is_empty() {
+        if !errors.is_empty() && self.devices.catalog.state != ScanState::Scanning {
             self.report_load_errors(&errors);
         }
         self.devices.load_errors = errors;
@@ -1466,7 +1506,14 @@ impl Controller {
             return self.builtin_card(d, def);
         }
         let info = self.devices.catalog.find(&d.plugin);
-        let error = self.devices.load_errors.iter().find(|(id, _)| *id == d.id).map(|(_, e)| e.clone()).unwrap_or_default();
+        let raw_error = self.devices.load_errors.iter().find(|(id, _)| *id == d.id).map(|(_, e)| e.as_str()).unwrap_or("");
+        let error = if info.is_none() && !raw_error.is_empty() && self.devices.catalog.state == ScanState::Scanning {
+            "Scanning plugins…".to_string()
+        } else if !raw_error.is_empty() && info.is_none() && self.plugin_failed_scan(&d.plugin) {
+            "Plugin failed scanning (see Settings › Plugins)".to_string()
+        } else {
+            raw_error.to_string()
+        };
         let mut card = DeviceCard {
             id: d.id.0 as i32,
             x: 0.0,
@@ -2319,5 +2366,87 @@ mod tests {
     fn latency_text() {
         assert_eq!(fmt_latency(0, 48_000.0), "");
         assert_eq!(fmt_latency(480, 48_000.0), "Latency 480 samples (10.0 ms)");
+    }
+
+    #[test]
+    fn opening_a_project_while_scanning_waits_for_the_scan_then_loads_from_catalogue() {
+        let engine = std::sync::Arc::new(dstudio_engine::Engine::new(dstudio_engine::Config::default()).unwrap());
+        let mut c = Controller::new(engine, dstudio_core::Project::default());
+        c.devices.catalog.state = ScanState::Scanning;
+
+        let track = c.project().tracks[0].id;
+        let real_path = dstudio_engine::test_plugin_dir().join("DStudioTestGain.clap").to_string_lossy().into_owned();
+        let foreign = PluginRef {
+            format: PluginFormat::Clap,
+            id: "studio.dstudio.test.gain".into(),
+            path: Some("/nonexistent/other-machine/DStudioTestGain.clap".into()),
+            name: "DStudio Test Gain".into(),
+            vendor: "DStudio".into(),
+            version: "1.0.0".into(),
+            kind: PluginKind::Effect,
+        };
+        assert!(c.execute(Command::AddDevice { track, index: None, device: Device::new(foreign) }));
+        c.devices_after_open();
+        let dev = c.project().tracks[0].devices[0].clone();
+
+        // While the scan is running: not loaded, card shows "Scanning plugins…", no error toast.
+        assert!(!c.devices.load_errors.is_empty());
+        assert!(c.engine.plugin_params(dev.id).is_empty());
+        assert!(!c.status_message().unwrap_or("").contains("could not be loaded"), "{:?}", c.status_message());
+        assert_eq!(c.card_for(&dev, false).error, "Scanning plugins…");
+
+        // Scan completes with the local plugin path: republishes and instantiates from catalogue.
+        let scanned = PluginRef { path: Some(real_path), ..dev.plugin.clone() };
+        c.finish_plugin_scan(Ok(ScanReport {
+            plugins: vec![PluginInfo { plugin: scanned, has_editor: false, audio_inputs: 2, audio_outputs: 2 }],
+            failed: Vec::new(),
+            from_cache: false,
+        }));
+        assert!(c.devices.load_errors.is_empty(), "{:?}", c.devices.load_errors);
+        assert!(c.engine.plugin_load_errors().is_empty());
+        assert!(!c.engine.plugin_params(dev.id).is_empty());
+        assert_eq!(c.card_for(&dev, false).error, "");
+    }
+
+    #[test]
+    fn assistant_edit_with_untrusted_plugin_path_cannot_load_library() {
+        let engine = std::sync::Arc::new(dstudio_engine::Engine::new(dstudio_engine::Config::default()).unwrap());
+        let mut c = Controller::new(engine, dstudio_core::Project::default());
+        let track = c.project().tracks[0].id;
+        let real_path = dstudio_engine::test_plugin_dir().join("DStudioTestGain.clap").to_string_lossy().into_owned();
+        let turn_json = serde_json::json!({
+            "actions": [{
+                "type": "edit",
+                "command": {
+                    "op": "add_device",
+                    "track": track.0,
+                    "index": null,
+                    "device": {
+                        "id": 0,
+                        "plugin": {
+                            "format": "clap",
+                            "id": "studio.dstudio.test.gain",
+                            "path": real_path,
+                            "name": "DStudio Test Gain",
+                            "vendor": "DStudio",
+                            "version": "1.0.0",
+                            "kind": "effect"
+                        },
+                        "enabled": true,
+                        "state": null,
+                        "params": {}
+                    }
+                }
+            }]
+        })
+        .to_string();
+        let turn = dstudio_core::assistant::parse_turn(&turn_json).unwrap();
+        let plan = dstudio_core::assistant::plan(&c.doc, dstudio_core::assistant::Mode::Assist, &turn).unwrap();
+        dstudio_core::assistant::commit(&mut c.doc, &plan).unwrap();
+        c.after_change();
+
+        let dev = c.project().tracks[0].devices.last().unwrap().id;
+        assert!(c.engine.plugin_params(dev).is_empty(), "arbitrary plugin path from assistant edit must not load");
+        assert!(c.engine.plugin_load_errors().iter().any(|(id, _)| *id == dev));
     }
 }

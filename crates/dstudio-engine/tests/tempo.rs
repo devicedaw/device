@@ -85,7 +85,7 @@ fn an_offline_render_plays_on_the_tempo_map() {
     // The export length on the map: 8 beats are 2 s + 4 s.
     let frames = p.ticks_to_frames(8 * PPQ, RATE) as usize;
     assert_eq!(frames, 6 * 48_000);
-    let job = OfflineRender { project: p.clone(), rate: RATE, transients: HashMap::new(), start: 0, frames };
+    let job = OfflineRender { project: p.clone(), rate: RATE, transients: HashMap::new(), plugins: Vec::new(), start: 0, frames };
     let out = offline::render(job, &AtomicBool::new(false), &AtomicUsize::new(0)).unwrap();
     assert_eq!(out.len(), frames * 2);
     let first = (0..frames).find(|&i| out[2 * i] != 0.0 || out[2 * i + 1] != 0.0).expect("the click sounds") as i64;

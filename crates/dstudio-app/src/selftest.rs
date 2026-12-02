@@ -2622,6 +2622,7 @@ fn steps() -> Vec<Step> {
                     version: "1.0.0".into(),
                     kind: dstudio_core::PluginKind::Effect,
                 };
+                c.trust_test_plugin(plugin.clone());
                 c.execute(dstudio_core::Command::AddDevice { track: rb, index: None, device: dstudio_core::Device::new(plugin) });
                 if let Some(&t0) = with_clips.first() {
                     c.add_send(t0, ra);
@@ -5863,6 +5864,7 @@ fn recording_steps() -> Vec<Step> {
                     version: "1.0.0".into(),
                     kind: dstudio_core::PluginKind::Effect,
                 };
+                c.trust_test_plugin(plugin.clone());
                 let mut dev = dstudio_core::Device::new(plugin);
                 dev.state = Some(dstudio_core::device::b64::encode(&4800u32.to_le_bytes()));
                 c.execute(dstudio_core::Command::AddDevice { track, index: None, device: dev });
@@ -9072,6 +9074,7 @@ fn modulation_steps() -> Vec<Step> {
                 let id = {
                     let mut c = ctl.borrow_mut();
                     let Some(t) = track_of(&c, TrackKind::Audio).map(|i| c.project().tracks[i].id) else { return };
+                    c.trust_test_plugin(gain.clone());
                     c.add_item_to_track(&crate::devices::Item::Plugin(gain), t, None);
                     c.update_ui(a);
                     c.project().track(t).and_then(|t| t.devices.last()).map(|d| d.id)
@@ -18036,6 +18039,7 @@ fn clip_render_plugin_steps() -> Vec<Step> {
                     &dstudio_engine::test_plugin_dir().join("DStudioTestGain.clap").to_string_lossy(),
                     "DStudio Test Gain",
                 ));
+                c.trust_test_plugin(gain.plugin.clone());
                 gain.state = Some(dstudio_core::device::b64::encode(&0.25f32.to_le_bytes()));
                 c.execute(Command::AddDevice { track: t, index: None, device: gain });
                 let id = c.project().track(t).and_then(|t| t.devices.first()).map_or(0, |d| d.id.0);
@@ -18138,7 +18142,9 @@ fn clip_render_plugin_steps() -> Vec<Step> {
             Box::new(move |_, ctl| {
                 let mut c = ctl.borrow_mut();
                 let mut s = s6.borrow_mut();
-                let missing = Device::new(plugin("/nonexistent/Missing Verb.clap", "Missing Verb"));
+                let mut missing_ref = plugin("/nonexistent/Missing Verb.clap", "Missing Verb");
+                missing_ref.id = "studio.dstudio.test.missing".into();
+                let missing = Device::new(missing_ref);
                 c.execute(Command::AddDevice { track: TrackId(s.track), index: None, device: missing });
                 s.files_now = files().len();
                 s.assets_now = c.project().assets.len();

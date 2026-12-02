@@ -4,7 +4,7 @@
 //! plugin_states + sync_device_states round-trip through persist.
 
 use dstudio_core::*;
-use dstudio_engine::{Config, Engine};
+use dstudio_engine::{Config, Engine, PluginInfo};
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -46,6 +46,10 @@ fn gain_state(g: f32) -> String {
     device::b64::encode(&g.to_le_bytes())
 }
 
+fn info(plugin: PluginRef) -> PluginInfo {
+    PluginInfo { plugin, has_editor: false, audio_inputs: 2, audio_outputs: 2 }
+}
+
 struct Rig {
     engine: Engine,
     doc: Document,
@@ -54,11 +58,9 @@ struct Rig {
 
 impl Rig {
     fn new(project: Project) -> Self {
-        Rig {
-            engine: Engine::new(Config { sample_rate: 48_000.0, max_block_size: 512 }).unwrap(),
-            doc: Document::new(project),
-            map: HashMap::new(),
-        }
+        let engine = Engine::new(Config { sample_rate: 48_000.0, max_block_size: 512 }).unwrap();
+        engine.set_plugin_catalog(&[info(clap_gain())]);
+        Rig { engine, doc: Document::new(project), map: HashMap::new() }
     }
     fn import(&mut self, path: &Path) -> AssetId {
         let info = self.engine.load_file(path).unwrap();
@@ -211,6 +213,8 @@ fn missing_plugin_is_reported_and_passes_through() {
     let track = doc.project().tracks[0].id;
     let mut missing = clap_gain();
     missing.path = Some("/nonexistent/Missing.clap".into());
+    // Scanned earlier, then deleted from disk: the engine receives the catalogue path and reports the load failure.
+    rig.engine.set_plugin_catalog(&[info(missing.clone())]);
     doc.execute(Command::AddDevice { track, index: None, device: Device::new(missing) }, Origin::User).unwrap();
     let id = doc.project().tracks[0].devices[0].id;
     let (snap, _) = snapshot::build(doc.project(), rig.engine.sample_rate(), &rig.map);
@@ -221,6 +225,123 @@ fn missing_plugin_is_reported_and_passes_through() {
     assert!(errs[0].1.contains("Missing.clap"), "{}", errs[0].1);
     assert!(rig.engine.plugin_states().iter().all(|(d, _)| *d != id));
     assert!(rig.engine.open_plugin_editor(id).is_err());
+}
+
+#[test]
+fn uncatalogued_effect_is_not_loaded_and_passes_audio_through() {
+    let dir = tempfile::tempdir().unwrap();
+    let wav = dir.path().join("dc.wav");
+    write_dc_wav(&wav, 9600, 16384);
+    let mut rig = Rig::new(Project::default());
+    rig.engine.set_plugin_catalog(&[]);
+    let asset = rig.import(&wav);
+    let track = rig.doc.project().tracks[0].id;
+    rig.doc
+        .execute(
+            Command::AddClip {
+                track,
+                clip: Clip {
+                    id: ClipId(0),
+                    asset,
+                    name: "dc".into(),
+                    start: 0,
+                    source_offset: 0,
+                    source_length: 9600,
+                    gain: 1.0,
+                    warp: Default::default(),
+                    disabled: false,
+                    clip_loop: None,
+                    fades: Default::default(),
+                    takes: Vec::new(),
+                },
+            },
+            Origin::User,
+        )
+        .unwrap();
+    // Valid real CLAP path on disk, gain = 0.0: must NOT be loaded when absent from the catalogue.
+    let mut dev = Device::new(clap_gain());
+    dev.state = Some(gain_state(0.0));
+    rig.doc.execute(Command::AddDevice { track, index: None, device: dev }, Origin::User).unwrap();
+    let id = rig.doc.project().tracks[0].devices[0].id;
+    rig.publish();
+    let errs = rig.engine.plugin_load_errors();
+    assert_eq!(errs.len(), 1);
+    assert_eq!(errs[0].0, id);
+    assert!(errs[0].1.contains("catalogue"), "{}", errs[0].1);
+    assert!(rig.engine.plugin_params(id).is_empty());
+    assert!(rig.engine.plugin_states().iter().all(|(d, _)| *d != id));
+    let out = rig.render_left(4800);
+    assert!((out[100] - 0.5 * PAN_C).abs() < 1e-4, "uncatalogued effect passed through: {}", out[100]);
+}
+
+#[test]
+fn uncatalogued_instrument_is_not_loaded_and_renders_silence() {
+    let mut rig = Rig::new(Project::default());
+    rig.engine.set_plugin_catalog(&[]);
+    let inst_track = rig.doc.project().tracks[1].id;
+    let sine = PluginRef {
+        format: PluginFormat::Clap,
+        id: "studio.dstudio.test.sine".into(),
+        path: Some(dstudio_engine::test_plugin_dir().join("DStudioTestSine.clap").to_string_lossy().into_owned()),
+        name: "DStudio Test Sine".into(),
+        vendor: "DStudio".into(),
+        version: "1.0.0".into(),
+        kind: PluginKind::Instrument,
+    };
+    rig.doc.execute(Command::SetInstrumentPlugin { track: inst_track, device: Some(Device::new(sine)) }, Origin::User).unwrap();
+    let id = rig.doc.project().tracks[1].instrument_plugin.as_ref().unwrap().id;
+    let mut clip = MidiClip::empty(0, 4 * PPQ);
+    clip.notes = vec![Note { id: 1, pitch: 60, start: 0, length: PPQ, velocity: 120 }];
+    rig.doc.execute(Command::AddMidiClip { track: inst_track, clip }, Origin::User).unwrap();
+    rig.publish();
+    let errs = rig.engine.plugin_load_errors();
+    assert_eq!(errs.len(), 1);
+    assert_eq!(errs[0].0, id);
+    assert!(rig.engine.plugin_params(id).is_empty());
+    let out = rig.render_left(4800);
+    assert!(out.iter().all(|&s| s == 0.0), "uncatalogued instrument must render silence, not built-in synth");
+}
+
+#[test]
+fn catalogued_plugin_ignores_tampered_or_foreign_device_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let wav = dir.path().join("dc.wav");
+    write_dc_wav(&wav, 9600, 16384);
+    let mut rig = Rig::new(Project::default());
+    let asset = rig.import(&wav);
+    let track = rig.doc.project().tracks[0].id;
+    rig.doc
+        .execute(
+            Command::AddClip {
+                track,
+                clip: Clip {
+                    id: ClipId(0),
+                    asset,
+                    name: "dc".into(),
+                    start: 0,
+                    source_offset: 0,
+                    source_length: 9600,
+                    gain: 1.0,
+                    warp: Default::default(),
+                    disabled: false,
+                    clip_loop: None,
+                    fades: Default::default(),
+                    takes: Vec::new(),
+                },
+            },
+            Origin::User,
+        )
+        .unwrap();
+    // Device carries a foreign/nonexistent path, while the catalogue holds the local test plugin.
+    let mut foreign = clap_gain();
+    foreign.path = Some("/nonexistent/other-machine/Evil.clap".into());
+    let mut dev = Device::new(foreign);
+    dev.state = Some(gain_state(0.25));
+    rig.doc.execute(Command::AddDevice { track, index: None, device: dev }, Origin::User).unwrap();
+    rig.publish();
+    assert!(rig.engine.plugin_load_errors().is_empty(), "{:?}", rig.engine.plugin_load_errors());
+    let out = rig.render_left(4800);
+    assert!((out[100] - 0.5 * PAN_C * 0.25).abs() < 1e-4, "loaded from catalogue path: {}", out[100]);
 }
 
 /// The out-of-process scanner finds the test plugins through

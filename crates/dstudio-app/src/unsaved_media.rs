@@ -5,7 +5,7 @@
 //! project uses into `<project>/media/`: takes and renders are moved there, previews are
 //! copied. Versions before 0.5 kept takes and renders under [`temp_root`] too.
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 /// The system temp folder's `Device Studio` (sound previews; takes and renders of older versions).
 pub fn temp_root() -> PathBuf {
@@ -45,13 +45,23 @@ pub fn prune(root: &Path, keep: std::time::Duration) -> usize {
     removed
 }
 
-/// Where a file at `rest` (its path under the temp root) goes in the project's media folder:
-/// takes and renders keep their place under `media/`; anything else goes in `media/` by name.
+/// Where a file at `rest` (its relative path under the canonical unsaved-media root) goes in the
+/// project's media folder: takes and renders keep their place under `media/`; anything else goes
+/// in `media/` by name. Rejects any non-normal path component.
 fn destination(media: &Path, rest: &Path) -> Option<(PathBuf, bool)> {
+    if rest.as_os_str().is_empty() || !rest.components().all(|c| matches!(c, Component::Normal(_))) {
+        return None;
+    }
     let mut parts = rest.components();
     let first = parts.next()?.as_os_str().to_str()?.to_owned();
     match first.as_str() {
-        "Unsaved recordings" | "Unsaved renders" => Some((media.join(parts.as_path()), true)),
+        "Unsaved recordings" | "Unsaved renders" => {
+            let sub = parts.as_path();
+            if sub.as_os_str().is_empty() {
+                return None;
+            }
+            Some((media.join(sub), true))
+        }
         _ => Some((media.join(rest.file_name()?), false)),
     }
 }
@@ -76,31 +86,33 @@ fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Brings the files among `paths` that lie under `root` into `project/media/`. Returns each
-/// file that now lives in the project (old path, new path) and a message for each that could
-/// not be brought in (it stays where it is and still plays).
+/// Brings the files among `paths` that genuinely reside under `root` (after resolving symlinks and
+/// `..`) into `project/media/`. Returns each file that now lives in the project (old path, new path)
+/// and a message for each that could not be brought in (it stays where it is and still plays).
 pub fn adopt(root: &Path, paths: &[String], project: &Path) -> (Vec<(String, String)>, Vec<String>) {
-    let roots: Vec<PathBuf> = [Some(root.to_path_buf()), std::fs::canonicalize(root).ok()].into_iter().flatten().collect();
+    let Ok(canon_root) = std::fs::canonicalize(root) else {
+        return (Vec::new(), Vec::new());
+    };
     let media = project.join("media");
     let (mut moved, mut failed) = (Vec::new(), Vec::new());
     for path in paths {
-        let p = Path::new(path);
-        let Some(rest) = roots.iter().find_map(|r| p.strip_prefix(r).ok()) else { continue };
-        let Some((dest, is_move)) = destination(&media, rest) else { continue };
-        if !p.exists() {
+        let Ok(canon_p) = std::fs::canonicalize(path) else { continue };
+        if !canon_p.is_file() {
             continue;
         }
+        let Ok(rest) = canon_p.strip_prefix(&canon_root) else { continue };
+        let Some((dest, is_move)) = destination(&media, rest) else { continue };
         let dest = free_name(dest);
         let result = dest
             .parent()
             .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|()| if is_move { move_file(p, &dest) } else { std::fs::copy(p, &dest).map(|_| ()) });
+            .and_then(|()| if is_move { move_file(&canon_p, &dest) } else { std::fs::copy(&canon_p, &dest).map(|_| ()) });
         match result {
             Ok(()) => {
                 let dest = std::fs::canonicalize(&dest).unwrap_or(dest);
                 moved.push((path.clone(), dest.to_string_lossy().into_owned()));
             }
-            Err(e) => failed.push(format!("{}: {e}", p.display())),
+            Err(e) => failed.push(format!("{}: {e}", Path::new(path).display())),
         }
     }
     (moved, failed)
@@ -168,5 +180,59 @@ mod tests {
         assert!(new.exists(), "today's stays");
         assert!(note.exists(), "only audio files are removed");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn adopt_rejects_parent_traversal_paths() {
+        let base = std::env::temp_dir().join(format!("dstudio-unsaved-traversal-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("Device Studio");
+        std::fs::create_dir_all(root.join("Unsaved recordings")).unwrap();
+        std::fs::create_dir_all(root.join("Other")).unwrap();
+        let secret1 = base.join("secret1.txt");
+        let secret2 = base.join("secret2.txt");
+        std::fs::write(&secret1, b"top-secret-1").unwrap();
+        std::fs::write(&secret2, b"top-secret-2").unwrap();
+        let project = base.join("Crafted.dsproj");
+
+        let paths = vec![
+            root.join("Unsaved recordings").join("..").join("..").join("secret1.txt").to_string_lossy().into_owned(),
+            root.join("Other").join("..").join("..").join("secret2.txt").to_string_lossy().into_owned(),
+        ];
+        let (moved, failed) = adopt(&root, &paths, &project);
+        assert!(moved.is_empty(), "{moved:?}");
+        assert!(failed.is_empty(), "{failed:?}");
+        assert!(secret1.exists() && secret2.exists(), "outside files must stay untouched");
+        assert!(!project.join("media").exists(), "nothing should be written to project media");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn adopt_rejects_symlinks_pointing_outside_root() {
+        let base = std::env::temp_dir().join(format!("dstudio-unsaved-symlink-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("Device Studio");
+        let takes = root.join("Unsaved recordings");
+        let previews = root.join("Sound previews");
+        std::fs::create_dir_all(&takes).unwrap();
+        std::fs::create_dir_all(&previews).unwrap();
+        let outside1 = base.join("outside1.wav");
+        let outside2 = base.join("outside2.wav");
+        std::fs::write(&outside1, b"RIFF").unwrap();
+        std::fs::write(&outside2, b"RIFF").unwrap();
+        let link1 = takes.join("link1.wav");
+        let link2 = previews.join("link2.wav");
+        std::os::unix::fs::symlink(&outside1, &link1).unwrap();
+        std::os::unix::fs::symlink(&outside2, &link2).unwrap();
+        let project = base.join("Crafted.dsproj");
+
+        let paths = vec![link1.to_string_lossy().into_owned(), link2.to_string_lossy().into_owned()];
+        let (moved, failed) = adopt(&root, &paths, &project);
+        assert!(moved.is_empty(), "{moved:?}");
+        assert!(failed.is_empty(), "{failed:?}");
+        assert!(outside1.exists() && outside2.exists(), "outside targets must stay untouched");
+        assert!(!project.join("media").exists(), "symlinks outside root must not adopt");
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

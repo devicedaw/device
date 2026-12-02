@@ -260,7 +260,9 @@ impl Controller {
             .iter()
             .filter_map(|&c| p.clip(c).cloned().map(Source::Audio).or_else(|| p.midi_clip(c).cloned().map(Source::Midi)))
             .collect();
-        let job = OfflineRender { project, rate, transients: self.transients_by_asset(), start, frames: body + tail };
+        let mut plugins = self.devices.catalog.plugins.clone();
+        plugins.extend(self.devices.catalog.test_plugins.iter().cloned());
+        let job = OfflineRender { project, rate, transients: self.transients_by_asset(), plugins, start, frames: body + tail };
         let plugins = !job.plugin_devices().is_empty();
         let doc_epoch = self.doc_epoch;
         self.clip_render.active = Some(ActiveRender {

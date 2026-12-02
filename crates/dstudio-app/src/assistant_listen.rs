@@ -93,7 +93,7 @@ impl Controller {
         }
         let plugins_left_out = strip_plugins(&mut project);
         Some(ListenJob {
-            render: OfflineRender { project, rate, transients: self.transients_by_asset(), start: f0, frames },
+            render: OfflineRender { project, rate, transients: self.transients_by_asset(), plugins: Vec::new(), start: f0, frames },
             what,
             plugins_left_out,
         })
