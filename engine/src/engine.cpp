@@ -273,10 +273,11 @@ int32_t Engine::asset_add_decoded(DecodedAudio&& audio, se_asset_info* out, std:
     }
     // Replace non-finite samples from decoded float files before resampling or
     // storing so NaN/Inf cannot smear across frames or latch built-in DSP.
-    for (uint32_t c = 0; c < audio.channels; ++c) {
-        for (float& s : audio.planar[c]) {
-            if (!std::isfinite(s)) s = 0.0f;
+    if (!audio.finite_checked) {
+        for (uint32_t c = 0; c < audio.channels; ++c) {
+            sanitize_non_finite(audio.planar[c].data(), audio.planar[c].size());
         }
+        audio.finite_checked = true;
     }
     auto asset = std::make_shared<Asset>();
     asset->channels = audio.channels;

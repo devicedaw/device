@@ -101,10 +101,20 @@ public:
             } else {
                 chain.run(bl, bm, len);
             }
-            for (uint32_t i = 0; i < len; ++i) {
-                const float g = output_.next(out);
-                bl[i] *= g;
-                bm[i] *= g;
+            if (!output_.settled(out)) {
+                for (uint32_t i = 0; i < len; ++i) {
+                    const float g = output_.next(out);
+                    bl[i] *= g;
+                    bm[i] *= g;
+                }
+            } else {
+                output_.snap(out);
+                if (out != 1.0f) {
+                    for (uint32_t i = 0; i < len; ++i) {
+                        bl[i] *= out;
+                        bm[i] *= out;
+                    }
+                }
             }
             pos += len;
         }

@@ -1,14 +1,22 @@
 #include "wav.hpp"
 
 #include "platform/os.hpp"
+#include "rt_util.hpp"
 #include "dstudio_engine.h"
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <limits>
 #include <utility>
+
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+#include <arm_neon.h>
+#elif defined(__SSE__) || defined(_M_X64)
+#include <xmmintrin.h>
+#endif
 
 namespace dstudio {
 namespace {
@@ -220,18 +228,88 @@ int32_t decode_wav_memory(const uint8_t* data, std::size_t size, DecodedAudio& o
             out = DecodedAudio{};
             return SE_ERR_UNSUPPORTED_FORMAT;
         }
+        out.finite_checked = true;
     } else if (fmt.format == kFormatFloat) {
         if (fmt.bits == 32) {
-            deinterleave(pcm, frames, fmt.channels, 4, out,
-                         [](const uint8_t* p) { return std::bit_cast<float>(rd32(p)); });
+            if constexpr (std::endian::native == std::endian::little) {
+                if (fmt.channels == 1) {
+                    const auto n = static_cast<std::size_t>(frames);
+                    out.planar[0].resize(n);
+                    if (n > 0) {
+                        std::memcpy(out.planar[0].data(), pcm, n * sizeof(float));
+                        sanitize_non_finite(out.planar[0].data(), n);
+                    }
+                } else {
+                    const auto n = static_cast<std::size_t>(frames);
+                    out.planar[0].resize(n);
+                    out.planar[1].resize(n);
+                    float* const l = out.planar[0].data();
+                    float* const r = out.planar[1].data();
+                    std::size_t f = 0;
+                    bool suspect = false;
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+                    float32x4_t sum0 = vdupq_n_f32(0.0f), sum1 = vdupq_n_f32(0.0f);
+                    for (; f + 4 <= n; f += 4) {
+                        float tmp[8];
+                        std::memcpy(tmp, pcm + f * 8, sizeof(tmp));
+                        const float32x4x2_t v = vld2q_f32(tmp);
+                        vst1q_f32(l + f, v.val[0]);
+                        vst1q_f32(r + f, v.val[1]);
+                        sum0 = vaddq_f32(sum0, v.val[0]);
+                        sum1 = vaddq_f32(sum1, v.val[1]);
+                    }
+                    const float32x4_t s = vaddq_f32(sum0, sum1);
+                    const float32x4_t diff = vsubq_f32(s, s);
+                    if (vminvq_u32(vceqq_f32(diff, diff)) == 0u) suspect = true;
+#elif defined(__SSE__) || defined(_M_X64)
+                    __m128 sum0 = _mm_setzero_ps(), sum1 = _mm_setzero_ps();
+                    for (; f + 4 <= n; f += 4) {
+                        float tmp[8];
+                        std::memcpy(tmp, pcm + f * 8, sizeof(tmp));
+                        const __m128 a = _mm_loadu_ps(tmp);
+                        const __m128 b = _mm_loadu_ps(tmp + 4);
+                        const __m128 vl = _mm_shuffle_ps(a, b, _MM_SHUFFLE(2, 0, 2, 0));
+                        const __m128 vr = _mm_shuffle_ps(a, b, _MM_SHUFFLE(3, 1, 3, 1));
+                        _mm_storeu_ps(l + f, vl);
+                        _mm_storeu_ps(r + f, vr);
+                        sum0 = _mm_add_ps(sum0, vl);
+                        sum1 = _mm_add_ps(sum1, vr);
+                    }
+                    const __m128 s = _mm_add_ps(sum0, sum1);
+                    const __m128 diff = _mm_sub_ps(s, s);
+                    if (_mm_movemask_ps(_mm_cmpunord_ps(diff, diff)) != 0) suspect = true;
+#endif
+                    float tail = 0.0f;
+                    for (; f < n; ++f) {
+                        const float vl = std::bit_cast<float>(rd32(pcm + f * 8));
+                        const float vr = std::bit_cast<float>(rd32(pcm + f * 8 + 4));
+                        l[f] = vl;
+                        r[f] = vr;
+                        tail += vl + vr;
+                    }
+                    if (!std::isfinite(tail)) suspect = true;
+                    if (suspect) [[unlikely]] {
+                        sanitize_non_finite(l, n);
+                        sanitize_non_finite(r, n);
+                    }
+                }
+            } else {
+                deinterleave(pcm, frames, fmt.channels, 4, out, [](const uint8_t* p) {
+                    const float v = std::bit_cast<float>(rd32(p));
+                    return std::isfinite(v) ? v : 0.0f;
+                });
+            }
         } else if (fmt.bits == 64) {
-            deinterleave(pcm, frames, fmt.channels, 8, out,
-                         [](const uint8_t* p) { return static_cast<float>(std::bit_cast<double>(rd64(p))); });
+            deinterleave(pcm, frames, fmt.channels, 8, out, [](const uint8_t* p) {
+                const float v = static_cast<float>(std::bit_cast<double>(rd64(p)));
+                return std::isfinite(v) ? v : 0.0f;
+            });
         } else {
             err = "unsupported float bit depth: " + std::to_string(fmt.bits);
             out = DecodedAudio{};
             return SE_ERR_UNSUPPORTED_FORMAT;
         }
+        out.finite_checked = true;
     } else {
         err = "unsupported WAV format tag 0x" + [](uint16_t v) {
             char buf[8];

@@ -11,13 +11,13 @@
 //    processor through a lock-free queue at the next process() call.
 #pragma once
 
+#include "../rt_util.hpp"
 #include "../spsc_queue.hpp"
 #include "../synth.hpp" // NoteEvent
 #include "../tempo_map.hpp"
 #include "param_bus.hpp"
 
 #include <atomic>
-#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -161,14 +161,7 @@ public:
         in_process_.store(true, std::memory_order_seq_cst);
         if (!suspended_.load(std::memory_order_seq_cst)) {
             process(l, r, frames, events, event_count, transport, params, param_count);
-            bool non_finite = false;
-            for (uint32_t i = 0; i < frames; ++i) {
-                if (!std::isfinite(l[i]) || !std::isfinite(r[i])) {
-                    non_finite = true;
-                    break;
-                }
-            }
-            if (non_finite) {
+            if (has_non_finite_stereo(l, r, frames)) [[unlikely]] {
                 std::memset(l, 0, sizeof(float) * frames);
                 std::memset(r, 0, sizeof(float) * frames);
                 on_non_finite_output();

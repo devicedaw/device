@@ -329,7 +329,9 @@ private:
     const BuiltinDescriptor& desc_;
     std::unique_ptr<BuiltinProcessor> proc_;
     std::unique_ptr<std::atomic<float>[]> target_; // written by the main thread
+    std::atomic<bool> target_dirty_{false};        // set on main-thread target_ writes
     std::vector<float> current_;                   // RT copy for this block
+    bool current_clobbered_ = false;               // RT: automation modified current_
     std::atomic<uint32_t> applied_latency_{0};     // latency of the values the last block ran with
     std::unique_ptr<std::atomic<float>[]> readout_atomic_;
     std::atomic<bool> metering_{false};
