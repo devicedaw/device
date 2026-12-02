@@ -130,3 +130,31 @@ fn links_and_chains_persist() {
     let plain = serde_json::to_string(&Device::new(builtin::find("compressor").unwrap().plugin_ref())).unwrap();
     assert!(!plain.contains("links") && !plain.contains("folded"));
 }
+
+#[test]
+fn removing_dangling_mod_link_undoes_and_redoes_cleanly() {
+    let (mut d, _, comp, lfo) = setup();
+    d.execute(Command::AddModLink { source: lfo, index: None, link: link(comp, "threshold", 0, -0.25, 0.25) }, Origin::User).unwrap();
+    d.execute(Command::RemoveDevice { device: comp }, Origin::User).unwrap();
+    assert!(d.project().device(comp).is_none());
+    // The link stays listed on the LFO as a dangling mapping until removed.
+    assert_eq!(d.project().device(lfo).unwrap().links.len(), 1);
+    d.execute(Command::RemoveModLink { source: lfo, index: 0 }, Origin::User).unwrap();
+    assert!(d.project().device(lfo).unwrap().links.is_empty());
+
+    // Undoing restores the dangling link and keeps earlier history reachable.
+    assert!(d.undo().unwrap());
+    assert_eq!(d.project().device(lfo).unwrap().links.len(), 1);
+    assert_eq!(d.project().device(lfo).unwrap().links[0].target, comp);
+
+    // Redoing removes it again, and undoing twice restores both link and target device.
+    assert!(d.redo().unwrap());
+    assert!(d.project().device(lfo).unwrap().links.is_empty());
+    assert!(d.undo().unwrap());
+    assert!(d.undo().unwrap());
+    assert!(d.project().device(comp).is_some());
+    assert_eq!(d.project().device(lfo).unwrap().links.len(), 1);
+
+    let json = r#"{"op":"restore_mod_link","source":1,"index":0,"link":{"slot":0,"target":2,"param":{"builtin":"threshold"},"min":0.0,"max":1.0}}"#;
+    assert!(serde_json::from_str::<Command>(json).is_err(), "a restore is never taken from outside");
+}

@@ -585,6 +585,14 @@ void BuiltinInstance::process(float* l, float* r, uint32_t frames, const MidiEve
     mod_count_ = 0;
 }
 
+void BuiltinInstance::on_non_finite_output() noexcept {
+    proc_->reset();
+    for (std::size_t i = 0; i < readout_scratch_.size(); ++i) {
+        readout_atomic_[i].store(i < desc_.idle_readouts.size() ? desc_.idle_readouts[i] : 0.0f,
+                                 std::memory_order_relaxed);
+    }
+}
+
 bool BuiltinInstance::save_state(std::vector<uint8_t>& out, std::string&) {
     se_builtin_state h{SE_BUILTIN_STATE_MAGIC, param_count(), 0};
     out.resize(sizeof h + 4 * std::size_t{param_count()});

@@ -428,6 +428,15 @@ pub enum Command {
         source: DeviceId,
         index: usize,
     },
+    /// Undo-only inverse of `RemoveModLink`: restores a previously removed
+    /// link without failing when its target device has since been deleted.
+    /// Not accepted from outside.
+    #[serde(skip_deserializing)]
+    RestoreModLink {
+        source: DeviceId,
+        index: usize,
+        link: ModLink,
+    },
     /// Change a link's range (amount drags coalesce per link).
     SetModLink {
         source: DeviceId,
@@ -572,7 +581,7 @@ impl Command {
                 None => format!("Delete {} Automation", target.labels().1),
                 Some(_) => format!("Edit {} Automation", target.labels().1),
             },
-            Command::AddModLink { .. } => "Add Modulation".into(),
+            Command::AddModLink { .. } | Command::RestoreModLink { .. } => "Add Modulation".into(),
             Command::RemoveModLink { .. } => "Remove Modulation".into(),
             Command::SetModLink { .. } => "Modulation Amount Change".into(),
             Command::SetDeviceChain { chain: Some(_), .. } => "Move Effect into Chain".into(),
@@ -1354,7 +1363,17 @@ impl Command {
                     return Err(invalid("index", "out of range"));
                 }
                 let link = s.links.remove(index);
-                Ok(Command::AddModLink { source, index: Some(index), link })
+                Ok(Command::RestoreModLink { source, index, link })
+            }
+            Command::RestoreModLink { source, index, mut link } => {
+                let s = insert_mut(p, source)?;
+                (link.min, link.max) =
+                    crate::modulation::clamp_range(s, link.min, link.max).ok_or_else(|| invalid("link", "range must be finite"))?;
+                if index > s.links.len() {
+                    return Err(invalid("index", "out of range"));
+                }
+                s.links.insert(index, link);
+                Ok(Command::RemoveModLink { source, index })
             }
             Command::SetModLink { source, index, min, max } => {
                 let s = insert_mut(p, source)?;

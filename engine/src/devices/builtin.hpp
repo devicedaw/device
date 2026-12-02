@@ -292,6 +292,7 @@ public:
 
     void process(float* l, float* r, uint32_t frames, const MidiEvent* events, uint32_t event_count,
                  const RtTransport& transport, const ParamEvent* params, uint32_t param_count) noexcept override;
+    void on_non_finite_output() noexcept override;
     bool save_state(std::vector<uint8_t>& out, std::string& err) override;
     uint32_t latency() override;
     std::unique_ptr<PluginEditor> open_editor(const std::string& title, std::string& err) override;

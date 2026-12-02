@@ -558,3 +558,54 @@ TEST_CASE(builtin_window_spectrum_measures_pre_and_post) {
     CHECK_EQ(se_builtin_set_spectrum(e, 10, 3), SE_ERR_INVALID_ARG);
     CHECK_EQ(se_builtin_spectrum(e, 10, bins, 256, nullptr, &seq3), SE_ERR_INVALID_ARG);
 }
+
+TEST_CASE(asset_add_decoded_sanitizes_non_finite_float_wav) {
+    Signal dirty(256, 0.4f);
+    dirty[1] = std::numeric_limits<float>::quiet_NaN();
+    dirty[2] = std::numeric_limits<float>::infinity();
+    dirty[3] = -std::numeric_limits<float>::infinity();
+
+    EngineHandle e(48000, 256);
+    const uint64_t same_rate = load_asset(e, {dirty, dirty}, 48000);
+    const uint64_t resampled = load_asset(e, {dirty, dirty}, 44100);
+    DeviceSession s;
+    s.add_track(1, same_rate, 256);
+    s.add_track(2, resampled, 256);
+    REQUIRE(s.publish(e) == SE_OK);
+    REQUIRE(se_transport_play(e) == SE_OK);
+    std::vector<float> buf(2 * 256, 0.0f);
+    REQUIRE(se_render_offline(e, buf.data(), 256) == SE_OK);
+    for (float v : buf) CHECK(std::isfinite(v));
+    CHECK(peak(buf) > 0.1);
+}
+
+TEST_CASE(builtin_delay_recovers_after_non_finite_block_and_stays_rt_safe) {
+    const dstudio::BuiltinDescriptor* d = dstudio::find_builtin("delay");
+    REQUIRE(d != nullptr);
+    DeviceRig rig("delay", defaults_for(*d), 48000.0, 256);
+    rig.set("sync", 0.0f);
+    rig.set("timeMs", 20.0f);
+    rig.set("feedback", 0.5f);
+
+    Signal bad_l(256, 0.25f), bad_r(256, 0.25f);
+    bad_l[10] = std::numeric_limits<float>::quiet_NaN();
+    bad_r[10] = std::numeric_limits<float>::quiet_NaN();
+    dstudio::RtTransport tr;
+    tr.sample_rate = 48000.0;
+    const long allocs_before = rt_alloc_count();
+    {
+        RtAllocGuard g;
+        rig.instance().run(bad_l.data(), bad_r.data(), 256, nullptr, 0, tr);
+    }
+    CHECK_EQ(rt_alloc_count() - allocs_before, 0);
+    CHECK_EQ(peak(bad_l), 0.0);
+    CHECK_EQ(peak(bad_r), 0.0);
+
+    // State was reset on non-finite output, so subsequent finite audio plays cleanly instead of latching NaN.
+    const Signal clean = tone(1024, 440.0, 48000.0, 0.5);
+    auto [fl, fr] = rig.run(clean, clean);
+    CHECK(all_finite(fl));
+    CHECK(all_finite(fr));
+    CHECK(peak(fl) > 0.1);
+    CHECK(peak(fr) > 0.1);
+}

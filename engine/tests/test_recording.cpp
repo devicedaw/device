@@ -10,6 +10,7 @@
 #include "wav.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <cstdio>
@@ -699,6 +700,8 @@ public:
     bool fail_input = false;
     Config last{};
     int starts = 0;
+    std::atomic<int> stop_calls{0};
+    void simulate_loss() { running_.store(false, std::memory_order_release); }
     int32_t validate(const Config&, std::string&) const override { return SE_OK; }
     int32_t start(const Config& c, Callback* cb, std::string&) override {
         last = c;
@@ -720,14 +723,15 @@ public:
                 st_.input_latency = 100;
             }
         }
-        running_ = true;
+        running_.store(true, std::memory_order_release);
         return SE_OK;
     }
     int32_t stop() override {
-        running_ = false;
+        ++stop_calls;
+        running_.store(false, std::memory_order_release);
         return SE_OK;
     }
-    bool is_running() const override { return running_; }
+    bool is_running() const override { return running_.load(std::memory_order_acquire); }
     Status status() const override { return st_; }
     // One device cycle with planar input (nin may be 0).
     void pump(uint32_t frames, const float* const* in, uint32_t nin, std::vector<float>& l, std::vector<float>& r) {
@@ -739,7 +743,7 @@ public:
 
 private:
     Callback* cb_ = nullptr;
-    bool running_ = false;
+    std::atomic<bool> running_{false};
     Status st_;
 };
 
@@ -859,6 +863,37 @@ TEST_CASE(device_recording_is_latency_compensated) {
     const auto offset_takes = stop_takes(e);
     REQUIRE(offset_takes.size() == 1);
     CHECK_EQ(offset_takes[0].start_frame, 20000 - 250 - 37);
+    REQUIRE(se_device_stop(e) == SE_OK);
+}
+
+TEST_CASE(lost_audio_device_is_detected_and_recovers) {
+    EngineHandle e(48000, 256);
+    FakeDevice* d = install_fake(e);
+    REQUIRE(se_device_start(e) == SE_OK);
+    REQUIRE(se_device_is_running(e) == 1);
+
+    // Simulate the backend stream stopping asynchronously (device unplugged/lost).
+    d->simulate_loss();
+    CHECK_EQ(se_device_is_running(e), 0);
+    CHECK_EQ(d->stop_calls.load(), 1);
+    se_device_status st{};
+    REQUIRE(se_device_status_get(e, &st) == SE_OK);
+    CHECK_EQ(st.running, 0);
+
+    // Queued commands drain cleanly instead of filling the 256-slot SPSC queue,
+    // and offline render succeeds without restarting first.
+    REQUIRE(se_device_start(e) == SE_OK);
+    REQUIRE(se_device_is_running(e) == 1);
+    d->simulate_loss();
+    for (int i = 0; i < 300; ++i) CHECK_EQ(se_transport_seek(e, i * 10), SE_OK);
+    se_transport_info tr{};
+    REQUIRE(se_transport_get(e, &tr) == SE_OK);
+    CHECK_EQ(tr.position, 299 * 10);
+
+    std::vector<float> buf(2 * 128, 0.0f);
+    CHECK_EQ(se_render_offline(e, buf.data(), 128), SE_OK);
+    CHECK_EQ(se_device_start(e), SE_OK);
+    CHECK_EQ(se_device_is_running(e), 1);
     REQUIRE(se_device_stop(e) == SE_OK);
 }
 

@@ -117,6 +117,7 @@ Engine::~Engine() {
 
 int32_t Engine::device_start(std::string& err) {
     std::lock_guard lock(device_mutex_);
+    reap_lost_device_locked();
     const int conflict = acquire_rt_owner(kOwnerDevice);
     if (conflict != kOwnerNone) {
         err = conflict == kOwnerDevice ? "device already running" : "offline render in progress";
@@ -160,6 +161,7 @@ int32_t Engine::device_configure(const AudioDevice::Config& setup, std::string& 
     if (rc != SE_OK) return rc;
     device_setup_ = cfg;
     input_error_.clear();
+    reap_lost_device_locked();
     if (rt_owner_.load() != kOwnerDevice) return SE_OK; // applied by the next se_device_start
     // Restart in place: we keep the RT ownership across stop/start, so no
     // offline render can sneak in; queued commands wait for the new stream.
@@ -190,6 +192,7 @@ void copy_str(char* dst, std::size_t cap, const std::string& src) {
 
 void Engine::device_status(se_device_status* out) {
     std::lock_guard lock(device_mutex_);
+    reap_lost_device_locked();
     *out = se_device_status{};
     out->sample_rate = sample_rate_;
     copy_str(out->input_error, sizeof out->input_error, input_error_);
@@ -225,7 +228,23 @@ int32_t Engine::device_stop() {
     return SE_OK;
 }
 
-bool Engine::device_running() const noexcept {
+void Engine::reap_lost_device() noexcept {
+    if (rt_owner_.load(std::memory_order_acquire) != kOwnerDevice) return;
+    std::lock_guard lock(device_mutex_);
+    reap_lost_device_locked();
+}
+
+void Engine::reap_lost_device_locked() noexcept {
+    if (rt_owner_.load(std::memory_order_acquire) != kOwnerDevice) return;
+    if (device_ && device_->is_running()) return;
+    if (device_) device_->stop();
+    device_input_open_.store(false, std::memory_order_release);
+    device_out_latency_.store(0, std::memory_order_relaxed);
+    release_rt_owner();
+}
+
+bool Engine::device_running() noexcept {
+    reap_lost_device();
     return rt_owner_.load(std::memory_order_acquire) == kOwnerDevice;
 }
 
@@ -251,6 +270,13 @@ int32_t Engine::asset_add_decoded(DecodedAudio&& audio, se_asset_info* out, std:
     if (out_frames > kMaxAssetFrames) {
         err = "resampled asset frame count exceeds maximum (" + std::to_string(kMaxAssetFrames) + " frames)";
         return SE_ERR_UNSUPPORTED_FORMAT;
+    }
+    // Replace non-finite samples from decoded float files before resampling or
+    // storing so NaN/Inf cannot smear across frames or latch built-in DSP.
+    for (uint32_t c = 0; c < audio.channels; ++c) {
+        for (float& s : audio.planar[c]) {
+            if (!std::isfinite(s)) s = 0.0f;
+        }
     }
     auto asset = std::make_shared<Asset>();
     asset->channels = audio.channels;
@@ -845,6 +871,7 @@ void Engine::release_rt_owner() noexcept {
 }
 
 int32_t Engine::push_command(const TransportCommand& cmd) {
+    reap_lost_device();
     std::lock_guard lock(command_mutex_); // producers stay serialised (SPSC)
     if (!commands_.push(cmd)) return SE_ERR_STATE;
     std::atomic_thread_fence(std::memory_order_seq_cst);
@@ -1307,6 +1334,7 @@ int32_t Engine::render_offline_with_input(const float* input, uint32_t input_cha
 
 int32_t Engine::render_offline_impl(const RtInput& input, float* out_interleaved, uint32_t frames, std::string& err) {
     if (frames == 0) return SE_OK;
+    reap_lost_device();
     const int conflict = acquire_rt_owner(kOwnerOffline);
     if (conflict != kOwnerNone) {
         err = conflict == kOwnerDevice ? "cannot render offline while the device is running"
@@ -1576,6 +1604,7 @@ int32_t Engine::export_wav(const char* path, int64_t start_frame, int64_t end_fr
 
     const bool plugins = graph && graph->has_plugins;
     if (plugins) {
+        reap_lost_device();
         const int conflict = acquire_rt_owner(kOwnerOffline);
         if (conflict != kOwnerNone) {
             err = conflict == kOwnerDevice ? "stop the audio device to export a session with plugins"
