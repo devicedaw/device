@@ -98,6 +98,7 @@ impl ClipLoop {
     /// Notes as they play over a clip of this length: the first pass to the loop end, then
     /// the loop again and again, each cut at the loop end and at the clip end. The flag
     /// marks repeats. Capped at [ClipLoop::MAX_UNROLLED_NOTES].
+    #[inline(never)]
     pub fn unroll(&self, notes: &[Note], length: Ticks) -> Vec<(Note, bool)> {
         let mut out = Vec::new();
         let first = self.end.min(length);
@@ -201,12 +202,15 @@ impl MidiClip {
             Some(p) => crate::steps::tile(&self.notes, p.length(), self.length),
             None => match self.clip_loop.filter(|l| l.on) {
                 Some(l) => l.unroll(&self.notes, self.length).into_iter().map(|(n, _)| n).collect(),
-                None => self
-                    .notes
-                    .iter()
-                    .filter(|n| n.start < self.length)
-                    .map(|n| Note { length: n.length.min(self.length - n.start), ..*n })
-                    .collect(),
+                None => {
+                    let mut out = Vec::with_capacity(self.notes.len());
+                    for n in &self.notes {
+                        if n.start < self.length {
+                            out.push(Note { length: n.length.min(self.length - n.start), ..*n });
+                        }
+                    }
+                    out
+                }
             },
         }
     }
