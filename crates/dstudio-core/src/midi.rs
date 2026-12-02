@@ -112,29 +112,35 @@ impl ClipLoop {
         if looped.is_empty() {
             return out;
         }
-        let mut at = self.end;
-        while at < length && out.len() < Self::MAX_UNROLLED_NOTES {
-            let rem = Self::MAX_UNROLLED_NOTES - out.len();
-            if rem >= looped.len() {
-                for n in &looped {
-                    let t = at + (n.start - self.start);
-                    if t < length {
-                        out.push((Note { start: t, length: n.length.min(self.end - n.start).min(length - t), ..**n }, true));
-                    }
+        let remaining_span = (length as i128 - self.end as i128).max(0);
+        if remaining_span == 0 {
+            return out;
+        }
+        let max_passes = (remaining_span + period as i128 - 1) / period as i128;
+        let extra_cap = Self::MAX_UNROLLED_NOTES - out.len();
+        let max_notes = max_passes.saturating_mul(looped.len() as i128).min(extra_cap as i128) as usize;
+        out.reserve(max_notes);
+        let full_passes = max_passes.min((extra_cap / looped.len()) as i128) as usize;
+        for pass in 0..full_passes {
+            let at = self.end + (pass as i64) * period;
+            for n in &looped {
+                let t = at.saturating_add(n.start - self.start);
+                if t < length {
+                    out.push((Note { start: t, length: n.length.min(self.end - n.start).min(length - t), ..**n }, true));
                 }
-            } else {
-                for n in &looped {
-                    let t = at + (n.start - self.start);
-                    if t < length {
-                        out.push((Note { start: t, length: n.length.min(self.end - n.start).min(length - t), ..**n }, true));
-                        if out.len() >= Self::MAX_UNROLLED_NOTES {
-                            return out;
-                        }
+            }
+        }
+        if (full_passes as i128) < max_passes && out.len() < Self::MAX_UNROLLED_NOTES {
+            let at = self.end + (full_passes as i64) * period;
+            for n in &looped {
+                let t = at.saturating_add(n.start - self.start);
+                if t < length {
+                    out.push((Note { start: t, length: n.length.min(self.end - n.start).min(length - t), ..**n }, true));
+                    if out.len() >= Self::MAX_UNROLLED_NOTES {
+                        break;
                     }
                 }
             }
-            let Some(next) = at.checked_add(period) else { break };
-            at = next;
         }
         out
     }

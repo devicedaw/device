@@ -1576,9 +1576,29 @@ fn insert_or_instrument_mut(p: &mut Project, id: DeviceId) -> Result<&mut Device
     })
 }
 
-/// Built-in devices entering the model: the definition must exist; stored
-/// values are snapped into range, unknown ids dropped and missing ids filled
-/// with defaults (so the saved state is always complete).
+type SortedParams = Box<[(&'static crate::builtin::ParamDef, f32)]>;
+
+/// Pre-sorted parameter definitions and snapped defaults indexed alongside `crate::builtin::all()`.
+fn sorted_builtin_params(idx: usize) -> &'static [(&'static crate::builtin::ParamDef, f32)] {
+    static SORTED: std::sync::OnceLock<Vec<SortedParams>> = std::sync::OnceLock::new();
+    let table = SORTED.get_or_init(|| {
+        crate::builtin::all()
+            .iter()
+            .map(|def| {
+                let mut v: Vec<(&'static crate::builtin::ParamDef, f32)> = def.params.iter().map(|q| (q, q.snap(q.default))).collect();
+                v.sort_by_key(|(q, _)| q.id);
+                v.into_boxed_slice()
+            })
+            .collect()
+    });
+    &table[idx]
+}
+
+/// Canonicalise the parameter map and validate the sample table of a built-in
+/// device before it enters the project: sample slots belong to the device and
+/// resolve to assets in `p`, every stored value is snapped to range, unknown
+/// keys are dropped and missing keys are filled with defaults (so saved state
+/// stays complete).
 fn sanitize_builtin(p: &Project, d: &mut Device) -> Result<(), EditError> {
     if d.plugin.format != crate::device::PluginFormat::Builtin {
         if !d.samples.is_empty() {
@@ -1586,7 +1606,12 @@ fn sanitize_builtin(p: &Project, d: &mut Device) -> Result<(), EditError> {
         }
         return Ok(());
     }
-    let def = crate::builtin::find(&d.plugin.id).ok_or_else(|| invalid("device", format!("unknown built-in device {:?}", d.plugin.id)))?;
+    let (idx, def) = crate::builtin::all()
+        .iter()
+        .copied()
+        .enumerate()
+        .find(|(_, def)| def.id == d.plugin.id)
+        .ok_or_else(|| invalid("device", format!("unknown built-in device {:?}", d.plugin.id)))?;
     d.samples.sort_by_key(|s| s.slot);
     for (i, s) in d.samples.iter().enumerate() {
         s.validate().map_err(|r| invalid("sample", r))?;
@@ -1597,17 +1622,21 @@ fn sanitize_builtin(p: &Project, d: &mut Device) -> Result<(), EditError> {
             return Err(EditError::AssetNotFound(s.asset));
         }
     }
-    let mut matched = 0usize;
-    let mut missing = false;
-    for q in def.params {
-        if let Some(v) = d.params.get_mut(q.id) {
-            *v = q.snap(*v);
-            matched += 1;
-        } else {
-            missing = true;
+    let sorted = sorted_builtin_params(idx);
+    let fast_ok = d.params.len() == sorted.len() && {
+        let mut ok = true;
+        for ((k, v), (q, snapped_default)) in d.params.iter_mut().zip(sorted.iter()) {
+            if k.as_str() != q.id {
+                ok = false;
+                break;
+            }
+            if v.to_bits() != snapped_default.to_bits() {
+                *v = q.snap(*v);
+            }
         }
-    }
-    if missing || matched != d.params.len() {
+        ok
+    };
+    if !fast_ok {
         let mut values = std::collections::BTreeMap::new();
         for q in def.params {
             let v = d.params.get(q.id).copied().map_or(q.default, |v| q.snap(v));
