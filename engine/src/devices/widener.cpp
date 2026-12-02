@@ -49,17 +49,39 @@ public:
             primed_ = true;
         }
         float x1 = x1_, y1 = y1_;
-        for (uint32_t i = 0; i < n; ++i) {
-            const float w = width_.next(width), mg = mid_.next(mid), sg = side_.next(side), a = pole_.next(pole), x = mix_.next(mix);
-            const float m = 0.5f * (l[i] + r[i]);
-            const float s = 0.5f * (l[i] - r[i]);
-            const float hp = a * (y1 + s - x1);
-            x1 = s;
-            y1 = hp;
-            const float mo = m * (1.0f - x + x * mg);
-            const float so = s * (1.0f - x) + x * w * sg * hp;
-            l[i] = mo + so;
-            r[i] = mo - so;
+        if (width_.settled(width) && mid_.settled(mid) && side_.settled(side) && pole_.settled(pole) && mix_.settled(mix)) {
+            width_.snap(width);
+            mid_.snap(mid);
+            side_.snap(side);
+            pole_.snap(pole);
+            mix_.snap(mix);
+            const float mg_k = 1.0f - mix + mix * mid;
+            const float dry_s = 1.0f - mix;
+            const float wet_s = mix * width * side;
+            for (uint32_t i = 0; i < n; ++i) {
+                const float m = 0.5f * (l[i] + r[i]);
+                const float s = 0.5f * (l[i] - r[i]);
+                const float hp = pole * (y1 + s - x1);
+                x1 = s;
+                y1 = hp;
+                const float mo = m * mg_k;
+                const float so = s * dry_s + wet_s * hp;
+                l[i] = mo + so;
+                r[i] = mo - so;
+            }
+        } else {
+            for (uint32_t i = 0; i < n; ++i) {
+                const float w = width_.next(width), mg = mid_.next(mid), sg = side_.next(side), a = pole_.next(pole), x = mix_.next(mix);
+                const float m = 0.5f * (l[i] + r[i]);
+                const float s = 0.5f * (l[i] - r[i]);
+                const float hp = a * (y1 + s - x1);
+                x1 = s;
+                y1 = hp;
+                const float mo = m * (1.0f - x + x * mg);
+                const float so = s * (1.0f - x) + x * w * sg * hp;
+                l[i] = mo + so;
+                r[i] = mo - so;
+            }
         }
         x1_ = x1;
         y1_ = std::fabs(y1) < 1e-20f ? 0.0f : y1;

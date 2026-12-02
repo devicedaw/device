@@ -491,12 +491,10 @@ void BuiltinInstance::process(float* l, float* r, uint32_t frames, const MidiEve
     if (spec != nullptr && spec_mode == 1) spec->push(l, r, frames);
     const auto n_params = static_cast<uint32_t>(current_.size());
     float* const cur = current_.data();
-    if (current_clobbered_ || target_dirty_.load(std::memory_order_acquire)) [[unlikely]] {
+    if (target_dirty_.load(std::memory_order_acquire)) [[unlikely]] {
         target_dirty_.exchange(false, std::memory_order_acq_rel);
         for (uint32_t i = 0; i < n_params; ++i) cur[i] = target_[i].load(std::memory_order_relaxed);
-        current_clobbered_ = false;
     }
-    if (param_count > 0) current_clobbered_ = true;
     BuiltinContext ctx;
     ctx.sc_l = sc_l_;
     ctx.sc_r = sc_r_;
@@ -581,6 +579,12 @@ void BuiltinInstance::process(float* l, float* r, uint32_t frames, const MidiEve
             }
         }
         pos = end;
+    }
+    if (e > 0) {
+        for (uint32_t j = 0; j < e; ++j) {
+            const uint32_t id = params[j].id;
+            if (id < n_params) cur[id] = target_[id].load(std::memory_order_relaxed);
+        }
     }
     for (std::size_t i = 0; i < readout_scratch_.size(); ++i) readout_atomic_[i].store(ro[i], std::memory_order_relaxed);
     applied_latency_.store(lat, std::memory_order_relaxed);
