@@ -14,6 +14,7 @@
 // forces one for the system default.
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 
@@ -115,6 +116,14 @@ inline Choice choose_backend(std::string_view output_uid, bool input_enabled, st
                       ? "the input is a PipeWire device but the output is an ALSA device: pick both from the same audio system"
                       : "the input is an ALSA device but the output is a PipeWire device: pick both from the same audio system";
     return c;
+}
+
+// Bounds check on negotiated ALSA hardware parameters before allocating
+// planar buffers or populating fixed-size RT channel pointer arrays.
+inline bool alsa_hw_params_usable(bool is_playback, uint64_t period, uint32_t max_period, uint32_t channels,
+                                  uint32_t max_playback_channels, uint32_t max_capture_channels) noexcept {
+    if (period == 0 || period > max_period || channels == 0) return false;
+    return channels <= (is_playback ? max_playback_channels : max_capture_channels);
 }
 
 } // namespace dstudio::linux_audio

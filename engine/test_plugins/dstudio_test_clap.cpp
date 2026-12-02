@@ -35,13 +35,21 @@ constexpr const char* kId = "studio.dstudio.test.gain";
 constexpr const char* kName = "DStudio Test Gain";
 const char* const kFeatures[] = {CLAP_PLUGIN_FEATURE_AUDIO_EFFECT, CLAP_PLUGIN_FEATURE_UTILITY, nullptr};
 constexpr bool kInstrument = false;
+constexpr bool kMultiPort = false;
 #elif defined(DSTUDIO_TEST_CLAP_SINE)
 constexpr const char* kId = "studio.dstudio.test.sine";
 constexpr const char* kName = "DStudio Test Sine";
 const char* const kFeatures[] = {CLAP_PLUGIN_FEATURE_INSTRUMENT, CLAP_PLUGIN_FEATURE_SYNTHESIZER, nullptr};
 constexpr bool kInstrument = true;
+constexpr bool kMultiPort = false;
+#elif defined(DSTUDIO_TEST_CLAP_MULTIPORT)
+constexpr const char* kId = "studio.dstudio.test.multiport";
+constexpr const char* kName = "DStudio Test MultiPort";
+const char* const kFeatures[] = {CLAP_PLUGIN_FEATURE_AUDIO_EFFECT, CLAP_PLUGIN_FEATURE_UTILITY, nullptr};
+constexpr bool kInstrument = false;
+constexpr bool kMultiPort = true;
 #else
-#error define DSTUDIO_TEST_CLAP_GAIN or DSTUDIO_TEST_CLAP_SINE
+#error define DSTUDIO_TEST_CLAP_GAIN, DSTUDIO_TEST_CLAP_SINE or DSTUDIO_TEST_CLAP_MULTIPORT
 #endif
 
 const clap_plugin_descriptor_t kDescriptor = {
@@ -178,8 +186,23 @@ bool state_load(const clap_plugin_t* p, const clap_istream_t* s) {
 const clap_plugin_state_t kState = {state_save, state_load};
 
 // ---- ports
-uint32_t audio_ports_count(const clap_plugin_t*, bool is_input) { return is_input && kInstrument ? 0 : 1; }
+uint32_t audio_ports_count(const clap_plugin_t*, bool is_input) {
+    if (kMultiPort) return 2;
+    return is_input && kInstrument ? 0 : 1;
+}
 bool audio_ports_get(const clap_plugin_t*, uint32_t index, bool is_input, clap_audio_port_info_t* info) {
+    if (kMultiPort) {
+        if (index >= 2) return false;
+        std::memset(info, 0, sizeof *info);
+        info->id = (is_input ? 0u : 10u) + index;
+        std::strncpy(info->name, index == 0 ? (is_input ? "In" : "Out") : (is_input ? "Aux In" : "Aux Out"),
+                     sizeof info->name - 1);
+        info->flags = index == 0 ? CLAP_AUDIO_PORT_IS_MAIN : 0u;
+        info->channel_count = 2;
+        info->port_type = CLAP_PORT_STEREO;
+        info->in_place_pair = CLAP_INVALID_ID;
+        return true;
+    }
     if (index != 0 || (is_input && kInstrument)) return false;
     std::memset(info, 0, sizeof *info);
     info->id = is_input ? 0 : 1;
@@ -255,6 +278,11 @@ clap_process_status process(const clap_plugin_t* p, const clap_process_t* pr) {
     float* ol = pr->audio_outputs[0].data32[0];
     float* orr = pr->audio_outputs[0].data32[1];
     if (!kInstrument) {
+        if (kMultiPort &&
+            (pr->audio_inputs_count != 2 || pr->audio_outputs_count != 2 || pr->audio_inputs[1].channel_count != 2 ||
+             pr->audio_outputs[1].channel_count != 2)) {
+            return CLAP_PROCESS_ERROR;
+        }
         // Sample-accurate: each event applies from its time on.
         emit_pending(s, pr->out_events);
         const float* il = pr->audio_inputs[0].data32[0];
@@ -272,6 +300,18 @@ clap_process_status process(const clap_plugin_t* p, const clap_process_t* pr) {
             }
             pos = t;
             if (h != nullptr) apply_param_event(s, h, pr->out_events);
+        }
+        if (kMultiPort) {
+            const float* al = pr->audio_inputs[1].data32[0];
+            const float* ar = pr->audio_inputs[1].data32[1];
+            float* aol = pr->audio_outputs[1].data32[0];
+            float* aor = pr->audio_outputs[1].data32[1];
+            for (uint32_t i = 0; i < n; ++i) {
+                ol[i] += al[i];
+                orr[i] += ar[i];
+                aol[i] = 0.75f;
+                aor[i] = 0.75f;
+            }
         }
         return CLAP_PROCESS_CONTINUE;
     }

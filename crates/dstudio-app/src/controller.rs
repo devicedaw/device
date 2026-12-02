@@ -1783,9 +1783,26 @@ impl Controller {
         }
     }
 
+    /// Retires every live plugin instance, failed-load entry, built-in DSP
+    /// instance, and synth/MIDI track state in the engine before loading a new
+    /// project (`H3`), so colliding `DeviceId`s never reuse old state.
+    fn retire_live_session(&mut self) {
+        let _ = self.engine.publish(&snapshot::SessionSnapshot {
+            tracks: Vec::new(),
+            master_gain: 1.0,
+            master_automation: Vec::new(),
+            device_assets: HashMap::new(),
+            tempo: Vec::new(),
+            click_quarters: 1.0,
+        });
+        self.devices.load_errors.clear();
+        self.published_rev = None;
+    }
+
     /// Start over with `project` (no undo history). Used by `--state` setups.
     pub fn replace_project(&mut self, project: Project) {
         self.close_all_editors();
+        self.retire_live_session();
         self.route_menu_close(); // its items name tracks of the old project
         self.menu_close(); // so do the track, lane and Add track menus
         self.onsets.clear();
@@ -1917,6 +1934,7 @@ impl Controller {
         };
         self.stop_return();
         self.close_all_editors();
+        self.retire_live_session();
         self.route_menu_close(); // its items name tracks of the old project
         self.menu_close(); // so do the track, lane and Add track menus
         for (_, ea) in self.asset_map.drain().chain(self.reversed_assets.drain()) {
@@ -3347,5 +3365,88 @@ mod tests {
         buf.fill(0.0);
         engine.render_offline(&mut buf).unwrap();
         assert!(buf.iter().all(|&s| s == 0.0), "previous project must stop playing");
+    }
+
+    #[test]
+    fn open_and_replace_project_retire_colliding_plugin_instances() {
+        use dstudio_core::{Device, DeviceId, PluginFormat, PluginKind, PluginRef, device::b64};
+
+        let clap_path = dstudio_engine::test_plugin_dir().join("DStudioTestGain.clap");
+        let gain_state = |g: f32| b64::encode(&g.to_le_bytes());
+        let read_gain = |encoded: &str| -> f32 {
+            let bytes = b64::decode(encoded).expect("valid base64 state");
+            assert_eq!(bytes.len(), 4);
+            f32::from_le_bytes(bytes.try_into().unwrap())
+        };
+        let make_plugin = |path: &Path| PluginRef {
+            format: PluginFormat::Clap,
+            id: "studio.dstudio.test.gain".into(),
+            path: Some(path.to_string_lossy().into_owned()),
+            name: "DStudio Test Gain".into(),
+            vendor: "DStudio".into(),
+            version: "1.0.0".into(),
+            kind: PluginKind::Effect,
+        };
+        let catalog_entry =
+            |path: &Path| dstudio_engine::PluginInfo { plugin: make_plugin(path), has_editor: false, audio_inputs: 2, audio_outputs: 2 };
+        let make_project = |path: PathBuf, gain: f32| {
+            let mut p = Project::default();
+            p.tracks[0].devices.push(Device { id: DeviceId(10), state: Some(gain_state(gain)), ..Device::new(make_plugin(&path)) });
+            p.next_id = p.next_id.max(11);
+            p
+        };
+
+        let base = std::env::temp_dir().join(format!("dstudio-h3-test-{}", std::process::id()));
+        let dir_a = base.join("proj_a.dsproj");
+        let dir_b = base.join("proj_b.dsproj");
+        let _ = std::fs::remove_dir_all(&base);
+
+        let proj_a = make_project(clap_path.clone(), 0.25);
+        let proj_b = make_project(clap_path.clone(), 0.75);
+        persist::save(&proj_a, &dir_a).unwrap();
+        persist::save(&proj_b, &dir_b).unwrap();
+
+        let engine = Arc::new(Engine::new(dstudio_engine::Config::default()).unwrap());
+        engine.set_plugin_catalog(&[catalog_entry(&clap_path)]);
+        let mut c = Controller::new(Arc::clone(&engine), Project::default());
+
+        // Open A and mutate its live plugin state to 0.90.
+        assert!(c.open(&dir_a));
+        assert!(engine.plugin_load_errors().is_empty());
+        engine.plugin_set_param(10, 0, 0.90).unwrap();
+        engine.play().unwrap();
+        let mut buf = vec![0.0f32; 256 * 2];
+        engine.render_offline(&mut buf).unwrap();
+        engine.stop().unwrap();
+        let live_a = engine.plugin_states().into_iter().find(|(id, _)| id.0 == 10).unwrap().1;
+        assert!((read_gain(&live_a) - 0.90).abs() < 1e-5);
+
+        // Open B (same DeviceId 10 & plugin id): must apply B's saved 0.75, not reuse 0.90.
+        assert!(c.open(&dir_b));
+        let live_b = engine.plugin_states().into_iter().find(|(id, _)| id.0 == 10).unwrap().1;
+        assert!((read_gain(&live_b) - 0.75).abs() < 1e-5);
+        c.prepare_for_save();
+        let saved_b = c.project().tracks[0].devices[0].state.as_deref().unwrap();
+        assert!((read_gain(saved_b) - 0.75).abs() < 1e-5);
+
+        // replace_project(A) must likewise retire B and apply A's 0.25.
+        c.replace_project(proj_a);
+        let live_a2 = engine.plugin_states().into_iter().find(|(id, _)| id.0 == 10).unwrap().1;
+        assert!((read_gain(&live_a2) - 0.25).abs() < 1e-5);
+
+        // Failed plugin load is cleared and retried on reopening once path is valid.
+        let missing_path = base.join("nonexistent-missing.clap");
+        engine.set_plugin_catalog(&[catalog_entry(&missing_path)]);
+        let proj_missing = make_project(missing_path, 0.50);
+        c.replace_project(proj_missing);
+        assert!(engine.plugin_load_errors().iter().any(|(id, _)| id.0 == 10));
+        engine.set_plugin_catalog(&[catalog_entry(&clap_path)]);
+        assert!(c.open(&dir_a));
+        assert!(engine.plugin_load_errors().is_empty());
+        assert!(c.devices.load_errors.is_empty());
+        let live_retry = engine.plugin_states().into_iter().find(|(id, _)| id.0 == 10).unwrap().1;
+        assert!((read_gain(&live_retry) - 0.25).abs() < 1e-5);
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
