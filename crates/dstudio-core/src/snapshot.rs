@@ -329,13 +329,34 @@ pub fn build_full(
 
 /// A track's playing notes in engine frames (`frames` converts ticks), sorted by start and pitch.
 fn track_notes(clips: &[crate::midi::MidiClip], frames: impl Fn(crate::model::Ticks) -> i64) -> Vec<NoteSnapshot> {
-    let mut v: Vec<NoteSnapshot> = clips
-        .iter()
-        .filter(|c| !c.disabled)
-        .flat_map(|c| c.playing_notes().into_iter().map(move |n| (c.start + n.start, c.start + n.start + n.length, n.pitch, n.velocity)))
-        .map(|(s, e, pitch, velocity)| NoteSnapshot { start: frames(s), end: frames(e), pitch, velocity })
-        .filter(|n| n.end > n.start)
-        .collect();
+    let mut v = Vec::new();
+    for c in clips.iter().filter(|c| !c.disabled) {
+        if c.pattern.is_none() && c.clip_loop.is_none_or(|l| !l.on) {
+            v.reserve(c.notes.len());
+            for n in &c.notes {
+                if n.start < c.length {
+                    let len = n.length.min(c.length - n.start);
+                    let s = c.start + n.start;
+                    let start = frames(s);
+                    let end = frames(s + len);
+                    if end > start {
+                        v.push(NoteSnapshot { start, end, pitch: n.pitch, velocity: n.velocity });
+                    }
+                }
+            }
+        } else {
+            let notes = c.playing_notes();
+            v.reserve(notes.len());
+            for n in notes {
+                let s = c.start + n.start;
+                let start = frames(s);
+                let end = frames(s + n.length);
+                if end > start {
+                    v.push(NoteSnapshot { start, end, pitch: n.pitch, velocity: n.velocity });
+                }
+            }
+        }
+    }
     v.sort_by_key(|n| (n.start, n.pitch));
     v
 }
