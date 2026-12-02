@@ -275,7 +275,7 @@ impl Document {
         let redo = match e.undo.clone().apply(&mut self.project) {
             Ok(redo) => redo,
             Err(err) => {
-                self.undo.push(e);
+                // Drop the failing entry so earlier history stays reachable.
                 return Err(err);
             }
         };
@@ -292,7 +292,7 @@ impl Document {
         let undo = match e.redo.clone().apply(&mut self.project) {
             Ok(undo) => undo,
             Err(err) => {
-                self.redo.push(e);
+                // Drop the failing entry so later redo steps stay reachable.
                 return Err(err);
             }
         };
@@ -412,5 +412,44 @@ mod dirty_tests {
         assert_eq!(doc.revision(), rev, "no revision change: nothing to republish");
         doc.mark_saved();
         assert!(!doc.is_dirty());
+    }
+}
+
+#[cfg(test)]
+mod failing_entry_tests {
+    use super::{Document, Entry, Origin};
+    use crate::command::Command;
+    use crate::model::{Project, TrackId};
+    use std::time::{Instant, SystemTime};
+
+    #[test]
+    fn failing_undo_or_redo_entry_does_not_block_remaining_history() {
+        let mut doc = Document::new(Project::default());
+        let track = doc.project().tracks[0].id;
+        doc.execute(Command::SetTrackMute { track, mute: true }, Origin::User).unwrap();
+        let bogus = TrackId(999_999);
+        doc.undo.push(Entry {
+            label: "Broken".into(),
+            redo: Command::SetTrackMute { track: bogus, mute: false },
+            undo: Command::SetTrackMute { track: bogus, mute: true },
+            coalesce_key: None,
+            at: Instant::now(),
+            made: SystemTime::UNIX_EPOCH,
+        });
+        assert!(doc.undo().is_err(), "broken top entry fails once");
+        assert!(doc.undo().unwrap(), "earlier valid undo entry stays reachable");
+        assert!(!doc.project().track(track).unwrap().mute);
+
+        doc.redo.push(Entry {
+            label: "Broken".into(),
+            redo: Command::SetTrackMute { track: bogus, mute: false },
+            undo: Command::SetTrackMute { track: bogus, mute: true },
+            coalesce_key: None,
+            at: Instant::now(),
+            made: SystemTime::UNIX_EPOCH,
+        });
+        assert!(doc.redo().is_err(), "broken top redo fails once");
+        assert!(doc.redo().unwrap(), "earlier valid redo entry stays reachable");
+        assert!(doc.project().track(track).unwrap().mute);
     }
 }

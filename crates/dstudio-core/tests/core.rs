@@ -711,15 +711,18 @@ fn clip_positions_and_lengths_are_capped() {
 }
 
 #[test]
-fn a_failed_undo_keeps_its_history_entry() {
+fn a_failed_undo_drops_the_broken_entry_and_keeps_earlier_history() {
     let mut p = Project::default();
     p.tracks[0].gain = -1.0;
     let track = p.tracks[0].id;
     let mut d = Document::new(p);
+    d.execute(Command::SetTrackMute { track, mute: true }, Origin::User).unwrap();
     d.execute(Command::SetTrackGain { track, gain: 1.0 }, Origin::User).unwrap();
     assert!(d.undo().is_err(), "an out-of-range old gain cannot be restored");
-    assert_eq!((d.undo_depth(), d.undo_label(), d.can_redo()), (1, Some("Track Volume Change"), false));
+    assert_eq!((d.undo_depth(), d.undo_label(), d.can_redo()), (1, Some("Mute Change"), false));
     assert_eq!(d.project().tracks[0].gain, 1.0);
+    assert!(d.undo().unwrap(), "earlier valid entry remains reachable");
+    assert!(!d.project().tracks[0].mute);
 }
 
 #[test]

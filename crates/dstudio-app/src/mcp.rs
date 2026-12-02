@@ -21,9 +21,9 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Sender};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The undo label for every edit an AI app makes.
 pub const UNDO_LABEL: &str = "AI App Edit";
@@ -31,6 +31,14 @@ pub const UNDO_LABEL: &str = "AI App Edit";
 const PROTOCOL_VERSION: &str = "2025-06-18";
 /// How long a call waits for the app. Long enough for the user to answer "Allow?".
 const CALL_TIMEOUT: Duration = Duration::from_secs(120);
+/// Maximum simultaneous local connections handled before authentication.
+const MAX_CONNECTIONS: usize = 16;
+/// Maximum size of the pre-authentication hello line.
+const MAX_HELLO_BYTES: usize = 16 * 1024;
+/// Maximum size of a subsequent authenticated call line.
+const MAX_CALL_BYTES: usize = 1024 * 1024;
+/// How long an unauthenticated socket has to finish sending its hello line.
+const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 const NOT_RUNNING: &str =
     "Device isn't reachable. Open Device and turn on Settings › General › Let AI apps control Device, then try again.";
 
@@ -246,16 +254,56 @@ impl Drop for McpServer {
     }
 }
 
-/// A 128-bit secret from the standard library's randomly keyed hasher (no extra dependency).
+/// A 128-bit secret from the operating system's cryptographic random source.
 fn new_secret() -> String {
-    use std::hash::{BuildHasher, Hasher};
-    (0..2)
-        .map(|i| {
-            let mut h = std::collections::hash_map::RandomState::new().build_hasher();
-            h.write_u64(i ^ std::process::id() as u64);
-            format!("{:016x}", h.finish())
-        })
-        .collect()
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).expect("OS cryptographic RNG unavailable");
+    let mut out = String::with_capacity(32);
+    for b in bytes {
+        use std::fmt::Write;
+        let _ = write!(out, "{b:02x}");
+    }
+    out
+}
+
+#[derive(Clone, Copy)]
+struct ServerLimits {
+    max_connections: usize,
+    max_hello_bytes: usize,
+    max_call_bytes: usize,
+    hello_timeout: Duration,
+}
+
+impl Default for ServerLimits {
+    fn default() -> Self {
+        Self {
+            max_connections: MAX_CONNECTIONS,
+            max_hello_bytes: MAX_HELLO_BYTES,
+            max_call_bytes: MAX_CALL_BYTES,
+            hello_timeout: HELLO_TIMEOUT,
+        }
+    }
+}
+
+struct ConnectionGuard(Arc<AtomicUsize>);
+
+impl Drop for ConnectionGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+fn try_acquire_connection(active: &AtomicUsize, limit: usize) -> bool {
+    let mut cur = active.load(Ordering::Acquire);
+    loop {
+        if cur >= limit {
+            return false;
+        }
+        match active.compare_exchange_weak(cur, cur + 1, Ordering::AcqRel, Ordering::Acquire) {
+            Ok(_) => return true,
+            Err(next) => cur = next,
+        }
+    }
 }
 
 /// Compare without stopping at the first difference.
@@ -265,6 +313,10 @@ fn same_secret(a: &str, b: &str) -> bool {
 
 /// Start listening on loopback and write the discovery file (`file`, None = don't write one).
 pub fn start(jobs: Sender<JobResult>, file: Option<PathBuf>) -> Result<McpServer, String> {
+    start_with_limits(jobs, file, ServerLimits::default())
+}
+
+fn start_with_limits(jobs: Sender<JobResult>, file: Option<PathBuf>, limits: ServerLimits) -> Result<McpServer, String> {
     let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(|e| e.to_string())?;
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
@@ -274,14 +326,26 @@ pub fn start(jobs: Sender<JobResult>, file: Option<PathBuf>) -> Result<McpServer
     }
     let stop = Arc::new(AtomicBool::new(false));
     let stop2 = stop.clone();
+    let active = Arc::new(AtomicUsize::new(0));
     std::thread::Builder::new()
         .name("mcp-listen".into())
         .spawn(move || {
             while !stop2.load(Ordering::Relaxed) {
                 match listener.accept() {
                     Ok((s, _)) => {
-                        let (jobs, secret, stop) = (jobs.clone(), secret.clone(), stop2.clone());
-                        let _ = std::thread::Builder::new().name("mcp-conn".into()).spawn(move || serve(s, &jobs, &secret, &stop));
+                        if try_acquire_connection(&active, limits.max_connections) {
+                            let active_conn = active.clone();
+                            let (jobs, secret, stop) = (jobs.clone(), secret.clone(), stop2.clone());
+                            let spawned = std::thread::Builder::new().name("mcp-conn".into()).spawn(move || {
+                                let _guard = ConnectionGuard(active_conn);
+                                serve(s, &jobs, &secret, &stop, limits);
+                            });
+                            if spawned.is_err() {
+                                active.fetch_sub(1, Ordering::AcqRel);
+                            }
+                        } else {
+                            let _ = s.shutdown(Shutdown::Both);
+                        }
                     }
                     Err(_) => std::thread::sleep(Duration::from_millis(50)),
                 }
@@ -306,38 +370,86 @@ fn write_private(path: &std::path::Path, text: &str) -> Result<(), String> {
     f.write_all(text.as_bytes()).map_err(|e| e.to_string())
 }
 
+enum LineRead {
+    Ok(String),
+    Eof,
+    TimedOut,
+    TooLong,
+}
+
+fn read_line_limited<R: BufRead>(r: &mut R, max_bytes: usize, stop: &AtomicBool, deadline: Option<Instant>) -> LineRead {
+    let mut buf = Vec::new();
+    loop {
+        if stop.load(Ordering::Relaxed) || deadline.is_some_and(|d| Instant::now() >= d) {
+            return LineRead::TimedOut;
+        }
+        let chunk = match r.fill_buf() {
+            Ok([]) => return if buf.is_empty() { LineRead::Eof } else { LineRead::Ok(String::from_utf8_lossy(&buf).into_owned()) },
+            Ok(c) => c,
+            Err(e)
+                if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut | std::io::ErrorKind::Interrupted) =>
+            {
+                continue;
+            }
+            Err(_) => return LineRead::Eof,
+        };
+        if let Some(nl) = chunk.iter().position(|&b| b == b'\n') {
+            let take = nl + 1;
+            if buf.len() + take > max_bytes {
+                return LineRead::TooLong;
+            }
+            buf.extend_from_slice(&chunk[..take]);
+            r.consume(take);
+            return match String::from_utf8(buf) {
+                Ok(s) => LineRead::Ok(s),
+                Err(e) => LineRead::Ok(String::from_utf8_lossy(e.as_bytes()).into_owned()),
+            };
+        }
+        if buf.len() + chunk.len() > max_bytes {
+            return LineRead::TooLong;
+        }
+        let n = chunk.len();
+        buf.extend_from_slice(chunk);
+        r.consume(n);
+    }
+}
+
 /// One relay connection: the handshake, then calls until it closes or the server stops.
-fn serve(s: TcpStream, jobs: &Sender<JobResult>, secret: &str, stop: &AtomicBool) {
+fn serve(s: TcpStream, jobs: &Sender<JobResult>, secret: &str, stop: &AtomicBool, limits: ServerLimits) {
     let _ = s.set_nonblocking(false);
-    let _ = s.set_read_timeout(Some(Duration::from_millis(500)));
+    let poll = limits.hello_timeout.min(Duration::from_millis(100)).max(Duration::from_millis(10));
+    let _ = s.set_read_timeout(Some(poll));
     let Ok(mut w) = s.try_clone() else { return };
     let mut r = BufReader::new(s);
-    let mut line = String::new();
-    let mut read = |line: &mut String| -> Option<()> {
-        line.clear();
-        loop {
-            if stop.load(Ordering::Relaxed) {
-                return None;
-            }
-            match r.read_line(line) {
-                Ok(0) => return None,
-                Ok(_) => return Some(()),
-                Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => continue,
-                Err(_) => return None,
-            }
+    let hello_line = match read_line_limited(&mut r, limits.max_hello_bytes, stop, Some(Instant::now() + limits.hello_timeout)) {
+        LineRead::Ok(l) => l,
+        LineRead::TooLong => {
+            let _ = writeln!(w, "{}", json!({"error": "Device refused the connection."}));
+            let _ = w.shutdown(Shutdown::Both);
+            return;
+        }
+        LineRead::Eof | LineRead::TimedOut => {
+            let _ = w.shutdown(Shutdown::Both);
+            return;
         }
     };
-    if read(&mut line).is_none() {
-        return;
-    }
-    let hello: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
+    let hello: Value = serde_json::from_str(&hello_line).unwrap_or(Value::Null);
     if !hello.get("secret").and_then(Value::as_str).is_some_and(|got| same_secret(got, secret)) {
         let _ = writeln!(w, "{}", json!({"error": "Device refused the connection."}));
         let _ = w.shutdown(Shutdown::Both);
         return;
     }
     let client = hello.get("client").and_then(Value::as_str).unwrap_or("AI app").to_string();
-    while read(&mut line).is_some() {
+    loop {
+        let line = match read_line_limited(&mut r, limits.max_call_bytes, stop, None) {
+            LineRead::Ok(l) => l,
+            LineRead::TooLong => {
+                let _ = writeln!(w, "{}", json!({"error": "Request exceeded maximum size."}));
+                let _ = w.shutdown(Shutdown::Both);
+                return;
+            }
+            LineRead::Eof | LineRead::TimedOut => return,
+        };
         let msg: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
         let (tx, rx) = mpsc::channel();
         let call = McpCall {
@@ -414,8 +526,15 @@ impl Controller {
     }
 
     /// Settings › General › Let AI apps control Device.
+    /// Turning AI control off clears remembered client approvals so any future
+    /// session re-prompts before applying edits.
     pub fn mcp_toggle(&mut self) {
         self.settings.prefs.ai_apps = !self.settings.prefs.ai_apps;
+        if !self.settings.prefs.ai_apps {
+            self.settings.prefs.ai_apps_allowed.clear();
+            self.mcp.denied.clear();
+            self.mcp.last_client = None;
+        }
         self.save_prefs();
         self.mcp_sync();
         self.ui_dirty = true;
@@ -507,10 +626,9 @@ impl Controller {
                 let Some(step) = step else {
                     return Err(format!("There is nothing to {name}."));
                 };
-                if undo {
-                    self.undo()
-                } else {
-                    self.redo()
+                let applied = if undo { self.try_undo()? } else { self.try_redo()? };
+                if !applied {
+                    return Err(format!("There is nothing to {name}."));
                 }
                 Ok(
                     json!({if undo { "undid" } else { "redid" }: step, "next_undo": self.doc.undo_label(), "next_redo": self.doc.redo_label()}),
@@ -616,5 +734,130 @@ mod tests {
     fn the_setup_snippet_starts_the_relay() {
         let v: Value = serde_json::from_str(&setup_snippet()).unwrap();
         assert_eq!(v["mcpServers"]["device"]["args"], json!(["mcp"]));
+    }
+
+    #[test]
+    fn new_secret_returns_unique_32_hex_chars() {
+        let a = new_secret();
+        let b = new_secret();
+        assert_eq!(a.len(), 32);
+        assert_eq!(b.len(), 32);
+        assert!(a.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f')));
+        assert!(b.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f')));
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn server_enforces_hello_timeout_line_limit_and_connection_cap() {
+        let file = std::env::temp_dir().join(format!("dstudio-mcp-bounds-{}.json", std::process::id()));
+        let (tx, rx) = mpsc::channel();
+        let limits =
+            ServerLimits { max_connections: 2, max_hello_bytes: 256, max_call_bytes: 512, hello_timeout: Duration::from_millis(200) };
+        let server = start_with_limits(tx, Some(file.clone()), limits).unwrap();
+        let d: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        let secret = d["secret"].as_str().unwrap().to_string();
+
+        // 1. Silent connection is closed after hello_timeout.
+        let silent = TcpStream::connect(("127.0.0.1", server.port)).unwrap();
+        silent.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        let mut buf = String::new();
+        let n = BufReader::new(&silent).read_line(&mut buf).unwrap();
+        assert_eq!(n, 0, "silent connection must be closed on timeout");
+
+        // 2. Oversized hello line gets refused and closed without allocating past max_hello_bytes.
+        let mut big = TcpStream::connect(("127.0.0.1", server.port)).unwrap();
+        big.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        let oversized = format!("{{\"secret\":\"{}\"}}\n", "x".repeat(300));
+        let _ = big.write_all(oversized.as_bytes());
+        buf.clear();
+        let _ = BufReader::new(&big).read_line(&mut buf);
+        assert!(buf.contains("refused") || buf.is_empty(), "{buf}");
+
+        // 3. Connections beyond max_connections (2) are dropped while held slots stay occupied.
+        std::thread::spawn(move || {
+            while let Ok(JobResult::Mcp(c)) = rx.recv() {
+                let _ = c.reply.send(Ok(json!({"pong": c.client})));
+            }
+        });
+        let open_authed = |name: &str| {
+            let mut s = TcpStream::connect(("127.0.0.1", server.port)).unwrap();
+            s.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+            writeln!(s, "{}", json!({"secret": secret, "client": name})).unwrap();
+            writeln!(s, "{}", json!({"name": "get_project", "arguments": {}})).unwrap();
+            let mut r = BufReader::new(s.try_clone().unwrap());
+            let mut line = String::new();
+            r.read_line(&mut line).unwrap();
+            assert!(line.contains("pong"), "{line}");
+            s
+        };
+        let _c1 = open_authed("C1");
+        let _c2 = open_authed("C2");
+        let c3 = TcpStream::connect(("127.0.0.1", server.port)).unwrap();
+        c3.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        buf.clear();
+        let n = BufReader::new(&c3).read_line(&mut buf).unwrap_or(0);
+        assert_eq!(n, 0, "connection past max_connections must be rejected immediately");
+
+        drop(server);
+    }
+
+    #[test]
+    fn toggling_ai_apps_off_revokes_allowed_clients() {
+        let engine = Arc::new(dstudio_engine::Engine::new(dstudio_engine::Config::default()).unwrap());
+        let mut c = Controller::new(engine, dstudio_core::Project::default());
+        c.settings.prefs.ai_apps = true;
+        c.settings.prefs.ai_apps_allowed = vec!["Claude Desktop".into()];
+        c.mcp.denied.push("Denied".into());
+        c.mcp.last_client = Some("Claude Desktop".into());
+
+        // Turn AI control off -> clears allowed & session state.
+        c.mcp_toggle();
+        assert!(!c.settings.prefs.ai_apps);
+        assert!(c.settings.prefs.ai_apps_allowed.is_empty());
+        assert!(c.mcp.denied.is_empty());
+        assert!(c.mcp.last_client.is_none());
+
+        // Turn back on with an in-memory server: previously allowed client must prompt again.
+        c.settings.prefs.ai_apps = true;
+        c.mcp.server = Some(start(c.jobs_tx.clone(), None).unwrap());
+        let (tx, rx) = mpsc::channel();
+        c.mcp_call(McpCall { client: "Claude Desktop".into(), name: "get_project".into(), args: json!({}), reply: tx });
+        assert_eq!(c.mcp.asking.as_ref().map(|(name, _)| name.as_str()), Some("Claude Desktop"));
+        c.mcp_answer(false);
+        assert!(rx.recv().unwrap().is_err());
+    }
+
+    #[test]
+    fn mcp_undo_and_redo_report_errors_when_blocked_or_failing() {
+        let engine = Arc::new(dstudio_engine::Engine::new(dstudio_engine::Config::default()).unwrap());
+        let mut c = Controller::new(engine, dstudio_core::Project::default());
+        let track = c.project().tracks[0].id;
+        c.execute(dstudio_core::Command::SetTrackMute { track, mute: true });
+        assert!(c.project().track(track).unwrap().mute);
+
+        // Active MIDI pass locks history: MCP must return Err instead of claiming success.
+        c.midi_in.pass = Some(crate::midi_in::MidiPass::default());
+        assert!(c.mcp_handle("undo", &json!({})).is_err());
+        assert!(c.project().track(track).unwrap().mute);
+
+        // Once unlocked, undo succeeds and reports the undone step; redo fails when locked.
+        c.midi_in.pass = None;
+        let ok = c.mcp_handle("undo", &json!({})).unwrap();
+        assert_eq!(ok["undid"], "Mute Change");
+        assert!(!c.project().track(track).unwrap().mute);
+
+        c.midi_in.pass = Some(crate::midi_in::MidiPass::default());
+        assert!(c.mcp_handle("redo", &json!({})).is_err());
+        assert!(!c.project().track(track).unwrap().mute);
+        c.midi_in.pass = None;
+
+        // A failing Document::undo also surfaces Err through MCP rather than claiming success.
+        let mut bad_proj = dstudio_core::Project::default();
+        bad_proj.tracks[0].gain = -1.0;
+        let bad_track = bad_proj.tracks[0].id;
+        let engine2 = Arc::new(dstudio_engine::Engine::new(dstudio_engine::Config::default()).unwrap());
+        let mut c2 = Controller::new(engine2, bad_proj);
+        c2.execute(dstudio_core::Command::SetTrackGain { track: bad_track, gain: 1.0 });
+        assert!(c2.mcp_handle("undo", &json!({})).is_err());
     }
 }

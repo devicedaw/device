@@ -268,6 +268,7 @@ BuiltinInstance::BuiltinInstance(PluginSpec spec, const BuiltinDescriptor& desc,
         readout_atomic_[i].store(i < desc_.idle_readouts.size() ? desc_.idle_readouts[i] : 0.0f, std::memory_order_relaxed);
     update_state(spec_.state.data(), spec_.state.size());
     for (std::size_t i = 0; i < desc_.params.size(); ++i) current_[i] = target_[i].load(std::memory_order_relaxed);
+    target_dirty_.store(false, std::memory_order_relaxed);
     modded_.assign(desc_.params.size(), 0.0f);
     mod_params_.assign(desc_.params.size(), 0.0f);
     sample_rate_ = sample_rate;
@@ -300,7 +301,10 @@ void BuiltinInstance::run_modulation(uint32_t frames, const RtTransport& transpo
 }
 
 void BuiltinInstance::set_value(uint32_t index, float value) noexcept {
-    if (index < param_count() && std::isfinite(value)) target_[index].store(value, std::memory_order_relaxed);
+    if (index < param_count() && std::isfinite(value)) {
+        target_[index].store(value, std::memory_order_relaxed);
+        target_dirty_.store(true, std::memory_order_release);
+    }
 }
 
 float BuiltinInstance::value(uint32_t index) const noexcept {
@@ -316,6 +320,7 @@ void BuiltinInstance::update_state(const uint8_t* data, std::size_t len) noexcep
         std::memcpy(&v, view.values + 4 * i, 4);
         target_[i].store(v, std::memory_order_relaxed);
     }
+    target_dirty_.store(true, std::memory_order_release);
     if (desc_.sample_slots == 0) return;
     // The sample table is resolved into assets by bind_samples() (it needs
     // the engine's asset registry). Main thread: allocation is fine here.
@@ -486,7 +491,10 @@ void BuiltinInstance::process(float* l, float* r, uint32_t frames, const MidiEve
     if (spec != nullptr && spec_mode == 1) spec->push(l, r, frames);
     const auto n_params = static_cast<uint32_t>(current_.size());
     float* const cur = current_.data();
-    for (uint32_t i = 0; i < n_params; ++i) cur[i] = target_[i].load(std::memory_order_relaxed);
+    if (target_dirty_.load(std::memory_order_acquire)) [[unlikely]] {
+        target_dirty_.exchange(false, std::memory_order_acq_rel);
+        for (uint32_t i = 0; i < n_params; ++i) cur[i] = target_[i].load(std::memory_order_relaxed);
+    }
     BuiltinContext ctx;
     ctx.sc_l = sc_l_;
     ctx.sc_r = sc_r_;
@@ -572,6 +580,12 @@ void BuiltinInstance::process(float* l, float* r, uint32_t frames, const MidiEve
         }
         pos = end;
     }
+    if (e > 0) {
+        for (uint32_t j = 0; j < e; ++j) {
+            const uint32_t id = params[j].id;
+            if (id < n_params) cur[id] = target_[id].load(std::memory_order_relaxed);
+        }
+    }
     for (std::size_t i = 0; i < readout_scratch_.size(); ++i) readout_atomic_[i].store(ro[i], std::memory_order_relaxed);
     applied_latency_.store(lat, std::memory_order_relaxed);
     if (metering) {
@@ -583,6 +597,14 @@ void BuiltinInstance::process(float* l, float* r, uint32_t frames, const MidiEve
     sc_l_ = sc_r_ = nullptr;
     mods_ = nullptr;
     mod_count_ = 0;
+}
+
+void BuiltinInstance::on_non_finite_output() noexcept {
+    proc_->reset();
+    for (std::size_t i = 0; i < readout_scratch_.size(); ++i) {
+        readout_atomic_[i].store(i < desc_.idle_readouts.size() ? desc_.idle_readouts[i] : 0.0f,
+                                 std::memory_order_relaxed);
+    }
 }
 
 bool BuiltinInstance::save_state(std::vector<uint8_t>& out, std::string&) {

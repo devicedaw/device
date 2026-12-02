@@ -59,7 +59,7 @@ public:
     // ---- device
     int32_t device_start(std::string& err);
     int32_t device_stop();
-    bool device_running() const noexcept;
+    bool device_running() noexcept;
     double sample_rate() const noexcept { return sample_rate_; }
     uint32_t max_block() const noexcept { return max_block_; }
     // Validates and stores a device setup; restarts the device if running.
@@ -297,6 +297,8 @@ private:
     // -- device
     std::mutex device_mutex_;
     std::unique_ptr<AudioDevice> device_;
+    void reap_lost_device() noexcept;
+    void reap_lost_device_locked() noexcept;
     DeviceFactory device_factory_;          // guarded by device_mutex_
     AudioDevice::Config device_setup_;      // guarded by device_mutex_ (se_device_configure)
     std::string input_error_;               // guarded by device_mutex_

@@ -11,6 +11,7 @@
 //    processor through a lock-free queue at the next process() call.
 #pragma once
 
+#include "../rt_util.hpp"
 #include "../spsc_queue.hpp"
 #include "../synth.hpp" // NoteEvent
 #include "../tempo_map.hpp"
@@ -160,12 +161,21 @@ public:
         in_process_.store(true, std::memory_order_seq_cst);
         if (!suspended_.load(std::memory_order_seq_cst)) {
             process(l, r, frames, events, event_count, transport, params, param_count);
+            if (has_non_finite_stereo(l, r, frames)) [[unlikely]] {
+                std::memset(l, 0, sizeof(float) * frames);
+                std::memset(r, 0, sizeof(float) * frames);
+                on_non_finite_output();
+            }
         } else if (spec_.instrument) {
             std::memset(l, 0, sizeof(float) * frames);
             std::memset(r, 0, sizeof(float) * frames);
         }
         in_process_.store(false, std::memory_order_release);
     }
+
+    // RT hook invoked when process() produces a non-finite sample: subclasses
+    // reset stateful DSP without allocating, locking, or blocking.
+    virtual void on_non_finite_output() noexcept {}
 
     // RT. Effects process l/r in place. Instruments overwrite l/r with
     // their output; `events` are this segment's note events, `params` its

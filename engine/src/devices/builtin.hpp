@@ -292,6 +292,7 @@ public:
 
     void process(float* l, float* r, uint32_t frames, const MidiEvent* events, uint32_t event_count,
                  const RtTransport& transport, const ParamEvent* params, uint32_t param_count) noexcept override;
+    void on_non_finite_output() noexcept override;
     bool save_state(std::vector<uint8_t>& out, std::string& err) override;
     uint32_t latency() override;
     std::unique_ptr<PluginEditor> open_editor(const std::string& title, std::string& err) override;
@@ -328,6 +329,7 @@ private:
     const BuiltinDescriptor& desc_;
     std::unique_ptr<BuiltinProcessor> proc_;
     std::unique_ptr<std::atomic<float>[]> target_; // written by the main thread
+    std::atomic<bool> target_dirty_{false};        // set on main-thread target_ writes
     std::vector<float> current_;                   // RT copy for this block
     std::atomic<uint32_t> applied_latency_{0};     // latency of the values the last block ran with
     std::unique_ptr<std::atomic<float>[]> readout_atomic_;

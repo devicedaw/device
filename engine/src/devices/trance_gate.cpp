@@ -133,11 +133,19 @@ public:
         free_beats_ = playing ? beat0 + static_cast<double>(n) * du * quarters : free_beats_ + static_cast<double>(n) * du * quarters;
 
         if (mix_.settled(mix)) {
-            const float m = mix;
-            for (uint32_t i = 0; i < n; ++i) {
-                const float g = 1.0f + m * (env[i] - 1.0f);
-                l[i] *= g;
-                r[i] *= g;
+            mix_.snap(mix);
+            if (mix == 1.0f) {
+                for (uint32_t i = 0; i < n; ++i) {
+                    l[i] *= env[i];
+                    r[i] *= env[i];
+                }
+            } else if (mix > 0.0f) {
+                const float m = mix;
+                for (uint32_t i = 0; i < n; ++i) {
+                    const float g = 1.0f + m * (env[i] - 1.0f);
+                    l[i] *= g;
+                    r[i] *= g;
+                }
             }
         } else {
             for (uint32_t i = 0; i < n; ++i) {

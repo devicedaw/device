@@ -890,7 +890,9 @@ Writer: streaming `WAVE_FORMAT_IEEE_FLOAT` 32-bit with a `fact` chunk
 
 Assets are converted to the engine rate on import with a Kaiser-windowed sinc
 (β = 9, 32 zero crossings per side, 512-phase table with linear interpolation
-between phases, cutoff 0.94 × the lower Nyquist). Measured in tests:
+between phases, cutoff 0.94 × the lower Nyquist). Non-finite samples (`NaN` /
+`Inf`) from decoded float files are zeroed in `asset_add_decoded` before
+resampling or storing so they cannot smear across frames or latch DSP state. Measured in tests:
 44.1 k → 48 k keeps a 1 kHz sine at the right frequency (±0.01 Hz) and
 amplitude (±0.05 dB) with error below −66 dBFS against an ideal sine;
 96 k → 48 k rejects a 30 kHz tone (alias at 18 kHz) by more than 80 dB.
@@ -925,6 +927,10 @@ engine rate → `SE_ERR_INVALID_ARG`. Stopped: the setup is stored for the
 next `se_device_start`. Running: the device is stopped and restarted in
 place (the engine keeps RT ownership across the restart, so no offline
 render can slip in, and queued transport commands wait for the new stream).
+If an active backend stream dies asynchronously (`AudioDevice::is_running()`
+turns false), `device_running()`, `device_status()`, `push_command()`, and
+offline renders/exports reap the lost device, clear input/latency state, and
+release RT ownership so queued commands drain and offline work or restart recovers.
 
 **Input is opened lazily.** A fresh engine (and `se_device_start` without a
 prior configure that enabled input) opens the output only, exactly as
@@ -1164,7 +1170,10 @@ destroy queued instances when
   is re-created.
 * **Load failures** (missing bundle/component, wrong id, init/state/setup
   failure, unsupported layout) leave a null slot: inserts pass audio through,
-  an instrument plugin renders silence. The reason is kept per device
+  an instrument plugin renders silence. If any plugin or built-in device outputs a
+  non-finite sample (`NaN` / `Inf`) from `process()`, `PluginInstance::run` zeroes
+  the block and invokes `on_non_finite_output()` so stateful built-ins reset their
+  DSP state and idle readouts cleanly on the audio thread. The reason is kept per device
   (`se_plugin_load_errors`) and loading is not retried while the device stays
   published with the same plugin (re-adding it, e.g. undo, retries).
 * **Retirement**: a device id missing from the new snapshot is retired after

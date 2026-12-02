@@ -29,6 +29,7 @@ struct DecodedAudio {
     double sample_rate = 0.0;
     uint64_t frames = 0;
     std::vector<float> planar[2];
+    bool finite_checked = false;
 };
 
 // Return value is an se_result code; `err` receives a human-readable reason.

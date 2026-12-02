@@ -1233,30 +1233,52 @@ impl Controller {
         false
     }
 
-    pub fn undo(&mut self) {
+    pub(crate) fn try_undo(&mut self) -> Result<bool, String> {
         if self.history_locked() {
-            return;
+            return Err("Stop recording to undo.".into());
         }
         self.synth.drop_gesture();
         self.auto.sel = None;
         match self.doc.undo() {
-            Ok(true) => self.after_change(),
-            Ok(false) => {}
-            Err(e) => self.set_status(format!("Undo failed: {e}"), 4),
+            Ok(true) => {
+                self.after_change();
+                Ok(true)
+            }
+            Ok(false) => Ok(false),
+            Err(e) => {
+                let msg = format!("Undo failed: {e}");
+                self.set_status(msg.clone(), 4);
+                Err(msg)
+            }
         }
     }
 
-    pub fn redo(&mut self) {
+    pub(crate) fn try_redo(&mut self) -> Result<bool, String> {
         if self.history_locked() {
-            return;
+            return Err("Stop recording to redo.".into());
         }
         self.synth.drop_gesture();
         self.auto.sel = None;
         match self.doc.redo() {
-            Ok(true) => self.after_change(),
-            Ok(false) => {}
-            Err(e) => self.set_status(format!("Redo failed: {e}"), 4),
+            Ok(true) => {
+                self.after_change();
+                Ok(true)
+            }
+            Ok(false) => Ok(false),
+            Err(e) => {
+                let msg = format!("Redo failed: {e}");
+                self.set_status(msg.clone(), 4);
+                Err(msg)
+            }
         }
+    }
+
+    pub fn undo(&mut self) {
+        let _ = self.try_undo();
+    }
+
+    pub fn redo(&mut self) {
+        let _ = self.try_redo();
     }
 
     // ---------------------------------------------------------------- transport

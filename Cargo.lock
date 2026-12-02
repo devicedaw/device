@@ -1266,6 +1266,7 @@ dependencies = [
  "dstudio-engine",
  "embed-resource",
  "flate2",
+ "getrandom 0.3.4",
  "keyring",
  "libc",
  "mp3lame-encoder",

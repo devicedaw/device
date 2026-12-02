@@ -5,6 +5,8 @@
 #include "device_harness.hpp"
 #include "sampler_defaults.hpp"
 #include "devices/synth_v2_params.hpp"
+#include "rt_util.hpp"
+#include "wav.hpp"
 
 #include <set>
 
@@ -557,4 +559,117 @@ TEST_CASE(builtin_window_spectrum_measures_pre_and_post) {
     CHECK_EQ(se_builtin_set_spectrum(e, 999, 1), SE_ERR_NOT_FOUND);
     CHECK_EQ(se_builtin_set_spectrum(e, 10, 3), SE_ERR_INVALID_ARG);
     CHECK_EQ(se_builtin_spectrum(e, 10, bins, 256, nullptr, &seq3), SE_ERR_INVALID_ARG);
+}
+
+TEST_CASE(asset_add_decoded_sanitizes_non_finite_float_wav) {
+    Signal dirty(256, 0.4f);
+    dirty[1] = std::numeric_limits<float>::quiet_NaN();
+    dirty[2] = std::numeric_limits<float>::infinity();
+    dirty[3] = -std::numeric_limits<float>::infinity();
+
+    EngineHandle e(48000, 256);
+    const uint64_t same_rate = load_asset(e, {dirty, dirty}, 48000);
+    const uint64_t resampled = load_asset(e, {dirty, dirty}, 44100);
+    DeviceSession s;
+    s.add_track(1, same_rate, 256);
+    s.add_track(2, resampled, 256);
+    REQUIRE(s.publish(e) == SE_OK);
+    REQUIRE(se_transport_play(e) == SE_OK);
+    std::vector<float> buf(2 * 256, 0.0f);
+    REQUIRE(se_render_offline(e, buf.data(), 256) == SE_OK);
+    for (float v : buf) CHECK(std::isfinite(v));
+    CHECK(peak(buf) > 0.1);
+}
+
+TEST_CASE(builtin_delay_recovers_after_non_finite_block_and_stays_rt_safe) {
+    const dstudio::BuiltinDescriptor* d = dstudio::find_builtin("delay");
+    REQUIRE(d != nullptr);
+    DeviceRig rig("delay", defaults_for(*d), 48000.0, 256);
+    rig.set("sync", 0.0f);
+    rig.set("timeMs", 20.0f);
+    rig.set("feedback", 0.5f);
+
+    Signal bad_l(256, 0.25f), bad_r(256, 0.25f);
+    bad_l[10] = std::numeric_limits<float>::quiet_NaN();
+    bad_r[10] = std::numeric_limits<float>::quiet_NaN();
+    dstudio::RtTransport tr;
+    tr.sample_rate = 48000.0;
+    const long allocs_before = rt_alloc_count();
+    {
+        RtAllocGuard g;
+        rig.instance().run(bad_l.data(), bad_r.data(), 256, nullptr, 0, tr);
+    }
+    CHECK_EQ(rt_alloc_count() - allocs_before, 0);
+    CHECK_EQ(peak(bad_l), 0.0);
+    CHECK_EQ(peak(bad_r), 0.0);
+
+    // State was reset on non-finite output, so subsequent finite audio plays cleanly instead of latching NaN.
+    const Signal clean = tone(1024, 440.0, 48000.0, 0.5);
+    auto [fl, fr] = rig.run(clean, clean);
+    CHECK(all_finite(fl));
+    CHECK(all_finite(fr));
+    CHECK(peak(fl) > 0.1);
+    CHECK(peak(fr) > 0.1);
+}
+
+TEST_CASE(non_finite_simd_guards_handle_alignment_tail_and_overflow) {
+    // Stereo 32-bit float WAV with NaN/+Inf/-Inf in SIMD body and scalar tail.
+    constexpr uint32_t kFrames = 19; // 4 * 4 SIMD frames + 3 tail frames
+    std::vector<float> interleaved(static_cast<std::size_t>(kFrames) * 2, 0.25f);
+    interleaved[0] = std::numeric_limits<float>::quiet_NaN();
+    interleaved[5] = std::numeric_limits<float>::infinity();
+    interleaved[17] = -std::numeric_limits<float>::infinity();
+    interleaved[36] = std::numeric_limits<float>::quiet_NaN();
+
+    const uint32_t data_bytes = kFrames * 2 * 4u;
+    std::vector<uint8_t> wav(44 + data_bytes, 0);
+    auto u32 = [&](std::size_t off, uint32_t v) {
+        for (int i = 0; i < 4; ++i) wav[off + i] = static_cast<uint8_t>(v >> (8 * i));
+    };
+    auto u16 = [&](std::size_t off, uint16_t v) {
+        wav[off] = static_cast<uint8_t>(v);
+        wav[off + 1] = static_cast<uint8_t>(v >> 8);
+    };
+    std::memcpy(wav.data(), "RIFF", 4);
+    u32(4, 36 + data_bytes);
+    std::memcpy(wav.data() + 8, "WAVEfmt ", 8);
+    u32(16, 16);
+    u16(20, 3);
+    u16(22, 2);
+    u32(24, 48000);
+    u32(28, 48000 * 8);
+    u16(32, 8);
+    u16(34, 32);
+    std::memcpy(wav.data() + 36, "data", 4);
+    u32(40, data_bytes);
+    std::memcpy(wav.data() + 44, interleaved.data(), data_bytes);
+
+    dstudio::DecodedAudio decoded;
+    std::string err;
+    REQUIRE(dstudio::decode_wav_memory(wav.data(), wav.size(), decoded, err) == SE_OK);
+    CHECK(decoded.finite_checked);
+    CHECK_EQ(decoded.channels, 2u);
+    CHECK_EQ(decoded.frames, kFrames);
+    for (uint32_t c = 0; c < 2; ++c) {
+        for (float v : decoded.planar[c]) CHECK(std::isfinite(v));
+    }
+    CHECK_EQ(decoded.planar[0][0], 0.0f);
+    CHECK_EQ(decoded.planar[1][2], 0.0f);
+    CHECK_EQ(decoded.planar[1][8], 0.0f);
+    CHECK_EQ(decoded.planar[0][18], 0.0f);
+    CHECK_EQ(decoded.planar[0][1], 0.25f);
+
+    // Large finite values that overflow the fast-path sum must still return false.
+    std::vector<float> large_l(67, 1e38f), large_r(67, 1e38f);
+    CHECK(!dstudio::has_non_finite_stereo(large_l.data(), large_r.data(), 67));
+    // Unaligned slices + tail indices must detect every non-finite variant.
+    for (const float bad : {std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity(),
+                            -std::numeric_limits<float>::infinity()}) {
+        std::vector<float> fl(68, 0.1f), fr(68, -0.1f);
+        fl[3] = bad;
+        CHECK(dstudio::has_non_finite_stereo(fl.data() + 1, fr.data() + 1, 67));
+        fl[3] = 0.1f;
+        fr[66] = bad;
+        CHECK(dstudio::has_non_finite_stereo(fl.data(), fr.data(), 67));
+    }
 }

@@ -2,6 +2,7 @@
 // decoders (decoders_impl.c), AIFF / AIFC, FLAC, Ogg Vorbis and MP3. Non-RT only.
 #include "wav.hpp"
 
+#include "rt_util.hpp"
 #include "dstudio_engine.h"
 
 #include <climits>
@@ -44,7 +45,7 @@ struct ScopeGuard {
 
 // Pulls interleaved float frames from `read(buffer, max_frames) -> frames` until it returns 0
 // and stores them planar. Shared by every decoder.
-template <class Read>
+template <bool CheckFinite, class Read>
 int32_t collect(uint32_t channels, double rate, Read&& read, DecodedAudio& out, std::string& err, const char* what) {
     if (channels < 1 || channels > 2) {
         err = std::string(what) + ": " + std::to_string(channels) + " channels (only mono and stereo are supported)";
@@ -67,6 +68,7 @@ int32_t collect(uint32_t channels, double rate, Read&& read, DecodedAudio& out, 
             err = std::string(what) + ": decoded frame count exceeds maximum";
             return SE_ERR_UNSUPPORTED_FORMAT;
         }
+        if constexpr (CheckFinite) sanitize_non_finite(buf.data(), got * channels);
         for (uint32_t c = 0; c < channels; ++c) {
             auto& p = out.planar[c];
             const std::size_t base = p.size();
@@ -79,6 +81,7 @@ int32_t collect(uint32_t channels, double rate, Read&& read, DecodedAudio& out, 
         err = std::string(what) + ": no audio frames";
         return SE_ERR_UNSUPPORTED_FORMAT;
     }
+    out.finite_checked = true;
     return SE_OK;
 }
 
@@ -89,7 +92,7 @@ int32_t decode_aiff(const uint8_t* data, std::size_t size, DecodedAudio& out, st
         return SE_ERR_UNSUPPORTED_FORMAT;
     }
     ScopeGuard close_wav{[&] { drwav_uninit(&w); }};
-    return collect(w.channels, w.sampleRate, [&](float* b, std::size_t n) {
+    return collect<true>(w.channels, w.sampleRate, [&](float* b, std::size_t n) {
         return static_cast<std::size_t>(drwav_read_pcm_frames_f32(&w, n, b));
     }, out, err, "AIFF");
 }
@@ -101,7 +104,7 @@ int32_t decode_flac(const uint8_t* data, std::size_t size, DecodedAudio& out, st
         return SE_ERR_UNSUPPORTED_FORMAT;
     }
     ScopeGuard close_flac{[&] { drflac_close(f); }};
-    return collect(f->channels, f->sampleRate, [&](float* b, std::size_t n) {
+    return collect<false>(f->channels, f->sampleRate, [&](float* b, std::size_t n) {
         return static_cast<std::size_t>(drflac_read_pcm_frames_f32(f, n, b));
     }, out, err, "FLAC");
 }
@@ -120,7 +123,7 @@ int32_t decode_vorbis(const uint8_t* data, std::size_t size, DecodedAudio& out, 
     ScopeGuard close_vorbis{[&] { stb_vorbis_close(v); }};
     const stb_vorbis_info info = stb_vorbis_get_info(v);
     const auto ch = static_cast<uint32_t>(info.channels);
-    return collect(ch, info.sample_rate, [&](float* b, std::size_t n) {
+    return collect<true>(ch, info.sample_rate, [&](float* b, std::size_t n) {
         const int got = stb_vorbis_get_samples_float_interleaved(v, info.channels, b, static_cast<int>(n * ch));
         return got > 0 ? static_cast<std::size_t>(got) : 0;
     }, out, err, "Ogg Vorbis");
@@ -133,7 +136,7 @@ int32_t decode_mp3(const uint8_t* data, std::size_t size, DecodedAudio& out, std
         return SE_ERR_UNSUPPORTED_FORMAT;
     }
     ScopeGuard close_mp3{[&] { drmp3_uninit(&m); }};
-    return collect(m.channels, m.sampleRate, [&](float* b, std::size_t n) {
+    return collect<true>(m.channels, m.sampleRate, [&](float* b, std::size_t n) {
         return static_cast<std::size_t>(drmp3_read_pcm_frames_f32(&m, n, b));
     }, out, err, "MP3");
 }
