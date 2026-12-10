@@ -1494,7 +1494,8 @@ fn run_action(ctl: &Ctl, action: &str) -> bool {
         "transport.tap_tempo" => ctl.borrow_mut().tap_tempo(),
         "view.escape" => {
             let mut c = ctl.borrow_mut();
-            if c.devmm_cancel()
+            if c.cancel_loop_drag()
+                || c.devmm_cancel()
                 || c.editor_cancel()
                 || c.panel_cancel_drag()
                 || c.panel_cancel_field()
@@ -1856,8 +1857,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         if offscreen { attrs.with_visible(false).with_active(false) } else { attrs }
     });
     #[cfg(not(target_os = "macos"))]
-    let selector = selector
-        .with_winit_window_attributes_hook(move |attrs| if offscreen { attrs.with_visible(false).with_active(false) } else { attrs });
+    let selector = selector.with_winit_window_attributes_hook(move |attrs| {
+        let attrs = attrs.with_theme(Some(slint::winit_030::winit::window::Theme::Dark));
+        if offscreen { attrs.with_visible(false).with_active(false) } else { attrs }
+    });
     selector.select()?;
 
     let app = AppWindow::new()?;
@@ -4753,6 +4756,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     let mut f = fr.borrow_mut();
                     f.pr_renderer = gpu::with_wgpu(api, gpu::Renderer::new);
                     f.renderer = r;
+                    window_buttons::install_win32_guard(app.window());
                 }
                 slint::RenderingState::BeforeRendering => {
                     // Interface zoom: re-apply when the window is new or changed display.

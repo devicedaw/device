@@ -1,5 +1,9 @@
 fn main() {
-    slint_build::compile("ui/app.slint").expect("slint build failed");
+    // Force a compact dark style so Linux's in-window MenuBar (and its popups) always render
+    // light text on a dark bar regardless of XDG Desktop Portal color-scheme (e.g. Hyprland
+    // where the portal returns Unknown, or desktops in Light mode).
+    let config = slint_build::CompilerConfiguration::new().with_style("cupertino-dark".into());
+    slint_build::compile_with_config("ui/app.slint", config).expect("slint build failed");
     windows_icon();
 }
 

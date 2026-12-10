@@ -291,6 +291,13 @@ pub fn load_and_analyse(engine: &Engine, path: &Path) -> Result<(AssetInfo, Pyra
 #[derive(Debug, Clone)]
 enum Drag {
     Scrub,
+    /// Arrangement loop bar in the ruler: move body or resize left/right edges.
+    LoopRegion {
+        zone: Zone,
+        orig: (Ticks, Ticks),
+        grab_beats: f64,
+        cur: (Ticks, Ticks),
+    },
     Move {
         clip: ClipId,
         grab_beats: f64,
@@ -2048,6 +2055,18 @@ impl Controller {
     }
 
     pub fn hover(&self, x: f32, y: f32) -> i32 {
+        if let Some(Drag::LoopRegion { zone, .. }) = self.drag {
+            return match zone {
+                Zone::Left | Zone::Right => 1,
+                Zone::Body => 2,
+            };
+        }
+        if let Some(zone) = timeline::loop_bar_hit(&self.view, self.loop_beats(), x, y) {
+            return match zone {
+                Zone::Left | Zone::Right => 1,
+                Zone::Body => 2,
+            };
+        }
         if self.auto.shown && y >= timeline::RULER_H {
             return 0;
         }
@@ -2058,6 +2077,26 @@ impl Controller {
             Hit::Clip { zone: Zone::Left | Zone::Right, .. } => 1,
             Hit::Clip { zone: Zone::Body, .. } => 2,
             _ => 0,
+        }
+    }
+
+    /// Cancels an active arrangement loop-bar drag (Escape).
+    pub fn cancel_loop_drag(&mut self) -> bool {
+        if matches!(self.drag, Some(Drag::LoopRegion { .. })) {
+            self.drag = None;
+            self.ui_dirty = true;
+            return true;
+        }
+        false
+    }
+
+    /// Current loop region in beats, reflecting any live drag preview on the ruler bar.
+    pub(crate) fn loop_beats(&self) -> (f64, f64) {
+        if let Some(Drag::LoopRegion { cur, .. }) = self.drag {
+            (cur.0 as f64 / PPQ as f64, cur.1 as f64 / PPQ as f64)
+        } else {
+            let tr = &self.project().transport;
+            (tr.loop_start as f64 / PPQ as f64, tr.loop_end as f64 / PPQ as f64)
         }
     }
 
@@ -2135,6 +2174,13 @@ impl Controller {
                 match hit {
                     Hit::Ruler => {
                         if self.tempo_mark_click(x, y) {
+                            return;
+                        }
+                        if let Some(zone) = timeline::loop_bar_hit(&self.view, self.loop_beats(), x, y) {
+                            let tr = &self.project().transport;
+                            let orig = (tr.loop_start, tr.loop_end);
+                            self.drag = Some(Drag::LoopRegion { zone, orig, grab_beats: beat - orig.0 as f64 / PPQ as f64, cur: orig });
+                            self.ui_dirty = true;
                             return;
                         }
                         self.seek_beats(beat);
@@ -2245,6 +2291,33 @@ impl Controller {
                 let snap = |b: f64| (if on { steps.snap(b) } else { b.max(0.0) } * PPQ as f64).round() as Ticks;
                 match drag {
                     Drag::Scrub => self.seek_beats(beat),
+                    Drag::LoopRegion { zone, orig, grab_beats, .. } => {
+                        let min_len = if on { ((steps.line_beats * PPQ as f64).round() as Ticks).max(PPQ / 4) } else { PPQ / 4 };
+                        let max_start = dstudio_core::command::MAX_TICKS;
+                        let max_end = 2 * dstudio_core::command::MAX_TICKS;
+                        let cur = match zone {
+                            Zone::Body => {
+                                let len = orig.1 - orig.0;
+                                let want = beat - grab_beats;
+                                let start = (if on { steps.snap_move(want, orig.0 as f64 / PPQ as f64) } else { want.max(0.0) }
+                                    * PPQ as f64)
+                                    .round() as Ticks;
+                                let start = start.clamp(0, max_start.min(max_end - len));
+                                (start, start + len)
+                            }
+                            Zone::Left => {
+                                let max_l = (orig.1 - min_len).max(0).min(max_start);
+                                let start = snap(beat).clamp(0, max_l);
+                                (start, orig.1)
+                            }
+                            Zone::Right => {
+                                let min_r = (orig.0 + min_len).min(max_end);
+                                let end = snap(beat).clamp(min_r, max_end);
+                                (orig.0, end)
+                            }
+                        };
+                        self.drag = Some(Drag::LoopRegion { zone, orig, grab_beats, cur });
+                    }
                     Drag::Move { clip, grab_beats, orig_track, orig_start, .. } => {
                         let want = beat - grab_beats;
                         let start = (if on { steps.snap_move(want, orig_start as f64 / PPQ as f64) } else { want.max(0.0) } * PPQ as f64)
@@ -2330,6 +2403,10 @@ impl Controller {
                     return;
                 }
                 match self.drag.take() {
+                    Some(Drag::LoopRegion { orig, cur, .. }) if orig != cur => {
+                        let enabled = self.project().transport.loop_enabled;
+                        self.execute(Command::SetLoop { enabled, start: cur.0, end: cur.1 });
+                    }
                     Some(Drag::Move { orig_track, orig_start, track, start, .. }) if !self.extra_clips.is_empty() => {
                         if (track, start) != (orig_track, orig_start) {
                             self.finish_group_move(orig_track, orig_start, track, start);
@@ -2584,7 +2661,7 @@ impl Controller {
             summary: &self.summary_vis,
             live: &self.rec.live_vis,
             playhead_beats: self.playhead_ticks() as f64 / PPQ as f64,
-            loop_beats: (tr.loop_start as f64 / PPQ as f64, tr.loop_end as f64 / PPQ as f64),
+            loop_beats: self.loop_beats(),
             loop_on: tr.loop_enabled,
             beats_per_bar: self.beats_per_bar(),
             steps: self.ruler_steps(),

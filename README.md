@@ -2,7 +2,7 @@
 
 <div align="center">
 
-<h1><img alt="Device. Your studio. No subscription. An open-source DAW with a C++ engine and a GPU-drawn interface, for macOS, Windows and Linux, hosting AU, VST3 and CLAP, with 44 built-in devices." src="docs/assets/art/hero.png" width="100%"></h1>
+<h1><img alt="Device DAW. Your studio. No subscription. Record, write, arrange and mix whole songs in one focused workspace, for macOS, Windows and Linux, hosting AU, VST3 and CLAP, with 44 built-in devices." src="docs/assets/art/hero.png" width="100%"></h1>
 
 <p>
   <a href="https://github.com/devicedaw/device/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/devicedaw/device/actions/workflows/ci.yml/badge.svg?branch=main"></a>
@@ -26,16 +26,32 @@
 
 ---
 
-## What is Device?
+## What is Device DAW?
 
-Device is a linear, track-based music production program. You record or import audio, write parts in the piano
-roll, shape sounds with the built-in instruments and effects or your own AU, VST3 and CLAP plugins, automate anything,
-and mix in the mixer. The audio engine is written in C++23 and never allocates or locks on the audio thread; the
-interface is written in Rust with Slint, and the timeline, waveforms, piano roll and meters are drawn on the GPU with
-wgpu.
+Device DAW is a free, open-source digital audio workstation for macOS, Windows and Linux. You record or import audio,
+write parts in the piano roll, warp samples, shape sounds with 44 built-in instruments and effects or your own AU, VST3
+and CLAP plugins, automate anything, and mix in the mixer. Listen to a short demo track rendered directly in Device DAW
+on the [website](https://devicedaw.github.io/#listen).
+
+### Why Device DAW?
+
+- **Focused single-window workflow.** Everything stays in one layout — timeline, piano roll, device chain and mixer —
+  without nested dialogs or clutter getting between an idea and a finished track.
+- **Complete from the first launch.** Ships with 44 built-in instruments and effects, 100 Synth presets and 85
+  ready-made effect chains, alongside crash-isolated AU, VST3 and CLAP plugin hosting and automatic delay compensation.
+- **Fast arrangement and optional assistance.** Fill gaps with Smart Fill, use built-in Teach/Assist guidance or connect
+  your own AI app over MCP (all optional, with zero account or telemetry).
+- **Open source and never locked in.** Licensed under AGPL-3.0-or-later with no subscription or paid tier; export
+  WAV/MP3 mixes and stems, MIDI, or a complete Ableton Live set with returns, sends and converted devices.
+
+Device DAW is a spiritual successor to Splice Create. Its layout and workflow are heavily inspired by it. Device DAW is
+an independent project and isn't affiliated with or endorsed by Splice.
+
+Under the hood, the audio engine is written in C++23 and never allocates or locks on the audio thread; the interface is
+written in Rust with Slint, and the timeline, waveforms, piano roll and meters are drawn on the GPU with wgpu.
 
 > [!WARNING]
-> **Device is pre-alpha.** The latest release, [0.5.0](https://github.com/devicedaw/device/releases/latest), is out to try, but features are missing and the project format may still
+> **Device DAW is pre-alpha.** The latest release, [0.5.0](https://github.com/devicedaw/device/releases/latest), is out to try, but features are missing and the project format may still
 > change. macOS is the platform it's developed and tested on every day. Windows audio has been checked on one PC's
 > built-in sound card; Linux audio has never run on a physical sound card (it runs real PipeWire and ALSA streams in CI). Keep copies of anything you care about.
 

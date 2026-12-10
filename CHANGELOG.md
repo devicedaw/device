@@ -11,6 +11,29 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 
 ## [Unreleased]
 
+### Added
+
+- Drag the arrangement loop bar in the timeline ruler to move it, or drag its left or right edge to resize the loop
+  region; double-click the bar to turn looping on or off.
+
+### Changed
+
+- Pressing Record with no track ready now spotlights the track's R arm button (or the inspector's In selector / Audio
+  settings when an armed audio track still needs an input) with a clearer message, and clicking "No input device" in the
+  In menu opens Settings › Audio directly.
+
+### Fixed
+
+- Linux: the in-window menu bar now uses a compact dark style so menu items stay readable on Hyprland/Wayland and
+  light-theme desktops instead of drawing black text on a dark bar.
+- Windows: selecting MIDI clips, changing tracks or undoing edits no longer flashes the whole window white when the
+  native menu bar updates.
+- Linux: VST3/CLAP plugin editor windows now complete XEmbed child mapping/activation, deliver an initial `onSize`
+  after `attached`, drain buffered XCB/Xlib events, and expose `Linux::IRunLoop` on the VST3 host context so editors
+  such as MT-PowerDrumKit draw instead of opening as a black screen.
+- Security and dependencies: upgraded `serde_json` to `1.0.157` (fixing RUSTSEC-2026-0649 and RUSTSEC-2026-0650) and
+  updated the pinned CLAP (`1.2.11`) and `dr_libs` sources.
+
 ## [0.5.0] - 2026-11-27
 
 ### Added

@@ -45,8 +45,8 @@ endif()
 # tools/ci/engine_pins.py (weekly "Engine pins" workflow) reports pins that
 # are behind upstream or whose tag moved; docs/building.md says how to update.
 include(FetchContent)
-set(DSTUDIO_CLAP_TAG 1.2.10)
-set(DSTUDIO_CLAP_TAG_COMMIT 195b42a004144fab0b3cf95e9c067187d15365b7)
+set(DSTUDIO_CLAP_TAG 1.2.11)
+set(DSTUDIO_CLAP_TAG_COMMIT e0657772aac32bb40ab383d9bc2e342ee77aab6a)
 set(DSTUDIO_VST3SDK_TAG v3.8.1_build_84)
 set(DSTUDIO_VST3SDK_TAG_COMMIT 3cdf9ca5d1f5b1b21e0a86832aa4abe55607bd96)
 FetchContent_Declare(dstudio_clap
@@ -80,7 +80,7 @@ FetchContent_Declare(dstudio_signalsmith_linear
 # dr_libs, stb_vorbis from stb. Single-file C libraries, pinned by commit (neither repository
 # tags all of its files). dr_libs at the commit noted in third_party_licenses.md (dr_mp3 0.7.5, dr_flac
 # 0.13.5, dr_wav 0.14.7); stb at the commit noted there too (stb_vorbis 1.24).
-set(DSTUDIO_DR_LIBS_COMMIT e381981afa52800b9a3864df548353ff67252fbc)
+set(DSTUDIO_DR_LIBS_COMMIT dfbebc36e7a17a0f9511798c1bd77d96f0e74413)
 set(DSTUDIO_STB_COMMIT 6b5799bae8a1fe3792691ef4b72ae26434c3e799)
 FetchContent_Declare(dstudio_dr_libs
   GIT_REPOSITORY https://github.com/mackron/dr_libs.git
