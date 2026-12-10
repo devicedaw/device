@@ -11,6 +11,8 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-11
+
 ### Added
 
 - Drag the arrangement loop bar in the timeline ruler to move it, or drag its left or right edge to resize the loop
@@ -31,6 +33,9 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 - Linux: VST3/CLAP plugin editor windows now complete XEmbed child mapping/activation, deliver an initial `onSize`
   after `attached`, drain buffered XCB/Xlib events, and expose `Linux::IRunLoop` on the VST3 host context so editors
   such as MT-PowerDrumKit draw instead of opening as a black screen.
+- Track meters clear their red clip indicator once the track stops clipping.
+- Hardened project loading, audio import, third-party plugin resolution (scanned catalogue only), plugin state
+  retirement across project loads, undo recovery, NaN guards, audio device loss handling and MCP server bounds.
 - Security and dependencies: upgraded `serde_json` to `1.0.157` (fixing RUSTSEC-2026-0649 and RUSTSEC-2026-0650) and
   updated the pinned CLAP (`1.2.11`) and `dr_libs` sources.
 
