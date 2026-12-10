@@ -324,6 +324,10 @@ impl Controller {
         if self.section_double(x, y) {
             return true;
         }
+        if crate::timeline::loop_bar_hit(&self.view, self.loop_beats(), x, y).is_some() {
+            self.toggle_loop();
+            return true;
+        }
         if self.auto.shown {
             return false;
         }

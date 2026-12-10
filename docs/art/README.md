@@ -39,14 +39,14 @@ desktop entry, and the window uses it as its title bar and taskbar icon.
 test state: `tools/art/demo_song.py` writes it (six sections, six tracks and two returns, every sound
 synthesised by the script, the same output every run), and the app's `--showcase <view>` option puts
 the opened project into a view. The shots are rendered by the app itself at 2x, with the Linux menu bar
-(the top 88 pixels) cropped off:
+(the top 48 pixels under `cupertino-dark`) cropped off:
 
 ```sh
 python3 tools/art/demo_song.py "/tmp/Night Drive"   # the app titles the project after the folder
 SLINT_SCALE_FACTOR=2 SLINT_WGPU_CPU=1 WGPU_BACKEND=vulkan xvfb-run -a -s "-screen 0 3200x2000x24" \
   target/release/device-studio --no-audio --zoom 85 --open "/tmp/Night Drive" --timeline-zoom 52 \
   --showcase arrange --screenshot /tmp/arrange.png --exit-after-frames 40
-magick /tmp/arrange.png -gravity north -chop 0x88 docs/art/shots/arrange.png
+magick /tmp/arrange.png -gravity north -chop 0x48 docs/art/shots/arrange.png
 ```
 
 | Cropped shot | `--showcase` |

@@ -11,6 +11,9 @@
 
 #include "plugin_editor.hpp"
 #include "plugin_modules.hpp"
+#if defined(__linux__)
+#include "platform/run_loop.hpp"
+#endif
 
 #include <pluginterfaces/base/funknownimpl.h>
 #include <pluginterfaces/base/ibstream.h>
@@ -202,9 +205,96 @@ std::string utf16_to_utf8(const char16* s, std::size_t max = 128) {
 
 namespace {
 
+#if defined(__linux__)
+// Linux::IRunLoop exposed on HostApplication (passed via IPluginFactory3::setHostContext
+// and component/controller initialize) so VST3 plugins that query IRunLoop from the host
+// context instead of IPlugFrame get working fd/timer dispatch.
+class HostRunLoop final : public U::Implements<U::Directly<Linux::IRunLoop>> {
+public:
+    tresult PLUGIN_API registerEventHandler(Linux::IEventHandler* handler, Linux::FileDescriptor fd) override {
+        if (handler == nullptr || fd < 0) return kInvalidArgument;
+        if (std::find(fds_.begin(), fds_.end(), std::pair{handler, static_cast<int>(fd)}) != fds_.end())
+            return kResultOk;
+        if (!run_loop::add_fd(this, fd, run_loop::kRead, [handler](int f, uint32_t) { handler->onFDIsSet(f); }))
+            return kResultFalse;
+        handler->addRef();
+        fds_.push_back({handler, fd});
+        return kResultOk;
+    }
+
+    tresult PLUGIN_API unregisterEventHandler(Linux::IEventHandler* handler) override {
+        bool found = false;
+        for (auto it = fds_.begin(); it != fds_.end();) {
+            if (it->first != handler) {
+                ++it;
+                continue;
+            }
+            run_loop::remove_fd(this, it->second);
+            handler->release();
+            it = fds_.erase(it);
+            found = true;
+        }
+        return found ? kResultOk : kInvalidArgument;
+    }
+
+    tresult PLUGIN_API registerTimer(Linux::ITimerHandler* handler, Linux::TimerInterval ms) override {
+        if (handler == nullptr) return kInvalidArgument;
+        const uint32_t id = run_loop::add_timer(this, static_cast<uint32_t>(std::min<uint64_t>(ms, 1u << 30)),
+                                                [handler](uint32_t) { handler->onTimer(); });
+        if (id == 0) return kResultFalse;
+        handler->addRef();
+        timers_.push_back({handler, id});
+        return kResultOk;
+    }
+
+    tresult PLUGIN_API unregisterTimer(Linux::ITimerHandler* handler) override {
+        bool found = false;
+        for (auto it = timers_.begin(); it != timers_.end();) {
+            if (it->first != handler) {
+                ++it;
+                continue;
+            }
+            run_loop::remove_timer(this, it->second);
+            handler->release();
+            it = timers_.erase(it);
+            found = true;
+        }
+        return found ? kResultOk : kInvalidArgument;
+    }
+
+private:
+    std::vector<std::pair<Linux::IEventHandler*, int>> fds_;
+    std::vector<std::pair<Linux::ITimerHandler*, uint32_t>> timers_;
+};
+
+class LinuxHostApplication final : public HostApplication {
+public:
+    LinuxHostApplication() : run_loop_(new HostRunLoop()) {}
+    ~LinuxHostApplication() noexcept override {
+        if (run_loop_ != nullptr) run_loop_->release();
+    }
+
+    tresult PLUGIN_API queryInterface(const TUID _iid, void** obj) override {
+        if (FUnknownPrivate::iidEqual(_iid, Linux::IRunLoop::iid)) {
+            run_loop_->addRef();
+            *obj = static_cast<Linux::IRunLoop*>(run_loop_);
+            return kResultOk;
+        }
+        return HostApplication::queryInterface(_iid, obj);
+    }
+
+private:
+    HostRunLoop* run_loop_;
+};
+#endif
+
 HostApplication& host_application() {
-    static HostApplication* app = [] {
+    static HostApplication* app = []() -> HostApplication* {
+#if defined(__linux__)
+        auto* a = new LinuxHostApplication();
+#else
         auto* a = new HostApplication();
+#endif
         a->addRef();
         return a;
     }();
@@ -257,6 +347,11 @@ public:
         mod_ = load_vst3_module(spec_.path, err);
         if (!mod_) return false;
         IPluginFactory* f = mod_->factory;
+        IPluginFactory3* f3 = nullptr;
+        if (f->queryInterface(IPluginFactory3::iid, reinterpret_cast<void**>(&f3)) == kResultOk && f3 != nullptr) {
+            f3->setHostContext(&host_application());
+            f3->release();
+        }
         if (f->createInstance(cid, IComponent::iid, reinterpret_cast<void**>(&component_)) != kResultOk ||
             component_ == nullptr) {
             component_ = nullptr;

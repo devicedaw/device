@@ -2859,6 +2859,99 @@ fn steps() -> Vec<Step> {
         ),
         Do("click loop button again", Box::new(|a| click(a, transport_x() + 481.0, 52.0))),
         Check("loop disabled", Box::new(|c, _| (!c.project().transport.loop_enabled).then_some(()).ok_or("still on".into()))),
+        Check(
+            "loop bar hover reports resize on edges and move on body",
+            Box::new(|c, _| {
+                let (b0, b1) = c.loop_beats();
+                let (x0, x1) = (c.view.x_of(b0), c.view.x_of(b1));
+                let y = 20.5;
+                let (hl, hb, hr) = (c.hover(x0, y), c.hover((x0 + x1) * 0.5, y), c.hover(x1, y));
+                (hl == 1 && hb == 2 && hr == 1).then_some(()).ok_or(format!("hover left={hl} body={hb} right={hr}"))
+            }),
+        ),
+        DoC(
+            "drag timeline loop bar right edge +4 beats",
+            Box::new(|a, ctl| {
+                let (x0, x1) = {
+                    let c = ctl.borrow();
+                    let (_, b1) = c.loop_beats();
+                    (lane_x() + c.view.x_of(b1), lane_x() + c.view.x_of(b1 + 4.0))
+                };
+                let y = lane_y0() + 20.5;
+                drag(a, x0, y, x1, y);
+            }),
+        ),
+        Check(
+            "loop end extended by 4 beats (single Loop Change undo step)",
+            Box::new(|c, _| {
+                let tr = &c.project().transport;
+                let want_end = (8 * 4 + 4) * PPQ;
+                (tr.loop_start == 0 && tr.loop_end == want_end && c.doc.undo_label() == Some("Loop Change")).then_some(()).ok_or(format!(
+                    "loop={}..{} undo={:?}",
+                    tr.loop_start,
+                    tr.loop_end,
+                    c.doc.undo_label()
+                ))
+            }),
+        ),
+        DoC(
+            "drag timeline loop bar left edge +4 beats",
+            Box::new(|a, ctl| {
+                let (x0, x1) = {
+                    let c = ctl.borrow();
+                    let (b0, _) = c.loop_beats();
+                    (lane_x() + c.view.x_of(b0), lane_x() + c.view.x_of(b0 + 4.0))
+                };
+                let y = lane_y0() + 20.5;
+                drag(a, x0, y, x1, y);
+            }),
+        ),
+        Check(
+            "loop start moved to bar 2 while end stayed fixed",
+            Box::new(|c, _| {
+                let tr = &c.project().transport;
+                (tr.loop_start == 4 * PPQ && tr.loop_end == 36 * PPQ)
+                    .then_some(())
+                    .ok_or(format!("loop={}..{}", tr.loop_start, tr.loop_end))
+            }),
+        ),
+        DoC(
+            "drag timeline loop bar body +4 beats",
+            Box::new(|a, ctl| {
+                let (x0, x1) = {
+                    let c = ctl.borrow();
+                    let (b0, b1) = c.loop_beats();
+                    let mid = (b0 + b1) * 0.5;
+                    (lane_x() + c.view.x_of(mid), lane_x() + c.view.x_of(mid + 4.0))
+                };
+                let y = lane_y0() + 20.5;
+                drag(a, x0, y, x1, y);
+            }),
+        ),
+        Check(
+            "loop bar body drag shifted start and end together",
+            Box::new(|c, _| {
+                let tr = &c.project().transport;
+                (tr.loop_start == 8 * PPQ && tr.loop_end == 40 * PPQ)
+                    .then_some(())
+                    .ok_or(format!("loop={}..{}", tr.loop_start, tr.loop_end))
+            }),
+        ),
+        Do(
+            "undo the three timeline loop bar drags",
+            Box::new(|a| {
+                for _ in 0..3 {
+                    key(a, "z", true, false);
+                }
+            }),
+        ),
+        Check(
+            "loop region restored to default 0..32 beats",
+            Box::new(|c, _| {
+                let tr = &c.project().transport;
+                (tr.loop_start == 0 && tr.loop_end == 32 * PPQ).then_some(()).ok_or(format!("loop={}..{}", tr.loop_start, tr.loop_end))
+            }),
+        ),
         Do("click metronome button", Box::new(|a| click(a, transport_x() + 992.0, 52.0))),
         Check(
             "metronome on in controller + UI",
@@ -5543,15 +5636,20 @@ fn recording_steps() -> Vec<Step> {
         ),
         Do("rec: click the header record button with nothing armed", Box::new(|a| click(a, record_btn().0, record_btn().1))),
         Check(
-            "rec: record refused with a clear status, not recording, project unchanged",
+            "rec: record refused with a clear status + arm highlight, not recording, project unchanged",
             Box::new(move |c, a| {
                 let st = status(a);
+                let tid = c.project().tracks[0].id.0;
+                let want_target = format!("track:{tid}:arm");
+                let highlighted = c.assistant.highlights.iter().any(|h| h.target == want_target);
                 (!c.rec.recording
                     && !a.global::<Studio>().get_recording()
                     && st.starts_with("Nothing to record")
+                    && st.contains("⇧R")
+                    && highlighted
                     && c.doc.history_labels().len() == h2.get())
                 .then_some(())
-                .ok_or(format!("recording {} status {st:?}", c.rec.recording))
+                .ok_or(format!("recording {} status {st:?} highlighted {highlighted}", c.rec.recording))
             }),
         ),
         DoC(
@@ -5562,12 +5660,15 @@ fn recording_steps() -> Vec<Step> {
             }),
         ),
         Check(
-            "rec: track 1 armed (SetTrackArm), one undo step, header + inspector R on",
+            "rec: track 1 armed (SetTrackArm), one undo step, arm highlight cleared, header + inspector R on",
             Box::new(move |c, a| {
                 one(&h3, c, "Arm Track")?;
                 let s = a.global::<Studio>();
                 let row = slint::Model::row_data(&s.get_tracks(), 0).ok_or("no row")?;
-                (c.project().tracks[0].arm && row.arm && s.get_sel_arm()).then_some(()).ok_or("not armed".into())
+                let cleared = c.assistant.highlights.iter().all(|h| !h.target.ends_with(":arm"));
+                (c.project().tracks[0].arm && row.arm && s.get_sel_arm() && cleared)
+                    .then_some(())
+                    .ok_or(format!("armed={} cleared={cleared}", c.project().tracks[0].arm))
             }),
         ),
         DoC(
@@ -11710,7 +11811,45 @@ fn menu_bar_steps() -> Vec<Step> {
     use Step::*;
     let dir = run_dir().join("recent").join("Recent Song.dsproj");
     let (d1, d2, d3) = (dir.clone(), dir.clone(), dir);
+    let menu_bar_probe = Rc::new(Cell::new((0.0_f32, 0_u8)));
+    let (mb_write, mb_read) = (menu_bar_probe.clone(), menu_bar_probe);
     vec![
+        Do(
+            "menu: sample in-window menu bar band when present",
+            Box::new(move |a| {
+                let dy = menu_bar_h();
+                if dy <= 0.0 {
+                    mb_write.set((0.0, 255));
+                    return;
+                }
+                let Some(shot) = Shot::take(a) else {
+                    mb_write.set((dy, 0));
+                    return;
+                };
+                let bar_px = ((dy * shot.scale) as u32).min(shot.buf.height());
+                let w = shot.buf.width();
+                let mut peak = 0_u8;
+                for py in 0..bar_px {
+                    for px in 0..w.min((360.0 * shot.scale) as u32) {
+                        let p = shot.buf.as_slice()[(py * w + px) as usize];
+                        peak = peak.max(p.r).max(p.g).max(p.b);
+                    }
+                }
+                mb_write.set((dy, peak));
+            }),
+        ),
+        Check(
+            "menu: Linux in-window menu bar is compact and renders readable light text",
+            Box::new(move |_, _| {
+                let (dy, peak) = mb_read.get();
+                if dy <= 0.0 {
+                    return Ok(());
+                }
+                (dy <= 32.0 && peak >= 140)
+                    .then_some(())
+                    .ok_or(format!("menu_bar_h={dy:.1}, max_channel={peak} (expected compact <=32 and light text >=140)"))
+            }),
+        ),
         DoC("menu: Options › Check for Updates…", Box::new(|_, ctl| ctl.borrow_mut().menu_action("options.check_updates"))),
         Check(
             "menu: the updates dialog is open and says this version is the latest",

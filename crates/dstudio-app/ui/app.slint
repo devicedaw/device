@@ -134,7 +134,7 @@ component Header inherits Rectangle {
         // icon grey when ready, recording red while recording.
         IconButton { x: 423px; y: 38px; width: 28px; height: 28px; icon: Icons.record; filled: true; icon-size: 23px;
             ink: Studio.counting-in ? Tokens.record-red.with-alpha(0.45) : Studio.recording ? Tokens.record-red : Studio.record-ready ? #63656c : #303136;
-            tooltip: "Record (R). Right-click for count-in"; active: false; clicked => { Studio.record(); }
+            tooltip: Studio.record-ready ? "Record (R). Right-click for count-in" : "Record (R) — arm a track first (click R on a track or press ⇧R)"; active: false; clicked => { Studio.record(); }
             right-pressed(x, y) => { Studio.record-menu(x, y - Studio.menu-dy); } }
 
         // Transport capsule 464.5..1008.5 x 34.85..68.85 (40 CSS px high)
@@ -1438,8 +1438,8 @@ export component AppWindow inherits Window {
             MenuItem { title: Studio.redo-text; enabled: Studio.can-redo && !Studio.menu-replay; shortcut: @keys(Control + Shift + Z); activated => { Studio.menu-key("z", true, true); } }
             MenuItem { title: "Undo History…"; activated => { Studio.menu-action("edit.undo_history"); } }
             MenuSeparator { }
-            MenuItem { title: "Cut"; enabled: Studio.can-copy && !Studio.menu-replay; shortcut: @keys(Control + X); activated => { Studio.menu-key("x", true, false); } }
-            MenuItem { title: "Copy"; enabled: Studio.can-copy && !Studio.menu-replay; shortcut: @keys(Control + C); activated => { Studio.menu-key("c", true, false); } }
+            MenuItem { title: "Cut"; enabled: !Studio.menu-replay; shortcut: @keys(Control + X); activated => { Studio.menu-key("x", true, false); } }
+            MenuItem { title: "Copy"; enabled: !Studio.menu-replay; shortcut: @keys(Control + C); activated => { Studio.menu-key("c", true, false); } }
             MenuItem { title: "Paste"; enabled: !Studio.menu-replay; shortcut: @keys(Control + V); activated => { Studio.menu-key("v", true, false); } }
             MenuItem { title: "Delete"; activated => { Studio.menu-key(Key.Delete, false, false); } }
         }
@@ -1763,6 +1763,7 @@ export component AppWindow inherits Window {
                 x: 16px; y: root.height - 5px - root.bottom-h + 59px;
                 width: Studio.input-menu-w; height: Studio.input-menu-h;
                 items: Studio.input-menu-items;
+                hint-clickable: true;
                 picked(i) => { Studio.input-menu-pick(i); }
             }
         }
@@ -1955,9 +1956,11 @@ export component AppWindow inherits Window {
         }
         // Status line (engine/device/import messages); empty most of the time.
         if Studio.status-text != "": Rectangle {
-            x: root.width - self.width - 14px; y: root.height - 34px; height: 20px;
-            width: status.preferred-width + 20px; border-radius: 10px; background: #2a2b30ee;
-            status := Text { text: Studio.status-text; color: #e5e5e8; font-size: 8.75px; vertical-alignment: center; horizontal-alignment: center; }
+            x: root.width - self.width - 14px; y: root.height - 40px; height: 26px;
+            width: status.preferred-width + 24px; border-radius: 13px; background: #222328f2;
+            border-width: 1px; border-color: #ffffff20;
+            drop-shadow-blur: 10px; drop-shadow-color: #00000070; drop-shadow-offset-y: 2px;
+            status := Text { text: Studio.status-text; color: #f2f2f5; font-size: 10.5px; font-weight: 500; vertical-alignment: center; horizontal-alignment: center; }
         }
     }
 }

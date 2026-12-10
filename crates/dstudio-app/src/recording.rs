@@ -182,6 +182,9 @@ impl Controller {
             return;
         }
         self.execute(Command::SetTrackArm { track: id, arm: !arm });
+        if !arm {
+            self.assistant.highlights.retain(|h| !h.target.ends_with(":arm"));
+        }
     }
 
     /// I button: `SetTrackMonitor`. On an instrument track: plays the MIDI keyboard
@@ -195,6 +198,9 @@ impl Controller {
     pub fn set_track_input(&mut self, id: TrackId, input: Option<InputSource>) {
         if self.audio_track(id).is_some_and(|t| t.input != input) {
             self.execute(Command::SetTrackInput { track: id, input });
+            if input.is_some() {
+                self.assistant.highlights.retain(|h| h.target != "inspector.input" && h.target != "header.settings");
+            }
         }
     }
 
@@ -204,7 +210,7 @@ impl Controller {
         let _ = t;
         let (dev, hint) = match self.current_input_device() {
             Ok(Some(d)) => (Some(d), String::new()),
-            Ok(None) => (None, "No input device. Choose one in Settings › Audio.".to_string()),
+            Ok(None) => (None, "No input device. Open Settings › Audio…".to_string()),
             Err(e) => (None, format!("Inputs unavailable: {e}")),
         };
         self.rec.input_menu = Some(input_choices(dev.as_ref()));
@@ -219,7 +225,14 @@ impl Controller {
 
     pub fn input_menu_pick(&mut self, i: usize) {
         let Some(items) = self.rec.input_menu.take() else { return };
-        if let (Some((_, src)), Some(t)) = (items.get(i), self.selected_track) {
+        let has_hint = !self.rec.input_hint.is_empty();
+        // When a hint row is shown right after "None" (index 1), clicking it opens Settings › Audio.
+        if has_hint && i == 1 {
+            self.open_settings();
+            return;
+        }
+        let item_idx = if has_hint && i > 1 { i - 1 } else { i };
+        if let (Some((_, src)), Some(t)) = (items.get(item_idx), self.selected_track) {
             self.set_track_input(t, *src);
         }
         self.ui_dirty = true;
@@ -244,6 +257,70 @@ impl Controller {
         }
     }
 
+    /// Guide the user when they press Record with nothing ready to capture: point directly at
+    /// the track's `R` arm button, the inspector's `In` selector, or Settings › Audio.
+    fn guide_record_setup(&mut self) {
+        use crate::assistant_panel::Highlight;
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(8);
+        let armed_audio = self.project().tracks.iter().find(|t| t.kind == TrackKind::Audio && t.arm).map(|t| t.id);
+        if let Some(track_id) = armed_audio {
+            // An audio track is already armed, so only its input is missing.
+            let has_device = matches!(self.current_input_device(), Ok(Some(_)));
+            if !has_device {
+                self.assistant.highlights = vec![Highlight {
+                    target: "header.settings".into(),
+                    note: "Open Settings › Audio to choose a microphone or audio interface, then pick an input under In.".into(),
+                    until,
+                }];
+                self.set_status("Nothing to record: choose an input device in Settings › Audio, then pick an input under In", 7);
+            } else {
+                self.select_track(track_id);
+                if self.bottom_tab != crate::controller::BottomTab::Devices {
+                    self.set_bottom_tab(crate::controller::BottomTab::Devices);
+                }
+                self.assistant.highlights = vec![Highlight {
+                    target: "inspector.input".into(),
+                    note: "Choose an input channel here for your armed audio track, then press Record.".into(),
+                    until,
+                }];
+                self.set_status("Nothing to record: choose an input channel under In for your armed audio track", 7);
+            }
+            self.ui_dirty = true;
+            return;
+        }
+        let target_track = self
+            .selected_track
+            .and_then(|id| self.project().track(id))
+            .filter(|t| matches!(t.kind, TrackKind::Audio | TrackKind::Instrument))
+            .or_else(|| self.project().tracks.iter().find(|t| matches!(t.kind, TrackKind::Audio | TrackKind::Instrument)))
+            .map(|t| (t.id, t.kind));
+        match target_track {
+            Some((id, TrackKind::Instrument)) => {
+                self.assistant.highlights = vec![Highlight {
+                    target: format!("track:{}:arm", id.0),
+                    note: "Click this R button (or press ⇧R) to arm the track, then press Record.".into(),
+                    until,
+                }];
+                self.set_status("Nothing to record: click R on a track header (or press ⇧R) to arm it", 7);
+            }
+            Some((id, TrackKind::Audio)) => {
+                self.assistant.highlights = vec![Highlight {
+                    target: format!("track:{}:arm", id.0),
+                    note: "Click this R button (or press ⇧R) to arm the track, then pick an input under In below.".into(),
+                    until,
+                }];
+                self.set_status(
+                    "Nothing to record: click R on a track header (or press ⇧R) to arm it; audio tracks also need an input (In)",
+                    7,
+                );
+            }
+            _ => {
+                self.set_status("Nothing to record: add an audio or instrument track and click its R button (or press ⇧R) to arm it", 7);
+            }
+        }
+        self.ui_dirty = true;
+    }
+
     /// Header record button / `R` (transport.record).
     pub fn record_toggle(&mut self) {
         if self.rec.recording { self.stop_recording() } else { self.start_recording() }
@@ -255,7 +332,7 @@ impl Controller {
         let audio = !self.armed_with_input().is_empty();
         let midi = !self.armed_midi().is_empty();
         if !audio && !midi {
-            self.set_status("Nothing to record: arm a track (R); audio tracks also need an input (In)", 5);
+            self.guide_record_setup();
             return;
         }
         match self.rec.policy {

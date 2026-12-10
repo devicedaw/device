@@ -537,6 +537,35 @@ pub enum Hit {
 /// Height of the top-right corner of a clip that loops it when dragged (layout px).
 pub const LOOP_CORNER: f32 = 8.0;
 
+/// Vertical bounds of the transport loop strip in the timeline ruler (layout px).
+pub const LOOP_LANE_TOP: f32 = 16.5;
+pub const LOOP_LANE_BOTTOM: f32 = 25.0;
+
+/// Hit-test the arrangement loop region bar in the ruler's loop strip (`16.5..25.0`).
+/// Edges extend slightly outside the bar so short regions remain easy to grab, while
+/// keeping at least the middle third of the bar as `Zone::Body`.
+pub fn loop_bar_hit(v: &View, loop_beats: (f64, f64), x: f32, y: f32) -> Option<Zone> {
+    if !(LOOP_LANE_TOP..LOOP_LANE_BOTTOM).contains(&y) {
+        return None;
+    }
+    let lx0 = v.x_of(loop_beats.0);
+    let lx1 = v.x_of(loop_beats.1);
+    if lx1 <= lx0 {
+        return None;
+    }
+    let inside = EDGE_GRAB.min((lx1 - lx0) / 3.0);
+    let outside = EDGE_GRAB;
+    if x >= lx0 - outside && x < lx0 + inside {
+        Some(Zone::Left)
+    } else if x >= lx1 - inside && x <= lx1 + outside {
+        Some(Zone::Right)
+    } else if x >= lx0 && x <= lx1 {
+        Some(Zone::Body)
+    } else {
+        None
+    }
+}
+
 pub fn hit_test(v: &View, size: (f32, f32), tracks: usize, clips: &[ClipVis], x: f32, y: f32) -> Hit {
     if y < RULER_H {
         return Hit::Ruler;
@@ -1327,5 +1356,33 @@ mod tests {
         assert_eq!(hit_test(&v, size, 2, &clips, 10.0, 60.0), Hit::Track(0));
         assert_eq!(hit_test(&v, size, 2, &clips, 10.0, RULER_H + 2.0 * TRACK_PITCH + 5.0), Hit::Empty);
         assert_eq!(hit_test(&v, size, 2, &clips, 10.0, 395.0), Hit::Master);
+    }
+
+    #[test]
+    fn loop_bar_hit_tests_edges_body_and_vertical_bounds() {
+        let v = View::default();
+        let beats = (4.0, 12.0);
+        let lx0 = v.x_of(beats.0);
+        let lx1 = v.x_of(beats.1);
+        let mid_y = 20.5;
+        // Outside vertical band: top bar numbers or sections lane below.
+        assert_eq!(loop_bar_hit(&v, beats, (lx0 + lx1) * 0.5, LOOP_LANE_TOP - 0.5), None);
+        assert_eq!(loop_bar_hit(&v, beats, (lx0 + lx1) * 0.5, LOOP_LANE_BOTTOM), None);
+        // Left edge (just outside and just inside).
+        assert_eq!(loop_bar_hit(&v, beats, lx0 - 2.0, mid_y), Some(Zone::Left));
+        assert_eq!(loop_bar_hit(&v, beats, lx0 + 2.0, mid_y), Some(Zone::Left));
+        // Body.
+        assert_eq!(loop_bar_hit(&v, beats, (lx0 + lx1) * 0.5, mid_y), Some(Zone::Body));
+        // Right edge (just inside and just outside).
+        assert_eq!(loop_bar_hit(&v, beats, lx1 - 2.0, mid_y), Some(Zone::Right));
+        assert_eq!(loop_bar_hit(&v, beats, lx1 + 2.0, mid_y), Some(Zone::Right));
+        // Far outside horizontally.
+        assert_eq!(loop_bar_hit(&v, beats, lx0 - 20.0, mid_y), None);
+        assert_eq!(loop_bar_hit(&v, beats, lx1 + 20.0, mid_y), None);
+        // Narrow bar keeps middle third as Body.
+        let narrow = (4.0, 4.5);
+        let nx0 = v.x_of(narrow.0);
+        let nx1 = v.x_of(narrow.1);
+        assert_eq!(loop_bar_hit(&v, narrow, (nx0 + nx1) * 0.5, mid_y), Some(Zone::Body));
     }
 }

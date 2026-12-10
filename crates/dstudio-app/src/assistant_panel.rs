@@ -580,8 +580,10 @@ pub fn target_label(t: &str) -> String {
         "transport.time_signature" => "Time signature",
         "header.master_volume" => "Master volume",
         "header.mixer_toggle" => "Mixer button",
+        "header.settings" => "Audio settings",
         "timeline.add_track" => "Add track",
         "inspector.fader" => "Track fader",
+        "inspector.input" => "Track input (In)",
         _ => "",
     };
     if !named.is_empty() {
@@ -589,6 +591,9 @@ pub fn target_label(t: &str) -> String {
     }
     if let Some(rest) = t.strip_prefix("track:") {
         let part = rest.rsplit(':').next().unwrap_or("");
+        if part == "arm" {
+            return "Arm track (R)".into();
+        }
         return format!("Track {part}");
     }
     let leaf = t.rsplit('.').next().unwrap_or(t).replace('_', " ");

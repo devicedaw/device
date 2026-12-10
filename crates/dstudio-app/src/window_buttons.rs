@@ -52,6 +52,79 @@ pub fn place(window: &slint::Window, percent: u32) {
 #[cfg(not(target_os = "macos"))]
 pub fn place(_window: &slint::Window, _percent: u32) {}
 
+/// Installs a Win32 subclass on the main HWND that prevents whole-window white flashes
+/// when Slint's `muda` menu bar adapter rebuilds the native `HMENU`:
+/// 1. `WM_SETREDRAW` is swallowed instead of letting `DefWindowProcW` strip/restore `WS_VISIBLE`
+///    on a DXGI flip-model swapchain HWND (which desyncs DWM and exposes the white GDI surface).
+/// 2. `WM_ERASEBKGND` paints `Tokens.bg-window` (`#101114`) so any GDI background erase matches
+///    the dark window rather than flashing white.
+#[cfg(target_os = "windows")]
+pub fn install_win32_guard(window: &slint::Window) {
+    use slint::winit_030::WinitWindowAccessor;
+    use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    window.with_winit_window(|w| {
+        let Ok(handle) = w.window_handle() else { return };
+        if let RawWindowHandle::Win32(h) = handle.as_raw() {
+            // SAFETY: winit hands out the window's live HWND on the UI thread; the subclass
+            // removes itself and deletes its solid brush on WM_NCDESTROY.
+            unsafe { win32::install(h.hwnd.get() as *mut core::ffi::c_void) };
+        }
+    });
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn install_win32_guard(_window: &slint::Window) {}
+
+#[cfg(target_os = "windows")]
+mod win32 {
+    use windows_sys::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
+    use windows_sys::Win32::Graphics::Gdi::{CreateSolidBrush, DeleteObject, FillRect, HBRUSH, HDC};
+    use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetClientRect, WM_ERASEBKGND, WM_NCDESTROY, WM_SETREDRAW};
+
+    // Distinct from muda's subclass IDs.
+    const SUBCLASS_ID: usize = 0xD570_0198;
+    // Tokens.bg-window (#101114) as Win32 COLORREF (0x00BBGGRR).
+    const BG_COLORREF: COLORREF = 0x0014_1110;
+
+    pub(super) unsafe fn install(hwnd: HWND) {
+        let brush = unsafe { CreateSolidBrush(BG_COLORREF) };
+        if brush.is_null() {
+            return;
+        }
+        let ok = unsafe { SetWindowSubclass(hwnd, Some(subclass_proc), SUBCLASS_ID, brush as usize) };
+        if ok == 0 {
+            unsafe { DeleteObject(brush) };
+        }
+    }
+
+    unsafe extern "system" fn subclass_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, uid: usize, ref_data: usize) -> LRESULT {
+        match msg {
+            WM_SETREDRAW => 0,
+            WM_ERASEBKGND => {
+                let brush = ref_data as HBRUSH;
+                let hdc = wparam as HDC;
+                if !brush.is_null() && !hdc.is_null() {
+                    let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+                    if unsafe { GetClientRect(hwnd, &mut rc) } != 0 {
+                        unsafe { FillRect(hdc, &rc, brush) };
+                    }
+                }
+                1
+            }
+            WM_NCDESTROY => {
+                let brush = ref_data as HBRUSH;
+                unsafe { RemoveWindowSubclass(hwnd, Some(subclass_proc), uid) };
+                if !brush.is_null() {
+                    unsafe { DeleteObject(brush) };
+                }
+                unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+            }
+            _ => unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) },
+        }
+    }
+}
+
 #[cfg(target_os = "macos")]
 mod mac {
     use std::cell::Cell;

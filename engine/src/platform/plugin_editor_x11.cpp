@@ -18,8 +18,8 @@
 // first, say) are logged and ignored; errors on other connections go to the
 // handler that was installed before ours.
 //
-// Not handled yet: XEmbed focus negotiation, HiDPI scaling (the window is
-// created at the plugin's pixel size).
+// XEmbed embedder messages (freedesktop XEmbed Protocol Specification v0.5).
+// HiDPI scaling is not handled yet (the window uses the plugin's pixel size).
 #if defined(__linux__) && defined(DSTUDIO_HAVE_X11)
 
 #include "plugins/plugin_editor.hpp"
@@ -61,11 +61,15 @@ namespace {
     F(XFlush) \
     F(XFree) \
     F(XGetErrorText) \
+    F(XInitThreads) \
     F(XInternAtom) \
     F(XMapRaised) \
+    F(XMapSubwindows) \
+    F(XMapWindow) \
     F(XNextEvent) \
     F(XOpenDisplay) \
     F(XPending) \
+    F(XQueryTree) \
     F(XResizeWindow) \
     F(XSendEvent) \
     F(XSetClassHint) \
@@ -113,11 +117,15 @@ bool load_xlib(std::string& err) {
 #define XFlush g_xlib.XFlush
 #define XFree g_xlib.XFree
 #define XGetErrorText g_xlib.XGetErrorText
+#define XInitThreads g_xlib.XInitThreads
 #define XInternAtom g_xlib.XInternAtom
 #define XMapRaised g_xlib.XMapRaised
+#define XMapSubwindows g_xlib.XMapSubwindows
+#define XMapWindow g_xlib.XMapWindow
 #define XNextEvent g_xlib.XNextEvent
 #define XOpenDisplay g_xlib.XOpenDisplay
 #define XPending g_xlib.XPending
+#define XQueryTree g_xlib.XQueryTree
 #define XResizeWindow g_xlib.XResizeWindow
 #define XSendEvent g_xlib.XSendEvent
 #define XSetClassHint g_xlib.XSetClassHint
@@ -129,12 +137,20 @@ bool load_xlib(std::string& err) {
 
 constexpr const char* kWindowClass = "DeviceStudioPluginEditor";
 
+// XEmbed protocol message types (https://specifications.freedesktop.org/xembed-spec/).
+constexpr long kXEmbedEmbeddedNotify = 0;
+constexpr long kXEmbedWindowActivate = 1;
+constexpr long kXEmbedWindowDeactivate = 2;
+constexpr long kXEmbedFocusIn = 4;
+constexpr long kXEmbedFocusOut = 5;
+constexpr long kXEmbedFocusCurrent = 0;
+
 class X11Editor;
 
 // The host's X connection and the editors living on it.
 struct XHost {
     Display* dpy = nullptr;
-    Atom wm_protocols = 0, wm_delete = 0, net_wm_name = 0, utf8 = 0;
+    Atom wm_protocols = 0, wm_delete = 0, net_wm_name = 0, utf8 = 0, xembed = 0;
     XErrorHandler previous = nullptr;
     std::vector<X11Editor*> editors;
 };
@@ -161,6 +177,9 @@ Display* display(std::string& err) {
     XHost& h = xhost();
     if (h.dpy != nullptr) return h.dpy;
     if (!load_xlib(err)) return nullptr;
+    // Allow plugins with background Xlib/GLX render threads to coexist safely.
+    static const bool threads_init = (XInitThreads(), true);
+    (void)threads_init;
     h.dpy = XOpenDisplay(nullptr);
     if (h.dpy == nullptr) {
         err = "cannot open the X11 display for the plugin editor (DISPLAY is not set; on Wayland, plugin editors need "
@@ -171,6 +190,7 @@ Display* display(std::string& err) {
     h.wm_delete = XInternAtom(h.dpy, "WM_DELETE_WINDOW", False);
     h.net_wm_name = XInternAtom(h.dpy, "_NET_WM_NAME", False);
     h.utf8 = XInternAtom(h.dpy, "UTF8_STRING", False);
+    h.xembed = XInternAtom(h.dpy, "_XEMBED", False);
     h.previous = XSetErrorHandler(&on_x_error);
     return h.dpy;
 }
@@ -196,6 +216,7 @@ public:
             XFlush(h.dpy);
         }
         win_ = 0;
+        child_ = 0;
     }
 
     // Raises the window (and asks the window manager to focus it).
@@ -222,7 +243,21 @@ public:
         if (ev.type == ClientMessage && ev.xclient.message_type == h.wm_protocols &&
             static_cast<Atom>(ev.xclient.data.l[0]) == h.wm_delete) {
             close();
-        } else if (ev.type == ConfigureNotify && open_) {
+        } else if (ev.type == CreateNotify && open_ && ev.xcreatewindow.parent == win_) {
+            embed_child(ev.xcreatewindow.window);
+        } else if (ev.type == ReparentNotify && open_ && ev.xreparent.parent == win_) {
+            embed_child(ev.xreparent.window);
+        } else if (ev.type == DestroyNotify && ev.xdestroywindow.window == child_) {
+            child_ = 0;
+        } else if (ev.type == FocusIn && open_ && ev.xfocus.window == win_ && child_ != 0) {
+            send_xembed(child_, kXEmbedWindowActivate);
+            send_xembed(child_, kXEmbedFocusIn, kXEmbedFocusCurrent);
+            XFlush(h.dpy);
+        } else if (ev.type == FocusOut && open_ && ev.xfocus.window == win_ && child_ != 0) {
+            send_xembed(child_, kXEmbedFocusOut);
+            send_xembed(child_, kXEmbedWindowDeactivate);
+            XFlush(h.dpy);
+        } else if (ev.type == ConfigureNotify && open_ && ev.xconfigure.window == win_) {
             const auto w = static_cast<uint32_t>(ev.xconfigure.width);
             const auto hgt = static_cast<uint32_t>(ev.xconfigure.height);
             if (w != width_ || hgt != height_) {
@@ -249,7 +284,7 @@ protected:
         height_ = std::max<uint32_t>(h, 50);
         resizable_ = resizable;
         XSetWindowAttributes a{};
-        a.event_mask = StructureNotifyMask;
+        a.event_mask = StructureNotifyMask | SubstructureNotifyMask | FocusChangeMask;
         a.background_pixel = BlackPixel(d, DefaultScreen(d));
         win_ = XCreateWindow(d, DefaultRootWindow(d), 0, 0, width_, height_, 0, CopyFromParent, InputOutput,
                              CopyFromParent, CWEventMask | CWBackPixel, &a);
@@ -275,10 +310,65 @@ protected:
         return true;
     }
 
-    // Maps the window.
+    // Sends one XEmbed protocol message to `target`.
+    void send_xembed(Window target, long msg, long detail = 0, long data1 = 0, long data2 = 0) noexcept {
+        const XHost& h = xhost();
+        if (h.dpy == nullptr || target == 0 || h.xembed == 0) return;
+        XEvent ev{};
+        ev.xclient.type = ClientMessage;
+        ev.xclient.window = target;
+        ev.xclient.message_type = h.xembed;
+        ev.xclient.format = 32;
+        ev.xclient.data.l[0] = CurrentTime;
+        ev.xclient.data.l[1] = msg;
+        ev.xclient.data.l[2] = detail;
+        ev.xclient.data.l[3] = data1;
+        ev.xclient.data.l[4] = data2;
+        XSendEvent(h.dpy, target, False, NoEventMask, &ev);
+    }
+
+    // Completes XEmbed embedding for a plugin child window: maps it unconditionally
+    // (older VSTGUI 4 builds such as MT-PowerDrumKit leave _XEMBED_INFO flags 0),
+    // sends EMBEDDED_NOTIFY + WINDOW_ACTIVATE, and triggers an initial Expose.
+    void embed_child(Window child) noexcept {
+        if (!open_ || child == 0 || child == child_) return;
+        Display* d = xhost().dpy;
+        child_ = child;
+        XMapWindow(d, child_);
+        send_xembed(child_, kXEmbedEmbeddedNotify, 0, static_cast<long>(win_), 0);
+        send_xembed(child_, kXEmbedWindowActivate);
+        XEvent exp{};
+        exp.xexpose.type = Expose;
+        exp.xexpose.window = child_;
+        exp.xexpose.x = 0;
+        exp.xexpose.y = 0;
+        exp.xexpose.width = static_cast<int>(width_);
+        exp.xexpose.height = static_cast<int>(height_);
+        exp.xexpose.count = 0;
+        XSendEvent(d, child_, False, ExposureMask, &exp);
+        XFlush(d);
+    }
+
+    // Finds any child window already created under `win_` (before CreateNotify is pumped).
+    void discover_and_embed_children() noexcept {
+        if (!open_ || win_ == 0) return;
+        Display* d = xhost().dpy;
+        Window root = 0, parent = 0;
+        Window* kids = nullptr;
+        unsigned n = 0;
+        if (XQueryTree(d, win_, &root, &parent, &kids, &n) != 0) {
+            for (unsigned i = 0; i < n; ++i) embed_child(kids[i]);
+            if (kids != nullptr) XFree(kids);
+        }
+    }
+
+    // Maps the window and any embedded plugin subwindows, then syncs with the server.
     void show() noexcept {
-        XMapRaised(xhost().dpy, win_);
-        XFlush(xhost().dpy);
+        Display* d = xhost().dpy;
+        XMapRaised(d, win_);
+        XMapSubwindows(d, win_);
+        discover_and_embed_children();
+        XSync(d, False);
     }
 
     // Resizes the window to w x h (a plugin request: no window_resized()).
@@ -307,6 +397,7 @@ protected:
     }
 
     Window win_ = 0;
+    Window child_ = 0;
     uint32_t width_ = 0, height_ = 0;
     bool open_ = false;
     bool resizable_ = false;
@@ -404,7 +495,7 @@ public:
 
     Steinberg::tresult PLUGIN_API registerTimer(Steinberg::Linux::ITimerHandler* handler,
                                                 Steinberg::Linux::TimerInterval ms) override {
-        if (handler == nullptr || ms == 0) return Steinberg::kInvalidArgument;
+        if (handler == nullptr) return Steinberg::kInvalidArgument;
         const uint32_t id = run_loop::add_timer(this, static_cast<uint32_t>(std::min<uint64_t>(ms, 1u << 30)),
                                                 [handler](uint32_t) { handler->onTimer(); });
         if (id == 0) return Steinberg::kResultFalse;
@@ -426,6 +517,15 @@ public:
             found = true;
         }
         return found ? Steinberg::kResultOk : Steinberg::kInvalidArgument;
+    }
+
+    // Invokes registered VST3 fd handlers once so XCB/Xlib toolkits drain any
+    // initial MapNotify/Expose events buffered in user space during attached().
+    void kick_fds() {
+        auto snapshot = fds_;
+        for (auto& [h, fd] : snapshot) {
+            if (std::find(fds_.begin(), fds_.end(), std::pair{h, fd}) != fds_.end()) h->onFDIsSet(fd);
+        }
     }
 
     // Stops forwarding resizes and drops every fd and timer the view left
@@ -485,7 +585,20 @@ public:
             return false;
         }
         attached_ = true;
+        // Re-query getSize in case the plugin determined its real size inside attached().
+        ViewRect post;
+        if (view_->getSize(&post) == kResultOk && post.getWidth() > 0 && post.getHeight() > 0 &&
+            (static_cast<uint32_t>(post.getWidth()) != width_ || static_cast<uint32_t>(post.getHeight()) != height_)) {
+            set_client_size(static_cast<uint32_t>(post.getWidth()), static_cast<uint32_t>(post.getHeight()));
+        }
         show();
+        // Always deliver an initial onSize after attached() + map (VSTGUI / Cairo / GLX
+        // toolkits often allocate or size their backing drawable inside onSize).
+        ViewRect initial(0, 0, static_cast<int32>(width_), static_cast<int32>(height_));
+        view_->onSize(&initial);
+        discover_and_embed_children();
+        XSync(xhost().dpy, False);
+        if (frame_ != nullptr) frame_->kick_fds();
         return true;
     }
 
@@ -582,6 +695,8 @@ public:
             close();
             return false;
         }
+        discover_and_embed_children();
+        XSync(xhost().dpy, False);
         return true;
     }
 
@@ -638,10 +753,11 @@ std::unique_ptr<PluginEditor> create_clap_editor(const clap_plugin* plugin, cons
     return e;
 }
 
-// Plugin fds and timers, then the editor windows' own events.
+// Host X events first (so child embeds and resizes reach the plugin in the same tick),
+// then plugin fds and timers.
 void platform_plugin_idle() {
-    run_loop::dispatch();
     pump_events();
+    run_loop::dispatch();
 }
 
 } // namespace dstudio

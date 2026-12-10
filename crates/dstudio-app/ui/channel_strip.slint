@@ -136,6 +136,10 @@ export component StripButton inherits Rectangle {
     height: (root.big ? 20 : 16) * root.u;
     border-radius: (root.big ? 3 : 2) * root.u;
     background: root.on ? root.on-bg : ta.has-hover ? #ffffff26 : #ffffff17;
+    accessible-role: button;
+    accessible-checked: root.on;
+    accessible-label: root.kind == 0 ? "Mute track (M)" : root.kind == 1 ? "Solo track (S)" : root.kind == 2 ? (root.on ? "Disarm track (⇧R)" : "Arm track for recording (⇧R)") : "Input monitoring (I)";
+    accessible-action-default => { root.clicked(); }
     Text {
         text: root.text; color: root.on ? root.on-ink : ta.has-hover ? #ffffff : #ffffff99;
         font-size: (root.big ? 10 : 8.5) * root.u; font-weight: 700; horizontal-alignment: center; vertical-alignment: center;
