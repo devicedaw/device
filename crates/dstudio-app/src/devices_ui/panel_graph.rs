@@ -910,7 +910,6 @@ impl Controller {
         }
     }
 
-    /// Graph pointer events (Studio.panel-graph). zone -1: hit-test the well; else a pill's zone.
     /// Right press on a canvas well: the parameter menu (modulate, map to a macro) of the
     /// handle under the pointer, as a right press on its knob opens.
     pub fn panel_graph_menu(&mut self, device: DeviceId, x: f32, y: f32, wx: f32, wy: f32) {
@@ -924,6 +923,8 @@ impl Controller {
         }
     }
 
+    /// Graph pointer events (Studio.panel-graph), with the phases of `panel_field_pointer`, which gets
+    /// the events of a device without a graph.
     pub fn panel_graph(&mut self, device: DeviceId, phase: i32, x: f32, y: f32, fine: bool, alt: bool) {
         // Phase + 16: the event comes from the device's expanded window.
         let win = phase >= 16;

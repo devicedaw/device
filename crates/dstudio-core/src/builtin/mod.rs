@@ -15,10 +15,11 @@
 //!   parameter to a definition later keeps old projects loading (missing ids
 //!   read as the default);
 //! * automation: `AutomationTarget::Builtin` lanes hold plain values in the
-//!   parameter's unit; LFO / macro targets come from [`mod_targets`];
+//!   parameter's unit; LFO and macro links move any automatable parameter
+//!   (the rules are in [`crate::modulation::link_refusal`]);
 //! * engine: the snapshot sends the values in definition order and the engine
 //!   runs the processor registered under the same id (engine/src/devices);
-//! * UI: the generic device panel (crates/dstudio-app/src/device_panel.rs).
+//! * UI: the generic device panel (crates/dstudio-app/src/devices_ui/panel.rs).
 //!
 //! Normalisation: log parameters map 0..1 to
 //! `min * (max / min)^n`, linear ones to `min + (max - min) * n^(1 / skew)`;
@@ -870,7 +871,7 @@ pub enum View {
 /// an optional live LFO overlay, and an XY drag.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Field {
-    /// Curve model in the panel code (crates/dstudio-app/src/device_fields.rs).
+    /// Curve model in the panel code (crates/dstudio-app/src/devices_ui/fields.rs).
     pub plot: &'static str,
     /// Caption at the top left ("" = no caption strip; the well starts at the top).
     pub caption: &'static str,

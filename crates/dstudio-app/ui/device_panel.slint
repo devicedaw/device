@@ -435,7 +435,7 @@ export component DeviceCanvas inherits Rectangle {
     in property <int> device;
     in property <PanelCanvas> f;
     in property <color> accent;
-    // In a device window: Rust maps the well with the window's geometry (src/devices_ui/window.rs).
+    // In a device window: Rust maps the well with the window's geometry (src/devices_ui/window/).
     in property <bool> window;
     // Editor and graph events from a device window carry kind + 16 (src/devices_ui/editors.rs,
     // src/devices_ui/panel_graph.rs).
@@ -1550,7 +1550,7 @@ export component CardHeader inherits Rectangle {
     // Cards up to 256 pt show the preset icon instead of the label and the step arrows.
     property <bool> narrow: root.card.width < 256px * zm;
     // Every card folds (instruments too). Built-ins show the window button only when they have
-    // an expanded window (src/devices_ui/window.rs has_window); instruments and racks have none.
+    // an expanded window (src/devices_ui/window/mod.rs has_window); instruments and racks have none.
     property <bool> fold: true;
     property <bool> window: root.card.has-editor && !(root.card.builtin && root.card.instrument);
     property <length> remove-x: root.width - 23px * zm;

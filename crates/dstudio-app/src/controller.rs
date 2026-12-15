@@ -498,7 +498,7 @@ pub struct Controller {
     chat_model: Rc<VecModel<ChatEntry>>,
     chat_rev: Option<u64>,
     highlights_model: Rc<VecModel<HighlightRect>>,
-    // ---- synth device (src/devices_ui/synth.rs) ----
+    // ---- synth device (src/devices_ui/synth/) ----
     pub synth: SynthUi,
     pub(crate) synth_params_model: Rc<VecModel<SynthParam>>,
     pub(crate) synth_displays_model: Rc<VecModel<SynthDisplay>>,

@@ -1134,7 +1134,7 @@ component BottomPanel inherits Panel {
     IconButton { x: root.width - 29px; y: 3px; width: 21px; height: 21px; icon: Studio.bottom-collapsed ? Icons.upload : Icons.download; ink: #6b6c70; icon-size: 14px;
         tooltip: Studio.bottom-collapsed ? "Expand the bottom panel" : "Collapse the bottom panel"; clicked => { Studio.bottom-collapse-toggle(); } }
     // Device chain (Devices tab): built-in Synth card (instrument tracks without an instrument
-    // plugin; src/devices_ui/synth.rs), plugin cards (src/devices.rs), then "Add device". Positions come
+    // plugin; src/devices_ui/synth/), plugin cards (src/devices.rs), then "Add device". Positions come
     // from Rust (bottom-panel relative, scroll included); the area clips at the inspector edge.
     if Studio.bottom-tab == 0: Rectangle {
         x: 255px; y: 27px; width: root.width - 255px; height: root.height - 27px;

@@ -1,6 +1,6 @@
 //! Sampler. Defines the parameter ids, ranges, defaults, tapers, descriptions
 //! and the factory presets. The panel is a custom view
-//! (crates/dstudio-app/src/sampler_panel.rs); the engine kernel is
+//! (crates/dstudio-app/src/devices_ui/sampler_panel.rs); the engine kernel is
 //! engine/src/devices/sampler.cpp on the shared sampler engine.
 
 use super::*;

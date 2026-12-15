@@ -1,7 +1,7 @@
 // Character Mod: eleven modulation circuits behind one set of controls.
 // Parameters in the order of dstudio_core::builtin::character_mod (checked by
 // a Rust test). The panel's
-// Sweep view (crates/dstudio-app/src/device_fields.rs) draws the same
+// Sweep view (crates/dstudio-app/src/devices_ui/fields.rs) draws the same
 // delay / frequency / gain ranges, so keep the two in step.
 //
 // Shared signal flow (per sample):
