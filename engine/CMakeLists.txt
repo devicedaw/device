@@ -79,7 +79,7 @@ FetchContent_Declare(dstudio_signalsmith_linear
 # Compressed audio import (src/decode.cpp): dr_mp3, dr_flac and dr_wav (AIFF only) from
 # dr_libs, stb_vorbis from stb. Single-file C libraries, pinned by commit (neither repository
 # tags all of its files). dr_libs at the commit noted in third_party_licenses.md (dr_mp3 0.7.5, dr_flac
-# 0.13.5, dr_wav 0.14.7); stb at the commit noted there too (stb_vorbis 1.24).
+# 0.13.5, dr_wav 0.14.7); stb at the commit noted there too (stb_vorbis 1.25).
 set(DSTUDIO_DR_LIBS_COMMIT dfbebc36e7a17a0f9511798c1bd77d96f0e74413)
 set(DSTUDIO_STB_COMMIT 6b5799bae8a1fe3792691ef4b72ae26434c3e799)
 FetchContent_Declare(dstudio_dr_libs
