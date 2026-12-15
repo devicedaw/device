@@ -534,9 +534,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
             c.pr_preview_tick();
             if c.pending_jobs > 0 || c.mcp.server.is_some() {
-                c.poll_jobs();
+                let worked = c.poll_jobs();
                 if let Some(a) = aw.upgrade() {
-                    a.window().request_redraw();
+                    if worked || c.pending_jobs > 0 || c.ui_dirty {
+                        a.window().request_redraw();
+                    } else {
+                        // Only the AI app server is on. Falling meters, an expiring status or a stop
+                        // still change properties here, and Slint redraws only if one did.
+                        c.update_ui(&a);
+                    }
                 }
             }
             // Keep view models current outside the rendering notifier (see the `on!` macro).
