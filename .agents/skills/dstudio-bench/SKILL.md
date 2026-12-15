@@ -17,10 +17,17 @@ the change, add one in the same pull request.
 | Built-in devices, modulation, parameter updates | `engine/bench/bench_devices.cpp` | `./build/dstudio_device_bench [blocks]` |
 | Time-stretch / warp | `engine/bench/bench_warp.cpp` | `./build/dstudio_warp_bench` |
 | Clip loops | `engine/bench/bench_clip_loop.cpp` | `./build/dstudio_clip_loop_bench` |
+| Clip fades | `engine/bench/bench_clip_fade.cpp` | `./build/dstudio_clip_fade_bench [blocks]` |
 | Audio file decoding | `engine/bench/bench_decode.cpp` | `./build/dstudio_decode_bench` |
 | Offline rendering through plugins | `engine/bench/bench_offline_plugins.cpp` | `./build/dstudio_offline_plugin_bench` |
 | Plugin scan cache | `engine/bench/bench_scan_cache.cpp` | `./build/dstudio_scan_cache_bench` |
-| Snapshot and edit cost in the core | `crates/dstudio-core/benches/` (`warp`, `steps`, `library`, `clip_loop`) | `cargo bench -p dstudio-core --bench <name>` |
+| Duplex input ring (WASAPI, PipeWire) | `engine/bench/bench_frame_ring.cpp` | `./build/dstudio_frame_ring_bench [cycles]` |
+| ALSA sample conversion | `engine/bench/bench_pcm_convert.cpp` | `./build/dstudio_pcm_convert_bench [periods]` |
+| Plugin window run loop (Linux only) | `engine/bench/bench_run_loop.cpp` | `./build/dstudio_run_loop_bench [calls]` |
+| Snapshot and edit cost in the core | `crates/dstudio-core/benches/` (`warp`, `steps`, `library`, `clip_loop`, `tempo`) | `cargo bench -p dstudio-core --bench <name>` |
+| Project save and autosave clone | `crates/dstudio-core/benches/save.rs` | `cargo bench -p dstudio-core --bench save` |
+| Assistant listening analysis | `crates/dstudio-core/benches/listen.rs` | `cargo bench -p dstudio-core --bench listen` |
+| Device chain view models (`push_devices`) | `bench_push_devices` in `crates/dstudio-app/src/devices.rs` | `cargo test -p dstudio-app --release bench_push_devices -- --ignored --nocapture` |
 | App frame time | `device-studio` options | `--frame-stats`, `--render-bench N`, `--drag-bench <what>` |
 
 Engine benchmarks run from `engine/` after a Release build (`cmake --preset default && cmake
