@@ -60,7 +60,7 @@ name in snake case (`auto_filter`), which is what file names use.
 5. Benchmark row in `bench_devices.cpp`; run `dstudio_device_bench` before and after.
 6. Review state: `--state reference-<id>` shows any built-in device at its defaults. Render it with
    `--offscreen --screenshot <png>` for the pull request.
-7. Self-test: add the device where its family is added in `crates/dstudio-app/src/selftest/mod.rs`.
+7. Self-test: add the device where its family is added in `crates/dstudio-app/src/selftest/`.
 8. Docs: the device list in `docs/devices.md`, README › Built-in devices (and the count), and
    PROGRESS.md.
 

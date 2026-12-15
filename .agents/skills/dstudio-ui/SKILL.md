@@ -20,7 +20,7 @@ through `Controller::execute` with a `Command` (`dstudio-command`).
 | Panels | one Rust module per area in `crates/dstudio-app/src/` (`timeline.rs`, `mixer.rs`, `crates/dstudio-app/src/clip_editor/pianoroll.rs`, `crates/dstudio-app/src/devices_ui/panel.rs`, ...) |
 | GPU drawing | `crates/dstudio-app/src/gpu/` |
 | Command-line options and review states | `crates/dstudio-app/src/main.rs` (run with `--help`) |
-| Self-test | `crates/dstudio-app/src/selftest/mod.rs` |
+| Self-test | `crates/dstudio-app/src/selftest/` |
 
 Built-in device cards have their own rules: `dstudio-builtin-device` and `docs/devices.md`.
 

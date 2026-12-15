@@ -1,0 +1,391 @@
+//! Shared by the self-test sections: the step type, synthetic input events, live panel positions and the
+//! helpers more than one area uses.
+
+use crate::controller::Controller;
+use crate::{AppWindow, Studio};
+use dstudio_core::TrackKind;
+use slint::platform::{Key, PointerEventButton, WindowEvent};
+use slint::{ComponentHandle, LogicalPosition, Model, SharedString};
+use std::cell::RefCell;
+use std::rc::Rc;
+
+pub(super) type Ctl = Rc<RefCell<Controller>>;
+
+pub(super) enum Step {
+    Do(&'static str, Box<dyn Fn(&AppWindow)>),
+    /// Like `Do`, but computes coordinates from the controller first (the closure must
+    /// release its borrow before dispatching events).
+    DoC(&'static str, Box<dyn Fn(&AppWindow, &Ctl)>),
+    Check(&'static str, Box<dyn Fn(&Controller, &AppWindow) -> Result<(), String>>),
+}
+
+/// Height of the in-window menu bar (Linux draws the MenuBar inside the window above the content;
+/// macOS and Windows use native ones, so 0). Layout anchors are in content coordinates and
+/// pointer events in window coordinates, so every pointer event is moved down by this much.
+pub(super) fn menu_bar_h() -> f32 {
+    APP.with(|a| {
+        let a = a.borrow().as_ref().and_then(|w| w.upgrade()).expect("self-test window");
+        let full = a.window().size().to_logical(a.window().scale_factor()).height;
+        (full - a.get_content_height()).max(0.0)
+    })
+}
+/// Sends an event to the window, moving pointer positions from content to window coordinates.
+pub(super) fn dispatch(w: &slint::Window, e: WindowEvent) {
+    let dy = menu_bar_h();
+    let at = |p: LogicalPosition| LogicalPosition::new(p.x, p.y + dy);
+    let e = match e {
+        WindowEvent::PointerPressed { position, button } => WindowEvent::PointerPressed { position: at(position), button },
+        WindowEvent::PointerReleased { position, button } => WindowEvent::PointerReleased { position: at(position), button },
+        WindowEvent::PointerMoved { position } => WindowEvent::PointerMoved { position: at(position) },
+        WindowEvent::PointerScrolled { position, delta_x, delta_y } => {
+            WindowEvent::PointerScrolled { position: at(position), delta_x, delta_y }
+        }
+        e => e,
+    };
+    w.dispatch_event(e);
+}
+
+pub(super) fn press(app: &AppWindow, x: f32, y: f32) {
+    let w = app.window();
+    let p = LogicalPosition::new(x, y);
+    dispatch(w, WindowEvent::PointerMoved { position: p });
+    dispatch(w, WindowEvent::PointerPressed { position: p, button: PointerEventButton::Left });
+}
+pub(super) fn release(app: &AppWindow, x: f32, y: f32) {
+    dispatch(app.window(), WindowEvent::PointerReleased { position: LogicalPosition::new(x, y), button: PointerEventButton::Left });
+}
+pub(super) fn click(app: &AppWindow, x: f32, y: f32) {
+    press(app, x, y);
+    release(app, x, y);
+}
+pub(super) fn drag(app: &AppWindow, x0: f32, y0: f32, x1: f32, y1: f32) {
+    press(app, x0, y0);
+    for i in 1..=12 {
+        let t = i as f32 / 12.0;
+        dispatch(app.window(), WindowEvent::PointerMoved { position: LogicalPosition::new(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t) });
+    }
+    release(app, x1, y1);
+}
+pub(super) fn key(app: &AppWindow, text: impl Into<SharedString> + Clone, primary: bool, shift: bool) {
+    let w = app.window();
+    if primary {
+        dispatch(w, WindowEvent::KeyPressed { text: Key::Control.into() });
+    }
+    if shift {
+        dispatch(w, WindowEvent::KeyPressed { text: Key::Shift.into() });
+    }
+    dispatch(w, WindowEvent::KeyPressed { text: text.clone().into() });
+    dispatch(w, WindowEvent::KeyReleased { text: text.into() });
+    if shift {
+        dispatch(w, WindowEvent::KeyReleased { text: Key::Shift.into() });
+    }
+    if primary {
+        dispatch(w, WindowEvent::KeyReleased { text: Key::Control.into() });
+    }
+}
+
+/// Press `text` with Alt (⌥) held, and the primary modifier too when `primary`.
+pub(super) fn key_alt(app: &AppWindow, text: impl Into<SharedString> + Clone, primary: bool) {
+    let w = app.window();
+    if primary {
+        dispatch(w, WindowEvent::KeyPressed { text: Key::Control.into() });
+    }
+    dispatch(w, WindowEvent::KeyPressed { text: Key::Alt.into() });
+    dispatch(w, WindowEvent::KeyPressed { text: text.clone().into() });
+    dispatch(w, WindowEvent::KeyReleased { text: text.into() });
+    dispatch(w, WindowEvent::KeyReleased { text: Key::Alt.into() });
+    if primary {
+        dispatch(w, WindowEvent::KeyReleased { text: Key::Control.into() });
+    }
+}
+
+pub(super) fn type_text(app: &AppWindow, s: &str) {
+    let w = app.window();
+    for ch in s.chars() {
+        let t: SharedString = ch.to_string().into();
+        dispatch(w, WindowEvent::KeyPressed { text: t.clone() });
+        dispatch(w, WindowEvent::KeyReleased { text: t });
+    }
+}
+
+pub(super) fn approx(a: f32, b: f32, tol: f32) -> bool {
+    (a - b).abs() <= tol
+}
+
+thread_local! {
+    /// The window under test, for the layout getters below.
+    pub(super) static APP: RefCell<Option<slint::Weak<AppWindow>>> = const { RefCell::new(None) };
+}
+
+/// Where the panels are right now (AppWindow.anchors, window units). Every click target is an
+/// offset from one of these or from a position the controller reports, never a fixed window
+/// point, so a layout change in one panel does not move the targets in another.
+pub(super) fn geo() -> crate::LayoutAnchors {
+    APP.with(|a| a.borrow().as_ref().and_then(|w| w.upgrade()).map(|a| a.get_anchors())).expect("self-test window")
+}
+/// Size of the content area in window units (the window less any in-window menu bar), the space
+/// the layout anchors are measured in.
+pub(super) fn win() -> (f32, f32) {
+    APP.with(|a| {
+        let a = a.borrow().as_ref().and_then(|w| w.upgrade()).expect("self-test window");
+        let s = a.window().size().to_logical(a.window().scale_factor());
+        (s.width, a.get_content_height().min(s.height))
+    })
+}
+/// Lanes origin (ruler top-left) and the top of track 0's row.
+pub(super) fn lane_x() -> f32 {
+    geo().lanes_x
+}
+pub(super) fn lane_y0() -> f32 {
+    geo().lanes_y
+}
+pub(super) fn track0_y() -> f32 {
+    geo().tracks_y
+}
+/// Top of the bottom panel (Devices or Clip tab, or the mixer).
+pub(super) fn bottom_y() -> f32 {
+    geo().bottom_y
+}
+pub(super) fn bottom_x() -> f32 {
+    geo().bottom_x
+}
+/// Left edge of the track header column.
+pub(super) fn tracks_x() -> f32 {
+    geo().tracks_x
+}
+/// Left edge of the 1440-unit transport block in the header.
+pub(super) fn transport_x() -> f32 {
+    geo().transport_x
+}
+/// Bottom edge of the bottom panel.
+pub(super) fn bottom_end() -> f32 {
+    win().1 - 5.0
+}
+/// A point over the lanes, and one over the track headers, for wheel events.
+pub(super) fn lanes_point() -> LogicalPosition {
+    LogicalPosition::new(lane_x() + 446.35, track0_y() + 155.5)
+}
+fn headers_point() -> LogicalPosition {
+    LogicalPosition::new(tracks_x() + 37.35, track0_y() + 155.5)
+}
+
+pub(super) const PITCH: f32 = crate::timeline::TRACK_PITCH;
+
+/// Piano-roll texture origin in the window.
+pub(super) fn pr_origin() -> (f32, f32) {
+    (bottom_x() + crate::clip_editor::pianoroll::PANEL_ORIGIN.0, bottom_y() + crate::clip_editor::pianoroll::PANEL_ORIGIN.1)
+}
+
+/// What the window shows: a fresh frame drawn through Slint's caches, the way the screen gets it
+/// (not our own textures). Take it with the controller unborrowed, so the frame also renders the
+/// timeline and piano roll.
+pub(super) struct Shot {
+    pub(super) buf: slint::SharedPixelBuffer<slint::Rgba8Pixel>,
+    pub(super) scale: f32,
+    dy: f32,
+}
+
+impl Shot {
+    pub(super) fn take(app: &AppWindow) -> Option<Shot> {
+        let buf = app.window().take_snapshot().inspect_err(|e| eprintln!("self-test: snapshot failed: {e}")).ok()?;
+        Some(Shot { buf, scale: app.window().scale_factor(), dy: menu_bar_h() })
+    }
+
+    /// The colour at content point (x, y).
+    pub(super) fn at(&self, x: f32, y: f32) -> Option<[u8; 3]> {
+        let (px, py) = ((x * self.scale) as u32, ((y + self.dy) * self.scale) as u32);
+        (px < self.buf.width() && py < self.buf.height()).then(|| {
+            let p = self.buf.as_slice()[(py * self.buf.width() + px) as usize];
+            [p.r, p.g, p.b]
+        })
+    }
+}
+
+/// Synth device card origin in the window (bottom panel 306 pt at y 509; card at panel 263.5, 34).
+pub(super) fn synth() -> (f32, f32) {
+    (bottom_x() + 263.5, bottom_y() + 34.0)
+}
+
+pub(super) fn double_click(app: &AppWindow, x: f32, y: f32) {
+    click(app, x, y);
+    click(app, x, y);
+}
+
+/// Window point inside row `i` of the open routing menu (Add track, add send, Out; src/routing.rs).
+/// Labels of the open context menu's rows (track, lane, clip and Add track menus).
+pub(super) fn menu_labels(a: &AppWindow) -> Vec<String> {
+    let items = a.global::<Studio>().get_menu_items();
+    (0..items.row_count()).filter_map(|i| items.row_data(i)).map(|m| m.label.to_string()).collect()
+}
+
+/// Window point of the open context menu's row `label`.
+pub(super) fn menu_row_xy(a: &AppWindow, label: &str) -> Option<(f32, f32)> {
+    let s = a.global::<Studio>();
+    let items = s.get_menu_items();
+    let m = (0..items.row_count()).filter_map(|i| items.row_data(i)).find(|m| m.label == label)?;
+    Some((s.get_menu_x() + 40.0, s.get_menu_y() + m.y + crate::clip_editor::clipedit::MENU_ROW / 2.0))
+}
+
+pub(super) fn insp_in() -> (f32, f32) {
+    (bottom_x() + 80.0, bottom_y() + 37.0 + 9.5)
+}
+
+/// Settings panel origin (a 960 x 820 pt window at x 255, y 6.5, in 85 % units) and width.
+pub(super) fn set_x() -> f32 {
+    geo().settings_x
+}
+pub(super) fn set_y() -> f32 {
+    geo().settings_y
+}
+pub(super) fn set_w() -> f32 {
+    geo().settings_w
+}
+/// Settings panel sidebar row centres.
+pub(super) fn settings_row(i: usize) -> (f32, f32) {
+    (set_x() + 10.0 + 83.0, set_y() + 94.75 + i as f32 * 27.25 + 12.75)
+}
+
+// ------------------------------------------------------------------ plugin devices
+
+/// Index of the first track of `kind`.
+pub(super) fn track_of(c: &Controller, kind: TrackKind) -> Option<usize> {
+    c.project().tracks.iter().position(|t| t.kind == kind)
+}
+
+/// Scroll the track list (wheel over the headers) so track `i` is fully visible, then click its header.
+pub(super) fn click_track_header(a: &AppWindow, ctl: &Ctl, i: usize) {
+    let (sy, lanes_h) = {
+        let c = ctl.borrow();
+        (c.view.scroll_y as f32, c.lanes_size.1)
+    };
+    let y = track0_y() + i as f32 * PITCH - sy;
+    let bottom = lane_y0() + lanes_h - 30.5;
+    if y < track0_y() || y + 74.0 > bottom {
+        let target = i as f32 * PITCH;
+        dispatch(a.window(), WindowEvent::PointerMoved { position: headers_point() });
+        dispatch(a.window(), WindowEvent::PointerScrolled { position: headers_point(), delta_x: 0.0, delta_y: sy - target });
+        if let Ok(mut c) = ctl.try_borrow_mut() {
+            c.update_ui(a);
+        }
+    }
+    let sy = ctl.borrow().view.scroll_y as f32;
+    click(a, tracks_x() + 37.35, track0_y() + i as f32 * PITCH + 10.0 - sy);
+}
+
+/// Window centre of browser tree row `i`.
+pub(super) fn tree_row_xy(a: &AppWindow, i: usize) -> (f32, f32) {
+    let sc = a.global::<Studio>().get_tree_scroll();
+    (geo().browser_x + 110.0, crate::devices::TREE_Y + crate::devices::TREE_TOP + i as f32 * crate::devices::TREE_ROW + 10.5 - sc)
+}
+
+pub(super) fn tree_labels(a: &AppWindow) -> Vec<(i32, String, String, bool)> {
+    let m = a.global::<Studio>().get_tree();
+    (0..slint::Model::row_count(&m))
+        .filter_map(|i| slint::Model::row_data(&m, i))
+        .map(|r| (r.depth, r.label.to_string(), r.count.to_string(), r.leaf))
+        .collect()
+}
+
+pub(super) fn tree_row_of(a: &AppWindow, label: &str) -> Option<usize> {
+    tree_labels(a).iter().position(|r| r.1 == label && r.3)
+}
+
+pub(super) fn cards(a: &AppWindow) -> Vec<crate::DeviceCard> {
+    let m = a.global::<Studio>().get_device_cards();
+    (0..slint::Model::row_count(&m)).filter_map(|i| slint::Model::row_data(&m, i)).collect()
+}
+
+pub(super) fn card_named(a: &AppWindow, name: &str) -> Option<crate::DeviceCard> {
+    cards(a).into_iter().find(|c| c.name == name)
+}
+
+/// The named card after scrolling the chain until the whole card is on screen.
+pub(super) fn card_in_view(a: &AppWindow, ctl: &Ctl, name: &str) -> Option<crate::DeviceCard> {
+    let refresh = || {
+        if let Ok(mut c) = ctl.try_borrow_mut() {
+            c.update_ui(a);
+        }
+    };
+    refresh();
+    let cd = card_named(a, name)?;
+    let left = crate::devices::CHAIN_AREA_X + 8.0 - cd.x;
+    let over = cd.x + cd.width + 5.0 - geo().bottom_w;
+    if left > 0.0 {
+        ctl.borrow_mut().chain_scroll_by(left);
+    } else if over > 0.0 {
+        ctl.borrow_mut().chain_scroll_by(-over);
+    }
+    refresh();
+    card_named(a, name)
+}
+
+/// Card-relative point -> window point.
+pub(super) fn card_xy(c: &crate::DeviceCard, x: f32, y: f32) -> (f32, f32) {
+    (5.0 + c.x + x, bottom_y() + 34.0 + y)
+}
+
+/// Centre of row `i` of the device popup list (same clamping as ui/app.slint), scrolled into view.
+pub(super) fn devmenu_row(a: &AppWindow, i: usize) -> (f32, f32) {
+    let s = a.global::<Studio>();
+    let (w, h) = (s.get_devmenu_w(), s.get_devmenu_h());
+    let x = s.get_devmenu_x().min(win().0 - 5.0 - w).max(5.0);
+    let y = s.get_devmenu_y().min(win().1 - 5.0 - h).max(5.0);
+    let row = s.get_devmenu_items().row_data(i).map_or(0.0, |m| m.y) + 10.25;
+    // A list taller than the window scrolls: wheel a row that is out of view to the middle.
+    let scroll = (row - h / 2.0).clamp(0.0, (s.get_devmenu_content_h() - h).max(0.0));
+    if scroll > 0.0 {
+        let p = LogicalPosition::new(x + w / 2.0, y + h / 2.0);
+        dispatch(a.window(), WindowEvent::PointerMoved { position: p });
+        dispatch(a.window(), WindowEvent::PointerScrolled { position: p, delta_x: 0.0, delta_y: -scroll });
+    }
+    (x + 40.0, y + row - scroll)
+}
+
+pub(super) fn devmenu_labels(a: &AppWindow) -> Vec<(String, String, bool)> {
+    let m = a.global::<Studio>().get_devmenu_items();
+    (0..slint::Model::row_count(&m))
+        .filter_map(|i| slint::Model::row_data(&m, i))
+        .map(|r| (r.label.to_string(), r.shortcut.to_string(), r.enabled))
+        .collect()
+}
+
+pub(super) fn lane_points(c: &Controller, track: usize, target: &dstudio_core::AutomationTarget) -> Vec<(i64, f32, f32)> {
+    let Some(t) = c.project().tracks.get(track) else { return Vec::new() };
+    c.model_lane(Some(t.id), target).map(|l| l.points.iter().map(|p| (p.time, p.value, p.curve)).collect()).unwrap_or_default()
+}
+
+pub(super) fn with_shift(a: &AppWindow, f: impl FnOnce()) {
+    dispatch(a.window(), WindowEvent::KeyPressed { text: Key::Shift.into() });
+    f();
+    dispatch(a.window(), WindowEvent::KeyReleased { text: Key::Shift.into() });
+}
+
+/// Opens Add device › Built-in on the first audio track and picks \`name\`.
+/// The Add device card's x in the bottom panel, after scrolling the chain until the whole card
+/// is on screen (a narrow window or a long chain can push it past the right edge).
+pub(super) fn add_card_x(a: &AppWindow, ctl: &Ctl) -> f32 {
+    let refresh = || {
+        if let Ok(mut c) = ctl.try_borrow_mut() {
+            c.update_ui(a);
+        }
+    };
+    refresh();
+    let over = a.global::<Studio>().get_add_device_x() + 182.5 + 5.0 - geo().bottom_w;
+    if over > 0.0 {
+        ctl.borrow_mut().chain_scroll_by(-over);
+        refresh();
+    }
+    a.global::<Studio>().get_add_device_x()
+}
+
+/// Window centre of Browser › Files row `i` (rows as pushed to the UI).
+pub(super) fn files_row_xy(a: &AppWindow, i: usize) -> Option<(f32, f32)> {
+    let s = a.global::<Studio>();
+    let r = s.get_files().row_data(i)?;
+    Some((geo().browser_x + 115.0, geo().browser_y + s.get_files_list_y() + 0.5 + r.y - s.get_files_scroll() + r.h / 2.0))
+}
+
+pub(super) fn files_row_of(a: &AppWindow, label: &str) -> Option<usize> {
+    let m = a.global::<Studio>().get_files();
+    (0..m.row_count()).find(|&i| m.row_data(i).is_some_and(|r| r.kind == 0 && r.label == label))
+}
