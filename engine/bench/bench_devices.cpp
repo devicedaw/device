@@ -6,10 +6,9 @@
 //
 //   dstudio_device_bench [blocks]      (Release build; numbers in us per 256-frame block)
 #include "../tests/devices/shaper_layout.hpp"
+#include "bench_util.hpp"
 #include "devices/builtin.hpp"
 #include "devices/synth_v2_params.hpp"
-#include "platform/os.hpp"
-#include "dstudio_engine.h"
 
 #include <algorithm>
 #include <chrono>
@@ -25,10 +24,12 @@
 
 using Clock = std::chrono::steady_clock;
 
+using bench::kBlock;
+using bench::kRate;
+using bench::write_float_wav;
+
 namespace {
 
-constexpr double kRate = 48000.0;
-constexpr uint32_t kBlock = 256;
 const std::vector<float> kCompressor = {-24.f, 4.f, 10.f, 100.f, 6.f, 0.f, 100.f, 0.f, 0.f, 0.f, 0.f};
 // Defaults of the dynamics devices (registry order), see dstudio_core::builtin.
 const std::vector<float> kLimiter = {-0.3f, 100.f, 5.f, 1.f, 100.f, 0.f, 0.f};
@@ -147,32 +148,6 @@ std::vector<uint8_t> blob(const std::vector<float>& v, uint64_t sc = 0) {
     std::memcpy(out.data(), &h, sizeof h);
     if (!v.empty()) std::memcpy(out.data() + sizeof h, v.data(), 4 * v.size()); // memcpy from null is UB even for 0 bytes
     return out;
-}
-
-bool write_float_wav(const std::string& path, const std::vector<float>& l, const std::vector<float>& r) {
-    std::FILE* f = dstudio::os::fopen_utf8(path.c_str(), "wb");
-    if (!f) return false;
-    const auto frames = static_cast<uint32_t>(l.size());
-    const uint32_t data = frames * 8;
-    auto u32 = [&](uint32_t v) { std::fwrite(&v, 4, 1, f); };
-    auto u16 = [&](uint16_t v) { std::fwrite(&v, 2, 1, f); };
-    std::fwrite("RIFF", 1, 4, f);
-    u32(36 + data);
-    std::fwrite("WAVEfmt ", 1, 8, f);
-    u32(16);
-    u16(3);
-    u16(2);
-    u32(48000);
-    u32(48000 * 8);
-    u16(8);
-    u16(32);
-    std::fwrite("data", 1, 4, f);
-    u32(data);
-    for (uint32_t i = 0; i < frames; ++i) {
-        std::fwrite(&l[i], 4, 1, f);
-        std::fwrite(&r[i], 4, 1, f);
-    }
-    return std::fclose(f) == 0;
 }
 
 struct Stats {

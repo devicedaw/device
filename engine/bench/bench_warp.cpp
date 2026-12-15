@@ -15,8 +15,7 @@
 // Table 3: transport jumps every 50 blocks on 32 stretch tracks, live and
 // rendered, which is the worst case for a single block.
 // Table 4: onset detection time per minute of audio.
-#include "platform/os.hpp"
-#include "dstudio_engine.h"
+#include "bench_util.hpp"
 #include "test_hooks.hpp"
 
 #include <algorithm>
@@ -29,37 +28,13 @@
 #include <thread>
 #include <vector>
 
+using bench::kBlock;
+using bench::kRate;
+using bench::write_float_wav;
+
 namespace {
 
-constexpr double kRate = 48000.0;
-constexpr uint32_t kBlock = 256;
 constexpr double kSlope = 112.0 / 120.0;
-
-bool write_float_wav(const std::string& path, const std::vector<float>& l, const std::vector<float>& r) {
-    std::FILE* f = dstudio::os::fopen_utf8(path.c_str(), "wb");
-    if (!f) return false;
-    const auto frames = static_cast<uint32_t>(l.size());
-    const uint32_t data = frames * 8;
-    auto u32 = [&](uint32_t v) { std::fwrite(&v, 4, 1, f); };
-    auto u16 = [&](uint16_t v) { std::fwrite(&v, 2, 1, f); };
-    std::fwrite("RIFF", 1, 4, f);
-    u32(36 + data);
-    std::fwrite("WAVEfmt ", 1, 8, f);
-    u32(16);
-    u16(3);
-    u16(2);
-    u32(48000);
-    u32(48000 * 8);
-    u16(8);
-    u16(32);
-    std::fwrite("data", 1, 4, f);
-    u32(data);
-    for (uint32_t i = 0; i < frames; ++i) {
-        std::fwrite(&l[i], 4, 1, f);
-        std::fwrite(&r[i], 4, 1, f);
-    }
-    return std::fclose(f) == 0;
-}
 
 // A loop-like test signal: chords plus decaying noise hits every 250 ms.
 std::string make_loop(const std::string& dir, uint32_t seconds) {
