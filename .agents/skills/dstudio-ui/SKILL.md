@@ -20,7 +20,7 @@ through `Controller::execute` with a `Command` (`dstudio-command`).
 | Panels | one Rust module per area in `crates/dstudio-app/src/` (`timeline.rs`, `mixer.rs`, `crates/dstudio-app/src/clip_editor/pianoroll.rs`, `crates/dstudio-app/src/devices_ui/panel.rs`, ...) |
 | GPU drawing | `crates/dstudio-app/src/gpu/` |
 | Command-line options and review states | `crates/dstudio-app/src/main.rs` (run with `--help`) |
-| Self-test | `crates/dstudio-app/src/selftest.rs` |
+| Self-test | `crates/dstudio-app/src/selftest/mod.rs` |
 
 Built-in device cards have their own rules: `dstudio-builtin-device` and `docs/devices.md`.
 
@@ -58,7 +58,7 @@ anchors the panels report, not fixed coordinates, because window sizes differ be
 CI.
 
 A feature with a UI flow gets a short self-test section: add a `<area>_steps()` function next to the
-others and list it in `SECTIONS` (selftest.rs) where it runs, with the part of its neighbours. CI runs
+others and list it in `SECTIONS` (selftest/mod.rs) where it runs, with the part of its neighbours. CI runs
 the Windows self-test in parts (`--self-test-part 1..3`: the shared setup, then one contiguous run of
 `SECTIONS`), so a section that starts a part sets up the state it needs itself. A step that holds a
 button across timer ticks can lose the press to the system on a slow machine; press and move in one

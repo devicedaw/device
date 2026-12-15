@@ -19,7 +19,7 @@ Write the smallest test that fails because of the bug, at the lowest layer that 
 - model, command or persistence logic: `crates/dstudio-core/tests/`
 - engine behaviour or DSP: `engine/tests/` (devices: `engine/tests/devices/`, with `DeviceRig`)
 - Rust and engine together: `crates/dstudio-engine/tests/`
-- a UI flow: a step in the app self-test (`crates/dstudio-app/src/selftest.rs`)
+- a UI flow: a step in the app self-test (`crates/dstudio-app/src/selftest/mod.rs`)
 
 Run it and watch it fail for the right reason. A few sharp tests beat many shallow ones; add the
 neighbouring cases the same root cause could break, and stop there.
