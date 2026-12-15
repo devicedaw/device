@@ -1603,6 +1603,7 @@ impl Controller {
     }
 
     /// Whether any plugin window is open.
+    #[cfg(target_os = "linux")]
     pub fn has_open_editors(&self) -> bool {
         !self.devices.editors.is_empty()
     }
