@@ -9,8 +9,6 @@ pub const SHIMMER: u32 = 4;
 pub const HAZE: u32 = 5;
 const SHIFT1: &[&str] = &["-Oct", "-5th", "-4th", "-10c", "+10c", "+4th", "+5th", "+Oct", "+Oct+5th", "+2 Oct"];
 const SHIFT2: &[&str] = &["Off", "-Oct", "-5th", "-4th", "-10c", "+10c", "+4th", "+5th", "+Oct", "+Oct+5th", "+2 Oct"];
-/// Semitone offsets of the Shift 1 choices (Shift 2 = Off + the same list).
-pub const SHIFT_SEMITONES: [f32; 10] = [-12.0, -7.0, -5.0, -0.1, 0.1, 5.0, 7.0, 12.0, 19.0, 24.0];
 const OFF_ON: &[&str] = &["Off", "On"];
 
 /// "0.45 s", "2.0 s".
