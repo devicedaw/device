@@ -1,7 +1,7 @@
 //! The assistant's voice input on the UI thread (spec 024): the mic button and talk key start
 //! and stop listening, the take is turned into text on a worker thread, and the text goes into
 //! the composer (or is sent, with Auto-send). Settings › Downloads gets the speech model.
-//! The audio side is the engine's voice tap; recognition itself is in voice.rs.
+//! The audio side is the engine's voice tap; recognition itself is in src/voice.rs.
 
 use crate::controller::{Controller, JobResult};
 use crate::voice::{self, Take};

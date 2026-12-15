@@ -234,7 +234,7 @@ component GeneralPage inherits Rectangle {
     }
     Icon { x: 20.5px + 1px; y: 494.7px; width: 12px; height: 12px; d: Icons.mic; ink: #e5e5e8; stroke-width: 1.2px; }
     FieldLabel { x: 20.5px + 17px; y: 493.7px; text: "Voice"; }
-    // Voice (spec 024, src/assistant_voice.rs): the talk key is fixed (Control and Option, or
+    // Voice (spec 024, src/assistant/voice.rs): the talk key is fixed (Control and Option, or
     // Control and Alt); Input and Language open the settings dropdown (fields 6 and 7).
     SearchHit { y: 511.3px; width: root.width - 24px; height: 24px; label: "Talk key"; }
     SearchHit { y: 575.2px; width: root.width - 24px; height: 24px; label: "Voice input"; }
@@ -666,7 +666,7 @@ component PluginsPage inherits Rectangle {
 }
 
 // Settings › Downloads (roadmap G15): optional content to download. One row for now, the speech
-// recognition model for voice input (spec 024, src/assistant_voice.rs): its name and what it is
+// recognition model for voice input (spec 024, src/assistant/voice.rs): its name and what it is
 // for, a status line (size, progress or the last error), a progress bar while it downloads, and
 // Download / Cancel / Remove.
 component DownloadsPage inherits Rectangle {

@@ -260,7 +260,7 @@ impl Controller {
     /// Guide the user when they press Record with nothing ready to capture: point directly at
     /// the track's `R` arm button, the inspector's `In` selector, or Settings › Audio.
     fn guide_record_setup(&mut self) {
-        use crate::assistant_panel::Highlight;
+        use crate::assistant::panel::Highlight;
         let until = std::time::Instant::now() + std::time::Duration::from_secs(8);
         let armed_audio = self.project().tracks.iter().find(|t| t.kind == TrackKind::Audio && t.arm).map(|t| t.id);
         if let Some(track_id) = armed_audio {

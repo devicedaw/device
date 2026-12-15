@@ -4,7 +4,7 @@
 //! system cursor or keyboard. Click targets are offsets from the live panel positions
 //! (AppWindow.anchors) or from positions the controller reports, in window units.
 
-use crate::assistant_panel::EntryKind;
+use crate::assistant::panel::EntryKind;
 use crate::controller::{BottomTab, Controller};
 use crate::{AppWindow, Studio};
 use dstudio_core::assistant::Mode;
@@ -4386,7 +4386,7 @@ fn steps() -> Vec<Step> {
                     .ok_or(format!("hl {hl} rect {r:?} note {note}"))
             }),
         ),
-        // ---------------- assistant: listen to audio (src/assistant_listen.rs) ----------------
+        // ---------------- assistant: listen to audio (src/assistant/listen.rs) ----------------
         DoC(
             "turn on Let the assistant listen to audio, select the first audio clip, send a prompt",
             Box::new(|_, ctl| {
@@ -4412,7 +4412,7 @@ fn steps() -> Vec<Step> {
                 c.settings.prefs.general.assistant_listen = false;
             }),
         ),
-        // ---------------- assistant: voice input (src/assistant_voice.rs, spec 024) ----------------
+        // ---------------- assistant: voice input (src/assistant/voice.rs, spec 024) ----------------
         DoC(
             "voice: with no speech model, click the mic",
             Box::new(|_, ctl| {
@@ -17702,7 +17702,7 @@ fn clip_render_steps() -> Vec<Step> {
 /// removing it stops the assistant. The test provider is put back afterwards.
 fn api_key_steps() -> Vec<Step> {
     use Step::*;
-    let saved: Rc<std::cell::RefCell<Option<std::sync::Arc<crate::assistant_provider::Provider>>>> = Rc::new(Default::default());
+    let saved: Rc<std::cell::RefCell<Option<std::sync::Arc<crate::assistant::provider::Provider>>>> = Rc::new(Default::default());
     let (s1, s2) = (saved.clone(), saved.clone());
     vec![
         DoC(

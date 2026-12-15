@@ -693,7 +693,7 @@ export global Studio {
     in property <[ChatEntry]> chat;
     in property <bool> chat-available;     // provider configured (API key or TEST fixture)
     in property <bool> chat-busy;
-    // Voice input (spec 024, src/assistant_voice.rs): 0 idle, 1 listening, 2 recognising.
+    // Voice input (spec 024, src/assistant/voice.rs): 0 idle, 1 listening, 2 recognising.
     in property <int> voice-state;
     in property <float> voice-level;         // input level while listening, 0..1
     in property <bool> voice-ready;          // the speech model is downloaded

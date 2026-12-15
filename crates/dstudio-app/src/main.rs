@@ -41,10 +41,7 @@ static ZOOM_FIT_REVIEW: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU
 mod analyzer_views;
 mod api_key;
 mod appmenu;
-mod assistant_listen;
-mod assistant_panel;
-mod assistant_provider;
-mod assistant_voice;
+mod assistant;
 mod automation;
 mod autosave;
 mod chain_gaps;
@@ -167,7 +164,7 @@ struct Args {
     master_muted: bool,
     /// review-panel-collapsed: the bottom panel starts shut to its tab row.
     panel_collapsed: bool,
-    /// reference-assistant / review-assistant-<name>: canned transcript (assistant_panel::assistant_demo).
+    /// reference-assistant / review-assistant-<name>: canned transcript (assistant::panel::assistant_demo).
     assistant_demo: Option<String>,
     /// 1 = reference-midi-clip, 2 = reference-pianoroll.
     midi_state: u8,
@@ -1885,27 +1882,27 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         let provider = match (&args.assistant_fixture, args.self_test) {
             (Some(path), _) => {
                 let text = std::fs::read_to_string(path).map_err(|e| format!("--assistant-fixture {}: {e}", path.display()))?;
-                assistant_provider::Provider::fixture_from_json(&text, &path.display().to_string())?
+                assistant::provider::Provider::fixture_from_json(&text, &path.display().to_string())?
             }
-            (None, true) => assistant_provider::Provider::fixture_from_json(
+            (None, true) => assistant::provider::Provider::fixture_from_json(
                 include_str!("../fixtures/assistant-selftest.json"),
                 "built-in self-test fixture",
             )?,
             // review-assistant-key: no key yet (the panel asks for one).
-            (None, false) if args.assistant_demo.as_deref() == Some("key") => assistant_provider::Provider::Unavailable,
+            (None, false) if args.assistant_demo.as_deref() == Some("key") => assistant::provider::Provider::Unavailable,
             // Review renders: a stand-in provider so the composer shows its enabled state (never sends).
             (None, false) if args.assistant_demo.is_some() => {
-                assistant_provider::Provider::fixture_from_json("{\"actions\": []}", "assistant demo")?
+                assistant::provider::Provider::fixture_from_json("{\"actions\": []}", "assistant demo")?
             }
-            (None, false) => match assistant_provider::Provider::from_env() {
+            (None, false) => match assistant::provider::Provider::from_env() {
                 p if p.available() => p,
                 // A Finder-launched app has no environment: the key saved in the keychain.
                 _ => match api_key::KeyStore::System.load() {
                     Some(k) => {
                         from_keychain = true;
-                        assistant_provider::Provider::from_key(&k)
+                        assistant::provider::Provider::from_key(&k)
                     }
-                    None => assistant_provider::Provider::Unavailable,
+                    None => assistant::provider::Provider::Unavailable,
                 },
             },
         };
@@ -3246,7 +3243,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         match args.speech_model_review {
             Some(true) => c.voice.ready = Some(true),
             Some(false) => {
-                c.voice.download = Some(assistant_voice::ModelDownload {
+                c.voice.download = Some(assistant::voice::ModelDownload {
                     progress: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(31_400_000)),
                     cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
                 });
