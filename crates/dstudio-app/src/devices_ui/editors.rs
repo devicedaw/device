@@ -15,8 +15,8 @@
 //! picks) are single commands.
 
 use crate::controller::Controller;
-use crate::device_panel::{DIAL_Y, Z};
 use crate::devices::{DevMenu, MenuPick};
+use crate::devices_ui::panel::{DIAL_Y, Z};
 use crate::{DeviceCard, PanelCanvas, PanelKnob, PanelPath, PanelText};
 use dstudio_core::builtin::DeviceDef;
 use dstudio_core::builtin::shaper::{self as sh, Point};
@@ -30,7 +30,7 @@ use std::rc::Rc;
 /// The field starts under the card header (px) and runs to the card bottom.
 const FIELD_Y: f32 = 27.0;
 const CARD_H: f32 = 265.0;
-// PanelCanvas.cursor codes (shared with src/panel_graph.rs: 1 move, 2 ew-resize, 3 ns-resize).
+// PanelCanvas.cursor codes (shared with src/devices_ui/panel_graph.rs: 1 move, 2 ew-resize, 3 ns-resize).
 const CURSOR_MOVE: i32 = 1;
 const CURSOR_EW: i32 = 2;
 const CURSOR_NS: i32 = 3;
@@ -750,7 +750,7 @@ impl Controller {
         card.canvas = c.into_canvas(TG_W, tg_cursor(hit));
     }
 
-    /// The Trance Gate's expanded window picture (src/device_window.rs places it): the ring
+    /// The Trance Gate's expanded window picture (src/devices_ui/window.rs places it): the ring
     /// and pattern track on the left panel, the envelope across the display. `w` x `h` pt.
     pub(crate) fn trance_gate_window_canvas(&self, d: &Device, def: &'static DeviceDef, accent: Color, w: f32, h: f32) -> PanelCanvas {
         let _g = TgScope::new(TG_WIN);
@@ -1034,7 +1034,7 @@ impl Controller {
         card.canvas = c.into_canvas(SH_W, cursor);
     }
 
-    /// The Shaper's expanded window picture (src/device_window.rs places it): the lane tabs
+    /// The Shaper's expanded window picture (src/devices_ui/window.rs places it): the lane tabs
     /// over the display, the strip and Trigger on its caption row, the curve below. `w` x `h` pt.
     pub(crate) fn shaper_editor_window_canvas(&self, d: &Device, def: &'static DeviceDef, accent: Color, w: f32, h: f32) -> PanelCanvas {
         let _g = ShScope::new(SH_WIN);

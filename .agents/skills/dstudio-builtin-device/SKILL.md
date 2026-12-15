@@ -20,8 +20,8 @@ name in snake case (`auto_filter`), which is what file names use.
 |---|---|---|
 | Definition | `crates/dstudio-core/src/builtin/<module>.rs`, listed in `builtin::all()` (`crates/dstudio-core/src/builtin/mod.rs`) | parameters, layout, factory presets, behaviour |
 | DSP kernel | `engine/src/devices/<module>.cpp`, registered in `kBuiltinRegistry` (`engine/src/devices/builtin.cpp`), added to `engine/CMakeLists.txt` | a `BuiltinProcessor` plus a `BuiltinDescriptor` |
-| Standard card | derived by `crates/dstudio-app/src/device_panel.rs`, drawn by `crates/dstudio-app/ui/device_panel.slint` | nothing to write unless the layout needs a new control kind |
-| Custom view | `View::Custom("<name>")`: `device_views.rs` (`custom_body`), `device_canvas.rs`, `panel_graph.rs`, `device_editors.rs` in `crates/dstudio-app/src/` | only when the standard card can't express it |
+| Standard card | derived by `crates/dstudio-app/src/devices_ui/panel.rs`, drawn by `crates/dstudio-app/ui/device_panel.slint` | nothing to write unless the layout needs a new control kind |
+| Custom view | `View::Custom("<name>")`: `views.rs` (`custom_body`), `canvas.rs`, `panel_graph.rs`, `editors.rs` in `crates/dstudio-app/src/devices_ui/` | only when the standard card can't express it |
 | Engine test | `engine/tests/devices/test_<module>.cpp` with `DeviceRig` / `DeviceSession` from `device_harness.hpp`, added to the `dstudio_engine_tests` source list in `engine/CMakeLists.txt` | behaviour, not just "it runs"; the source list is explicit, so a file left out of it never runs |
 | Benchmark row | `engine/bench/bench_devices.cpp` (`dstudio_device_bench`) | numbers go in the pull request |
 

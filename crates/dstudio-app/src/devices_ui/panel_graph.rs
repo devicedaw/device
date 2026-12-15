@@ -15,7 +15,7 @@
 //! 42 dB/s decay once frames stop) and maps them onto the graph.
 
 use crate::controller::Controller;
-use crate::device_panel::Z;
+use crate::devices_ui::panel::Z;
 use crate::{PanelCanvas, PanelGrip, PanelPath, PanelText};
 use dstudio_core::builtin::{DeviceDef, ParamDef, View};
 use dstudio_core::{Command, Device, DeviceId};
@@ -143,7 +143,7 @@ pub struct GraphState {
     in_window: bool,
 }
 
-/// Plot size (pt) of a restoration graph in its expanded window (src/device_window.rs).
+/// Plot size (pt) of a restoration graph in its expanded window (src/devices_ui/window.rs).
 pub(crate) const WIN_PLOT: (f32, f32) = (994.0, 441.0);
 
 thread_local! {

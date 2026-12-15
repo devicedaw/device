@@ -1154,7 +1154,7 @@ fn fx_curve(v: &[f32], s: usize, ty: usize, labels: &mut Vec<SynthLabel>) -> Syn
                     fxv(v, s, "compressor_knee"),
                     fxv(v, s, "compressor_makeup"),
                 );
-                din + crate::device_panel::soft_knee_gr(din, t, r, k) + m
+                din + crate::devices_ui::panel::soft_knee_gr(din, t, r, k) + m
             } else {
                 amp_to_db(shaper(v, s, ty, db_to_amp(din)))
             };
@@ -1245,7 +1245,10 @@ fn fx_wave(v: &[f32], s: usize, ty: usize, w: f32, bpm: f32, labels: &mut Vec<Sy
                     fxv(v, s, "compressor_knee"),
                     fxv(v, s, "compressor_makeup"),
                 );
-                display(&sine((w * 2.0) as usize, &|x| x * db_to_amp(crate::device_panel::soft_knee_gr(amp_to_db(0.9), t, r, k) + m)), mid)
+                display(
+                    &sine((w * 2.0) as usize, &|x| x * db_to_amp(crate::devices_ui::panel::soft_knee_gr(amp_to_db(0.9), t, r, k) + m)),
+                    mid,
+                )
             } else {
                 display(&sine((w * 2.0) as usize, &|x| shaper(v, s, ty, x)), mid)
             };
@@ -2988,10 +2991,10 @@ impl Controller {
             swappable: true,
             enabled,
             folded,
-            width: if folded { crate::device_mod::FOLDED_W } else { crate::devices::SYNTH_W },
+            width: if folded { crate::devices_ui::modulation::FOLDED_W } else { crate::devices::SYNTH_W },
             accent,
-            accent_light: crate::device_mod::is_light(accent),
-            accent_text: crate::device_mod::accent_text(accent),
+            accent_light: crate::devices_ui::modulation::is_light(accent),
+            accent_text: crate::devices_ui::modulation::accent_text(accent),
             preset: s.get_synth_preset(),
             ..Default::default()
         });

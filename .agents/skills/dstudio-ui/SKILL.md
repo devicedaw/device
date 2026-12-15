@@ -17,7 +17,7 @@ through `Controller::execute` with a `Command` (`dstudio-command`).
 | Slint components | `crates/dstudio-app/ui/*.slint` (`app.slint` is the root, `widgets.slint` the shared controls) |
 | Colours, sizes, type | `crates/dstudio-app/ui/tokens.slint`; use tokens, never literal colours |
 | State and edits | `crates/dstudio-app/src/controller.rs` |
-| Panels | one Rust module per area in `crates/dstudio-app/src/` (`timeline.rs`, `mixer.rs`, `crates/dstudio-app/src/clip_editor/pianoroll.rs`, `device_panel.rs`, ...) |
+| Panels | one Rust module per area in `crates/dstudio-app/src/` (`timeline.rs`, `mixer.rs`, `crates/dstudio-app/src/clip_editor/pianoroll.rs`, `crates/dstudio-app/src/devices_ui/panel.rs`, ...) |
 | GPU drawing | `crates/dstudio-app/src/gpu/` |
 | Command-line options and review states | `crates/dstudio-app/src/main.rs` (run with `--help`) |
 | Self-test | `crates/dstudio-app/src/selftest.rs` |

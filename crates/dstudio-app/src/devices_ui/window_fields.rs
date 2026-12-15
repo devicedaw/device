@@ -1,7 +1,7 @@
 //! Expanded windows of the plotted-field family (View::Field: Tremolo, Auto-Panner,
 //! Chorus, Flanger, Phaser, Ring Mod): the display picture and the control card.
 //!
-//! The picture is the card's own curve model (src/device_fields.rs) asked for its
+//! The picture is the card's own curve model (src/devices_ui/fields.rs) asked for its
 //! window form (`Input::win`): the window's taller ladders, the time or frequency
 //! axis under the plot with its units, and a legend that names every series on
 //! screen. It is drawn here in plot-local px; the caption sits in the band above
@@ -10,10 +10,10 @@
 //! Feedback or Bias).
 
 use crate::controller::Controller;
-use crate::device_canvas::{MUTE_TEXT, dashed, fill, path, rgba, stroke, text, white};
-use crate::device_fields::{self, Fill, Mark, Style};
-use crate::device_panel::Z;
-use crate::device_window::Kit;
+use crate::devices_ui::canvas::{MUTE_TEXT, dashed, fill, path, rgba, stroke, text, white};
+use crate::devices_ui::fields::{self, Fill, Mark, Style};
+use crate::devices_ui::panel::Z;
+use crate::devices_ui::window::Kit;
 use crate::{PanelCanvas, PanelPath, PanelText, PanelZone};
 use dstudio_core::Device;
 use dstudio_core::builtin::{DeviceDef, Field};
@@ -62,9 +62,8 @@ impl Controller {
         let (l, t, r, b) = k.plot;
         let (pw, ph) = ((dw - l - r) * Z, (dh - t - b) * Z);
         let get = |id: &str| def.param(id).map_or(0.0, |p| self.panel_value(d, def, p));
-        let input =
-            device_fields::Input { get: &get, bpm: self.bpm_now() as f32, n: (pw.round() as usize).max(64), cycles: None, win: true };
-        let Some(plot) = device_fields::plot(f.plot, &input) else { return PanelCanvas::default() };
+        let input = fields::Input { get: &get, bpm: self.bpm_now() as f32, n: (pw.round() as usize).max(64), cycles: None, win: true };
+        let Some(plot) = fields::plot(f.plot, &input) else { return PanelCanvas::default() };
         let mut paths: Vec<PanelPath> = Vec::new();
         let mut texts: Vec<PanelText> = Vec::new();
         let at = |x: f32, y: f32| (x * pw, y.clamp(0.0, 1.0) * ph);

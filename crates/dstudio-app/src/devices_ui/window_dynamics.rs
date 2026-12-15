@@ -6,13 +6,13 @@
 //! and the level plot under it (input, the reduction band down to the level
 //! before makeup, output, and the threshold or ceiling as a dashed line with a
 //! grip pill at the oldest edge, which drags it). One px/dB serves both views.
-//! The history is the window's own (src/device_window.rs polls in, out and
+//! The history is the window's own (src/devices_ui/window.rs polls in, out and
 //! gain reduction while the window is open) and spans 1, 4 or 10 seconds.
 
 use crate::controller::Controller;
-use crate::device_canvas::{MUTE_TEXT, fill, rgba, stroke, text, white};
-use crate::device_panel::Z;
-use crate::device_window::Kit;
+use crate::devices_ui::canvas::{MUTE_TEXT, fill, rgba, stroke, text, white};
+use crate::devices_ui::panel::Z;
+use crate::devices_ui::window::Kit;
 use crate::{PanelCanvas, PanelGrip, PanelPath, PanelText, PanelZone};
 use dstudio_core::Device;
 use dstudio_core::builtin::DeviceDef;
@@ -266,7 +266,7 @@ impl Controller {
                 texts.push(text(-8.0 * Z, ly(db), 40.0 * Z, db_rung(db), white(if db == target { 0.7 } else { 0.3 }), 11.0 * Z, 2));
             }
             let ty = ly(target).round() + 0.5;
-            paths.push(stroke(crate::device_canvas::dashed(&[(0.0, ty), (pw, ty)], 3.0 * Z, 3.0 * Z), rgba(accent, 0.7), 1.0));
+            paths.push(stroke(crate::devices_ui::canvas::dashed(&[(0.0, ty), (pw, ty)], 3.0 * Z, 3.0 * Z), rgba(accent, 0.7), 1.0));
             let from = self.win_loud_from(d.id);
             let times: Vec<f64> = pts.iter().map(|s| s.0).collect();
             let st = hist.map(|h| short_term(h, from, &times)).unwrap_or_default();
@@ -305,7 +305,7 @@ impl Controller {
             }
             area.push_str(&format!("L{:.1} {off:.1} Z", line[line.len() - 1].0));
             paths.push(fill(area, rgba(accent, 0.55)));
-            paths.push(stroke(crate::device_canvas::path(&line), accent, 1.25 * Z));
+            paths.push(stroke(crate::devices_ui::canvas::path(&line), accent, 1.25 * Z));
         }
         paths.push(stroke(lb, white(0.06), 1.0));
 
@@ -407,16 +407,22 @@ impl Controller {
                 3 => paths
                     .push(fill(format!("M{x:.1} {:.1} h{glyph:.1} v{:.1} h{:.1} Z", ly - 4.0 * Z, 8.0 * Z, -glyph), rgba(accent, 0.32))),
                 4 => paths.push(stroke(
-                    crate::device_canvas::dashed(&[(x, ly), (x + glyph, ly)], 2.0 * Z, 3.0 * Z),
+                    crate::devices_ui::canvas::dashed(&[(x, ly), (x + glyph, ly)], 2.0 * Z, 3.0 * Z),
                     rgba(detector_ink, 0.45 * a),
                     1.0,
                 )),
                 6 => paths.push(stroke(line, ceiling_ink, 1.5 * Z)),
                 7 => paths.push(stroke(line, accent, 1.5 * Z)),
-                8 => {
-                    paths.push(stroke(crate::device_canvas::dashed(&[(x, ly), (x + glyph, ly)], 3.0 * Z, 3.0 * Z), rgba(accent, 0.7), 1.0))
-                }
-                _ => paths.push(stroke(crate::device_canvas::dashed(&[(x, ly), (x + glyph, ly)], 6.0 * Z, 5.0 * Z), thresh_ink, 1.5 * Z)),
+                8 => paths.push(stroke(
+                    crate::devices_ui::canvas::dashed(&[(x, ly), (x + glyph, ly)], 3.0 * Z, 3.0 * Z),
+                    rgba(accent, 0.7),
+                    1.0,
+                )),
+                _ => paths.push(stroke(
+                    crate::devices_ui::canvas::dashed(&[(x, ly), (x + glyph, ly)], 6.0 * Z, 5.0 * Z),
+                    thresh_ink,
+                    1.5 * Z,
+                )),
             }
             let w = crate::text_measure::value_width(name) * 0.9 * Z;
             texts.push(text(x + glyph + gap, ly, w + 10.0 * Z, name, white(0.7 * a), 9.0 * Z, 0));
@@ -452,7 +458,7 @@ impl Controller {
             if solid {
                 paths.push(stroke(format!("M0 {ly:.1} L{pw:.1} {ly:.1}"), ceiling_ink, 1.5 * Z));
             } else {
-                paths.push(stroke(crate::device_canvas::dashed(&[(0.0, ly), (pw, ly)], 6.0 * Z, 5.0 * Z), thresh_ink, 1.5 * Z));
+                paths.push(stroke(crate::devices_ui::canvas::dashed(&[(0.0, ly), (pw, ly)], 6.0 * Z, 5.0 * Z), thresh_ink, 1.5 * Z));
             }
             let value: String = p.map_or_else(String::new, |p| def.text(d, p, v));
             let gw = (30.0 + crate::text_measure::value_width(name) + crate::text_measure::value_width(&value) * 1.1) * Z;
@@ -494,7 +500,7 @@ impl Controller {
         let out_y = |db: f32| m + (db / -RANGE).clamp(0.0, 1.0) * s;
         let num = |id: &str| def.param(id).map_or(0.0, |p| self.panel_value(d, def, p));
         let face = def.layout.faces.first().map(|f| f.1);
-        let Some((law, at, knee)) = face.and_then(|f| crate::device_panel::face_law(f, num)).or_else(|| {
+        let Some((law, at, knee)) = face.and_then(|f| crate::devices_ui::panel::face_law(f, num)).or_else(|| {
             let t = self.device_transfer(d, def)?;
             let at = def.param("threshold").map_or(0.5 * (t.bend.0 + t.bend.1), |p| self.panel_value(d, def, p));
             transfer_law(t, at)
@@ -507,20 +513,20 @@ impl Controller {
             paths.push(stroke(format!("M{m:.1} {q:.1} L{:.1} {q:.1} M{q:.1} {m:.1} L{q:.1} {:.1}", m + s, m + s), white(0.05), 1.0));
         }
         let tx = in_x(at.max(-RANGE));
-        paths.push(stroke(crate::device_canvas::dashed(&[(tx, m), (tx, m + s)], 1.0 * Z, 3.0 * Z), white(0.2), 1.0));
+        paths.push(stroke(crate::devices_ui::canvas::dashed(&[(tx, m), (tx, m + s)], 1.0 * Z, 3.0 * Z), white(0.2), 1.0));
         let curve: Vec<(f32, f32)> =
             (0..=100).map(|i| -RANGE + i as f32 / 100.0 * RANGE).map(|x| (in_x(x), out_y(law(x).max(-RANGE)))).collect();
-        let mut wedge = crate::device_canvas::path(&curve);
+        let mut wedge = crate::devices_ui::canvas::path(&curve);
         wedge.push_str(&format!(" L{:.1} {m:.1} L{m:.1} {:.1} Z", m + s, m + s));
         paths.push(fill(wedge, rgba(accent, 0.28)));
         paths.push(stroke(format!("M{m:.1} {:.1} L{:.1} {m:.1}", m + s, m + s), rgba(accent, 0.7), 1.0));
-        paths.push(stroke(crate::device_canvas::path(&curve), white(0.92), 1.75 * Z));
+        paths.push(stroke(crate::devices_ui::canvas::path(&curve), white(0.92), 1.75 * Z));
         if knee.1 - knee.0 > 0.5 {
             let bend: Vec<(f32, f32)> = (0..=24)
                 .map(|i| (knee.0 + (knee.1 - knee.0) * i as f32 / 24.0).max(-RANGE))
                 .map(|x| (in_x(x), out_y(law(x).max(-RANGE))))
                 .collect();
-            paths.push(stroke(crate::device_canvas::path(&bend), rgba(accent, 0.95), 2.5 * Z));
+            paths.push(stroke(crate::devices_ui::canvas::path(&bend), rgba(accent, 0.95), 2.5 * Z));
         }
         let live_in = self.win_history(d.id).and_then(|h| h.back()).map_or(-RANGE, |s| s.1).clamp(-RANGE, 0.0);
         let (dx, dy) =

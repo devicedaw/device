@@ -6,9 +6,9 @@
 
 use crate::PanelCanvas;
 use crate::controller::Controller;
-use crate::device_canvas::{fill, path, rgba, stroke, text, white};
-use crate::device_panel::Z;
-use crate::device_window::Kit;
+use crate::devices_ui::canvas::{fill, path, rgba, stroke, text, white};
+use crate::devices_ui::panel::Z;
+use crate::devices_ui::window::Kit;
 use crate::{PanelPath, PanelText, PanelZone};
 use dstudio_core::builtin::{self, DeviceDef};
 use dstudio_core::{Device, DeviceId};

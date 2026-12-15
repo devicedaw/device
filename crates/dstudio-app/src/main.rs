@@ -38,14 +38,11 @@ static CLIP_TAKES_REVIEW: std::sync::atomic::AtomicBool = std::sync::atomic::Ato
 /// review-zoom-fit(-before): 2 = clips spread over 16 bars at a close zoom, 1 = then W and H.
 static ZOOM_FIT_REVIEW: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
-mod analyzer_views;
 mod api_key;
 mod appmenu;
 mod assistant;
 mod automation;
 mod autosave;
-mod chain_gaps;
-mod chain_presets;
 mod clip_bench;
 mod clip_editor;
 mod clip_render;
@@ -54,28 +51,12 @@ mod controller;
 mod count_in;
 mod crash;
 mod default_instrument;
-mod device_canvas;
-mod device_editors;
-mod device_fields;
-mod device_mod;
-mod device_panel;
-mod device_views;
-mod device_window;
-mod device_window_dynamics;
-mod device_window_fields;
-mod device_window_multiband;
-mod device_window_shaper;
-mod device_window_spectrum;
-mod device_window_wave;
-mod device_window_widener;
 mod devices;
-mod devminimap;
+mod devices_ui;
 mod dialogs;
-mod effect_select;
 mod feedback;
 mod files;
 mod fit;
-mod gain_scope;
 mod gpu;
 mod groups;
 mod highlight;
@@ -86,9 +67,6 @@ mod midi_in;
 mod minimap;
 mod mixer;
 mod mp3;
-mod panel_fields;
-mod panel_graph;
-mod panel_multiband;
 mod peaks;
 mod pointer;
 mod prefs;
@@ -96,14 +74,12 @@ mod recording;
 mod relink;
 mod resample;
 mod routing;
-mod sampler_panel;
 mod sections;
 mod selection;
 mod selftest;
 mod send_to_sampler;
 mod settings;
 mod settings_search;
-mod shape_rack;
 mod shortcut_presets;
 mod shortcuts;
 mod showcase;
@@ -111,7 +87,6 @@ mod smart_fill;
 mod snap;
 mod sound_preview;
 mod splitters;
-mod synth;
 mod takes;
 mod tempo_lane;
 mod text_measure;
@@ -2168,7 +2143,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         c.synth_page(args.synth_page.unwrap_or(0));
         c.seek_beats(20.0);
         if args.synth_presets_review {
-            c.synth_pill(synth::act::PRESETS, 0, 1020.0, 520.0, 160.0);
+            c.synth_pill(devices_ui::synth::act::PRESETS, 0, 1020.0, 520.0, 160.0);
         }
         if args.instrument_sounds_review {
             c.browser_tab(0);
@@ -3017,7 +2992,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 c.browser_tab(2);
                 c.devices.expanded.insert("c/Vocals".into());
                 if args.modulation_state == 3 {
-                    let r = chain_presets::ChainRef { user: false, name: "Lead Vocal Polish".into() };
+                    let r = devices_ui::chain_presets::ChainRef { user: false, name: "Lead Vocal Polish".into() };
                     c.add_item_to_track(&devices::Item::Chain(r), t, None);
                     let head = c.project().track(t).and_then(|t| t.devices.first()).map(|d| d.id);
                     if let Some(head) = head {
@@ -4057,8 +4032,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     on!(on_panel_menu, |c, id: i32, which: i32, x: f32, y: f32| c.panel_menu(dstudio_core::DeviceId(id as u64), which, x, y));
     on!(on_panel_preset_step, |c, id: i32, dir: i32| c.panel_preset_step(dstudio_core::DeviceId(id as u64), dir));
     on!(on_panel_latch, |c, id: i32, p: i32, phase: i32| c.panel_latch(dstudio_core::DeviceId(id as u64), p, phase));
-    on!(on_panel_editor, |c, id: i32, kind: i32, x: f32, y: f32, wx: f32, wy: f32, shift: bool, alt: bool, wheel: f32| c
-        .panel_editor(dstudio_core::DeviceId(id as u64), crate::device_editors::CanvasEvent { kind, x, y, wx, wy, shift, alt, wheel }));
+    on!(on_panel_editor, |c, id: i32, kind: i32, x: f32, y: f32, wx: f32, wy: f32, shift: bool, alt: bool, wheel: f32| c.panel_editor(
+        dstudio_core::DeviceId(id as u64),
+        crate::devices_ui::editors::CanvasEvent { kind, x, y, wx, wy, shift, alt, wheel }
+    ));
     on!(on_panel_view, |c, id: i32, action: i32, v: f32| c.panel_view(dstudio_core::DeviceId(id as u64), action, v));
     {
         use dstudio_core::DeviceId as Id;

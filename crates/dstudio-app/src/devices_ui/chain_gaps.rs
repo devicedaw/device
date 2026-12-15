@@ -71,7 +71,7 @@ impl Controller {
         let mut slots = Vec::new();
         if let Some(id) = self.synth_device() {
             let folded = t.instrument_plugin.as_ref().is_some_and(|d| d.folded);
-            let w = if folded { crate::device_mod::FOLDED_W } else { SYNTH_W };
+            let w = if folded { crate::devices_ui::modulation::FOLDED_W } else { SYNTH_W };
             slots.push(Slot { x: CHAIN_X0, w, id, effect: false, empty_chain: false });
         }
         for (x, c) in cards {

@@ -15,12 +15,12 @@
 //! Views: the dynamics strip (View::Strip / View::DynamicsStrip: level history
 //! from the engine's readouts, one or two draggable lines), the "gain-scope"
 //! custom view, and View::Field, which plots a curve model from
-//! device_fields.rs (traces, live LFO overlay from the engine's phase readout)
+//! fields.rs (traces, live LFO overlay from the engine's phase readout)
 //! and edits two parameters by dragging. View::Custom(name) is the escape
 //! hatch for device-specific bodies; the time/pitch cards' pointer fields live in
-//! src/panel_fields.rs. The restoration devices' graphs (wave,
+//! src/devices_ui/panel_fields.rs. The restoration devices' graphs (wave,
 //! band, comb and gate views with handles, grip pills and a spectrum overlay)
-//! live in src/panel_graph.rs.
+//! live in src/devices_ui/panel_graph.rs.
 //!
 //! Picker row: Menu = segmented choice, Dropdown = menu pill, Toggle = latch
 //! pill, Views = the card's view switch (UI state), Gap = flexible space.
@@ -29,9 +29,9 @@
 //! way; inert parameters (Layout::inert_when) are dimmed and ignore gestures.
 
 use crate::controller::{Controller, card_color};
-use crate::device_canvas::{EQ_SLIDER_BOTTOM, EQ_SLIDER_TOP};
-use crate::device_fields::{self, Fill, Live, Style};
 use crate::devices::{DevMenu, MenuPick};
+use crate::devices_ui::canvas::{EQ_SLIDER_BOTTOM, EQ_SLIDER_TOP};
+use crate::devices_ui::fields::{self, Fill, Live, Style};
 use crate::text_measure::{choice_width, name_width, value_width};
 use crate::{DeviceCard, PanelCanvas, PanelEq, PanelField, PanelKnob, PanelPick, PanelSlider, PanelStrip, PanelTick};
 use dstudio_core::builtin::{CLUSTER_GAP, Control, DeviceDef, Face, Field, KNOB_CELL, KNOB_GAP, ParamDef, Strip, Transfer, View};
@@ -126,23 +126,23 @@ pub struct PanelState {
     field: Option<FieldDrag>,
     meters: HashMap<DeviceId, MeterHistory>,
     /// Gain scope histories (transient shaper) and the clock they run on.
-    pub(crate) scopes: HashMap<DeviceId, crate::gain_scope::ScopeHistory>,
+    pub(crate) scopes: HashMap<DeviceId, crate::devices_ui::gain_scope::ScopeHistory>,
     scope_clock: Option<std::time::Instant>,
     /// Momentary latch held down: (device, param index).
     pub(crate) held: Option<(DeviceId, usize)>,
-    pub fields: crate::panel_fields::FieldState,
+    pub fields: crate::devices_ui::panel_fields::FieldState,
     /// Card view state of devices with a custom view (selected band, meters).
-    pub(crate) views: HashMap<DeviceId, crate::panel_multiband::ViewState>,
-    pub(crate) sampler: crate::sampler_panel::SamplerUi,
+    pub(crate) views: HashMap<DeviceId, crate::devices_ui::panel_multiband::ViewState>,
+    pub(crate) sampler: crate::devices_ui::sampler_panel::SamplerUi,
     /// Field devices while the transport plays: (last LFO phase, elapsed cycles).
     lfo: HashMap<DeviceId, (f32, f64)>,
     /// Custom analyser views (pitch trace, tuner, spectrum).
-    pub(crate) analyzers: crate::analyzer_views::AnalyzerState,
-    pub(crate) editors: crate::device_editors::ViewState,
+    pub(crate) analyzers: crate::devices_ui::analyzer_views::AnalyzerState,
+    pub(crate) editors: crate::devices_ui::editors::ViewState,
     /// Canvas views (EQ, Auto Filter): hover, drag and selection state.
-    pub(crate) canvas: crate::device_canvas::CanvasUi,
-    /// Field views (src/panel_graph.rs): drag, hover and spectrum state.
-    pub(crate) graph: crate::panel_graph::GraphState,
+    pub(crate) canvas: crate::devices_ui::canvas::CanvasUi,
+    /// Field views (src/devices_ui/panel_graph.rs): drag, hover and spectrum state.
+    pub(crate) graph: crate::devices_ui::panel_graph::GraphState,
 }
 
 pub(crate) fn s(v: impl Into<SharedString>) -> SharedString {
@@ -876,25 +876,25 @@ impl Controller {
         let (slider_top, slider_bottom) = if eqv.is_some() { (EQ_SLIDER_TOP, EQ_SLIDER_BOTTOM) } else { (view_y + SLIDER_TOP, 174.0) };
         let bands = self.view_field(d, def, live);
         let body = match def.layout.view {
-            // Pointer bodies with several grab targets (src/panel_fields.rs).
-            Some(View::Custom(_)) if crate::panel_fields::field_name(def).is_some() => {
-                crate::device_views::CustomBody { canvas: self.panel_field(d, def, view_right), ..Default::default() }
+            // Pointer bodies with several grab targets (src/devices_ui/panel_fields.rs).
+            Some(View::Custom(_)) if crate::devices_ui::panel_fields::field_name(def).is_some() => {
+                crate::devices_ui::views::CustomBody { canvas: self.panel_field(d, def, view_right), ..Default::default() }
             }
             Some(View::Custom(name)) if name != "auto-filter" => {
                 let view_y = if def.layout.picker.is_empty() { VIEW_Y_NO_PICKER } else { VIEW_Y };
                 self.custom_body(d, def, name, (PAD, view_y, view_right - PAD, VIEW_BOTTOM - view_y))
             }
-            _ => crate::device_views::CustomBody::default(),
+            _ => crate::devices_ui::views::CustomBody::default(),
         };
 
         // Dial row (or the custom body's knob placement), bound to the view's selection.
         let visible: Vec<&'static str> =
             def.layout.clusters.iter().flat_map(|c| c.iter()).flat_map(|c| c.params()).filter(|id| def.is_shown(d, id)).collect();
-        // Field cards and the pointer-field cards (src/panel_fields.rs) lay out their own dial row
+        // Field cards and the pointer-field cards (src/devices_ui/panel_fields.rs) lay out their own dial row
         // (knob_xs: clusters, Layout::spread_dials, inert / hidden cells); the rest spread evenly.
         let places: Vec<(&'static str, f32, f32)> = if !body.knobs.is_empty() {
             body.knobs.clone()
-        } else if matches!(def.layout.view, Some(View::Field(_))) || crate::panel_fields::field_name(def).is_some() {
+        } else if matches!(def.layout.view, Some(View::Field(_))) || crate::devices_ui::panel_fields::field_name(def).is_some() {
             knob_xs(def, d).into_iter().map(|(id, x)| (id, x, DIAL_Y)).collect()
         } else {
             dial_xs(def, &visible).into_iter().map(|(id, x)| (id, x, DIAL_Y)).collect()
@@ -1007,7 +1007,7 @@ impl Controller {
         if let Some(View::Custom(name)) = def.layout.view {
             self.custom_card(name, d, def, &mut card);
         }
-        if crate::sampler_panel::is_sampler(def) {
+        if crate::devices_ui::sampler_panel::is_sampler(def) {
             return self.sampler_card(d, def, card);
         }
         if matches!(def.layout.view, Some(View::Custom(_))) {
@@ -1095,23 +1095,23 @@ impl Controller {
         let well_y = if f.caption.is_empty() { 0.0 } else { CAPTION_H * Z };
         let (px, py) = (FIELD_GUTTER * Z, FIELD_TOP * Z);
         let get = |id: &str| def.param(id).map_or(0.0, |p| self.panel_value(d, def, p));
-        let input = device_fields::Input {
+        let input = fields::Input {
             get: &get,
             bpm: self.bpm_now() as f32,
             n: (pw.round() as usize).max(64),
             cycles: self.devices.panel.lfo.get(&d.id).map(|l| l.1),
             win: false,
         };
-        let Some(plot) = device_fields::plot(f.plot, &input) else { return PanelField::default() };
+        let Some(plot) = fields::plot(f.plot, &input) else { return PanelField::default() };
         let at = |x: f32, y: f32| (px + x * pw, py + y * ph);
         let points = |ys: &[f32]| -> Vec<(f32, f32)> {
             ys.iter().enumerate().map(|(k, y)| at(k as f32 / (ys.len() - 1).max(1) as f32, *y)).collect()
         };
-        let stroke = |t: &device_fields::Trace| match t.style {
+        let stroke = |t: &fields::Trace| match t.style {
             Style::Solid => polyline(&points(&t.ys)),
             Style::Dash { on, off, .. } => dashed(&points(&t.ys), on * Z, off * Z),
         };
-        let alpha = |t: Option<&device_fields::Trace>| match t.map(|t| t.style) {
+        let alpha = |t: Option<&fields::Trace>| match t.map(|t| t.style) {
             Some(Style::Dash { alpha, .. }) => alpha,
             _ => 1.0,
         };
@@ -1311,7 +1311,7 @@ impl Controller {
         if phase == 0 && self.mod_map_click(device, index) {
             return;
         }
-        if index <= crate::sampler_panel::SLICE_GAIN {
+        if index <= crate::devices_ui::sampler_panel::SLICE_GAIN {
             return self.slice_drag(device, index, phase, dy, rate, fine);
         }
         if self.project().device(device).is_some_and(|d| dstudio_core::builtin::def_of(d).is_none()) {
@@ -1471,7 +1471,7 @@ impl Controller {
     }
 
     fn panel_set(&mut self, device: DeviceId, index: i32, value: impl FnOnce(&ParamDef, f32, &[f32]) -> Option<f32>) {
-        if index <= crate::sampler_panel::SLICE_GAIN {
+        if index <= crate::devices_ui::sampler_panel::SLICE_GAIN {
             return self.slice_set(device, index, |p, v| value(p, v, &[]));
         }
         let Some((d, def)) = self.panel_def(device) else { return };
@@ -1718,11 +1718,11 @@ impl Controller {
         let Some((d, def)) = self.panel_def(device) else { return };
         let check = |on: bool| if on { "✓".to_string() } else { String::new() };
         let rows = match which {
-            crate::device_window::MENU_ANALYZER => self.win_analyzer_rows(device),
-            crate::device_window::MENU_TARGET => self.win_target_rows(device),
-            crate::device_window::MENU_MB_BAND => self.win_mb_band_rows(device),
-            crate::device_window::MENU_DELAY_BAND => self.win_delay_band_rows(device),
-            crate::device_window::MENU_BANDS => match self.win_band_rows(device) {
+            crate::devices_ui::window::MENU_ANALYZER => self.win_analyzer_rows(device),
+            crate::devices_ui::window::MENU_TARGET => self.win_target_rows(device),
+            crate::devices_ui::window::MENU_MB_BAND => self.win_mb_band_rows(device),
+            crate::devices_ui::window::MENU_DELAY_BAND => self.win_delay_band_rows(device),
+            crate::devices_ui::window::MENU_BANDS => match self.win_band_rows(device) {
                 Some(rows) => rows,
                 None => return,
             },

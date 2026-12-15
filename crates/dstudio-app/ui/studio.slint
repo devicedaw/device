@@ -65,7 +65,7 @@ export struct SectionLabel { x: length, w: length, text: string, ink: color }
 // Minimap bar (src/minimap.rs): x and w are fractions of the strip width.
 export struct MiniBar { x: float, w: float, y: length, h: length, color: color }
 
-// Devices minimap tile (src/devminimap.rs): strip-local px; frame draws a chain's frame; glyph is a stroke path in a 24 x 14 box.
+// Devices minimap tile (src/devices_ui/devminimap.rs): strip-local px; frame draws a chain's frame; glyph is a stroke path in a 24 x 14 box.
 export struct DevTile { x: length, y: length, w: length, h: length, frame: bool, art: string, art-accent: string, bg: color, art-fill: color, ink: color, opacity: float, name: string }
 
 export struct ClipLabel { x: length, y: length, w: length, text: string, selected: bool }
@@ -82,13 +82,13 @@ export struct FileGuide { x: length, y: length, h: length }
 
 // One plugin card in the bottom-panel device chain (src/devices.rs). x is bottom-panel relative
 // and already includes the chain scroll and a drag offset.
-// ---- built-in device panel (src/device_panel.rs builds these from the DeviceDef) ----
+// ---- built-in device panel (src/devices_ui/panel.rs builds these from the DeviceDef) ----
 // Knob cell (card relative x, y). face 1 = soft-knee transfer curve instead of the ring (paths
 // in a 32 x 32 view box); face 2 = On/Off latch (value = state name, norm 0 / 1). origin: the
 // arc's start as a norm. ticks: detent marks across the ring (32 x 32 view box). dim: drawn at
 // 55% (the control has no effect in the current state). latch: an On/Off cluster parameter drawn
 // as a latch cell (value = its text, on = lit); momentary: on only while held; inert: ignores gestures.
-// mod-*: modulation display (src/device_mod.rs): the reach of every source around the set value
+// mod-*: modulation display (src/devices_ui/modulation.rs): the reach of every source around the set value
 // (lo..hi, 0..1), the live modulated position and the first source's colour.
 export struct PanelKnob {
     param: int, x: length, y: length, label: string, value: string, norm: float, origin: float, dim: bool, face: int, face-curve: string, face-bend: string, face-unity: string, ticks: string,
@@ -104,7 +104,7 @@ export struct PanelKnob {
 }
 // One modulation link in a source's target list (LFO targets, macro targets).
 export struct ModTarget { index: int, name: string, amount: string }
-// Modulation / container body of a card (src/device_mod.rs). kind 1 LFO, 2 chain head.
+// Modulation / container body of a card (src/devices_ui/modulation.rs). kind 1 LFO, 2 chain head.
 export struct ModCard {
     kind: int,
     targets: [ModTarget], map-armed: bool, slot: int,
@@ -147,7 +147,7 @@ export struct PanelCanvas {
     // which hit-tests them. interactive: every pointer event over the whole canvas (press, drag,
     // release, hover, right press, double-click, wheel, leave) goes to Rust as
     // Studio.panel-editor, with window coordinates for menus, for editors with their own
-    // gestures and menus (src/device_editors.rs). cursor: 0 default, 1 move, 2 ew-resize,
+    // gestures and menus (src/devices_ui/editors.rs). cursor: 0 default, 1 move, 2 ew-resize,
     // 3 ns-resize, 4 pointer, 5 crosshair. readout-accent: the caption value is drawn in the
     // track colour. label / value: the pointer well's accessible name and value.
     pointer: bool, interactive: bool, cursor: int, readout-accent: bool, label: string, value: string,
@@ -168,7 +168,7 @@ export struct PanelStrip {
     thresh-param: int, thresh-y: length, thresh-dash: string, thresh-label: string, thresh-value: string, thresh-rate: float,
     second-param: int, second-y: length, second-line: string, second-label: string, second-value: string, second-rate: float,
 }
-// Multiband field (src/panel_multiband.rs): field-relative lengths; paths in a w x h view box.
+// Multiband field (src/devices_ui/panel_multiband.rs): field-relative lengths; paths in a w x h view box.
 export struct PanelBand {
     x: length, w: length, selected: bool,
     level-y: length, show-level: bool, gain-y: length, gain-h: length, show-gain: bool,
@@ -184,7 +184,7 @@ export struct PanelBands {
     thr-rate: float, floor-rate: float,
 }
 
-// Sampler-family panels (src/sampler_panel.rs): every length is card relative and
+// Sampler-family panels (src/devices_ui/sampler_panel.rs): every length is card relative and
 // already scaled; paths are in their box's own coordinates.
 export struct PanelPad { label: string, name: string, filled: bool, selected: bool, level: float, x: length, y: length, w: length, h: length }
 export struct PanelHandle { x: length, y: length, active: bool }
@@ -234,7 +234,7 @@ export struct PanelEq {
     cells: [EqCell],
 }
 
-// ---- expanded device window (src/device_window.rs, ui/device_window.slint) ----
+// ---- expanded device window (src/devices_ui/window.rs, ui/device_window.slint) ----
 // Every part is placed in the window's content box (below its title strip), in px.
 // Pill kinds: 0 choice segment (win-choice param index), 1 EQ band tab (panel-eq 0 index),
 // 2 on / off toggle (win-choice param, active ? 0 : 1), 3 picker (panel-menu param; label
@@ -269,7 +269,7 @@ export struct WinView {
 
 export struct DeviceCard {
     id: int,
-    selected: bool,        // a selected effect (src/effect_select.rs): outlined
+    selected: bool,        // a selected effect (src/devices_ui/effect_select.rs): outlined
     x: length,
     name: string,
     vendor: string,
@@ -285,7 +285,7 @@ export struct DeviceCard {
     win-dx: length,        // device window: drag offset from its default spot (src/devices.rs window_at)
     win-dy: length,
     dragging: bool,
-    // Built-in devices (src/device_panel.rs, ui/device_panel.slint): the panel generated
+    // Built-in devices (src/devices_ui/panel.rs, ui/device_panel.slint): the panel generated
     // from the device definition. Unused (empty) on plugin cards.
     builtin: bool,
     width: length,
@@ -313,7 +313,7 @@ export struct DeviceCard {
     slider-top: length,
     slider-bottom: length,
     slider-w: length,
-    // Canvas view (src/device_canvas.rs) and EQ chrome.
+    // Canvas view (src/devices_ui/canvas.rs) and EQ chrome.
     canvas: PanelCanvas,
     eq: PanelEq,
     buttons: [PanelButton],
@@ -384,7 +384,7 @@ export struct PatternRow { name: string, playing: bool, notes: [PreviewNote] }
 // selected: the row whose curve the piano roll edits; curved: a curve is drawn on it.
 export struct ShapeRow { label: string, value: string, kind: int, norm: float, bipolar: bool, segs: int, seg: int, enabled: bool, tip: string, selected: bool, curved: bool, color: color }
 // separator: a line is drawn above the item; y: row top inside the menu.
-// ---- synth device (src/synth.rs) ----
+// ---- synth device (src/devices_ui/synth.rs) ----
 // One parameter of the Synth device: control position 0..1, readout with units.
 export struct SynthParam { norm: float, text: string, bipolar: bool, auto: bool }
 // A picture: SVG paths (viewbox = element size in points) of the curve, its filled area,
@@ -517,7 +517,7 @@ export global Studio {
     in property <float> sel-meter-l: 1; // 0 (top) .. 1 (bottom = silent)
     in property <float> sel-meter-r: 1;
     in property <string> sel-peak-text: "−∞";
-    // ---- browser Devices tab (src/devices.rs; Chains: src/chain_presets.rs) ----
+    // ---- browser Devices tab (src/devices.rs; Chains: src/devices_ui/chain_presets.rs) ----
     in property <[TreeRow]> tree;
     in property <int> browser-tab;             // 0 Instruments, 1 Effects, 2 Chains
     in-out property <string> browser-search;   // tree filter (transient input)
@@ -869,7 +869,7 @@ export global Studio {
     in property <bool> composer-shape-tab;   // the Shape tab is showing
     in property <[ShapeRow]> composer-shape-rows;
     callback composer-tab(bool);                            // true: Shape
-    callback composer-shape(int, int, float);               // row, op (src/shape_rack.rs shape_op), value
+    callback composer-shape(int, int, float);               // row, op (src/devices_ui/shape_rack.rs shape_op), value
     in property <bool> shape-drawing;        // piano roll toolbar Shape: draw curves
     in property <int> shape-brush;           // 0 Pencil, 1 Steps, 2 Ramp
     in property <bool> shape-has-curves;     // Reset is live
@@ -902,7 +902,7 @@ export global Studio {
     callback rename-commit(string);
     callback rename-cancel();
 
-    // ---- synth device (Devices tab, instrument track; src/synth.rs) ----
+    // ---- synth device (Devices tab, instrument track; src/devices_ui/synth.rs) ----
     in property <bool> synth-visible;
     in property <int> synth-page;                // index into the category list
     in property <string> synth-preset: "Init";
@@ -1254,7 +1254,7 @@ export global Studio {
     callback device-select(int, bool);         // card id, extend (Shift or Cmd): header press
     callback device-drag(int, int, length);     // card id, phase 0/1/2, window x (MoveDevice on release)
     callback chain-scroll-by(float);
-    // Devices minimap (src/devminimap.rs): shown while the chain is wider than the panel. Tiles are strip-local;
+    // Devices minimap (src/devices_ui/devminimap.rs): shown while the chain is wider than the panel. Tiles are strip-local;
     // the window is (x, w) in strip px; the strip reports its width for the self-test.
     in property <bool> devmm-visible;
     in property <[DevTile]> devmm-tiles;
@@ -1281,7 +1281,7 @@ export global Studio {
     // 6 double-click, 7 wheel (dy notches, up +), 8 pointer left; canvas x, y; window x, y; shift, alt.
     callback panel-editor(int, int, length, length, length, length, bool, bool, float);
     callback panel-view(int, int, float);                    // custom view action (0 select band at field x px, 1 select band n, 2 show card view n)
-    // ---- modulation and containers (src/device_mod.rs) ----
+    // ---- modulation and containers (src/devices_ui/modulation.rs) ----
     in property <[ChainFrame]> chain-frames;
     // Bumped when the chain's cards change (added, removed, moved, folded): a focused control
     // inside a rebuilt card is gone, so the window takes the keyboard back.
@@ -1290,7 +1290,7 @@ export global Studio {
     callback device-window-moved(int, length, length);       // device window dragged: its new offset, kept per device
     callback device-window(int);                             // header arrow: open / close the device's floating window
     callback win-choice(int, int, int);                       // device window choice pill: device, param index, choice
-    callback win-action(int, int, int);                       // device window action (src/device_window.rs ACT_*): device, action, value
+    callback win-action(int, int, int);                       // device window action (src/devices_ui/window.rs ACT_*): device, action, value
     callback canvas-surface(bool);                           // the next canvas event comes from a device window (true) or a card
     callback device-fold(int);                               // fold / unfold the card (header double-click, minus)
     callback device-collapse(int);                           // chain head: hide / show its members
@@ -1313,7 +1313,7 @@ export global Studio {
     callback chain-insert-menu(int, length, length);         // "+" between cards: gap index, window x, y for the menu
     callback card-add-menu(int, length, length);             // plugin card "+ Add": parameter list (knobs use panel-*)
     callback card-page(int, int);                            // pager -1 / +1
-    // Sampler-family panels (src/sampler_panel.rs).
+    // Sampler-family panels (src/devices_ui/sampler_panel.rs).
     callback sampler-pad(int, int, int, bool);               // which (0 rack pad, 1 slice pad), index, pressed
     callback sampler-layer(int, int);                        // previous (-1) / next (+1) sound of the pad
     callback sampler-play(int, bool);                        // Play button pressed / released
@@ -1323,7 +1323,7 @@ export global Studio {
     callback sampler-well(int, int, float, float, bool);     // phase, x fraction, grab distance (fraction), alt
     callback sampler-handle(int, int, int, length, length);  // picture handle i: phase, x, y (picture px)
     callback panel-graph(int, int, float, float, bool, bool); // canvas pointer (PanelCanvas.pointer): phase (0 press, 1 drag, 2 release, 3 cancel, 4 hover, 5 leave, 6 double-click), well x, y (px), shift, alt
-    in property <[PanelWash]> field-washes;                  // src/panel_fields.rs: wash images of field wells
+    in property <[PanelWash]> field-washes;                  // src/devices_ui/panel_fields.rs: wash images of field wells
     callback panel-graph-menu(int, float, float, length, length); // canvas right press: well x, y (px), window x, y: the handle's parameter menu
     callback panel-graph-wheel(int, float, float, float) -> bool; // canvas wheel: x, y, wheel dy (px, up +): used
     callback panel-graph-key(int, string, bool, bool) -> bool;     // canvas key: text, shift, alt: accepted

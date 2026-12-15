@@ -6,10 +6,10 @@
 //! Rust draws everything as paths, texts and grip pills in well coordinates
 //! (ui/device_panel.slint FieldView only renders them) and handles every
 //! pointer event: a field drag sends live values to the engine and commits
-//! one undo step on release, like a knob drag (src/device_panel.rs).
+//! one undo step on release, like a knob drag (src/devices_ui/panel.rs).
 
 use crate::controller::Controller;
-use crate::device_panel::{Z, s};
+use crate::devices_ui::panel::{Z, s};
 use crate::{PanelCanvas, PanelGrip, PanelPath, PanelText};
 use dstudio_core::builtin::{DeviceDef, View, delay, echo, grains, pitch_shifter, reverb};
 use dstudio_core::{Command, Device, DeviceId};
@@ -28,7 +28,7 @@ const CAPTION_H: f32 = 19.0;
 const DRAG_SLOP: f32 = 3.0;
 const BANDS: usize = 24;
 /// Wet spectrum bands after the delay / reverb readouts (dsp::SpectrumTap, 20 Hz .. 20 kHz).
-const WASH_BANDS: usize = crate::panel_graph::BANDS;
+const WASH_BANDS: usize = crate::devices_ui::panel_graph::BANDS;
 const TRAIL: usize = 12;
 const MINUS: char = '\u{2212}';
 
@@ -480,7 +480,7 @@ fn wash(c: &mut Canvas, live: &Live, color: Color, x_of: &dyn Fn(f32) -> f32, bo
     }
     pts.push((x_of(hz(WASH_BANDS - 1)), bottom));
     let (first, last) = (pts[0], pts[pts.len() - 1]);
-    let curve = crate::device_panel::smooth(&pts[1..pts.len() - 1], true);
+    let curve = crate::devices_ui::panel::smooth(&pts[1..pts.len() - 1], true);
     c.fill(format!("M{:.1} {:.1}{curve} L{:.1} {:.1} Z", first.0, first.1, last.0, last.1), color);
 }
 
@@ -517,11 +517,11 @@ impl Controller {
     /// event comes from a device window, else the card's well.
     pub(crate) fn field_size(&self, def: &DeviceDef) -> (f32, f32) {
         if self.devices.panel.canvas.window
-            && let Some(size) = crate::device_window::plot_size(def)
+            && let Some(size) = crate::devices_ui::window::plot_size(def)
         {
             return size;
         }
-        let (_, _, w, fh, well_y) = field_rect(def, crate::device_panel::view_right(def));
+        let (_, _, w, fh, well_y) = field_rect(def, crate::devices_ui::panel::view_right(def));
         (w, fh - well_y)
     }
 
@@ -1062,7 +1062,7 @@ impl Controller {
         let d = self.project().device(device)?;
         let def = dstudio_core::builtin::def_of(d)?;
         let name = field_name(def)?;
-        let (_, _, w, fh, well_y) = field_rect(def, crate::device_panel::view_right(def));
+        let (_, _, w, fh, well_y) = field_rect(def, crate::devices_ui::panel::view_right(def));
         let grab = self.field_hit(d, def, name, w, fh - well_y, x, y)?;
         self.grab_params(def, d, grab).into_iter().filter(|id| !id.ends_with("Enabled")).find_map(|id| def.index_of(id))
     }

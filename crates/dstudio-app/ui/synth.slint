@@ -2,7 +2,7 @@
 // tracks): the synth-v2 device. Geometry: a 920 x 317.5 pt design scaled to the
 // card size (776.5 x 265 pt).
 //
-// The pages are data: src/synth.rs lays out every knob, fader, pill, switch,
+// The pages are data: src/devices_ui/synth.rs lays out every knob, fader, pill, switch,
 // picture and label of the current page (Studio.synth-*), so this file only
 // draws the element kinds and the custom Modulation / Macros rows. Values,
 // pictures and texts come from Rust; edits leave through Studio callbacks.
@@ -376,7 +376,7 @@ export component SynthDevice inherits Rectangle {
         cat-ta := TouchArea { clicked => { Studio.synth-page-select(i); } }
     }
 
-    // ---- page (laid out by src/synth.rs) ----
+    // ---- page (laid out by src/devices_ui/synth.rs) ----
     if Studio.synth-split > 0: Rectangle { x: Studio.synth-split; y: 35px; width: 0.5px; height: 224px; background: SynthStyle.line; }
     for t in Studio.synth-texts: Text {
         x: t.x; y: t.y; width: t.w; height: 20px; text: t.text;

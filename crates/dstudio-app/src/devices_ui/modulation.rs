@@ -9,8 +9,8 @@
 //! (position, depth, cycle) polled with the meters.
 
 use crate::controller::{Controller, card_color};
-use crate::device_panel::Z;
 use crate::devices::{DevMenu, Item, MenuPick, format_badge};
+use crate::devices_ui::panel::Z;
 use crate::{ChainFrame, DeviceCard, ModCard, ModTarget, PanelCanvas, PanelKnob, PanelPath, PanelPick, PanelSlider, PanelText, PanelZone};
 use dstudio_core::builtin::{self, DeviceDef};
 use dstudio_core::modulation::{self as modu, DEFAULT_AMOUNT};
@@ -280,7 +280,7 @@ impl Controller {
             PanelKnob {
                 param: idx(id),
                 x: x * Z,
-                y: crate::device_panel::DIAL_Y * Z,
+                y: crate::devices_ui::panel::DIAL_Y * Z,
                 label: s(p(id).label),
                 value: s(p(id).format(v)),
                 norm: p(id).to_normalized(v),
