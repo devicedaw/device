@@ -1957,6 +1957,7 @@ impl Controller {
         let scroll = self.devices.chain_scroll;
         let (cards, add_x, _) = self.chain_layout_unscrolled();
         self.devmm_sync_chain(&cards, add_x);
+        self.devices.gaps = self.chain_gaps(&cards);
         let frames: Vec<crate::ChainFrame> = self
             .chain_frames(&cards)
             .into_iter()
@@ -1995,12 +1996,7 @@ impl Controller {
             }
         }
         sync_model(&self.cards_model, cards);
-        {
-            let (laid, _, _) = self.chain_layout_unscrolled();
-            self.devices.gaps = self.chain_gaps(&laid);
-            let rows = self.chain_gap_rows(scroll);
-            sync_model(&self.chain_gaps_model, rows);
-        }
+        sync_model(&self.chain_gaps_model, self.chain_gap_rows(scroll));
         {
             let fields = &self.devices.panel.fields;
             let mut washes = fields.washes.borrow_mut();
@@ -2221,6 +2217,90 @@ mod tests {
             let card = c.card_for(&d, false);
             assert!(card.builtin, "{id}");
             assert_eq!(card.has_editor, want, "{id}");
+        }
+    }
+
+    /// Cost of `push_devices` on a scrolled chain of effects that includes a chain head with members
+    /// (`cargo test -p dstudio-app --release bench_push_devices -- --ignored --nocapture`). "push" is the
+    /// call alone; "with rows" adds a pointer move, for which Slint rebuilds the rows of replaced models.
+    /// Needs a GPU adapter for the window's renderer, but opens no window.
+    #[test]
+    #[ignore]
+    fn bench_push_devices() {
+        use slint::platform::femtovg_renderer::FemtoVGWGPURenderer;
+        use slint::platform::{Platform, PlatformError, Renderer, WindowAdapter, WindowEvent};
+        use slint::{ComponentHandle, Model};
+        use std::rc::Rc;
+
+        struct Headless {
+            window: slint::Window,
+            renderer: FemtoVGWGPURenderer,
+        }
+        impl WindowAdapter for Headless {
+            fn window(&self) -> &slint::Window {
+                &self.window
+            }
+            fn size(&self) -> slint::PhysicalSize {
+                slint::PhysicalSize::new(1440, 820)
+            }
+            fn renderer(&self) -> &dyn Renderer {
+                &self.renderer
+            }
+        }
+        struct HeadlessPlatform;
+        impl Platform for HeadlessPlatform {
+            fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
+                let (cfg, _) = crate::gpu::make_wgpu_config()?;
+                let slint::wgpu_30::WGPUConfiguration::Manual { instance, device, queue, .. } = cfg else {
+                    return Err("expected a manual wgpu configuration".into());
+                };
+                let renderer = FemtoVGWGPURenderer::new(instance, device, queue)?;
+                Ok(Rc::new_cyclic(|w: &std::rc::Weak<Headless>| Headless { window: slint::Window::new(w.clone()), renderer }))
+            }
+        }
+        slint::platform::set_platform(Box::new(HeadlessPlatform)).unwrap();
+        let app = crate::AppWindow::new().unwrap();
+        let size = slint::LogicalSize::new(1440.0, 820.0);
+        app.window().dispatch_event(WindowEvent::Resized { size });
+
+        let engine = Arc::new(dstudio_engine::Engine::new(dstudio_engine::Config::default()).unwrap());
+        let mut c = Controller::new(engine, dstudio_core::Project::default());
+        let item = |id: &str| Item::Builtin(dstudio_core::builtin::find(id).unwrap());
+        let t = c.project().tracks.iter().find(|t| t.kind == TrackKind::Audio).unwrap().id;
+        c.select_track(t);
+        c.set_bottom_tab(BottomTab::Devices);
+        for id in ["channeleq", "compressor", "delay", "reverb", "device-rack"] {
+            c.add_item_to_track(&item(id), t, None);
+        }
+        let head = c.project().track(t).unwrap().devices.last().unwrap().id;
+        for id in ["auto-filter", "chorus", "limiter"] {
+            c.add_to_chain(head, item(id));
+        }
+        c.bind_models(&app);
+        c.update_ui(&app);
+        app.show().unwrap();
+
+        let s = app.global::<Studio>();
+        assert_eq!(s.get_device_cards().row_count(), 8);
+        assert_eq!(s.get_chain_frames().row_count(), 1);
+        let n = 500;
+        for (case, step) in [("unchanged", 0.0), ("scrolling", 1.0)] {
+            let (mut push, mut rows) = (Vec::with_capacity(n), Vec::with_capacity(n));
+            for i in 0..n + 20 {
+                c.devices.chain_scroll = 600.0 + step * (i % 40) as f32;
+                let t0 = Instant::now();
+                c.push_devices(&s);
+                let pushed = t0.elapsed();
+                let position = slint::LogicalPosition::new(700.0 + (i % 2) as f32, 700.0);
+                app.window().dispatch_event(WindowEvent::PointerMoved { position });
+                if i >= 20 {
+                    push.push(pushed.as_secs_f64() * 1e6);
+                    rows.push(t0.elapsed().as_secs_f64() * 1e6);
+                }
+            }
+            push.sort_by(f64::total_cmp);
+            rows.sort_by(f64::total_cmp);
+            println!("push_devices, 8 cards, {case}: push {:.1} us, with rows {:.1} us (medians)", push[n / 2], rows[n / 2]);
         }
     }
 
