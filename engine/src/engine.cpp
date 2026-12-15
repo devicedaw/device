@@ -42,6 +42,13 @@ int64_t floor_mod(int64_t a, int64_t m) noexcept {
     return r < 0 ? r + m : r;
 }
 
+void fill_asset_info(const Asset& asset, se_asset_info& out) {
+    out.asset_id = asset.id;
+    out.frames = asset.frames;
+    out.channels = asset.channels;
+    out.source_sample_rate = asset.source_sample_rate;
+}
+
 } // namespace
 
 // ============================================================ lifecycle
@@ -290,15 +297,7 @@ int32_t Engine::asset_add_decoded(DecodedAudio&& audio, se_asset_info* out, std:
         asset->frames = asset->planar[0].size();
     }
 
-    std::lock_guard lock(assets_mutex_);
-    asset->id = next_asset_id_++;
-    if (out != nullptr) {
-        out->asset_id = asset->id;
-        out->frames = asset->frames;
-        out->channels = asset->channels;
-        out->source_sample_rate = asset->source_sample_rate;
-    }
-    assets_.emplace(asset->id, std::move(asset));
+    register_asset(std::move(asset), out);
     return SE_OK;
 }
 
@@ -307,6 +306,13 @@ int32_t Engine::asset_load_file(const char* path, se_asset_info* out, std::strin
     const int32_t rc = decode_audio_file(path, audio, err);
     if (rc != SE_OK) return rc;
     return asset_add_decoded(std::move(audio), out, err);
+}
+
+void Engine::register_asset(std::shared_ptr<Asset> asset, se_asset_info* out) {
+    std::lock_guard lock(assets_mutex_);
+    asset->id = next_asset_id_++;
+    if (out != nullptr) fill_asset_info(*asset, *out);
+    assets_.emplace(asset->id, std::move(asset));
 }
 
 AssetRef Engine::find_asset(uint64_t id) const {
@@ -338,15 +344,7 @@ int32_t Engine::asset_reverse(uint64_t id, se_asset_info* out) {
     asset->frames = src->frames;
     asset->source_sample_rate = src->source_sample_rate;
     for (uint32_t c = 0; c < src->channels; ++c) asset->planar[c].assign(src->planar[c].rbegin(), src->planar[c].rend());
-    std::lock_guard lock(assets_mutex_);
-    asset->id = next_asset_id_++;
-    if (out != nullptr) {
-        out->asset_id = asset->id;
-        out->frames = asset->frames;
-        out->channels = asset->channels;
-        out->source_sample_rate = asset->source_sample_rate;
-    }
-    assets_.emplace(asset->id, std::move(asset));
+    register_asset(std::move(asset), out);
     return SE_OK;
 }
 
@@ -354,11 +352,7 @@ int32_t Engine::asset_get_info(uint64_t id, se_asset_info* out) const {
     std::lock_guard lock(assets_mutex_);
     auto it = assets_.find(id);
     if (it == assets_.end()) return SE_ERR_NOT_FOUND;
-    const Asset& a = *it->second;
-    out->asset_id = a.id;
-    out->frames = a.frames;
-    out->channels = a.channels;
-    out->source_sample_rate = a.source_sample_rate;
+    fill_asset_info(*it->second, *out);
     return SE_OK;
 }
 
