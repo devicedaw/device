@@ -625,946 +625,1127 @@ impl Command {
             Command::AddTrack { index, track } => add_track(p, index, track, false),
             Command::RestoreTrack { index, track } => add_track(p, Some(index), track, true),
             Command::ReplaceTrack { track } => replace_track(p, track),
-            Command::RemoveTrack { track } => {
-                let idx = p.track_index(track).ok_or(EditError::TrackNotFound(track))?;
-                // Sends to a removed return go with it, outputs routed to it fall back to the master.
-                let mut restore = Vec::new();
-                for t in p.tracks.iter_mut().filter(|t| t.id != track) {
-                    if t.sends.iter().any(|s| s.target == track) {
-                        restore.push(Command::SetSends { track: t.id, sends: t.sends.clone() });
-                        t.sends.retain(|s| s.target != track);
-                    }
-                    if t.output == Some(track) {
-                        restore.push(Command::SetTrackOutput { track: t.id, output: t.output.take() });
-                    }
-                }
-                let t = p.tracks.remove(idx);
-                let add = Command::RestoreTrack { index: idx, track: t };
-                if restore.is_empty() {
-                    return Ok(add);
-                }
-                Ok(Command::Batch { label: "Delete Track".into(), commands: std::iter::once(add).chain(restore).collect() })
-            }
-            Command::InsertSection { index, mut section } => {
-                let name = section.name.trim().to_string();
-                if name.is_empty() || name.chars().count() > 128 {
-                    return Err(invalid("name", "must be 1..=128 characters"));
-                }
-                if !(PPQ..=MAX_TICKS).contains(&section.length) {
-                    return Err(invalid("length", format!("must be in {PPQ}..={MAX_TICKS}")));
-                }
-                if section.color > 0xff_ffff {
-                    return Err(invalid("color", "0xRRGGBB"));
-                }
-                if section.id.0 == 0 {
-                    section.id = SectionId(p.alloc_id());
-                } else {
-                    validate_id("section", section.id.0)?;
-                    if p.section_index(section.id).is_some() {
-                        return Err(EditError::DuplicateId(section.id.0));
-                    }
-                    p.next_id = p.next_id.max(section.id.0.saturating_add(1));
-                }
-                section.name = name;
-                let id = section.id;
-                let at = index.unwrap_or(p.sections.len()).min(p.sections.len());
-                p.sections.insert(at, section);
-                Ok(Command::RemoveSection { section: id })
-            }
-            Command::RemoveSection { section } => {
-                let i = p.section_index(section).ok_or(EditError::SectionNotFound(section))?;
-                let s = p.sections.remove(i);
-                Ok(Command::InsertSection { index: Some(i), section: s })
-            }
-            Command::RenameSection { section, name } => {
-                let name = name.trim().to_string();
-                if name.is_empty() || name.chars().count() > 128 {
-                    return Err(invalid("name", "must be 1..=128 characters"));
-                }
-                let i = p.section_index(section).ok_or(EditError::SectionNotFound(section))?;
-                let old = std::mem::replace(&mut p.sections[i].name, name);
-                Ok(Command::RenameSection { section, name: old })
-            }
-            Command::SetSectionColor { section, color } => {
-                if color > 0xff_ffff {
-                    return Err(invalid("color", "0xRRGGBB"));
-                }
-                let i = p.section_index(section).ok_or(EditError::SectionNotFound(section))?;
-                let old = std::mem::replace(&mut p.sections[i].color, color);
-                Ok(Command::SetSectionColor { section, color: old })
-            }
-            Command::SetSectionLength { section, length } => {
-                if !(PPQ..=MAX_TICKS).contains(&length) {
-                    return Err(invalid("length", format!("must be in {PPQ}..={MAX_TICKS}")));
-                }
-                let i = p.section_index(section).ok_or(EditError::SectionNotFound(section))?;
-                let old = std::mem::replace(&mut p.sections[i].length, length);
-                Ok(Command::SetSectionLength { section, length: old })
-            }
-            Command::MoveSection { section, index } => {
-                let i = p.section_index(section).ok_or(EditError::SectionNotFound(section))?;
-                if index >= p.sections.len() {
-                    return Err(invalid("index", format!("{index} past the last section")));
-                }
-                let s = p.sections.remove(i);
-                p.sections.insert(index, s);
-                Ok(Command::MoveSection { section, index: i })
-            }
-            Command::RenameTrack { track, name } => {
-                let name = name.trim().to_string();
-                if name.is_empty() || name.chars().count() > 128 {
-                    return Err(invalid("name", "must be 1..=128 characters"));
-                }
-                let t = p.track_mut(track).ok_or(EditError::TrackNotFound(track))?;
-                let old = std::mem::replace(&mut t.name, name);
-                Ok(Command::RestoreTrackName { track, name: old })
-            }
-            Command::RestoreTrackName { track, name } => {
-                let t = p.track_mut(track).ok_or(EditError::TrackNotFound(track))?;
-                let old = std::mem::replace(&mut t.name, name);
-                Ok(Command::RenameTrack { track, name: old })
-            }
-            Command::SetTrackGain { track, gain } => {
-                validate_gain("gain", gain)?;
-                let t = p.track_mut(track).ok_or(EditError::TrackNotFound(track))?;
-                let old = std::mem::replace(&mut t.gain, gain);
-                Ok(Command::SetTrackGain { track, gain: old })
-            }
-            Command::SetTrackPan { track, pan } => {
-                validate_pan(pan)?;
-                let t = p.track_mut(track).ok_or(EditError::TrackNotFound(track))?;
-                let old = std::mem::replace(&mut t.pan, pan);
-                Ok(Command::SetTrackPan { track, pan: old })
-            }
-            Command::SetTrackTrim { track, trim_db } => {
-                validate_trim(trim_db)?;
-                let t = p.track_mut(track).ok_or(EditError::TrackNotFound(track))?;
-                let old = std::mem::replace(&mut t.trim_db, trim_db);
-                Ok(Command::SetTrackTrim { track, trim_db: old })
-            }
-            Command::SetTrackWidth { track, width } => {
-                validate_width(width)?;
-                let t = p.track_mut(track).ok_or(EditError::TrackNotFound(track))?;
-                let old = std::mem::replace(&mut t.width, width);
-                Ok(Command::SetTrackWidth { track, width: old })
-            }
-            Command::SetTrackMono { track, mono } => {
-                let t = p.track_mut(track).ok_or(EditError::TrackNotFound(track))?;
-                let old = std::mem::replace(&mut t.mono, mono);
-                Ok(Command::SetTrackMono { track, mono: old })
-            }
-            Command::MoveTrack { track, index } => {
-                let i = p.track_index(track).ok_or(EditError::TrackNotFound(track))?;
-                let ordinary = p.ordinary_track_count();
-                let (lo, hi) = if p.tracks[i].is_return() { (ordinary, p.tracks.len()) } else { (0, ordinary) };
-                if index < lo || index >= hi {
-                    return Err(invalid("index", format!("{index} is outside {lo}..{hi}")));
-                }
-                // A return sends only down the list (spec 016): refuse a move that would turn one
-                // of its sends, or a send into it, upward.
-                if let Some((from, to)) = p.return_move_conflict(track, index) {
-                    return Err(invalid("index", return_move_refusal(p, from, to)));
-                }
-                let t = p.tracks.remove(i);
-                p.tracks.insert(index, t);
-                Ok(Command::MoveTrack { track, index: i })
-            }
-            Command::SetTrackColor { track, color } => {
-                let t = p.track_mut(track).ok_or(EditError::TrackNotFound(track))?;
-                let old = std::mem::replace(&mut t.color, color);
-                Ok(Command::SetTrackColor { track, color: old })
-            }
-            Command::SetTrackMute { track, mute } => {
-                let t = p.track_mut(track).ok_or(EditError::TrackNotFound(track))?;
-                let old = std::mem::replace(&mut t.mute, mute);
-                Ok(Command::SetTrackMute { track, mute: old })
-            }
-            Command::SetTrackSolo { track, solo } => {
-                let t = p.track_mut(track).ok_or(EditError::TrackNotFound(track))?;
-                let old = std::mem::replace(&mut t.solo, solo);
-                Ok(Command::SetTrackSolo { track, solo: old })
-            }
-            Command::SetMasterGain { gain } => {
-                validate_gain("master_gain", gain)?;
-                let old = std::mem::replace(&mut p.master_gain, gain);
-                Ok(Command::SetMasterGain { gain: old })
-            }
-            Command::SetMasterMute { mute } => {
-                let old = std::mem::replace(&mut p.master_mute, mute);
-                Ok(Command::SetMasterMute { mute: old })
-            }
-            Command::AddAsset { mut asset } => {
-                if asset.id.0 == 0 {
-                    asset.id = AssetId(p.alloc_id());
-                } else {
-                    validate_id("asset", asset.id.0)?;
-                    if p.asset(asset.id).is_some() {
-                        return Err(EditError::DuplicateId(asset.id.0));
-                    }
-                    p.next_id = p.next_id.max(asset.id.0.saturating_add(1));
-                }
-                if asset.sample_rate.is_nan() || asset.sample_rate <= 0.0 || asset.channels == 0 {
-                    return Err(invalid("asset", "sample_rate and channels must be positive"));
-                }
-                let id = asset.id;
-                p.assets.push(asset);
-                Ok(Command::RemoveAsset { asset: id })
-            }
-            Command::RemoveAsset { asset } => {
-                if p.tracks.iter().flat_map(|t| &t.clips).any(|c| c.asset == asset) {
-                    return Err(invalid("asset", "still referenced by clips"));
-                }
-                if p.tracks
-                    .iter()
-                    .flat_map(|t| t.devices.iter().chain(t.instrument_plugin.iter()))
-                    .flat_map(|d| &d.samples)
-                    .any(|s| s.asset == asset)
-                {
-                    return Err(invalid("asset", "still played by a device"));
-                }
-                let idx = p.assets.iter().position(|a| a.id == asset).ok_or(EditError::AssetNotFound(asset))?;
-                let a = p.assets.remove(idx);
-                Ok(Command::AddAsset { asset: a })
-            }
-            Command::RelinkAssets { paths } => {
-                if paths.iter().any(|(_, path)| path.is_empty()) {
-                    return Err(invalid("path", "must not be empty"));
-                }
-                if let Some((id, _)) = paths.iter().find(|(id, _)| p.asset(*id).is_none()) {
-                    return Err(EditError::AssetNotFound(*id));
-                }
-                let mut old = Vec::with_capacity(paths.len());
-                for (id, path) in paths {
-                    let a = p.assets.iter_mut().find(|a| a.id == id).ok_or(EditError::AssetNotFound(id))?;
-                    old.push((id, std::mem::replace(&mut a.absolute_path, path)));
-                    // Worked out again at the next save, from the new file.
-                    a.relative_path = None;
-                }
-                old.reverse();
-                Ok(Command::RelinkAssets { paths: old })
-            }
-            Command::AddClip { track, mut clip } => {
-                match p.track(track) {
-                    None => return Err(EditError::TrackNotFound(track)),
-                    Some(t) if t.is_bus() => return Err(invalid("track", "return and group tracks take no clips")),
-                    Some(_) => {}
-                }
-                if clip.id.0 == 0 {
-                    clip.id = ClipId(p.alloc_id());
-                } else {
-                    validate_id("clip", clip.id.0)?;
-                    if p.clip_id_in_use(clip.id) {
-                        return Err(EditError::DuplicateId(clip.id.0));
-                    }
-                    p.next_id = p.next_id.max(clip.id.0.saturating_add(1));
-                }
-                validate_clip(p, &clip)?;
-                let id = clip.id;
-                let t = p.track_mut(track).expect("checked");
-                t.clips.push(clip);
-                t.clips.sort_by_key(|c| (c.start, c.id));
-                Ok(Command::RemoveClip { clip: id })
-            }
-            Command::RemoveClip { clip } => {
-                let (ti, ci) = p.find_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
-                let track = p.tracks[ti].id;
-                let c = p.tracks[ti].clips.remove(ci);
-                Ok(Command::AddClip { track, clip: c })
-            }
-            Command::MoveClip { clip, track, start } => {
-                validate_start(start)?;
-                let (ti, ci) = p.find_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
-                let dest = p.track_index(track).ok_or(EditError::TrackNotFound(track))?;
-                if p.tracks[dest].kind != p.tracks[ti].kind {
-                    return Err(invalid("track", "clip cannot move between audio and instrument tracks"));
-                }
-                let old_track = p.tracks[ti].id;
-                let mut c = p.tracks[ti].clips.remove(ci);
-                let old_start = std::mem::replace(&mut c.start, start);
-                p.tracks[dest].clips.push(c);
-                p.tracks[dest].clips.sort_by_key(|c| (c.start, c.id));
-                Ok(Command::MoveClip { clip, track: old_track, start: old_start })
-            }
-            Command::TrimClip { clip, start, source_offset, source_length } => {
-                let (ti, ci) = p.find_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
-                let mut probe = p.tracks[ti].clips[ci].clone();
-                probe.start = start;
-                probe.source_offset = source_offset;
-                probe.source_length = source_length;
-                validate_clip(p, &probe)?;
-                let c = &mut p.tracks[ti].clips[ci];
-                let inv = Command::TrimClip { clip, start: c.start, source_offset: c.source_offset, source_length: c.source_length };
-                *c = probe;
-                p.tracks[ti].clips.sort_by_key(|c| (c.start, c.id));
-                Ok(inv)
-            }
-            Command::SetClipLoop { clip, clip_loop } => {
-                if let Some(l) = &clip_loop {
-                    validate_audio_loop(l)?;
-                }
-                let (ti, ci) = p.find_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
-                let old = std::mem::replace(&mut p.tracks[ti].clips[ci].clip_loop, clip_loop);
-                Ok(Command::SetClipLoop { clip, clip_loop: old })
-            }
-            Command::SetClipFades { clip, fades } => {
-                validate_fades(fades)?;
-                let (ti, ci) = p.find_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
-                let old = std::mem::replace(&mut p.tracks[ti].clips[ci].fades, fades);
-                Ok(Command::SetClipFades { clip, fades: old })
-            }
-            Command::SetClipTake { clip, take } => {
-                let (ti, ci) = p.find_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
-                let c = &p.tracks[ti].clips[ci];
-                let old = c.current_take().ok_or_else(|| invalid("take", format!("clip {} has no takes", clip.0)))?;
-                let frames = p.asset(c.asset).map(|a| a.frames).ok_or(EditError::AssetNotFound(c.asset))?;
-                let (offset, takes) = c.with_take(take, frames).map_err(|r| invalid("take", r))?;
-                let c = &mut p.tracks[ti].clips[ci];
-                c.source_offset = offset;
-                c.takes = takes;
-                Ok(Command::SetClipTake { clip, take: old })
-            }
-            Command::SetClipGain { clip, gain } => {
-                validate_gain("clip_gain", gain)?;
-                let (ti, ci) = p.find_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
-                let old = std::mem::replace(&mut p.tracks[ti].clips[ci].gain, gain);
-                Ok(Command::SetClipGain { clip, gain: old })
-            }
+            Command::RemoveTrack { track } => remove_track(p, track),
+            Command::InsertSection { index, section } => insert_section(p, index, section),
+            Command::RemoveSection { section } => remove_section(p, section),
+            Command::RenameSection { section, name } => rename_section(p, section, name),
+            Command::SetSectionColor { section, color } => set_section_color(p, section, color),
+            Command::SetSectionLength { section, length } => set_section_length(p, section, length),
+            Command::MoveSection { section, index } => move_section(p, section, index),
+            Command::RenameTrack { track, name } => rename_track(p, track, name),
+            Command::RestoreTrackName { track, name } => restore_track_name(p, track, name),
+            Command::SetTrackGain { track, gain } => set_track_gain(p, track, gain),
+            Command::SetTrackPan { track, pan } => set_track_pan(p, track, pan),
+            Command::SetTrackTrim { track, trim_db } => set_track_trim(p, track, trim_db),
+            Command::SetTrackWidth { track, width } => set_track_width(p, track, width),
+            Command::SetTrackMono { track, mono } => set_track_mono(p, track, mono),
+            Command::MoveTrack { track, index } => move_track(p, track, index),
+            Command::SetTrackColor { track, color } => set_track_color(p, track, color),
+            Command::SetTrackMute { track, mute } => set_track_mute(p, track, mute),
+            Command::SetTrackSolo { track, solo } => set_track_solo(p, track, solo),
+            Command::SetMasterGain { gain } => set_master_gain(p, gain),
+            Command::SetMasterMute { mute } => set_master_mute(p, mute),
+            Command::AddAsset { asset } => add_asset(p, asset),
+            Command::RemoveAsset { asset } => remove_asset(p, asset),
+            Command::RelinkAssets { paths } => relink_assets(p, paths),
+            Command::AddClip { track, clip } => add_clip(p, track, clip),
+            Command::RemoveClip { clip } => remove_clip(p, clip),
+            Command::MoveClip { clip, track, start } => move_clip(p, clip, track, start),
+            Command::TrimClip { clip, start, source_offset, source_length } => trim_clip(p, clip, start, source_offset, source_length),
+            Command::SetClipLoop { clip, clip_loop } => set_clip_loop(p, clip, clip_loop),
+            Command::SetClipFades { clip, fades } => set_clip_fades(p, clip, fades),
+            Command::SetClipTake { clip, take } => set_clip_take(p, clip, take),
+            Command::SetClipGain { clip, gain } => set_clip_gain(p, clip, gain),
             Command::SplitClip { clip, at, new_id } => split_clip(p, clip, at, new_id),
-            Command::SetClipEnabled { clip, enabled } => {
-                if let Some((ti, ci)) = p.find_clip(clip) {
-                    let was = !std::mem::replace(&mut p.tracks[ti].clips[ci].disabled, !enabled);
-                    return Ok(Command::SetClipEnabled { clip, enabled: was });
-                }
-                let (ti, ci) = p.find_midi_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
-                let was = !std::mem::replace(&mut p.tracks[ti].midi_clips[ci].disabled, !enabled);
-                Ok(Command::SetClipEnabled { clip, enabled: was })
-            }
-            Command::SetClipWarp { clip, warp, label } => {
-                let (ti, ci) = p.find_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
-                let mut probe = p.tracks[ti].clips[ci].clone();
-                probe.warp = warp;
-                validate_clip(p, &probe)?;
-                let old = std::mem::replace(&mut p.tracks[ti].clips[ci].warp, probe.warp);
-                Ok(Command::SetClipWarp { clip, warp: old, label })
-            }
-            Command::SetTempo { bpm, at } => {
-                if !(MIN_BPM..=MAX_BPM).contains(&bpm) {
-                    return Err(invalid("bpm", format!("must be within {MIN_BPM}..={MAX_BPM}")));
-                }
-                if at.is_some_and(|t| t < 0) {
-                    return Err(invalid("at", "must be >= 0"));
-                }
-                let tr = &mut p.transport;
-                if tr.tempo.is_empty() {
-                    let old = std::mem::replace(&mut tr.bpm, bpm);
-                    return Ok(Command::SetTempo { bpm: old, at });
-                }
-                let i = tr.tempo.partition_point(|q| q.time <= at.unwrap_or(0)).max(1) - 1;
-                let old = std::mem::replace(&mut tr.tempo[i].bpm, bpm);
-                tr.bpm = tr.tempo[0].bpm;
-                Ok(Command::SetTempo { bpm: old, at })
-            }
-            Command::SetTempoMap { points, bpm } => {
-                crate::tempo::validate(&points).map_err(|e| invalid("points", e))?;
-                if bpm.is_some_and(|b| !(MIN_BPM..=MAX_BPM).contains(&b)) {
-                    return Err(invalid("bpm", format!("must be within {MIN_BPM}..={MAX_BPM}")));
-                }
-                let tr = &mut p.transport;
-                let old_bpm = tr.bpm;
-                let old = std::mem::replace(&mut tr.tempo, points);
-                tr.bpm = match tr.tempo.first() {
-                    Some(f) => f.bpm,
-                    None => bpm.unwrap_or(old_bpm),
-                };
-                // Without changes before, the inverse has to put the single tempo back too.
-                Ok(Command::SetTempoMap { bpm: old.is_empty().then_some(old_bpm), points: old })
-            }
-            Command::SetTimeSignature { numerator, denominator } => {
-                if numerator == 0 || numerator > 32 || ![1, 2, 4, 8, 16, 32].contains(&denominator) {
-                    return Err(invalid("time_signature", "numerator 1..=32, denominator power of two ≤ 32"));
-                }
-                let ts = &mut p.transport.time_signature;
-                let old = Command::SetTimeSignature { numerator: ts.numerator, denominator: ts.denominator };
-                *ts = TimeSignature { numerator, denominator };
-                Ok(old)
-            }
-            Command::SetProjectKey { key } => {
-                if key.is_some_and(|k| k.root > 11) {
-                    return Err(invalid("key", "root must be a pitch class 0..=11"));
-                }
-                let old = std::mem::replace(&mut p.transport.key, key);
-                Ok(Command::SetProjectKey { key: old })
-            }
-            Command::SetLoop { enabled, start, end } => {
-                if !(0..=MAX_TICKS).contains(&start) || end <= start || end > 2 * MAX_TICKS {
-                    return Err(invalid("loop", format!("requires 0 <= start <= {MAX_TICKS} and start < end <= {}", 2 * MAX_TICKS)));
-                }
-                let t = &mut p.transport;
-                let old = Command::SetLoop { enabled: t.loop_enabled, start: t.loop_start, end: t.loop_end };
-                t.loop_enabled = enabled;
-                t.loop_start = start;
-                t.loop_end = end;
-                Ok(old)
-            }
-            Command::AddMidiClip { track, mut clip } => {
-                let ti = p.track_index(track).ok_or(EditError::TrackNotFound(track))?;
-                if p.tracks[ti].kind != TrackKind::Instrument {
-                    return Err(invalid("track", "MIDI clips belong on instrument tracks"));
-                }
-                if clip.id.0 == 0 {
-                    clip.id = ClipId(p.alloc_id());
-                } else {
-                    validate_id("clip", clip.id.0)?;
-                    if p.clip_id_in_use(clip.id) {
-                        return Err(EditError::DuplicateId(clip.id.0));
-                    }
-                    p.next_id = p.next_id.max(clip.id.0.saturating_add(1));
-                }
-                validate_midi_clip(&clip)?;
-                midi::sort_notes(&mut clip.notes);
-                let id = clip.id;
-                let t = &mut p.tracks[ti];
-                t.midi_clips.push(clip);
-                t.midi_clips.sort_by_key(|c| (c.start, c.id));
-                Ok(Command::RemoveMidiClip { clip: id })
-            }
-            Command::RemoveMidiClip { clip } => {
-                let (ti, ci) = p.find_midi_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
-                let track = p.tracks[ti].id;
-                let c = p.tracks[ti].midi_clips.remove(ci);
-                Ok(Command::AddMidiClip { track, clip: c })
-            }
-            Command::MoveMidiClip { clip, track, start } => {
-                validate_start(start)?;
-                let (ti, ci) = p.find_midi_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
-                let dest = p.track_index(track).ok_or(EditError::TrackNotFound(track))?;
-                if p.tracks[dest].kind != TrackKind::Instrument {
-                    return Err(invalid("track", "MIDI clips belong on instrument tracks"));
-                }
-                let old_track = p.tracks[ti].id;
-                let mut c = p.tracks[ti].midi_clips.remove(ci);
-                let old_start = std::mem::replace(&mut c.start, start);
-                p.tracks[dest].midi_clips.push(c);
-                p.tracks[dest].midi_clips.sort_by_key(|c| (c.start, c.id));
-                Ok(Command::MoveMidiClip { clip, track: old_track, start: old_start })
-            }
-            Command::ResizeMidiClip { clip, start, length } => {
-                validate_span(start, length)?;
-                let (ti, ci) = p.find_midi_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
-                let c = &mut p.tracks[ti].midi_clips[ci];
-                let inv = Command::ResizeMidiClip { clip, start: c.start, length: c.length };
-                c.start = start;
-                c.length = length;
-                p.tracks[ti].midi_clips.sort_by_key(|c| (c.start, c.id));
-                Ok(inv)
-            }
-            Command::SetMidiNotes { clip, mut notes } => {
-                midi::validate_notes(&notes).map_err(|r| invalid("notes", r))?;
-                let (ti, ci) = p.find_midi_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
-                midi::sort_notes(&mut notes);
-                let c = &mut p.tracks[ti].midi_clips[ci];
-                let Some(pattern) = c.pattern.take() else {
-                    let old = std::mem::replace(&mut c.notes, notes);
-                    return Ok(Command::SetMidiNotes { clip, notes: old });
-                };
-                // A piano-roll edit of a pattern clip: the rows it touched are read back into the grid.
-                c.pattern = Some(steps::rederive(&pattern, &c.notes, &notes));
-                let old = std::mem::replace(&mut c.notes, notes);
-                Ok(Command::SetMidiContent { clip, notes: old, pattern: Some(pattern) })
-            }
-            Command::SetStepPattern { clip, pattern } => {
-                if let Some(pat) = &pattern {
-                    pat.validate().map_err(|r| invalid("pattern", r))?;
-                }
-                let (ti, ci) = p.find_midi_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
-                let c = &mut p.tracks[ti].midi_clips[ci];
-                if pattern.is_none() && c.pattern.is_none() {
-                    return Err(invalid("pattern", "the clip is not a pattern clip"));
-                }
-                let notes = match &pattern {
-                    Some(pat) => steps::bake_into(pat, &c.notes),
-                    None => c.tiled_notes(),
-                };
-                let old_notes = std::mem::replace(&mut c.notes, notes);
-                let old_pattern = std::mem::replace(&mut c.pattern, pattern);
-                Ok(Command::SetMidiContent { clip, notes: old_notes, pattern: old_pattern })
-            }
-            Command::SetMidiLoop { clip, clip_loop, length } => {
-                if let Some(l) = &clip_loop {
-                    validate_midi_loop(l)?;
-                }
-                if !(1..=MAX_TICKS).contains(&length) {
-                    return Err(invalid("clip", format!("requires length 1..={MAX_TICKS}")));
-                }
-                let (ti, ci) = p.find_midi_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
-                let c = &mut p.tracks[ti].midi_clips[ci];
-                let inv = Command::SetMidiLoop { clip, clip_loop: c.clip_loop, length: c.length };
-                c.clip_loop = clip_loop;
-                c.length = length;
-                Ok(inv)
-            }
-            Command::SetClipScale { clip, scale } => {
-                if let Some(s) = &scale {
-                    s.validate().map_err(|r| invalid("scale", r))?;
-                }
-                let (ti, ci) = p.find_midi_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
-                let old = std::mem::replace(&mut p.tracks[ti].midi_clips[ci].scale, scale);
-                Ok(Command::SetClipScale { clip, scale: old })
-            }
-            Command::SetComposer { clip, edit, composer, mut notes, pattern } => {
-                midi::validate_notes(&notes).map_err(|r| invalid("notes", r))?;
-                if let Some(pat) = &pattern {
-                    pat.validate().map_err(|r| invalid("pattern", r))?;
-                }
-                if let Some(c) = &composer {
-                    c.validate().map_err(|r| invalid("composer", r))?;
-                }
-                let (ti, ci) = p.find_midi_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
-                midi::sort_notes(&mut notes);
-                let c = &mut p.tracks[ti].midi_clips[ci];
-                let old_notes = std::mem::replace(&mut c.notes, notes);
-                let old_pattern = std::mem::replace(&mut c.pattern, pattern);
-                let old_composer = std::mem::replace(&mut c.composer, composer);
-                Ok(Command::SetComposer { clip, edit, composer: old_composer, notes: old_notes, pattern: old_pattern })
-            }
-            Command::SetMidiContent { clip, mut notes, pattern } => {
-                midi::validate_notes(&notes).map_err(|r| invalid("notes", r))?;
-                if let Some(pat) = &pattern {
-                    pat.validate().map_err(|r| invalid("pattern", r))?;
-                }
-                let (ti, ci) = p.find_midi_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
-                midi::sort_notes(&mut notes);
-                let c = &mut p.tracks[ti].midi_clips[ci];
-                let old_notes = std::mem::replace(&mut c.notes, notes);
-                let old_pattern = std::mem::replace(&mut c.pattern, pattern);
-                Ok(Command::SetMidiContent { clip, notes: old_notes, pattern: old_pattern })
-            }
-            Command::SetSynthParams { track, params } => {
-                params.validate().map_err(|r| invalid("synth", r))?;
-                let t = p.track_mut(track).ok_or(EditError::TrackNotFound(track))?;
-                if t.kind != TrackKind::Instrument {
-                    return Err(invalid("track", "only instrument tracks have a synth"));
-                }
-                let old = std::mem::replace(&mut t.synth, params);
-                Ok(Command::SetSynthParams { track, params: old })
-            }
-            Command::SetTrackArm { track, arm } => {
-                let t = p.track_mut(track).ok_or(EditError::TrackNotFound(track))?;
-                // Audio tracks record their input; instrument tracks record MIDI; returns record nothing.
-                if arm && t.is_bus() {
-                    return Err(invalid("track", "return and group tracks cannot be armed"));
-                }
-                let old = std::mem::replace(&mut t.arm, arm);
-                Ok(Command::SetTrackArm { track, arm: old })
-            }
-            Command::SetTrackMonitor { track, monitor } => {
-                let t = p.track_mut(track).ok_or(EditError::TrackNotFound(track))?;
-                // Audio tracks hear their input; instrument tracks hear MIDI input; returns have no input.
-                if monitor && t.is_bus() {
-                    return Err(invalid("track", "return and group tracks have no input to monitor"));
-                }
-                let old = std::mem::replace(&mut t.monitor, monitor);
-                Ok(Command::SetTrackMonitor { track, monitor: old })
-            }
-            Command::SetTrackInput { track, input } => {
-                if let Some(i) = input
-                    && i.stereo
-                    && i.channel == u16::MAX
-                {
-                    return Err(invalid("input", "stereo pair exceeds channel range"));
-                }
-                let t = p.track_mut(track).ok_or(EditError::TrackNotFound(track))?;
-                if input.is_some() && t.kind != TrackKind::Audio {
-                    return Err(invalid("track", "only audio tracks take an audio input"));
-                }
-                let old = std::mem::replace(&mut t.input, input);
-                Ok(Command::SetTrackInput { track, input: old })
-            }
-            Command::AddDevice { track, index, mut device } => {
-                let ti = p.track_index(track).ok_or(EditError::TrackNotFound(track))?;
-                if device.plugin.kind != PluginKind::Effect {
-                    return Err(invalid("device", "only effect plugins go in the insert chain"));
-                }
-                sanitize_builtin(p, &mut device)?;
-                if device.id.0 == 0 {
-                    device.id = DeviceId(p.alloc_id());
-                } else {
-                    validate_id("device", device.id.0)?;
-                    if p.find_device(device.id).is_some() {
-                        return Err(EditError::DuplicateId(device.id.0));
-                    }
-                    p.next_id = p.next_id.max(device.id.0.saturating_add(1));
-                }
-                let n = p.tracks[ti].devices.len();
-                let idx = index.unwrap_or(n);
-                if idx > n {
-                    return Err(invalid("index", format!("{idx} > {n}")));
-                }
-                if let Some(h) = device.chain {
-                    let devs = &p.tracks[ti].devices;
-                    let hi = devs.iter().position(|d| d.id == h && crate::modulation::is_rack(d));
-                    let run = hi.map(|hi| crate::modulation::members(devs, hi));
-                    if crate::modulation::outputs(&device) > 0 || !run.is_some_and(|r| idx >= r.start && idx <= r.end) {
-                        return Err(invalid("chain", "a chain member goes right after its head or another member"));
-                    }
-                } else {
-                    let devs = &p.tracks[ti].devices;
-                    if (0..n).any(|hi| crate::modulation::members(devs, hi).contains(&idx)) {
-                        return Err(invalid("chain", "a device outside a chain cannot go between its members"));
-                    }
-                }
-                let id = device.id;
-                p.tracks[ti].devices.insert(idx, device);
-                Ok(Command::RemoveDevice { device: id })
-            }
-            Command::RemoveDevice { device } => {
-                let (ti, slot) = p.find_device(device).ok_or_else(|| invalid("device", format!("{} not found", device.0)))?;
-                let track = p.tracks[ti].id;
-                match slot {
-                    DeviceSlot::Insert(i) => {
-                        let d = p.tracks[ti].devices.remove(i);
-                        Ok(Command::AddDevice { track, index: Some(i), device: d })
-                    }
-                    DeviceSlot::Instrument => {
-                        let d = p.tracks[ti].instrument_plugin.take();
-                        Ok(Command::SetInstrumentPlugin { track, device: d })
-                    }
-                }
-            }
-            Command::MoveDevice { device, track, index } => {
-                let (ti, slot) = p.find_device(device).ok_or_else(|| invalid("device", format!("{} not found", device.0)))?;
-                let DeviceSlot::Insert(from) = slot else {
-                    return Err(invalid("device", "instrument plugins can't be moved into a chain"));
-                };
-                let dest = p.track_index(track).ok_or(EditError::TrackNotFound(track))?;
-                let old_track = p.tracks[ti].id;
-                let d = p.tracks[ti].devices.remove(from);
-                if index > p.tracks[dest].devices.len() {
-                    p.tracks[ti].devices.insert(from, d);
-                    return Err(invalid("index", "out of range"));
-                }
-                p.tracks[dest].devices.insert(index, d);
-                Ok(Command::MoveDevice { device, track: old_track, index: from })
-            }
-            Command::SetDeviceEnabled { device, enabled } => {
-                let (ti, slot) = p.find_device(device).ok_or_else(|| invalid("device", format!("{} not found", device.0)))?;
-                let d = match slot {
-                    DeviceSlot::Insert(i) => &mut p.tracks[ti].devices[i],
-                    DeviceSlot::Instrument => p.tracks[ti].instrument_plugin.as_mut().expect("found"),
-                };
-                let old = std::mem::replace(&mut d.enabled, enabled);
-                Ok(Command::SetDeviceEnabled { device, enabled: old })
-            }
-            Command::SetInstrumentPlugin { track, mut device } => {
-                let ti = p.track_index(track).ok_or(EditError::TrackNotFound(track))?;
-                if p.tracks[ti].kind != TrackKind::Instrument {
-                    return Err(invalid("track", "instrument plugins belong on instrument tracks"));
-                }
-                if let Some(d) = device.as_mut() {
-                    if d.plugin.kind != PluginKind::Instrument {
-                        return Err(invalid("device", "not an instrument plugin"));
-                    }
-                    sanitize_builtin(p, d)?;
-                    if d.id.0 == 0 {
-                        d.id = DeviceId(p.alloc_id());
-                    } else {
-                        validate_id("device", d.id.0)?;
-                        if p.find_device(d.id).is_some_and(|(t, s)| !(t == ti && s == DeviceSlot::Instrument)) {
-                            return Err(EditError::DuplicateId(d.id.0));
-                        }
-                        p.next_id = p.next_id.max(d.id.0.saturating_add(1));
-                    }
-                }
-                let old = std::mem::replace(&mut p.tracks[ti].instrument_plugin, device);
-                Ok(Command::SetInstrumentPlugin { track, device: old })
-            }
-            Command::SetDeviceParam { device, param, value } => {
-                let (d, def) = builtin_mut(p, device)?;
-                let v = crate::builtin::validate_value(def, &param, value).map_err(|r| invalid("value", r))?;
-                let old = d.params.insert(param.clone(), v).unwrap_or_else(|| def.param(&param).map(|q| q.default).unwrap_or(v));
-                Ok(Command::SetDeviceParam { device, param, value: old })
-            }
-            Command::SetDeviceParams { device, params, preset } => {
-                let (d, def) = builtin_mut(p, device)?;
-                let mut checked = std::collections::BTreeMap::new();
-                for (k, v) in &params {
-                    checked.insert(k.clone(), crate::builtin::validate_value(def, k, *v).map_err(|r| invalid("value", r))?);
-                }
-                let mut old = std::collections::BTreeMap::new();
-                for (k, v) in checked {
-                    let prev = d.params.insert(k.clone(), v).unwrap_or_else(|| def.param(&k).map(|q| q.default).unwrap_or(v));
-                    old.insert(k, prev);
-                }
-                let old_preset = std::mem::replace(&mut d.preset, preset);
-                Ok(Command::SetDeviceParams { device, params: old, preset: old_preset })
-            }
-            Command::SetDeviceSample { device, slot, sample } => {
-                if let Some(s) = &sample {
-                    s.validate().map_err(|r| invalid("sample", r))?;
-                    if s.slot != slot {
-                        return Err(invalid("sample", "sample.slot must equal slot"));
-                    }
-                    if p.asset(s.asset).is_none() {
-                        return Err(EditError::AssetNotFound(s.asset));
-                    }
-                }
-                let (d, def) = builtin_mut(p, device)?;
-                if slot >= def.samples {
-                    return Err(invalid("slot", format!("{} has {} sample slots", def.name, def.samples)));
-                }
-                let pos = d.samples.iter().position(|s| s.slot == slot);
-                let old = match (pos, sample) {
-                    (Some(i), Some(s)) => Some(std::mem::replace(&mut d.samples[i], s)),
-                    (Some(i), None) => Some(d.samples.remove(i)),
-                    (None, Some(s)) => {
-                        let at = d.samples.partition_point(|x| x.slot < slot);
-                        d.samples.insert(at, s);
-                        None
-                    }
-                    (None, None) => None,
-                };
-                Ok(Command::SetDeviceSample { device, slot, sample: old })
-            }
-            Command::SetDeviceSidechain { device, source } => {
-                let (ti, _) = p.find_device(device).ok_or_else(|| invalid("device", format!("{} not found", device.0)))?;
-                if let Some(s) = source {
-                    let si = p.track_index(s).ok_or(EditError::TrackNotFound(s))?;
-                    if si == ti {
-                        return Err(invalid("source", "a device can't sidechain from its own track"));
-                    }
-                }
-                let (d, def) = builtin_mut(p, device)?;
-                if !def.sidechain {
-                    return Err(invalid("device", format!("{} has no sidechain input", def.name)));
-                }
-                let old = std::mem::replace(&mut d.sidechain, source);
-                Ok(Command::SetDeviceSidechain { device, source: old })
-            }
-            Command::AddModLink { source, index, mut link } => {
-                let (ti, _) = p.find_device(source).ok_or_else(|| invalid("source", format!("{} not found", source.0)))?;
-                let t = &p.tracks[ti];
-                let s = t.devices.iter().find(|d| d.id == source).ok_or_else(|| invalid("source", "not in an insert chain"))?;
-                if let Some(why) = crate::modulation::link_refusal(t, s, link.slot, link.target, &link.param) {
-                    return Err(invalid("link", why));
-                }
-                (link.min, link.max) =
-                    crate::modulation::clamp_range(s, link.min, link.max).ok_or_else(|| invalid("link", "range must be finite"))?;
-                let s = insert_mut(p, source)?;
-                let i = index.unwrap_or(s.links.len());
-                if i > s.links.len() {
-                    return Err(invalid("index", "out of range"));
-                }
-                s.links.insert(i, link);
-                Ok(Command::RemoveModLink { source, index: i })
-            }
-            Command::RemoveModLink { source, index } => {
-                let s = insert_mut(p, source)?;
-                if index >= s.links.len() {
-                    return Err(invalid("index", "out of range"));
-                }
-                let link = s.links.remove(index);
-                Ok(Command::RestoreModLink { source, index, link })
-            }
-            Command::RestoreModLink { source, index, mut link } => {
-                let s = insert_mut(p, source)?;
-                (link.min, link.max) =
-                    crate::modulation::clamp_range(s, link.min, link.max).ok_or_else(|| invalid("link", "range must be finite"))?;
-                if index > s.links.len() {
-                    return Err(invalid("index", "out of range"));
-                }
-                s.links.insert(index, link);
-                Ok(Command::RemoveModLink { source, index })
-            }
-            Command::SetModLink { source, index, min, max } => {
-                let s = insert_mut(p, source)?;
-                let (min, max) = crate::modulation::clamp_range(s, min, max).ok_or_else(|| invalid("link", "range must be finite"))?;
-                let l = s.links.get_mut(index).ok_or_else(|| invalid("index", "out of range"))?;
-                let old = (std::mem::replace(&mut l.min, min), std::mem::replace(&mut l.max, max));
-                Ok(Command::SetModLink { source, index, min: old.0, max: old.1 })
-            }
-            Command::SetDeviceChain { device, chain } => {
-                let (ti, slot) = p.find_device(device).ok_or_else(|| invalid("device", format!("{} not found", device.0)))?;
-                let DeviceSlot::Insert(i) = slot else { return Err(invalid("device", "instruments don't go in a chain")) };
-                let devs = &p.tracks[ti].devices;
-                if let Some(h) = chain {
-                    if crate::modulation::outputs(&devs[i]) > 0 {
-                        return Err(invalid("device", "chains don't hold LFOs or other chains"));
-                    }
-                    let hi =
-                        devs.iter().position(|d| d.id == h).ok_or_else(|| invalid("chain", "the chain head must be on the same track"))?;
-                    if !crate::modulation::is_rack(&devs[hi]) {
-                        return Err(invalid("chain", "not a chain head"));
-                    }
-                    // The device must sit right after the head or one of its members.
-                    let run = crate::modulation::members(devs, hi);
-                    if i != run.end && !run.contains(&i) {
-                        return Err(invalid("chain", "move the device next to the chain first"));
-                    }
-                }
-                let old = std::mem::replace(&mut p.tracks[ti].devices[i].chain, chain);
-                Ok(Command::SetDeviceChain { device, chain: old })
-            }
-            Command::SetDeviceLabel { device, label } => {
-                let label = label.map(|l| l.trim().to_string()).filter(|l| !l.is_empty());
-                let d = insert_mut(p, device)?;
-                let old = std::mem::replace(&mut d.label, label);
-                Ok(Command::SetDeviceLabel { device, label: old })
-            }
-            Command::SetMacroName { device, index, name } => {
-                let d = insert_mut(p, device)?;
-                if !crate::modulation::is_rack(d) || index >= crate::builtin::rack::MACROS {
-                    return Err(invalid("index", "not a macro of a chain head"));
-                }
-                if d.macro_names.len() <= index {
-                    d.macro_names.resize(index + 1, String::new());
-                }
-                let old = std::mem::replace(&mut d.macro_names[index], name.trim().to_string());
-                while d.macro_names.last().is_some_and(|n| n.is_empty()) {
-                    d.macro_names.pop();
-                }
-                Ok(Command::SetMacroName { device, index, name: old })
-            }
-            Command::SetDeviceView { device, folded, collapsed } => {
-                let d = insert_or_instrument_mut(p, device)?;
-                let old = (std::mem::replace(&mut d.folded, folded), std::mem::replace(&mut d.collapsed, collapsed));
-                Ok(Command::SetDeviceView { device, folded: old.0, collapsed: old.1 })
-            }
-            Command::SetCardParams { device, params } => {
-                let d = insert_or_instrument_mut(p, device)?;
-                if d.plugin.format == crate::device::PluginFormat::Builtin {
-                    return Err(invalid("device", "built-in devices have a fixed panel"));
-                }
-                let mut seen = std::collections::HashSet::new();
-                let params: Vec<u32> = params.into_iter().filter(|id| seen.insert(*id)).collect();
-                let old = std::mem::replace(&mut d.card_params, params);
-                Ok(Command::SetCardParams { device, params: old })
-            }
-            Command::ReplaceDevice { device, mut with } => {
-                let (ti, slot) = p.find_device(device).ok_or_else(|| invalid("device", format!("{} not found", device.0)))?;
-                let DeviceSlot::Insert(i) = slot else { return Err(invalid("device", "use SetInstrumentPlugin for instruments")) };
-                if with.plugin.kind != PluginKind::Effect {
-                    return Err(invalid("with", "only effects go in the insert chain"));
-                }
-                sanitize_builtin(p, &mut with)?;
-                if with.id.0 == 0 {
-                    with.id = DeviceId(p.alloc_id());
-                } else {
-                    validate_id("device", with.id.0)?;
-                    if with.id != device && p.find_device(with.id).is_some() {
-                        return Err(EditError::DuplicateId(with.id.0));
-                    }
-                    p.next_id = p.next_id.max(with.id.0.saturating_add(1));
-                }
-                let old = &p.tracks[ti].devices[i];
-                if old.chain.is_some() && crate::modulation::outputs(&with) > 0 {
-                    return Err(invalid("with", "chains don't hold LFOs or other chains"));
-                }
-                if crate::modulation::is_rack(old) {
-                    return Err(invalid("device", "a chain head can't be swapped"));
-                }
-                with.chain = old.chain;
-                let new_id = with.id;
-                let old = std::mem::replace(&mut p.tracks[ti].devices[i], with);
-                Ok(Command::ReplaceDevice { device: new_id, with: old })
-            }
-            Command::SetAutomationLane { track, target, lane } => {
-                if target == AutomationTarget::Tempo {
-                    return Err(invalid("target", "the tempo is edited with set_tempo_map"));
-                }
-                if let Some(l) = &lane {
-                    if l.target != target {
-                        return Err(invalid("lane", "lane.target must equal target"));
-                    }
-                    l.validate().map_err(|r| invalid("automation", r))?;
-                }
-                let lanes: &mut Vec<AutomationLane> = match track {
-                    None => {
-                        if target != AutomationTarget::Volume {
-                            return Err(invalid("target", "the master only has volume automation"));
-                        }
-                        &mut p.master_automation
-                    }
-                    Some(id) => {
-                        let ti = p.track_index(id).ok_or(EditError::TrackNotFound(id))?;
-                        match &target {
-                            AutomationTarget::Synth { .. } if p.tracks[ti].kind != TrackKind::Instrument => {
-                                return Err(invalid("target", "synth automation needs an instrument track"));
-                            }
-                            AutomationTarget::Plugin { device, .. }
-                                if !p.tracks[ti].devices.iter().chain(p.tracks[ti].instrument_plugin.iter()).any(|d| d.id == *device) =>
-                            {
-                                return Err(invalid("target", "plugin automation must target a device on the same track"));
-                            }
-                            AutomationTarget::DeviceOn { device, .. }
-                                if !p.tracks[ti].devices.iter().chain(p.tracks[ti].instrument_plugin.iter()).any(|d| d.id == *device) =>
-                            {
-                                return Err(invalid("target", "device automation must target a device on the same track"));
-                            }
-                            AutomationTarget::Builtin { device, device_type, param } => {
-                                let d = p.tracks[ti]
-                                    .devices
-                                    .iter()
-                                    .chain(p.tracks[ti].instrument_plugin.iter())
-                                    .find(|d| d.id == *device)
-                                    .ok_or_else(|| invalid("target", "device automation must target a device on the same track"))?;
-                                let def = crate::builtin::def_of(d)
-                                    .filter(|def| def.id == device_type)
-                                    .ok_or_else(|| invalid("target", "device kind mismatch"))?;
-                                if !def.param(param).is_some_and(|q| q.automatable) {
-                                    return Err(invalid("target", format!("{} has no automatable parameter {param:?}", def.name)));
-                                }
-                            }
-                            _ => {}
-                        }
-                        &mut p.tracks[ti].automation
-                    }
-                };
-                let pos = lanes.iter().position(|l| l.target == target);
-                let old = match (pos, lane) {
-                    (Some(i), Some(l)) => Some(std::mem::replace(&mut lanes[i], l)),
-                    (Some(i), None) => Some(lanes.remove(i)),
-                    (None, Some(l)) => {
-                        lanes.push(l);
-                        None
-                    }
-                    (None, None) => None,
-                };
-                Ok(Command::SetAutomationLane { track, target, lane: old })
-            }
-            Command::SetSends { track, sends } => {
-                let at = p.track_index(track).ok_or(EditError::TrackNotFound(track))?;
-                let t = &p.tracks[at];
-                validate_routing(p, track, t.kind, at, &sends, t.output)?;
-                let old = std::mem::replace(&mut p.track_mut(track).expect("checked").sends, sends);
-                Ok(Command::SetSends { track, sends: old })
-            }
-            Command::SetTrackOutput { track, output } => {
-                let at = p.track_index(track).ok_or(EditError::TrackNotFound(track))?;
-                let t = &p.tracks[at];
-                validate_routing(p, track, t.kind, at, &[], output)?;
-                let old = std::mem::replace(&mut p.track_mut(track).expect("checked").output, output);
-                Ok(Command::SetTrackOutput { track, output: old })
-            }
-            Command::Batch { label, commands } => {
-                let mut inverses = Vec::with_capacity(commands.len());
-                for cmd in commands {
-                    match cmd.apply(p) {
-                        Ok(inv) => inverses.push(inv),
-                        Err(e) => {
-                            // Roll back what was applied so the batch is atomic.
-                            for inv in inverses.into_iter().rev() {
-                                inv.apply(p).expect("inverse of a successful command must apply");
-                            }
-                            return Err(e);
-                        }
-                    }
-                }
-                inverses.reverse();
-                Ok(Command::Batch { label, commands: inverses })
-            }
+            Command::SetClipEnabled { clip, enabled } => set_clip_enabled(p, clip, enabled),
+            Command::SetClipWarp { clip, warp, label } => set_clip_warp(p, clip, warp, label),
+            Command::SetTempo { bpm, at } => set_tempo(p, bpm, at),
+            Command::SetTempoMap { points, bpm } => set_tempo_map(p, points, bpm),
+            Command::SetTimeSignature { numerator, denominator } => set_time_signature(p, numerator, denominator),
+            Command::SetProjectKey { key } => set_project_key(p, key),
+            Command::SetLoop { enabled, start, end } => set_loop(p, enabled, start, end),
+            Command::AddMidiClip { track, clip } => add_midi_clip(p, track, clip),
+            Command::RemoveMidiClip { clip } => remove_midi_clip(p, clip),
+            Command::MoveMidiClip { clip, track, start } => move_midi_clip(p, clip, track, start),
+            Command::ResizeMidiClip { clip, start, length } => resize_midi_clip(p, clip, start, length),
+            Command::SetMidiNotes { clip, notes } => set_midi_notes(p, clip, notes),
+            Command::SetStepPattern { clip, pattern } => set_step_pattern(p, clip, pattern),
+            Command::SetMidiLoop { clip, clip_loop, length } => set_midi_loop(p, clip, clip_loop, length),
+            Command::SetClipScale { clip, scale } => set_clip_scale(p, clip, scale),
+            Command::SetComposer { clip, edit, composer, notes, pattern } => set_composer(p, clip, edit, composer, notes, pattern),
+            Command::SetMidiContent { clip, notes, pattern } => set_midi_content(p, clip, notes, pattern),
+            Command::SetSynthParams { track, params } => set_synth_params(p, track, params),
+            Command::SetTrackArm { track, arm } => set_track_arm(p, track, arm),
+            Command::SetTrackMonitor { track, monitor } => set_track_monitor(p, track, monitor),
+            Command::SetTrackInput { track, input } => set_track_input(p, track, input),
+            Command::AddDevice { track, index, device } => add_device(p, track, index, device),
+            Command::RemoveDevice { device } => remove_device(p, device),
+            Command::MoveDevice { device, track, index } => move_device(p, device, track, index),
+            Command::SetDeviceEnabled { device, enabled } => set_device_enabled(p, device, enabled),
+            Command::SetInstrumentPlugin { track, device } => set_instrument_plugin(p, track, device),
+            Command::SetDeviceParam { device, param, value } => set_device_param(p, device, param, value),
+            Command::SetDeviceParams { device, params, preset } => set_device_params(p, device, params, preset),
+            Command::SetDeviceSample { device, slot, sample } => set_device_sample(p, device, slot, sample),
+            Command::SetDeviceSidechain { device, source } => set_device_sidechain(p, device, source),
+            Command::AddModLink { source, index, link } => add_mod_link(p, source, index, link),
+            Command::RemoveModLink { source, index } => remove_mod_link(p, source, index),
+            Command::RestoreModLink { source, index, link } => restore_mod_link(p, source, index, link),
+            Command::SetModLink { source, index, min, max } => set_mod_link(p, source, index, min, max),
+            Command::SetDeviceChain { device, chain } => set_device_chain(p, device, chain),
+            Command::SetDeviceLabel { device, label } => set_device_label(p, device, label),
+            Command::SetMacroName { device, index, name } => set_macro_name(p, device, index, name),
+            Command::SetDeviceView { device, folded, collapsed } => set_device_view(p, device, folded, collapsed),
+            Command::SetCardParams { device, params } => set_card_params(p, device, params),
+            Command::ReplaceDevice { device, with } => replace_device(p, device, with),
+            Command::SetAutomationLane { track, target, lane } => set_automation_lane(p, track, target, lane),
+            Command::SetSends { track, sends } => set_sends(p, track, sends),
+            Command::SetTrackOutput { track, output } => set_track_output(p, track, output),
+            Command::Batch { label, commands } => apply_batch(p, label, commands),
         }
     }
 }
+
+// ---------------------------------------------------------------- edits: tracks
+
+fn remove_track(p: &mut Project, track: TrackId) -> Result<Command, EditError> {
+    let idx = p.track_index(track).ok_or(EditError::TrackNotFound(track))?;
+    // Sends to a removed return go with it, outputs routed to it fall back to the master.
+    let mut restore = Vec::new();
+    for t in p.tracks.iter_mut().filter(|t| t.id != track) {
+        if t.sends.iter().any(|s| s.target == track) {
+            restore.push(Command::SetSends { track: t.id, sends: t.sends.clone() });
+            t.sends.retain(|s| s.target != track);
+        }
+        if t.output == Some(track) {
+            restore.push(Command::SetTrackOutput { track: t.id, output: t.output.take() });
+        }
+    }
+    let t = p.tracks.remove(idx);
+    let add = Command::RestoreTrack { index: idx, track: t };
+    if restore.is_empty() {
+        return Ok(add);
+    }
+    Ok(Command::Batch { label: "Delete Track".into(), commands: std::iter::once(add).chain(restore).collect() })
+}
+
+fn rename_track(p: &mut Project, track: TrackId, name: String) -> Result<Command, EditError> {
+    let name = name.trim().to_string();
+    if name.is_empty() || name.chars().count() > 128 {
+        return Err(invalid("name", "must be 1..=128 characters"));
+    }
+    let t = p.track_mut(track).ok_or(EditError::TrackNotFound(track))?;
+    let old = std::mem::replace(&mut t.name, name);
+    Ok(Command::RestoreTrackName { track, name: old })
+}
+
+fn restore_track_name(p: &mut Project, track: TrackId, name: String) -> Result<Command, EditError> {
+    let t = p.track_mut(track).ok_or(EditError::TrackNotFound(track))?;
+    let old = std::mem::replace(&mut t.name, name);
+    Ok(Command::RenameTrack { track, name: old })
+}
+
+fn move_track(p: &mut Project, track: TrackId, index: usize) -> Result<Command, EditError> {
+    let i = p.track_index(track).ok_or(EditError::TrackNotFound(track))?;
+    let ordinary = p.ordinary_track_count();
+    let (lo, hi) = if p.tracks[i].is_return() { (ordinary, p.tracks.len()) } else { (0, ordinary) };
+    if index < lo || index >= hi {
+        return Err(invalid("index", format!("{index} is outside {lo}..{hi}")));
+    }
+    // A return sends only down the list (spec 016): refuse a move that would turn one
+    // of its sends, or a send into it, upward.
+    if let Some((from, to)) = p.return_move_conflict(track, index) {
+        return Err(invalid("index", return_move_refusal(p, from, to)));
+    }
+    let t = p.tracks.remove(i);
+    p.tracks.insert(index, t);
+    Ok(Command::MoveTrack { track, index: i })
+}
+
+fn set_track_color(p: &mut Project, track: TrackId, color: ColorIndex) -> Result<Command, EditError> {
+    let t = p.track_mut(track).ok_or(EditError::TrackNotFound(track))?;
+    let old = std::mem::replace(&mut t.color, color);
+    Ok(Command::SetTrackColor { track, color: old })
+}
+
+fn set_track_gain(p: &mut Project, track: TrackId, gain: f32) -> Result<Command, EditError> {
+    validate_gain("gain", gain)?;
+    let t = p.track_mut(track).ok_or(EditError::TrackNotFound(track))?;
+    let old = std::mem::replace(&mut t.gain, gain);
+    Ok(Command::SetTrackGain { track, gain: old })
+}
+
+fn set_track_pan(p: &mut Project, track: TrackId, pan: f32) -> Result<Command, EditError> {
+    validate_pan(pan)?;
+    let t = p.track_mut(track).ok_or(EditError::TrackNotFound(track))?;
+    let old = std::mem::replace(&mut t.pan, pan);
+    Ok(Command::SetTrackPan { track, pan: old })
+}
+
+fn set_track_trim(p: &mut Project, track: TrackId, trim_db: f32) -> Result<Command, EditError> {
+    validate_trim(trim_db)?;
+    let t = p.track_mut(track).ok_or(EditError::TrackNotFound(track))?;
+    let old = std::mem::replace(&mut t.trim_db, trim_db);
+    Ok(Command::SetTrackTrim { track, trim_db: old })
+}
+
+fn set_track_width(p: &mut Project, track: TrackId, width: f32) -> Result<Command, EditError> {
+    validate_width(width)?;
+    let t = p.track_mut(track).ok_or(EditError::TrackNotFound(track))?;
+    let old = std::mem::replace(&mut t.width, width);
+    Ok(Command::SetTrackWidth { track, width: old })
+}
+
+fn set_track_mono(p: &mut Project, track: TrackId, mono: bool) -> Result<Command, EditError> {
+    let t = p.track_mut(track).ok_or(EditError::TrackNotFound(track))?;
+    let old = std::mem::replace(&mut t.mono, mono);
+    Ok(Command::SetTrackMono { track, mono: old })
+}
+
+fn set_track_mute(p: &mut Project, track: TrackId, mute: bool) -> Result<Command, EditError> {
+    let t = p.track_mut(track).ok_or(EditError::TrackNotFound(track))?;
+    let old = std::mem::replace(&mut t.mute, mute);
+    Ok(Command::SetTrackMute { track, mute: old })
+}
+
+fn set_track_solo(p: &mut Project, track: TrackId, solo: bool) -> Result<Command, EditError> {
+    let t = p.track_mut(track).ok_or(EditError::TrackNotFound(track))?;
+    let old = std::mem::replace(&mut t.solo, solo);
+    Ok(Command::SetTrackSolo { track, solo: old })
+}
+
+fn set_track_arm(p: &mut Project, track: TrackId, arm: bool) -> Result<Command, EditError> {
+    let t = p.track_mut(track).ok_or(EditError::TrackNotFound(track))?;
+    // Audio tracks record their input; instrument tracks record MIDI; returns record nothing.
+    if arm && t.is_bus() {
+        return Err(invalid("track", "return and group tracks cannot be armed"));
+    }
+    let old = std::mem::replace(&mut t.arm, arm);
+    Ok(Command::SetTrackArm { track, arm: old })
+}
+
+fn set_track_monitor(p: &mut Project, track: TrackId, monitor: bool) -> Result<Command, EditError> {
+    let t = p.track_mut(track).ok_or(EditError::TrackNotFound(track))?;
+    // Audio tracks hear their input; instrument tracks hear MIDI input; returns have no input.
+    if monitor && t.is_bus() {
+        return Err(invalid("track", "return and group tracks have no input to monitor"));
+    }
+    let old = std::mem::replace(&mut t.monitor, monitor);
+    Ok(Command::SetTrackMonitor { track, monitor: old })
+}
+
+fn set_track_input(p: &mut Project, track: TrackId, input: Option<InputSource>) -> Result<Command, EditError> {
+    if let Some(i) = input
+        && i.stereo
+        && i.channel == u16::MAX
+    {
+        return Err(invalid("input", "stereo pair exceeds channel range"));
+    }
+    let t = p.track_mut(track).ok_or(EditError::TrackNotFound(track))?;
+    if input.is_some() && t.kind != TrackKind::Audio {
+        return Err(invalid("track", "only audio tracks take an audio input"));
+    }
+    let old = std::mem::replace(&mut t.input, input);
+    Ok(Command::SetTrackInput { track, input: old })
+}
+
+fn set_sends(p: &mut Project, track: TrackId, sends: Vec<TrackSend>) -> Result<Command, EditError> {
+    let at = p.track_index(track).ok_or(EditError::TrackNotFound(track))?;
+    let t = &p.tracks[at];
+    validate_routing(p, track, t.kind, at, &sends, t.output)?;
+    let old = std::mem::replace(&mut p.track_mut(track).expect("checked").sends, sends);
+    Ok(Command::SetSends { track, sends: old })
+}
+
+fn set_track_output(p: &mut Project, track: TrackId, output: Option<TrackId>) -> Result<Command, EditError> {
+    let at = p.track_index(track).ok_or(EditError::TrackNotFound(track))?;
+    let t = &p.tracks[at];
+    validate_routing(p, track, t.kind, at, &[], output)?;
+    let old = std::mem::replace(&mut p.track_mut(track).expect("checked").output, output);
+    Ok(Command::SetTrackOutput { track, output: old })
+}
+
+fn set_synth_params(p: &mut Project, track: TrackId, params: SynthParams) -> Result<Command, EditError> {
+    params.validate().map_err(|r| invalid("synth", r))?;
+    let t = p.track_mut(track).ok_or(EditError::TrackNotFound(track))?;
+    if t.kind != TrackKind::Instrument {
+        return Err(invalid("track", "only instrument tracks have a synth"));
+    }
+    let old = std::mem::replace(&mut t.synth, params);
+    Ok(Command::SetSynthParams { track, params: old })
+}
+
+// ---------------------------------------------------------------- edits: sections
+
+fn insert_section(p: &mut Project, index: Option<usize>, mut section: Section) -> Result<Command, EditError> {
+    let name = section.name.trim().to_string();
+    if name.is_empty() || name.chars().count() > 128 {
+        return Err(invalid("name", "must be 1..=128 characters"));
+    }
+    if !(PPQ..=MAX_TICKS).contains(&section.length) {
+        return Err(invalid("length", format!("must be in {PPQ}..={MAX_TICKS}")));
+    }
+    if section.color > 0xff_ffff {
+        return Err(invalid("color", "0xRRGGBB"));
+    }
+    if section.id.0 == 0 {
+        section.id = SectionId(p.alloc_id());
+    } else {
+        validate_id("section", section.id.0)?;
+        if p.section_index(section.id).is_some() {
+            return Err(EditError::DuplicateId(section.id.0));
+        }
+        p.next_id = p.next_id.max(section.id.0.saturating_add(1));
+    }
+    section.name = name;
+    let id = section.id;
+    let at = index.unwrap_or(p.sections.len()).min(p.sections.len());
+    p.sections.insert(at, section);
+    Ok(Command::RemoveSection { section: id })
+}
+
+fn remove_section(p: &mut Project, section: SectionId) -> Result<Command, EditError> {
+    let i = p.section_index(section).ok_or(EditError::SectionNotFound(section))?;
+    let s = p.sections.remove(i);
+    Ok(Command::InsertSection { index: Some(i), section: s })
+}
+
+fn rename_section(p: &mut Project, section: SectionId, name: String) -> Result<Command, EditError> {
+    let name = name.trim().to_string();
+    if name.is_empty() || name.chars().count() > 128 {
+        return Err(invalid("name", "must be 1..=128 characters"));
+    }
+    let i = p.section_index(section).ok_or(EditError::SectionNotFound(section))?;
+    let old = std::mem::replace(&mut p.sections[i].name, name);
+    Ok(Command::RenameSection { section, name: old })
+}
+
+fn set_section_color(p: &mut Project, section: SectionId, color: u32) -> Result<Command, EditError> {
+    if color > 0xff_ffff {
+        return Err(invalid("color", "0xRRGGBB"));
+    }
+    let i = p.section_index(section).ok_or(EditError::SectionNotFound(section))?;
+    let old = std::mem::replace(&mut p.sections[i].color, color);
+    Ok(Command::SetSectionColor { section, color: old })
+}
+
+fn set_section_length(p: &mut Project, section: SectionId, length: Ticks) -> Result<Command, EditError> {
+    if !(PPQ..=MAX_TICKS).contains(&length) {
+        return Err(invalid("length", format!("must be in {PPQ}..={MAX_TICKS}")));
+    }
+    let i = p.section_index(section).ok_or(EditError::SectionNotFound(section))?;
+    let old = std::mem::replace(&mut p.sections[i].length, length);
+    Ok(Command::SetSectionLength { section, length: old })
+}
+
+fn move_section(p: &mut Project, section: SectionId, index: usize) -> Result<Command, EditError> {
+    let i = p.section_index(section).ok_or(EditError::SectionNotFound(section))?;
+    if index >= p.sections.len() {
+        return Err(invalid("index", format!("{index} past the last section")));
+    }
+    let s = p.sections.remove(i);
+    p.sections.insert(index, s);
+    Ok(Command::MoveSection { section, index: i })
+}
+
+// ---------------------------------------------------------------- edits: master, tempo, key and loop
+
+fn set_master_gain(p: &mut Project, gain: f32) -> Result<Command, EditError> {
+    validate_gain("master_gain", gain)?;
+    let old = std::mem::replace(&mut p.master_gain, gain);
+    Ok(Command::SetMasterGain { gain: old })
+}
+
+fn set_master_mute(p: &mut Project, mute: bool) -> Result<Command, EditError> {
+    let old = std::mem::replace(&mut p.master_mute, mute);
+    Ok(Command::SetMasterMute { mute: old })
+}
+
+fn set_tempo(p: &mut Project, bpm: f64, at: Option<Ticks>) -> Result<Command, EditError> {
+    if !(MIN_BPM..=MAX_BPM).contains(&bpm) {
+        return Err(invalid("bpm", format!("must be within {MIN_BPM}..={MAX_BPM}")));
+    }
+    if at.is_some_and(|t| t < 0) {
+        return Err(invalid("at", "must be >= 0"));
+    }
+    let tr = &mut p.transport;
+    if tr.tempo.is_empty() {
+        let old = std::mem::replace(&mut tr.bpm, bpm);
+        return Ok(Command::SetTempo { bpm: old, at });
+    }
+    let i = tr.tempo.partition_point(|q| q.time <= at.unwrap_or(0)).max(1) - 1;
+    let old = std::mem::replace(&mut tr.tempo[i].bpm, bpm);
+    tr.bpm = tr.tempo[0].bpm;
+    Ok(Command::SetTempo { bpm: old, at })
+}
+
+fn set_tempo_map(p: &mut Project, points: Vec<crate::tempo::TempoPoint>, bpm: Option<f64>) -> Result<Command, EditError> {
+    crate::tempo::validate(&points).map_err(|e| invalid("points", e))?;
+    if bpm.is_some_and(|b| !(MIN_BPM..=MAX_BPM).contains(&b)) {
+        return Err(invalid("bpm", format!("must be within {MIN_BPM}..={MAX_BPM}")));
+    }
+    let tr = &mut p.transport;
+    let old_bpm = tr.bpm;
+    let old = std::mem::replace(&mut tr.tempo, points);
+    tr.bpm = match tr.tempo.first() {
+        Some(f) => f.bpm,
+        None => bpm.unwrap_or(old_bpm),
+    };
+    // Without changes before, the inverse has to put the single tempo back too.
+    Ok(Command::SetTempoMap { bpm: old.is_empty().then_some(old_bpm), points: old })
+}
+
+fn set_time_signature(p: &mut Project, numerator: u8, denominator: u8) -> Result<Command, EditError> {
+    if numerator == 0 || numerator > 32 || ![1, 2, 4, 8, 16, 32].contains(&denominator) {
+        return Err(invalid("time_signature", "numerator 1..=32, denominator power of two ≤ 32"));
+    }
+    let ts = &mut p.transport.time_signature;
+    let old = Command::SetTimeSignature { numerator: ts.numerator, denominator: ts.denominator };
+    *ts = TimeSignature { numerator, denominator };
+    Ok(old)
+}
+
+fn set_project_key(p: &mut Project, key: Option<ProjectKey>) -> Result<Command, EditError> {
+    if key.is_some_and(|k| k.root > 11) {
+        return Err(invalid("key", "root must be a pitch class 0..=11"));
+    }
+    let old = std::mem::replace(&mut p.transport.key, key);
+    Ok(Command::SetProjectKey { key: old })
+}
+
+fn set_loop(p: &mut Project, enabled: bool, start: Ticks, end: Ticks) -> Result<Command, EditError> {
+    if !(0..=MAX_TICKS).contains(&start) || end <= start || end > 2 * MAX_TICKS {
+        return Err(invalid("loop", format!("requires 0 <= start <= {MAX_TICKS} and start < end <= {}", 2 * MAX_TICKS)));
+    }
+    let t = &mut p.transport;
+    let old = Command::SetLoop { enabled: t.loop_enabled, start: t.loop_start, end: t.loop_end };
+    t.loop_enabled = enabled;
+    t.loop_start = start;
+    t.loop_end = end;
+    Ok(old)
+}
+
+// ---------------------------------------------------------------- edits: media assets
+
+fn add_asset(p: &mut Project, mut asset: Asset) -> Result<Command, EditError> {
+    if asset.id.0 == 0 {
+        asset.id = AssetId(p.alloc_id());
+    } else {
+        validate_id("asset", asset.id.0)?;
+        if p.asset(asset.id).is_some() {
+            return Err(EditError::DuplicateId(asset.id.0));
+        }
+        p.next_id = p.next_id.max(asset.id.0.saturating_add(1));
+    }
+    if asset.sample_rate.is_nan() || asset.sample_rate <= 0.0 || asset.channels == 0 {
+        return Err(invalid("asset", "sample_rate and channels must be positive"));
+    }
+    let id = asset.id;
+    p.assets.push(asset);
+    Ok(Command::RemoveAsset { asset: id })
+}
+
+fn remove_asset(p: &mut Project, asset: AssetId) -> Result<Command, EditError> {
+    if p.tracks.iter().flat_map(|t| &t.clips).any(|c| c.asset == asset) {
+        return Err(invalid("asset", "still referenced by clips"));
+    }
+    if p.tracks.iter().flat_map(|t| t.devices.iter().chain(t.instrument_plugin.iter())).flat_map(|d| &d.samples).any(|s| s.asset == asset) {
+        return Err(invalid("asset", "still played by a device"));
+    }
+    let idx = p.assets.iter().position(|a| a.id == asset).ok_or(EditError::AssetNotFound(asset))?;
+    let a = p.assets.remove(idx);
+    Ok(Command::AddAsset { asset: a })
+}
+
+fn relink_assets(p: &mut Project, paths: Vec<(AssetId, String)>) -> Result<Command, EditError> {
+    if paths.iter().any(|(_, path)| path.is_empty()) {
+        return Err(invalid("path", "must not be empty"));
+    }
+    if let Some((id, _)) = paths.iter().find(|(id, _)| p.asset(*id).is_none()) {
+        return Err(EditError::AssetNotFound(*id));
+    }
+    let mut old = Vec::with_capacity(paths.len());
+    for (id, path) in paths {
+        let a = p.assets.iter_mut().find(|a| a.id == id).ok_or(EditError::AssetNotFound(id))?;
+        old.push((id, std::mem::replace(&mut a.absolute_path, path)));
+        // Worked out again at the next save, from the new file.
+        a.relative_path = None;
+    }
+    old.reverse();
+    Ok(Command::RelinkAssets { paths: old })
+}
+
+// ---------------------------------------------------------------- edits: audio clips
+
+fn add_clip(p: &mut Project, track: TrackId, mut clip: Clip) -> Result<Command, EditError> {
+    match p.track(track) {
+        None => return Err(EditError::TrackNotFound(track)),
+        Some(t) if t.is_bus() => return Err(invalid("track", "return and group tracks take no clips")),
+        Some(_) => {}
+    }
+    if clip.id.0 == 0 {
+        clip.id = ClipId(p.alloc_id());
+    } else {
+        validate_id("clip", clip.id.0)?;
+        if p.clip_id_in_use(clip.id) {
+            return Err(EditError::DuplicateId(clip.id.0));
+        }
+        p.next_id = p.next_id.max(clip.id.0.saturating_add(1));
+    }
+    validate_clip(p, &clip)?;
+    let id = clip.id;
+    let t = p.track_mut(track).expect("checked");
+    t.clips.push(clip);
+    t.clips.sort_by_key(|c| (c.start, c.id));
+    Ok(Command::RemoveClip { clip: id })
+}
+
+fn remove_clip(p: &mut Project, clip: ClipId) -> Result<Command, EditError> {
+    let (ti, ci) = p.find_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
+    let track = p.tracks[ti].id;
+    let c = p.tracks[ti].clips.remove(ci);
+    Ok(Command::AddClip { track, clip: c })
+}
+
+fn move_clip(p: &mut Project, clip: ClipId, track: TrackId, start: Ticks) -> Result<Command, EditError> {
+    validate_start(start)?;
+    let (ti, ci) = p.find_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
+    let dest = p.track_index(track).ok_or(EditError::TrackNotFound(track))?;
+    if p.tracks[dest].kind != p.tracks[ti].kind {
+        return Err(invalid("track", "clip cannot move between audio and instrument tracks"));
+    }
+    let old_track = p.tracks[ti].id;
+    let mut c = p.tracks[ti].clips.remove(ci);
+    let old_start = std::mem::replace(&mut c.start, start);
+    p.tracks[dest].clips.push(c);
+    p.tracks[dest].clips.sort_by_key(|c| (c.start, c.id));
+    Ok(Command::MoveClip { clip, track: old_track, start: old_start })
+}
+
+fn trim_clip(p: &mut Project, clip: ClipId, start: Ticks, source_offset: u64, source_length: u64) -> Result<Command, EditError> {
+    let (ti, ci) = p.find_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
+    let mut probe = p.tracks[ti].clips[ci].clone();
+    probe.start = start;
+    probe.source_offset = source_offset;
+    probe.source_length = source_length;
+    validate_clip(p, &probe)?;
+    let c = &mut p.tracks[ti].clips[ci];
+    let inv = Command::TrimClip { clip, start: c.start, source_offset: c.source_offset, source_length: c.source_length };
+    *c = probe;
+    p.tracks[ti].clips.sort_by_key(|c| (c.start, c.id));
+    Ok(inv)
+}
+
+fn set_clip_loop(p: &mut Project, clip: ClipId, clip_loop: Option<AudioLoop>) -> Result<Command, EditError> {
+    if let Some(l) = &clip_loop {
+        validate_audio_loop(l)?;
+    }
+    let (ti, ci) = p.find_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
+    let old = std::mem::replace(&mut p.tracks[ti].clips[ci].clip_loop, clip_loop);
+    Ok(Command::SetClipLoop { clip, clip_loop: old })
+}
+
+fn set_clip_fades(p: &mut Project, clip: ClipId, fades: crate::model::ClipFades) -> Result<Command, EditError> {
+    validate_fades(fades)?;
+    let (ti, ci) = p.find_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
+    let old = std::mem::replace(&mut p.tracks[ti].clips[ci].fades, fades);
+    Ok(Command::SetClipFades { clip, fades: old })
+}
+
+fn set_clip_take(p: &mut Project, clip: ClipId, take: usize) -> Result<Command, EditError> {
+    let (ti, ci) = p.find_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
+    let c = &p.tracks[ti].clips[ci];
+    let old = c.current_take().ok_or_else(|| invalid("take", format!("clip {} has no takes", clip.0)))?;
+    let frames = p.asset(c.asset).map(|a| a.frames).ok_or(EditError::AssetNotFound(c.asset))?;
+    let (offset, takes) = c.with_take(take, frames).map_err(|r| invalid("take", r))?;
+    let c = &mut p.tracks[ti].clips[ci];
+    c.source_offset = offset;
+    c.takes = takes;
+    Ok(Command::SetClipTake { clip, take: old })
+}
+
+fn set_clip_gain(p: &mut Project, clip: ClipId, gain: f32) -> Result<Command, EditError> {
+    validate_gain("clip_gain", gain)?;
+    let (ti, ci) = p.find_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
+    let old = std::mem::replace(&mut p.tracks[ti].clips[ci].gain, gain);
+    Ok(Command::SetClipGain { clip, gain: old })
+}
+
+fn set_clip_enabled(p: &mut Project, clip: ClipId, enabled: bool) -> Result<Command, EditError> {
+    if let Some((ti, ci)) = p.find_clip(clip) {
+        let was = !std::mem::replace(&mut p.tracks[ti].clips[ci].disabled, !enabled);
+        return Ok(Command::SetClipEnabled { clip, enabled: was });
+    }
+    let (ti, ci) = p.find_midi_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
+    let was = !std::mem::replace(&mut p.tracks[ti].midi_clips[ci].disabled, !enabled);
+    Ok(Command::SetClipEnabled { clip, enabled: was })
+}
+
+fn set_clip_warp(p: &mut Project, clip: ClipId, warp: crate::warp::ClipWarp, label: String) -> Result<Command, EditError> {
+    let (ti, ci) = p.find_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
+    let mut probe = p.tracks[ti].clips[ci].clone();
+    probe.warp = warp;
+    validate_clip(p, &probe)?;
+    let old = std::mem::replace(&mut p.tracks[ti].clips[ci].warp, probe.warp);
+    Ok(Command::SetClipWarp { clip, warp: old, label })
+}
+
+// ---------------------------------------------------------------- edits: MIDI clips
+
+fn add_midi_clip(p: &mut Project, track: TrackId, mut clip: MidiClip) -> Result<Command, EditError> {
+    let ti = p.track_index(track).ok_or(EditError::TrackNotFound(track))?;
+    if p.tracks[ti].kind != TrackKind::Instrument {
+        return Err(invalid("track", "MIDI clips belong on instrument tracks"));
+    }
+    if clip.id.0 == 0 {
+        clip.id = ClipId(p.alloc_id());
+    } else {
+        validate_id("clip", clip.id.0)?;
+        if p.clip_id_in_use(clip.id) {
+            return Err(EditError::DuplicateId(clip.id.0));
+        }
+        p.next_id = p.next_id.max(clip.id.0.saturating_add(1));
+    }
+    validate_midi_clip(&clip)?;
+    midi::sort_notes(&mut clip.notes);
+    let id = clip.id;
+    let t = &mut p.tracks[ti];
+    t.midi_clips.push(clip);
+    t.midi_clips.sort_by_key(|c| (c.start, c.id));
+    Ok(Command::RemoveMidiClip { clip: id })
+}
+
+fn remove_midi_clip(p: &mut Project, clip: ClipId) -> Result<Command, EditError> {
+    let (ti, ci) = p.find_midi_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
+    let track = p.tracks[ti].id;
+    let c = p.tracks[ti].midi_clips.remove(ci);
+    Ok(Command::AddMidiClip { track, clip: c })
+}
+
+fn move_midi_clip(p: &mut Project, clip: ClipId, track: TrackId, start: Ticks) -> Result<Command, EditError> {
+    validate_start(start)?;
+    let (ti, ci) = p.find_midi_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
+    let dest = p.track_index(track).ok_or(EditError::TrackNotFound(track))?;
+    if p.tracks[dest].kind != TrackKind::Instrument {
+        return Err(invalid("track", "MIDI clips belong on instrument tracks"));
+    }
+    let old_track = p.tracks[ti].id;
+    let mut c = p.tracks[ti].midi_clips.remove(ci);
+    let old_start = std::mem::replace(&mut c.start, start);
+    p.tracks[dest].midi_clips.push(c);
+    p.tracks[dest].midi_clips.sort_by_key(|c| (c.start, c.id));
+    Ok(Command::MoveMidiClip { clip, track: old_track, start: old_start })
+}
+
+fn resize_midi_clip(p: &mut Project, clip: ClipId, start: Ticks, length: Ticks) -> Result<Command, EditError> {
+    validate_span(start, length)?;
+    let (ti, ci) = p.find_midi_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
+    let c = &mut p.tracks[ti].midi_clips[ci];
+    let inv = Command::ResizeMidiClip { clip, start: c.start, length: c.length };
+    c.start = start;
+    c.length = length;
+    p.tracks[ti].midi_clips.sort_by_key(|c| (c.start, c.id));
+    Ok(inv)
+}
+
+fn set_midi_notes(p: &mut Project, clip: ClipId, mut notes: Vec<Note>) -> Result<Command, EditError> {
+    midi::validate_notes(&notes).map_err(|r| invalid("notes", r))?;
+    let (ti, ci) = p.find_midi_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
+    midi::sort_notes(&mut notes);
+    let c = &mut p.tracks[ti].midi_clips[ci];
+    let Some(pattern) = c.pattern.take() else {
+        let old = std::mem::replace(&mut c.notes, notes);
+        return Ok(Command::SetMidiNotes { clip, notes: old });
+    };
+    // A piano-roll edit of a pattern clip: the rows it touched are read back into the grid.
+    c.pattern = Some(steps::rederive(&pattern, &c.notes, &notes));
+    let old = std::mem::replace(&mut c.notes, notes);
+    Ok(Command::SetMidiContent { clip, notes: old, pattern: Some(pattern) })
+}
+
+fn set_step_pattern(p: &mut Project, clip: ClipId, pattern: Option<StepPattern>) -> Result<Command, EditError> {
+    if let Some(pat) = &pattern {
+        pat.validate().map_err(|r| invalid("pattern", r))?;
+    }
+    let (ti, ci) = p.find_midi_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
+    let c = &mut p.tracks[ti].midi_clips[ci];
+    if pattern.is_none() && c.pattern.is_none() {
+        return Err(invalid("pattern", "the clip is not a pattern clip"));
+    }
+    let notes = match &pattern {
+        Some(pat) => steps::bake_into(pat, &c.notes),
+        None => c.tiled_notes(),
+    };
+    let old_notes = std::mem::replace(&mut c.notes, notes);
+    let old_pattern = std::mem::replace(&mut c.pattern, pattern);
+    Ok(Command::SetMidiContent { clip, notes: old_notes, pattern: old_pattern })
+}
+
+fn set_midi_loop(p: &mut Project, clip: ClipId, clip_loop: Option<midi::ClipLoop>, length: Ticks) -> Result<Command, EditError> {
+    if let Some(l) = &clip_loop {
+        validate_midi_loop(l)?;
+    }
+    if !(1..=MAX_TICKS).contains(&length) {
+        return Err(invalid("clip", format!("requires length 1..={MAX_TICKS}")));
+    }
+    let (ti, ci) = p.find_midi_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
+    let c = &mut p.tracks[ti].midi_clips[ci];
+    let inv = Command::SetMidiLoop { clip, clip_loop: c.clip_loop, length: c.length };
+    c.clip_loop = clip_loop;
+    c.length = length;
+    Ok(inv)
+}
+
+fn set_clip_scale(p: &mut Project, clip: ClipId, scale: Option<crate::scale::ClipScale>) -> Result<Command, EditError> {
+    if let Some(s) = &scale {
+        s.validate().map_err(|r| invalid("scale", r))?;
+    }
+    let (ti, ci) = p.find_midi_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
+    let old = std::mem::replace(&mut p.tracks[ti].midi_clips[ci].scale, scale);
+    Ok(Command::SetClipScale { clip, scale: old })
+}
+
+fn set_composer(
+    p: &mut Project,
+    clip: ClipId,
+    edit: ComposerEdit,
+    composer: Option<crate::library::Composer>,
+    mut notes: Vec<Note>,
+    pattern: Option<StepPattern>,
+) -> Result<Command, EditError> {
+    midi::validate_notes(&notes).map_err(|r| invalid("notes", r))?;
+    if let Some(pat) = &pattern {
+        pat.validate().map_err(|r| invalid("pattern", r))?;
+    }
+    if let Some(c) = &composer {
+        c.validate().map_err(|r| invalid("composer", r))?;
+    }
+    let (ti, ci) = p.find_midi_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
+    midi::sort_notes(&mut notes);
+    let c = &mut p.tracks[ti].midi_clips[ci];
+    let old_notes = std::mem::replace(&mut c.notes, notes);
+    let old_pattern = std::mem::replace(&mut c.pattern, pattern);
+    let old_composer = std::mem::replace(&mut c.composer, composer);
+    Ok(Command::SetComposer { clip, edit, composer: old_composer, notes: old_notes, pattern: old_pattern })
+}
+
+fn set_midi_content(p: &mut Project, clip: ClipId, mut notes: Vec<Note>, pattern: Option<StepPattern>) -> Result<Command, EditError> {
+    midi::validate_notes(&notes).map_err(|r| invalid("notes", r))?;
+    if let Some(pat) = &pattern {
+        pat.validate().map_err(|r| invalid("pattern", r))?;
+    }
+    let (ti, ci) = p.find_midi_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
+    midi::sort_notes(&mut notes);
+    let c = &mut p.tracks[ti].midi_clips[ci];
+    let old_notes = std::mem::replace(&mut c.notes, notes);
+    let old_pattern = std::mem::replace(&mut c.pattern, pattern);
+    Ok(Command::SetMidiContent { clip, notes: old_notes, pattern: old_pattern })
+}
+
+// ---------------------------------------------------------------- edits: devices
+
+fn add_device(p: &mut Project, track: TrackId, index: Option<usize>, mut device: Device) -> Result<Command, EditError> {
+    let ti = p.track_index(track).ok_or(EditError::TrackNotFound(track))?;
+    if device.plugin.kind != PluginKind::Effect {
+        return Err(invalid("device", "only effect plugins go in the insert chain"));
+    }
+    sanitize_builtin(p, &mut device)?;
+    if device.id.0 == 0 {
+        device.id = DeviceId(p.alloc_id());
+    } else {
+        validate_id("device", device.id.0)?;
+        if p.find_device(device.id).is_some() {
+            return Err(EditError::DuplicateId(device.id.0));
+        }
+        p.next_id = p.next_id.max(device.id.0.saturating_add(1));
+    }
+    let n = p.tracks[ti].devices.len();
+    let idx = index.unwrap_or(n);
+    if idx > n {
+        return Err(invalid("index", format!("{idx} > {n}")));
+    }
+    if let Some(h) = device.chain {
+        let devs = &p.tracks[ti].devices;
+        let hi = devs.iter().position(|d| d.id == h && crate::modulation::is_rack(d));
+        let run = hi.map(|hi| crate::modulation::members(devs, hi));
+        if crate::modulation::outputs(&device) > 0 || !run.is_some_and(|r| idx >= r.start && idx <= r.end) {
+            return Err(invalid("chain", "a chain member goes right after its head or another member"));
+        }
+    } else {
+        let devs = &p.tracks[ti].devices;
+        if (0..n).any(|hi| crate::modulation::members(devs, hi).contains(&idx)) {
+            return Err(invalid("chain", "a device outside a chain cannot go between its members"));
+        }
+    }
+    let id = device.id;
+    p.tracks[ti].devices.insert(idx, device);
+    Ok(Command::RemoveDevice { device: id })
+}
+
+fn remove_device(p: &mut Project, device: DeviceId) -> Result<Command, EditError> {
+    let (ti, slot) = p.find_device(device).ok_or_else(|| invalid("device", format!("{} not found", device.0)))?;
+    let track = p.tracks[ti].id;
+    match slot {
+        DeviceSlot::Insert(i) => {
+            let d = p.tracks[ti].devices.remove(i);
+            Ok(Command::AddDevice { track, index: Some(i), device: d })
+        }
+        DeviceSlot::Instrument => {
+            let d = p.tracks[ti].instrument_plugin.take();
+            Ok(Command::SetInstrumentPlugin { track, device: d })
+        }
+    }
+}
+
+fn move_device(p: &mut Project, device: DeviceId, track: TrackId, index: usize) -> Result<Command, EditError> {
+    let (ti, slot) = p.find_device(device).ok_or_else(|| invalid("device", format!("{} not found", device.0)))?;
+    let DeviceSlot::Insert(from) = slot else {
+        return Err(invalid("device", "instrument plugins can't be moved into a chain"));
+    };
+    let dest = p.track_index(track).ok_or(EditError::TrackNotFound(track))?;
+    let old_track = p.tracks[ti].id;
+    let d = p.tracks[ti].devices.remove(from);
+    if index > p.tracks[dest].devices.len() {
+        p.tracks[ti].devices.insert(from, d);
+        return Err(invalid("index", "out of range"));
+    }
+    p.tracks[dest].devices.insert(index, d);
+    Ok(Command::MoveDevice { device, track: old_track, index: from })
+}
+
+fn replace_device(p: &mut Project, device: DeviceId, mut with: Device) -> Result<Command, EditError> {
+    let (ti, slot) = p.find_device(device).ok_or_else(|| invalid("device", format!("{} not found", device.0)))?;
+    let DeviceSlot::Insert(i) = slot else { return Err(invalid("device", "use SetInstrumentPlugin for instruments")) };
+    if with.plugin.kind != PluginKind::Effect {
+        return Err(invalid("with", "only effects go in the insert chain"));
+    }
+    sanitize_builtin(p, &mut with)?;
+    if with.id.0 == 0 {
+        with.id = DeviceId(p.alloc_id());
+    } else {
+        validate_id("device", with.id.0)?;
+        if with.id != device && p.find_device(with.id).is_some() {
+            return Err(EditError::DuplicateId(with.id.0));
+        }
+        p.next_id = p.next_id.max(with.id.0.saturating_add(1));
+    }
+    let old = &p.tracks[ti].devices[i];
+    if old.chain.is_some() && crate::modulation::outputs(&with) > 0 {
+        return Err(invalid("with", "chains don't hold LFOs or other chains"));
+    }
+    if crate::modulation::is_rack(old) {
+        return Err(invalid("device", "a chain head can't be swapped"));
+    }
+    with.chain = old.chain;
+    let new_id = with.id;
+    let old = std::mem::replace(&mut p.tracks[ti].devices[i], with);
+    Ok(Command::ReplaceDevice { device: new_id, with: old })
+}
+
+fn set_instrument_plugin(p: &mut Project, track: TrackId, mut device: Option<Device>) -> Result<Command, EditError> {
+    let ti = p.track_index(track).ok_or(EditError::TrackNotFound(track))?;
+    if p.tracks[ti].kind != TrackKind::Instrument {
+        return Err(invalid("track", "instrument plugins belong on instrument tracks"));
+    }
+    if let Some(d) = device.as_mut() {
+        if d.plugin.kind != PluginKind::Instrument {
+            return Err(invalid("device", "not an instrument plugin"));
+        }
+        sanitize_builtin(p, d)?;
+        if d.id.0 == 0 {
+            d.id = DeviceId(p.alloc_id());
+        } else {
+            validate_id("device", d.id.0)?;
+            if p.find_device(d.id).is_some_and(|(t, s)| !(t == ti && s == DeviceSlot::Instrument)) {
+                return Err(EditError::DuplicateId(d.id.0));
+            }
+            p.next_id = p.next_id.max(d.id.0.saturating_add(1));
+        }
+    }
+    let old = std::mem::replace(&mut p.tracks[ti].instrument_plugin, device);
+    Ok(Command::SetInstrumentPlugin { track, device: old })
+}
+
+fn set_device_enabled(p: &mut Project, device: DeviceId, enabled: bool) -> Result<Command, EditError> {
+    let (ti, slot) = p.find_device(device).ok_or_else(|| invalid("device", format!("{} not found", device.0)))?;
+    let d = match slot {
+        DeviceSlot::Insert(i) => &mut p.tracks[ti].devices[i],
+        DeviceSlot::Instrument => p.tracks[ti].instrument_plugin.as_mut().expect("found"),
+    };
+    let old = std::mem::replace(&mut d.enabled, enabled);
+    Ok(Command::SetDeviceEnabled { device, enabled: old })
+}
+
+fn set_device_param(p: &mut Project, device: DeviceId, param: String, value: f32) -> Result<Command, EditError> {
+    let (d, def) = builtin_mut(p, device)?;
+    let v = crate::builtin::validate_value(def, &param, value).map_err(|r| invalid("value", r))?;
+    let old = d.params.insert(param.clone(), v).unwrap_or_else(|| def.param(&param).map(|q| q.default).unwrap_or(v));
+    Ok(Command::SetDeviceParam { device, param, value: old })
+}
+
+fn set_device_params(
+    p: &mut Project,
+    device: DeviceId,
+    params: std::collections::BTreeMap<String, f32>,
+    preset: Option<String>,
+) -> Result<Command, EditError> {
+    let (d, def) = builtin_mut(p, device)?;
+    let mut checked = std::collections::BTreeMap::new();
+    for (k, v) in &params {
+        checked.insert(k.clone(), crate::builtin::validate_value(def, k, *v).map_err(|r| invalid("value", r))?);
+    }
+    let mut old = std::collections::BTreeMap::new();
+    for (k, v) in checked {
+        let prev = d.params.insert(k.clone(), v).unwrap_or_else(|| def.param(&k).map(|q| q.default).unwrap_or(v));
+        old.insert(k, prev);
+    }
+    let old_preset = std::mem::replace(&mut d.preset, preset);
+    Ok(Command::SetDeviceParams { device, params: old, preset: old_preset })
+}
+
+fn set_device_sample(p: &mut Project, device: DeviceId, slot: u32, sample: Option<DeviceSample>) -> Result<Command, EditError> {
+    if let Some(s) = &sample {
+        s.validate().map_err(|r| invalid("sample", r))?;
+        if s.slot != slot {
+            return Err(invalid("sample", "sample.slot must equal slot"));
+        }
+        if p.asset(s.asset).is_none() {
+            return Err(EditError::AssetNotFound(s.asset));
+        }
+    }
+    let (d, def) = builtin_mut(p, device)?;
+    if slot >= def.samples {
+        return Err(invalid("slot", format!("{} has {} sample slots", def.name, def.samples)));
+    }
+    let pos = d.samples.iter().position(|s| s.slot == slot);
+    let old = match (pos, sample) {
+        (Some(i), Some(s)) => Some(std::mem::replace(&mut d.samples[i], s)),
+        (Some(i), None) => Some(d.samples.remove(i)),
+        (None, Some(s)) => {
+            let at = d.samples.partition_point(|x| x.slot < slot);
+            d.samples.insert(at, s);
+            None
+        }
+        (None, None) => None,
+    };
+    Ok(Command::SetDeviceSample { device, slot, sample: old })
+}
+
+fn set_device_sidechain(p: &mut Project, device: DeviceId, source: Option<TrackId>) -> Result<Command, EditError> {
+    let (ti, _) = p.find_device(device).ok_or_else(|| invalid("device", format!("{} not found", device.0)))?;
+    if let Some(s) = source {
+        let si = p.track_index(s).ok_or(EditError::TrackNotFound(s))?;
+        if si == ti {
+            return Err(invalid("source", "a device can't sidechain from its own track"));
+        }
+    }
+    let (d, def) = builtin_mut(p, device)?;
+    if !def.sidechain {
+        return Err(invalid("device", format!("{} has no sidechain input", def.name)));
+    }
+    let old = std::mem::replace(&mut d.sidechain, source);
+    Ok(Command::SetDeviceSidechain { device, source: old })
+}
+
+fn set_device_label(p: &mut Project, device: DeviceId, label: Option<String>) -> Result<Command, EditError> {
+    let label = label.map(|l| l.trim().to_string()).filter(|l| !l.is_empty());
+    let d = insert_mut(p, device)?;
+    let old = std::mem::replace(&mut d.label, label);
+    Ok(Command::SetDeviceLabel { device, label: old })
+}
+
+fn set_device_view(p: &mut Project, device: DeviceId, folded: bool, collapsed: bool) -> Result<Command, EditError> {
+    let d = insert_or_instrument_mut(p, device)?;
+    let old = (std::mem::replace(&mut d.folded, folded), std::mem::replace(&mut d.collapsed, collapsed));
+    Ok(Command::SetDeviceView { device, folded: old.0, collapsed: old.1 })
+}
+
+fn set_card_params(p: &mut Project, device: DeviceId, params: Vec<u32>) -> Result<Command, EditError> {
+    let d = insert_or_instrument_mut(p, device)?;
+    if d.plugin.format == crate::device::PluginFormat::Builtin {
+        return Err(invalid("device", "built-in devices have a fixed panel"));
+    }
+    let mut seen = std::collections::HashSet::new();
+    let params: Vec<u32> = params.into_iter().filter(|id| seen.insert(*id)).collect();
+    let old = std::mem::replace(&mut d.card_params, params);
+    Ok(Command::SetCardParams { device, params: old })
+}
+
+// ---------------------------------------------------------------- edits: modulation and chains
+
+fn add_mod_link(p: &mut Project, source: DeviceId, index: Option<usize>, mut link: ModLink) -> Result<Command, EditError> {
+    let (ti, _) = p.find_device(source).ok_or_else(|| invalid("source", format!("{} not found", source.0)))?;
+    let t = &p.tracks[ti];
+    let s = t.devices.iter().find(|d| d.id == source).ok_or_else(|| invalid("source", "not in an insert chain"))?;
+    if let Some(why) = crate::modulation::link_refusal(t, s, link.slot, link.target, &link.param) {
+        return Err(invalid("link", why));
+    }
+    (link.min, link.max) = crate::modulation::clamp_range(s, link.min, link.max).ok_or_else(|| invalid("link", "range must be finite"))?;
+    let s = insert_mut(p, source)?;
+    let i = index.unwrap_or(s.links.len());
+    if i > s.links.len() {
+        return Err(invalid("index", "out of range"));
+    }
+    s.links.insert(i, link);
+    Ok(Command::RemoveModLink { source, index: i })
+}
+
+fn remove_mod_link(p: &mut Project, source: DeviceId, index: usize) -> Result<Command, EditError> {
+    let s = insert_mut(p, source)?;
+    if index >= s.links.len() {
+        return Err(invalid("index", "out of range"));
+    }
+    let link = s.links.remove(index);
+    Ok(Command::RestoreModLink { source, index, link })
+}
+
+fn restore_mod_link(p: &mut Project, source: DeviceId, index: usize, mut link: ModLink) -> Result<Command, EditError> {
+    let s = insert_mut(p, source)?;
+    (link.min, link.max) = crate::modulation::clamp_range(s, link.min, link.max).ok_or_else(|| invalid("link", "range must be finite"))?;
+    if index > s.links.len() {
+        return Err(invalid("index", "out of range"));
+    }
+    s.links.insert(index, link);
+    Ok(Command::RemoveModLink { source, index })
+}
+
+fn set_mod_link(p: &mut Project, source: DeviceId, index: usize, min: f32, max: f32) -> Result<Command, EditError> {
+    let s = insert_mut(p, source)?;
+    let (min, max) = crate::modulation::clamp_range(s, min, max).ok_or_else(|| invalid("link", "range must be finite"))?;
+    let l = s.links.get_mut(index).ok_or_else(|| invalid("index", "out of range"))?;
+    let old = (std::mem::replace(&mut l.min, min), std::mem::replace(&mut l.max, max));
+    Ok(Command::SetModLink { source, index, min: old.0, max: old.1 })
+}
+
+fn set_device_chain(p: &mut Project, device: DeviceId, chain: Option<DeviceId>) -> Result<Command, EditError> {
+    let (ti, slot) = p.find_device(device).ok_or_else(|| invalid("device", format!("{} not found", device.0)))?;
+    let DeviceSlot::Insert(i) = slot else { return Err(invalid("device", "instruments don't go in a chain")) };
+    let devs = &p.tracks[ti].devices;
+    if let Some(h) = chain {
+        if crate::modulation::outputs(&devs[i]) > 0 {
+            return Err(invalid("device", "chains don't hold LFOs or other chains"));
+        }
+        let hi = devs.iter().position(|d| d.id == h).ok_or_else(|| invalid("chain", "the chain head must be on the same track"))?;
+        if !crate::modulation::is_rack(&devs[hi]) {
+            return Err(invalid("chain", "not a chain head"));
+        }
+        // The device must sit right after the head or one of its members.
+        let run = crate::modulation::members(devs, hi);
+        if i != run.end && !run.contains(&i) {
+            return Err(invalid("chain", "move the device next to the chain first"));
+        }
+    }
+    let old = std::mem::replace(&mut p.tracks[ti].devices[i].chain, chain);
+    Ok(Command::SetDeviceChain { device, chain: old })
+}
+
+fn set_macro_name(p: &mut Project, device: DeviceId, index: usize, name: String) -> Result<Command, EditError> {
+    let d = insert_mut(p, device)?;
+    if !crate::modulation::is_rack(d) || index >= crate::builtin::rack::MACROS {
+        return Err(invalid("index", "not a macro of a chain head"));
+    }
+    if d.macro_names.len() <= index {
+        d.macro_names.resize(index + 1, String::new());
+    }
+    let old = std::mem::replace(&mut d.macro_names[index], name.trim().to_string());
+    while d.macro_names.last().is_some_and(|n| n.is_empty()) {
+        d.macro_names.pop();
+    }
+    Ok(Command::SetMacroName { device, index, name: old })
+}
+
+// ---------------------------------------------------------------- edits: automation
+
+fn set_automation_lane(
+    p: &mut Project,
+    track: Option<TrackId>,
+    target: AutomationTarget,
+    lane: Option<AutomationLane>,
+) -> Result<Command, EditError> {
+    if target == AutomationTarget::Tempo {
+        return Err(invalid("target", "the tempo is edited with set_tempo_map"));
+    }
+    if let Some(l) = &lane {
+        if l.target != target {
+            return Err(invalid("lane", "lane.target must equal target"));
+        }
+        l.validate().map_err(|r| invalid("automation", r))?;
+    }
+    let lanes: &mut Vec<AutomationLane> = match track {
+        None => {
+            if target != AutomationTarget::Volume {
+                return Err(invalid("target", "the master only has volume automation"));
+            }
+            &mut p.master_automation
+        }
+        Some(id) => {
+            let ti = p.track_index(id).ok_or(EditError::TrackNotFound(id))?;
+            match &target {
+                AutomationTarget::Synth { .. } if p.tracks[ti].kind != TrackKind::Instrument => {
+                    return Err(invalid("target", "synth automation needs an instrument track"));
+                }
+                AutomationTarget::Plugin { device, .. }
+                    if !p.tracks[ti].devices.iter().chain(p.tracks[ti].instrument_plugin.iter()).any(|d| d.id == *device) =>
+                {
+                    return Err(invalid("target", "plugin automation must target a device on the same track"));
+                }
+                AutomationTarget::DeviceOn { device, .. }
+                    if !p.tracks[ti].devices.iter().chain(p.tracks[ti].instrument_plugin.iter()).any(|d| d.id == *device) =>
+                {
+                    return Err(invalid("target", "device automation must target a device on the same track"));
+                }
+                AutomationTarget::Builtin { device, device_type, param } => {
+                    let d = p.tracks[ti]
+                        .devices
+                        .iter()
+                        .chain(p.tracks[ti].instrument_plugin.iter())
+                        .find(|d| d.id == *device)
+                        .ok_or_else(|| invalid("target", "device automation must target a device on the same track"))?;
+                    let def = crate::builtin::def_of(d)
+                        .filter(|def| def.id == device_type)
+                        .ok_or_else(|| invalid("target", "device kind mismatch"))?;
+                    if !def.param(param).is_some_and(|q| q.automatable) {
+                        return Err(invalid("target", format!("{} has no automatable parameter {param:?}", def.name)));
+                    }
+                }
+                _ => {}
+            }
+            &mut p.tracks[ti].automation
+        }
+    };
+    let pos = lanes.iter().position(|l| l.target == target);
+    let old = match (pos, lane) {
+        (Some(i), Some(l)) => Some(std::mem::replace(&mut lanes[i], l)),
+        (Some(i), None) => Some(lanes.remove(i)),
+        (None, Some(l)) => {
+            lanes.push(l);
+            None
+        }
+        (None, None) => None,
+    };
+    Ok(Command::SetAutomationLane { track, target, lane: old })
+}
+
+// ---------------------------------------------------------------- edits: batch
+
+fn apply_batch(p: &mut Project, label: String, commands: Vec<Command>) -> Result<Command, EditError> {
+    let mut inverses = Vec::with_capacity(commands.len());
+    for cmd in commands {
+        match cmd.apply(p) {
+            Ok(inv) => inverses.push(inv),
+            Err(e) => {
+                // Roll back what was applied so the batch is atomic.
+                for inv in inverses.into_iter().rev() {
+                    inv.apply(p).expect("inverse of a successful command must apply");
+                }
+                return Err(e);
+            }
+        }
+    }
+    inverses.reverse();
+    Ok(Command::Batch { label, commands: inverses })
+}
+
+// ---------------------------------------------------------------- shared checks and helpers
 
 /// The built-in device `id` and its definition.
 fn builtin_mut(p: &mut Project, id: DeviceId) -> Result<(&mut Device, &'static crate::builtin::DeviceDef), EditError> {
