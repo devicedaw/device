@@ -11,14 +11,14 @@
 //! measurements times [Z].
 
 use crate::controller::Controller;
+use crate::devices_ui::model;
 use crate::devices_ui::panel::{DIAL_Y, Z, polyline};
 use crate::devices_ui::views::CustomBody;
 use crate::{PanelCanvas, PanelPath, PanelText};
 use dstudio_core::builtin::{DeviceDef, TUNING_STRINGS, View};
 use dstudio_core::{Device, DeviceId};
-use slint::{Color, ModelRc, SharedString, VecModel};
+use slint::{Color, SharedString};
 use std::collections::{HashMap, VecDeque};
-use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 /// Dial-row arrangement of an analyzer card (pt);
@@ -133,10 +133,6 @@ pub struct AnalyzerState {
 
 fn s(v: impl Into<SharedString>) -> SharedString {
     v.into()
-}
-
-fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
-    ModelRc::from(Rc::new(VecModel::from(v)))
 }
 
 fn white(a: f32) -> Color {

@@ -13,14 +13,14 @@
 
 use crate::controller::Controller;
 use crate::devices_ui::gain_scope::ScopeHistory;
+use crate::devices_ui::model;
 use crate::devices_ui::panel::{CAPTION_H, Z};
 use crate::{PanelButton, PanelCanvas, PanelGrip, PanelPath, PanelText, PanelZone};
 use dstudio_core::Device;
 use dstudio_core::builtin::{self, DeviceDef};
-use slint::{Color, ModelRc, SharedString, VecModel};
+use slint::{Color, SharedString};
 use std::f32::consts::TAU;
 use std::fmt::Write;
-use std::rc::Rc;
 
 const MINUS: char = '\u{2212}';
 /// Sample rate the drawn responses assume.
@@ -37,10 +37,6 @@ pub(crate) struct CustomBody {
     pub dim: Vec<&'static str>,
     /// Knob cell width (pt, 0 = the 62 pt default).
     pub cell: f32,
-}
-
-fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
-    ModelRc::from(Rc::new(VecModel::from(v)))
 }
 
 fn ink(alpha: f32) -> Color {

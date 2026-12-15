@@ -9,14 +9,14 @@
 //! one undo step on release, like a knob drag (src/devices_ui/panel.rs).
 
 use crate::controller::Controller;
+use crate::devices_ui::model;
 use crate::devices_ui::panel::{Z, s};
 use crate::{PanelCanvas, PanelGrip, PanelPath, PanelText};
 use dstudio_core::builtin::{DeviceDef, View, delay, echo, grains, pitch_shifter, reverb};
 use dstudio_core::{Command, Device, DeviceId};
-use slint::{Color, ModelRc, VecModel};
+use slint::Color;
 use std::collections::{HashMap, VecDeque};
 use std::fmt::Write;
-use std::rc::Rc;
 use std::time::Instant;
 
 /// Card-relative field geometry (unscaled pt at 100%).
@@ -105,10 +105,6 @@ pub(crate) struct Wash {
 }
 
 // ------------------------------------------------------------------ drawing helpers
-
-fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
-    ModelRc::from(Rc::new(VecModel::from(v)))
-}
 
 fn ink(a: f32) -> Color {
     Color::from_argb_u8((a.clamp(0.0, 1.0) * 255.0) as u8, 255, 255, 255)

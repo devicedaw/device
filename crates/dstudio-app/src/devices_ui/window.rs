@@ -14,19 +14,15 @@
 //! a hairline rule in the middle of every inner gutter.
 
 use crate::controller::Controller;
+use crate::devices_ui::model;
 use crate::devices_ui::panel::{Z, s};
 use crate::{PanelCanvas, PanelKnob, PanelText, PanelTick, WinBox, WinMeter, WinPill, WinView};
 use dstudio_core::builtin::eq::{EqView, Shape};
 use dstudio_core::builtin::{DeviceDef, View};
 use dstudio_core::{Command, Device, DeviceId};
-use slint::{Color, ModelRc, VecModel};
+use slint::Color;
 use std::collections::HashMap;
-use std::rc::Rc;
 use std::time::Instant;
-
-fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
-    ModelRc::from(Rc::new(VecModel::from(v)))
-}
 
 /// Window content width (pt).
 pub(crate) const WIN_W: f32 = 960.0;

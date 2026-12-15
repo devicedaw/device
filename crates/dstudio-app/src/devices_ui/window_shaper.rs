@@ -8,18 +8,14 @@
 use crate::PanelCanvas;
 use crate::controller::Controller;
 use crate::devices_ui::canvas::{dashed, fill, path, rgba, stroke, text, white};
+use crate::devices_ui::model;
 use crate::devices_ui::panel::Z;
 use crate::devices_ui::window::Kit;
 use crate::{PanelPath, PanelText, PanelZone};
 use dstudio_core::Device;
 use dstudio_core::builtin::DeviceDef;
-use slint::{Color, ModelRc, VecModel};
+use slint::Color;
 use std::cell::RefCell;
-use std::rc::Rc;
-
-fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
-    ModelRc::from(Rc::new(VecModel::from(v)))
-}
 
 /// The picture's size in the card (reference points), and its inner margin.
 pub(crate) const PIC_W: f32 = 332.0;

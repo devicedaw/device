@@ -15,15 +15,15 @@
 //! 42 dB/s decay once frames stop) and maps them onto the graph.
 
 use crate::controller::Controller;
+use crate::devices_ui::model;
 use crate::devices_ui::panel::Z;
 use crate::{PanelCanvas, PanelGrip, PanelPath, PanelText};
 use dstudio_core::builtin::{DeviceDef, ParamDef, View};
 use dstudio_core::{Command, Device, DeviceId};
-use slint::{Color, ModelRc, SharedString, VecModel};
+use slint::{Color, SharedString};
 use std::collections::HashMap;
 use std::f64::consts::PI;
 use std::fmt::Write;
-use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 const MINUS: char = '\u{2212}';
@@ -224,10 +224,6 @@ fn geo(kind: Kind, def: &DeviceDef) -> Geo {
 
 fn s(v: impl Into<SharedString>) -> SharedString {
     v.into()
-}
-
-fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
-    ModelRc::from(Rc::new(VecModel::from(v)))
 }
 
 fn ink(a: f32) -> Color {

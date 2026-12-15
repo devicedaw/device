@@ -15,14 +15,14 @@
 //! catalogue.
 
 use crate::controller::{Controller, ImportTarget};
+use crate::devices_ui::model;
 use crate::devices_ui::panel::Z;
 use crate::{DeviceCard, PanelHandle, PanelKnob, PanelPad, PanelPick, PanelSampler};
 use dstudio_core::builtin::{self, DeviceDef, Format, LINEAR, ParamDef, drum_rack, note_name};
 use dstudio_core::{Command, Device, DeviceId, DeviceSample, Slice};
-use slint::{ModelRc, SharedString, VecModel};
+use slint::SharedString;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::rc::Rc;
 
 /// Card widths at 100% (pt).
 const SAMPLER_W: f32 = 798.0;
@@ -131,10 +131,6 @@ pub struct SamplerUi {
 
 fn s(v: impl Into<SharedString>) -> SharedString {
     v.into()
-}
-
-fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
-    ModelRc::from(Rc::new(VecModel::from(v)))
 }
 
 /// Is this one of the sampler-family devices?

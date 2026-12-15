@@ -12,14 +12,14 @@
 //! a gesture is one undo step. Escape / cancel restores the start values.
 
 use crate::controller::Controller;
+use crate::devices_ui::model;
 use crate::devices_ui::panel::Z;
 use crate::{EqCell, EqGlyph, EqTab, PanelCanvas, PanelDot, PanelEq, PanelGrip, PanelPath, PanelText};
 use dstudio_core::builtin::eq::{self, EqView, NodeDoubleClick, Shape};
 use dstudio_core::builtin::{DeviceDef, FilterSetting, ParamDef, View, dj_map};
 use dstudio_core::{Command, Device, DeviceId};
-use slint::{Color, ModelRc, SharedString, VecModel};
+use slint::{Color, SharedString};
 use std::collections::HashMap;
-use std::rc::Rc;
 
 /// Card padding, gap between a field and the slider column (pt).
 const PAD: f32 = 8.0;
@@ -45,10 +45,6 @@ const MINUS: char = '\u{2212}';
 
 fn s(v: impl Into<SharedString>) -> SharedString {
     v.into()
-}
-
-fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
-    ModelRc::from(Rc::new(VecModel::from(v)))
 }
 
 pub(crate) fn rgba(c: Color, a: f32) -> Color {
