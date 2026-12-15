@@ -481,7 +481,7 @@ export component RelinkModal inherits Rectangle {
     }
     list := Flickable {
         x: 17px; y: 40.8px + 30.6px; width: root.width - 34px; height: root.shown * root.row-h;
-        viewport-height: Studio.relink-rows.length * root.row-h;
+        content-height: Studio.relink-rows.length * root.row-h;
         for r[i] in Studio.relink-rows: Rectangle {
             y: i * root.row-h; height: root.row-h; width: parent.width;
             Rectangle { y: 0; height: 0.45px; background: DialogTokens.rule; }
