@@ -1504,9 +1504,13 @@ impl Controller {
     }
 
     /// Drain finished background jobs (called from a UI timer and each frame).
-    pub fn poll_jobs(&mut self) {
+    /// Returns true if a clip render was in progress or a job or AI app call was handled.
+    pub fn poll_jobs(&mut self) -> bool {
+        // Read before the tick, which can end the render (a plugin failed to load).
+        let mut worked = self.clip_render.busy();
         self.clip_render_tick();
         while let Ok(job) = self.jobs_rx.try_recv() {
+            worked = true;
             // AI app calls arrive on this channel too but were never counted as jobs.
             if !matches!(job, JobResult::Mcp(_)) {
                 self.pending_jobs = self.pending_jobs.saturating_sub(1);
@@ -1563,6 +1567,7 @@ impl Controller {
                 self.ui_dirty = true;
             }
         }
+        worked
     }
 
     fn finish_import(&mut self, path: &Path, target: ImportTarget, at: Ticks, info: AssetInfo, pyr: Pyramid) {
@@ -3113,6 +3118,27 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let starts: Vec<Vec<Ticks>> = c.project().tracks.iter().map(|t| t.clips.iter().map(|k| k.start).collect()).collect();
         assert_eq!(starts, vec![vec![0], vec![], vec![10 * PPQ]]);
+    }
+    /// The poll timer redraws the window when this says so: never for an idle AI app server, always
+    /// for a call or a finished job.
+    #[test]
+    fn poll_jobs_reports_work_only_when_there_was_some() {
+        let engine = Arc::new(Engine::new(dstudio_engine::Config::default()).unwrap());
+        let mut c = Controller::new(engine, Project::default());
+        c.mcp.server = Some(crate::mcp::start(c.jobs_tx.clone(), None).unwrap());
+        assert!(!c.poll_jobs(), "an idle server");
+
+        let (reply, _answer) = channel();
+        let call = crate::mcp::McpCall { client: "Test".into(), name: "get_project".into(), args: serde_json::json!({}), reply };
+        c.jobs_tx.send(JobResult::Mcp(call)).unwrap();
+        assert!(c.poll_jobs(), "an AI app call");
+        assert!(!c.poll_jobs(), "the call is done");
+
+        c.pending_jobs += 1;
+        c.jobs_tx.send(JobResult::TestTone(Err("no file".into()))).unwrap();
+        assert!(c.poll_jobs(), "the last pending job");
+        assert_eq!(c.pending_jobs, 0);
+        assert!(!c.poll_jobs(), "the job is done");
     }
     /// A loaded name with its own surrounding spaces: committing the field untouched keeps it and
     /// adds no undo step; a real edit is trimmed.
