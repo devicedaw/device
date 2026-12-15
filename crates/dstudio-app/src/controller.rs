@@ -6,8 +6,8 @@
 //! models into the `Studio` Slint global. Transient gesture state (a clip being
 //! dragged) lives here only until the gesture ends and becomes one Command.
 
-use crate::assistant_panel::AssistantState;
-use crate::assistant_provider::Provider;
+use crate::assistant::panel::AssistantState;
+use crate::assistant::provider::Provider;
 use crate::mixer::{self, Ballistics, MASTER_METER_ID};
 use crate::peaks::{L0_FRAMES, PeakStore, Pyramid};
 use crate::pianoroll::{self, PrState};
@@ -657,8 +657,8 @@ pub struct Controller {
     pub assistant_open: bool,
     pub assistant: AssistantState,
     pub tour: crate::tour::Tour,
-    /// The assistant's voice input (spec 024, assistant_voice.rs).
-    pub voice: crate::assistant_voice::Voice,
+    /// The assistant's voice input (spec 024, assistant/voice.rs).
+    pub voice: crate::assistant::voice::Voice,
     pub provider: Arc<Provider>,
     /// Where the assistant's API key is kept (src/api_key.rs).
     pub key_store: crate::api_key::KeyStore,
@@ -837,7 +837,7 @@ impl Controller {
             assistant_open: false,
             assistant: AssistantState::default(),
             tour: crate::tour::Tour::default(),
-            voice: crate::assistant_voice::Voice::default(),
+            voice: crate::assistant::voice::Voice::default(),
             provider: Arc::new(Provider::Unavailable),
             key_store: crate::api_key::KeyStore::System,
             mcp: crate::mcp::McpState::default(),

@@ -1,10 +1,10 @@
 //! Assistant panel state and flow. The provider call runs on a worker thread
-//! (`assistant_provider`); its result comes back through the controller's
+//! (`provider`); its result comes back through the controller's
 //! job channel and goes `parse_turn` → `plan(doc, mode, turn)` → (Assist)
 //! `commit` (one undo step, `Origin::Assistant`) → `after_change()`.
 //! Plan errors are shown as an error entry and nothing is executed.
 
-use crate::assistant_provider::Provider;
+use crate::assistant::provider::Provider;
 use crate::controller::{Controller, JobResult};
 use crate::highlight::{self, Layout};
 use crate::{ChatEntry, HighlightRect};
@@ -325,7 +325,7 @@ impl Controller {
         }
         let mut state = assistant::describe_state(self.project());
         state["next_id_hint"] = serde_json::json!(self.project().next_id);
-        let mut req = crate::assistant_provider::Request {
+        let mut req = crate::assistant::provider::Request {
             mode: self.assistant.mode,
             prompt: prompt.clone(),
             state,
@@ -355,7 +355,7 @@ impl Controller {
             // Listening first (render + measure); a failed render only leaves the measurement out.
             if let Some(job) = listen {
                 req.audio =
-                    Some(crate::assistant_listen::describe(job).unwrap_or_else(|e| format!("Device could not listen this time ({e}).")));
+                    Some(crate::assistant::listen::describe(job).unwrap_or_else(|e| format!("Device could not listen this time ({e}).")));
             }
             let result = provider.complete(&req);
             let _ = tx.send(JobResult::Assistant { started, mode, result });
@@ -446,7 +446,7 @@ impl Controller {
         // review-assistant-voice-draft: recognised speech waiting in the message box.
         match name {
             "voice-listening" => {
-                self.voice.phase = crate::assistant_voice::Phase::Listening { take: crate::voice::Take::new(48_000) };
+                self.voice.phase = crate::assistant::voice::Phase::Listening { take: crate::voice::Take::new(48_000) };
                 self.voice.level = 0.6;
                 self.voice.frozen = true;
                 self.ui_dirty = true;

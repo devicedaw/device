@@ -65,7 +65,7 @@ pub struct Request {
     /// Earlier turns as (user prompt, assistant reply text), oldest first.
     pub history: Vec<(String, String)>,
     /// Settings › General › Let the assistant listen to audio: what the selection sounds like,
-    /// measured on this machine (src/assistant_listen.rs). Filled in on the worker thread.
+    /// measured on this machine (src/assistant/listen.rs). Filled in on the worker thread.
     pub audio: Option<String>,
 }
 
