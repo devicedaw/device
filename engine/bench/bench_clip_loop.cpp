@@ -6,64 +6,30 @@
 // Prints measurements only; no pass/fail thresholds.
 //
 // usage: dstudio_clip_loop_bench [blocks=4000]
-#include "platform/os.hpp"
-#include "dstudio_engine.h"
+#include "bench_util.hpp"
 
-#include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
-#include <numbers>
 #include <string>
 #include <vector>
 
+using bench::BlockTimes;
+using bench::create_engine;
+using bench::kBlock;
+using bench::kRate;
+using bench::time_blocks;
+using bench::write_clip_source;
+
 namespace {
 
-constexpr double kRate = 48000.0;
-constexpr uint32_t kBlock = 256;
 constexpr uint32_t kTracks = 32;
 constexpr uint32_t kClips = 4;
 
-bool write_float_wav(const std::string& path, const std::vector<float>& l, const std::vector<float>& r) {
-    std::FILE* f = dstudio::os::fopen_utf8(path.c_str(), "wb");
-    if (!f) return false;
-    const auto frames = static_cast<uint32_t>(l.size());
-    const uint32_t data = frames * 8;
-    auto u32 = [&](uint32_t v) { std::fwrite(&v, 4, 1, f); }; // little-endian host assumed
-    auto u16 = [&](uint16_t v) { std::fwrite(&v, 2, 1, f); };
-    std::fwrite("RIFF", 1, 4, f);
-    u32(36 + data);
-    std::fwrite("WAVEfmt ", 1, 8, f);
-    u32(16);
-    u16(3);
-    u16(2);
-    u32(48000);
-    u32(48000 * 8);
-    u16(8);
-    u16(32);
-    std::fwrite("data", 1, 4, f);
-    u32(data);
-    for (uint32_t i = 0; i < frames; ++i) {
-        std::fwrite(&l[i], 4, 1, f);
-        std::fwrite(&r[i], 4, 1, f);
-    }
-    return std::fclose(f) == 0;
-}
-
-struct Result {
-    double avg = 0.0, p99 = 0.0, max = 0.0;
-};
-
 // loop_len 0: the clips play once; warped: Re-pitch along an identity map.
-Result run(const std::string& file, uint32_t blocks, int64_t loop_len, bool warped) {
-    se_config cfg{SE_ABI_VERSION, kRate, kBlock, 2};
-    se_engine* e = se_engine_create(&cfg);
-    if (!e) {
-        std::fprintf(stderr, "create failed: %s\n", se_last_error());
-        std::exit(1);
-    }
+BlockTimes run(const std::string& file, uint32_t blocks, int64_t loop_len, bool warped) {
+    se_engine* e = create_engine();
     se_asset_info info{};
     if (se_asset_load_file(e, file.c_str(), &info) != SE_OK) {
         std::fprintf(stderr, "load failed: %s\n", se_last_error());
@@ -122,21 +88,7 @@ Result run(const std::string& file, uint32_t blocks, int64_t loop_len, bool warp
         std::fprintf(stderr, "publish failed: %s\n", se_last_error());
         std::exit(1);
     }
-    se_transport_play(e);
-    std::vector<float> buf(kBlock * 2);
-    for (int i = 0; i < 50; ++i) se_render_offline(e, buf.data(), kBlock); // warm-up
-    se_transport_seek(e, 0);
-    std::vector<double> times(blocks);
-    const auto t_all = std::chrono::steady_clock::now();
-    for (uint32_t b = 0; b < blocks; ++b) {
-        const auto t0 = std::chrono::steady_clock::now();
-        se_render_offline(e, buf.data(), kBlock);
-        times[b] = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count();
-    }
-    const double wall_us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t_all).count();
-    se_engine_destroy(e);
-    std::sort(times.begin(), times.end());
-    return {wall_us / blocks, times[static_cast<std::size_t>(0.99 * (blocks - 1))], times.back()};
+    return time_blocks(e, blocks);
 }
 
 } // namespace
@@ -144,15 +96,8 @@ Result run(const std::string& file, uint32_t blocks, int64_t loop_len, bool warp
 int main(int argc, char** argv) {
     const uint32_t blocks = argc > 1 ? static_cast<uint32_t>(std::atoi(argv[1])) : 4000;
     // One 20 s stereo asset; clips play past its end only when they loop.
-    const std::size_t frames = static_cast<std::size_t>(kRate * 20);
-    std::vector<float> l(frames), r(frames);
-    for (std::size_t i = 0; i < frames; ++i) {
-        const double t = static_cast<double>(i) / kRate;
-        l[i] = static_cast<float>(0.3 * std::sin(2 * std::numbers::pi * 110.0 * t));
-        r[i] = static_cast<float>(0.3 * std::sin(2 * std::numbers::pi * 165.0 * t));
-    }
     const std::string path = dstudio::os::path_to_utf8(std::filesystem::temp_directory_path() / "dstudio_clip_loop_bench.wav");
-    if (!write_float_wav(path, l, r)) {
+    if (!write_clip_source(path)) {
         std::fprintf(stderr, "cannot write %s\n", path.c_str());
         return 1;
     }
@@ -167,7 +112,7 @@ int main(int argc, char** argv) {
                  {"1:1, 300-frame loops", 300, false},    {"Re-pitch, play once", 0, true},
                  {"Re-pitch, 0.5 s loops", 24000, true}, {"Re-pitch, 300-frame loops", 300, true}};
     for (const auto& c : cases) {
-        const Result res = run(path, blocks, c.loop, c.warped);
+        const BlockTimes res = run(path, blocks, c.loop, c.warped);
         std::printf("%30s %14.2f %14.2f %14.2f\n", c.name, res.avg, res.p99, res.max);
     }
     std::filesystem::remove(path);

@@ -403,6 +403,7 @@ running jackd without PipeWire.
 | `src/plugins/param_bus.hpp` | Lock-free MPMC queue of plugin editor parameter changes |
 | `src/platform/` | `AudioDevice` interface + backends (Core Audio, WASAPI, PipeWire), `FrameRing`, Linux plugin run loop and X11 editor windows |
 | `tests/` | Self-contained harness (`test_harness.hpp`), tests, allocation-tracking `operator new` |
+| `bench/bench_util.hpp` | Shared by the benchmarks: WAV fixtures, engine setup, the clip benchmarks' timed loop |
 | `bench/bench_render.cpp` | Offline render benchmark |
 | `bench/bench_scan_cache.cpp` | Plugin-cache parse benchmark (`dstudio_scan_cache_bench`) |
 | `src/recorder.{hpp,cpp}` | Recording: RT capture into per-track SPSC rings, WAV writer thread, live takes/peaks |

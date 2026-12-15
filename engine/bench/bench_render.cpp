@@ -33,8 +33,7 @@
 // metronome, with one tempo against a 64-point map (se_session_publish_v12;
 // a point every quarter note, alternating holds and ramps between 90 and
 // 150 BPM).
-#include "platform/os.hpp"
-#include "dstudio_engine.h"
+#include "bench_util.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -48,36 +47,12 @@
 #include <thread>
 #include <vector>
 
+using bench::create_engine;
+using bench::kBlock;
+using bench::kRate;
+using bench::write_float_wav;
+
 namespace {
-
-constexpr double kRate = 48000.0;
-constexpr uint32_t kBlock = 256;
-
-bool write_float_wav(const std::string& path, const std::vector<float>& l, const std::vector<float>& r) {
-    std::FILE* f = dstudio::os::fopen_utf8(path.c_str(), "wb");
-    if (!f) return false;
-    const auto frames = static_cast<uint32_t>(l.size());
-    const uint32_t data = frames * 8;
-    auto u32 = [&](uint32_t v) { std::fwrite(&v, 4, 1, f); }; // little-endian host assumed (macOS/arm64, x86)
-    auto u16 = [&](uint16_t v) { std::fwrite(&v, 2, 1, f); };
-    std::fwrite("RIFF", 1, 4, f);
-    u32(36 + data);
-    std::fwrite("WAVEfmt ", 1, 8, f);
-    u32(16);
-    u16(3);
-    u16(2);
-    u32(48000);
-    u32(48000 * 8);
-    u16(8);
-    u16(32);
-    std::fwrite("data", 1, 4, f);
-    u32(data);
-    for (uint32_t i = 0; i < frames; ++i) {
-        std::fwrite(&l[i], 4, 1, f);
-        std::fwrite(&r[i], 4, 1, f);
-    }
-    return std::fclose(f) == 0;
-}
 
 struct Result {
     double us_per_block_avg;
@@ -100,12 +75,7 @@ Result run(uint32_t tracks, uint32_t clips_per_track, uint32_t blocks, const std
            bool features, int plugins = 0, uint32_t latency = 0, bool pdc = true, int automation = 0,
            float preview_rate = 0.0f, const std::string& preview_file = {}, int routing = 0, int strip = 0,
            bool tempo = false) {
-    se_config cfg{SE_ABI_VERSION, kRate, kBlock, 2};
-    se_engine* e = se_engine_create(&cfg);
-    if (!e) {
-        std::fprintf(stderr, "create failed: %s\n", se_last_error());
-        std::exit(1);
-    }
+    se_engine* e = create_engine();
     std::vector<uint64_t> assets;
     for (const auto& f : files) {
         se_asset_info info{};
@@ -368,12 +338,7 @@ Result run(uint32_t tracks, uint32_t clips_per_track, uint32_t blocks, const std
 // note on and off on every track in every block (a stress figure). The
 // previews are queued between the timed renders, as the UI thread would.
 Result run_preview_notes(uint32_t tracks, uint32_t blocks, int mode) {
-    se_config cfg{SE_ABI_VERSION, kRate, kBlock, 2};
-    se_engine* e = se_engine_create(&cfg);
-    if (!e) {
-        std::fprintf(stderr, "create failed: %s\n", se_last_error());
-        std::exit(1);
-    }
+    se_engine* e = create_engine();
     const int64_t total = static_cast<int64_t>(blocks) * kBlock;
     const std::string sine = std::string(DSTUDIO_TEST_PLUGIN_DIR) + "/DStudioTestSine.clap";
     std::vector<std::vector<se_note_desc>> notes(tracks);
@@ -449,12 +414,7 @@ Result run_preview_notes(uint32_t tracks, uint32_t blocks, int mode) {
 }
 
 Result run_midi(uint32_t tracks, uint32_t blocks, const se_synth_params* params) {
-    se_config cfg{SE_ABI_VERSION, kRate, kBlock, 2};
-    se_engine* e = se_engine_create(&cfg);
-    if (!e) {
-        std::fprintf(stderr, "create failed: %s\n", se_last_error());
-        std::exit(1);
-    }
+    se_engine* e = create_engine();
     const int64_t total = static_cast<int64_t>(blocks) * kBlock;
     std::vector<std::vector<se_note_desc>> notes(tracks);
     std::vector<se_track_desc_v3> tds(tracks);
@@ -520,12 +480,7 @@ Result run_midi(uint32_t tracks, uint32_t blocks, const se_synth_params* params)
 //   mode 1: input to the focus track only (one track plays live notes)
 //   mode 2: every track monitoring (each track plays the live chord too)
 Result run_midi_input(uint32_t tracks, uint32_t blocks, int mode) {
-    se_config cfg{SE_ABI_VERSION, kRate, kBlock, 2};
-    se_engine* e = se_engine_create(&cfg);
-    if (!e) {
-        std::fprintf(stderr, "create failed: %s\n", se_last_error());
-        std::exit(1);
-    }
+    se_engine* e = create_engine();
     const int64_t total = static_cast<int64_t>(blocks) * kBlock;
     std::vector<std::vector<se_note_desc>> notes(tracks);
     std::vector<se_track_desc_v4> tds(tracks);
@@ -587,12 +542,7 @@ Result run_midi_input(uint32_t tracks, uint32_t blocks, int mode) {
 // the gate gap, repeated for the whole run. This is the note density the step
 // sequencer can publish; the engine plays it as ordinary notes.
 Result run_pattern(uint32_t tracks, uint32_t blocks, uint32_t rows, uint32_t steps, uint32_t repeat) {
-    se_config cfg{SE_ABI_VERSION, kRate, kBlock, 2};
-    se_engine* e = se_engine_create(&cfg);
-    if (!e) {
-        std::fprintf(stderr, "create failed: %s\n", se_last_error());
-        std::exit(1);
-    }
+    se_engine* e = create_engine();
     const int64_t total = static_cast<int64_t>(blocks) * kBlock;
     const double bar = 2.0 * kRate;
     const double step = bar / steps;
@@ -654,12 +604,7 @@ Result run_pattern(uint32_t tracks, uint32_t blocks, uint32_t rows, uint32_t ste
 // injected channels, every 3rd one stereo), optionally recording to a temp
 // dir, rendered through se_render_offline_with_input.
 Result run_input(uint32_t tracks, uint32_t blocks, bool record) {
-    se_config cfg{SE_ABI_VERSION, kRate, kBlock, 2};
-    se_engine* e = se_engine_create(&cfg);
-    if (!e) {
-        std::fprintf(stderr, "create failed: %s\n", se_last_error());
-        std::exit(1);
-    }
+    se_engine* e = create_engine();
     constexpr uint32_t kInCh = 8;
     std::vector<se_track_desc_v4> tds(tracks);
     for (uint32_t t = 0; t < tracks; ++t) {
