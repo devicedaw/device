@@ -2885,15 +2885,7 @@ impl Controller {
         self.auto_sync_view();
         let rows = self.track_rows();
         let p = self.doc.project();
-        if self.tracks_model.row_count() == rows.len() {
-            for (i, r) in rows.into_iter().enumerate() {
-                if self.tracks_model.row_data(i).as_ref() != Some(&r) {
-                    self.tracks_model.set_row_data(i, r);
-                }
-            }
-        } else {
-            self.tracks_model.set_vec(rows);
-        }
+        sync_model(&self.tracks_model, rows);
         // The folder's name once saved (a project folder renamed in the Finder shows its new name).
         let name = self.project_dir.as_deref().and_then(project_name_of).unwrap_or_else(|| p.name.clone());
         s.set_project_name(name.into());
