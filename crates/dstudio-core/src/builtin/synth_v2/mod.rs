@@ -373,16 +373,6 @@ pub fn target_of(param: &str, fx_types: [usize; 4]) -> Option<usize> {
     (fx_amount_param(ty) == name).then_some(25 + slot)
 }
 
-/// Ids of modulation slot n (1..=32): source, target, amount, on.
-pub fn route_ids(n: usize) -> [String; 4] {
-    ["source", "target", "amount", "on"].map(|k| format!("mod{n}_{k}"))
-}
-
-/// Ids of macro mapping n (1..=16): macro, param, from, to, late param.
-pub fn map_ids(n: usize) -> [String; 5] {
-    ["macro", "param", "from", "to", "late_param"].map(|k| format!("map{n}_{k}"))
-}
-
 /// Index of the first parameter a "Map n Parameter" choice can't name (the
 /// choice list covers parameters 0..=500; later ones go through the late list).
 const MAP_PARAM_SPAN: usize = 501;
