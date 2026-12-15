@@ -3158,11 +3158,6 @@ pub(crate) fn mini_notes(notes: &[(dstudio_core::Note, bool)], shift: Ticks, len
         .collect()
 }
 
-/// Update a VecModel in place (row-wise) so Slint only re-renders changed rows.
-/// Playhead on stop: with Return to start, playback resumes where the previous one started,
-/// unless the playhead was moved since it stopped; Stop in place resumes where it stopped.
-/// Where Play starts: a position the user chose since the last pause, else the last playback's
-/// start after a pause (Return to start), else wherever the transport is (None).
 /// Why `name` can't name a project folder, if it can't: empty, too long, a path separator or a
 /// character the file systems refuse, or a leading dot (a hidden folder).
 pub(crate) fn check_project_name(name: &str) -> Result<(), &'static str> {
@@ -3194,10 +3189,15 @@ pub(crate) struct PlayheadState {
     cue: Option<i64>,
 }
 
+/// Playhead on stop: with Return to start, playback resumes where the previous one started,
+/// unless the playhead was moved since it stopped; Stop in place resumes where it stopped.
+/// Where Play starts: a position the user chose since the last pause, else the last playback's
+/// start after a pause (Return to start), else wherever the transport is (None).
 fn play_from(stop_in_place: bool, play_start: Option<i64>, paused: bool, cue: Option<i64>) -> Option<i64> {
     cue.or(play_start.filter(|_| paused && !stop_in_place))
 }
 
+/// Update a VecModel in place (row-wise) so Slint only re-renders changed rows.
 pub(crate) fn sync_model<T: Clone + PartialEq + 'static>(m: &VecModel<T>, rows: Vec<T>) {
     if m.row_count() == rows.len() {
         for (i, r) in rows.into_iter().enumerate() {
