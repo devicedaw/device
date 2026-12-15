@@ -8,9 +8,9 @@
 
 use crate::assistant::panel::AssistantState;
 use crate::assistant::provider::Provider;
+use crate::clip_editor::pianoroll::{self, PrState};
 use crate::mixer::{self, Ballistics, MASTER_METER_ID};
 use crate::peaks::{L0_FRAMES, PeakStore, Pyramid};
-use crate::pianoroll::{self, PrState};
 use crate::synth::SynthUi;
 use crate::timeline::{self, ClipVis, Hit, TrackVis, View, Zone};
 use crate::{
@@ -262,7 +262,7 @@ pub enum JobResult {
     TestTone(Result<AssetInfo, String>),
     /// Plugin catalogue scan finished (src/devices.rs).
     PluginScan(Result<dstudio_engine::ScanReport, String>),
-    /// Transients of an engine asset (warped clips, src/warpedit.rs).
+    /// Transients of an engine asset (warped clips, src/clip_editor/warpedit.rs).
     Onsets { engine_asset: u64, result: Result<Vec<dstudio_engine::Onset>, String>, tempo: Option<f64> },
     /// A file clicked in Browser › Files, decoded for the preview voice (src/files.rs).
     Auditioned { path: PathBuf, result: Result<AssetInfo, String> },
@@ -430,7 +430,7 @@ pub enum MenuAction {
     /// A tempo point's menu (src/tempo_lane.rs): ramp to the next point, or hold until it.
     TempoRamp,
     TempoHold,
-    /// The audio clip editor's transient menu (src/warpedit.rs).
+    /// The audio clip editor's transient menu (src/clip_editor/warpedit.rs).
     InsertTransient,
     DeleteTransient,
     /// Record button menu (src/count_in.rs): count-in off, one bar, two bars.
@@ -478,7 +478,7 @@ pub struct Controller {
     pub(crate) asset_paths: HashMap<AssetId, String>,
     /// The Missing media dialog (`relink.rs`).
     pub relink: crate::relink::Relink,
-    /// The engine's reversed copies of assets that reversed clips play (src/warpedit.rs).
+    /// The engine's reversed copies of assets that reversed clips play (src/clip_editor/warpedit.rs).
     pub(crate) reversed_assets: HashMap<AssetId, u64>,
     /// Detected transients per engine asset (asset frames), and those being analysed.
     pub(crate) onsets: HashMap<u64, Vec<dstudio_core::Transient>>,
@@ -499,8 +499,8 @@ pub struct Controller {
     pub(crate) track_resize: Option<crate::splitters::TrackResize>,
     /// Track header press that may become a reorder drag (src/track_menu.rs).
     pub(crate) track_drag: Option<crate::track_menu::TrackDrag>,
-    /// A fade handle being dragged (src/fades.rs).
-    pub(crate) fade_drag: Option<crate::fades::FadeDrag>,
+    /// A fade handle being dragged (src/clip_editor/fades.rs).
+    pub(crate) fade_drag: Option<crate::clip_editor::fades::FadeDrag>,
     /// The audio clip under the lane pointer, which shows its fade handles.
     pub(crate) hover_clip: Option<ClipId>,
     /// Folded group tracks: their tracks' rows hide (src/groups.rs).
@@ -613,11 +613,11 @@ pub struct Controller {
     /// Counts presses on the lanes and the clip editors; the UI moves the keyboard focus back to
     /// the shortcuts on each, so an open name field commits (Studio.press-epoch).
     pub press_epoch: i32,
-    /// The last press in the arrangement lanes (time, x, y), for double-clicks (src/clipedit.rs).
+    /// The last press in the arrangement lanes (time, x, y), for double-clicks (src/clip_editor/clipedit.rs).
     pub(crate) lane_last_down: Option<(std::time::Instant, f32, f32)>,
     /// Where the playhead was before that press moved it (stopped transport only) and the clip
     /// selected before it, put back when the press turns out to start a double-click that made or
-    /// renamed something (src/clipedit.rs `lane_press_double`).
+    /// renamed something (src/clip_editor/clipedit.rs `lane_press_double`).
     pub(crate) lane_playhead_before: Option<PlayheadState>,
     pub(crate) lane_clip_before: Option<ClipId>,
     /// The press under way completed a double-click: its moves and release do nothing else.

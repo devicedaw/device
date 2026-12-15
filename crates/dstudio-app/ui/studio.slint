@@ -369,7 +369,7 @@ export struct HighlightRect { x: length, y: length, w: length, h: length, r: len
 
 // ---- clip editor / piano roll / context menu ----
 export struct YLabel { y: length, text: string }
-// Step sequencer (src/stepseq.rs), editor-local. SeqCell state: 0 past the pattern end, 1 off,
+// Step sequencer (src/clip_editor/stepseq.rs), editor-local. SeqCell state: 0 past the pattern end, 1 off,
 // 2 on; lane: 0 Steps, 1 Velocity, 2 Offset, 3 Repeat, 4 Tie; bar: the lane value as 0..1
 // (Velocity fill, Offset line); marks: Repeat hits; label: value while it is dragged.
 export struct SeqRow { y: length, number: string, name: string, muted: bool, soloed: bool, audible: bool }
@@ -755,7 +755,7 @@ export global Studio {
     in property <int> bottom-tab;            // 0 Devices, 1 Clip
     callback set-bottom-tab(int);
     in property <bool> pr-visible;           // a MIDI clip is open in the piano roll
-    in property <image> pr-image;            // wgpu note grid + keyboard (src/pianoroll.rs)
+    in property <image> pr-image;            // wgpu note grid + keyboard (src/clip_editor/pianoroll.rs)
     in property <bool> pr-pen;
     in property <bool> pr-vel-lane;             // velocity lane under the piano roll grid
     in property <bool> pr-has-notes;
@@ -819,7 +819,7 @@ export global Studio {
     callback clip-menu-open(int);
     callback clip-menu-pick(int);
     callback pr-value(int, int, float);                     // field, phase 0/1/2, dy since press
-    // ---- step sequencer (pattern clips; src/stepseq.rs) ----
+    // ---- step sequencer (pattern clips; src/clip_editor/stepseq.rs) ----
     in property <bool> seq-tabs;             // the open clip is a pattern: Sequencer / Piano roll tabs
     in property <bool> seq-visible;          // the Sequencer tab is shown
     in property <int> seq-lane;              // 0 Steps, 1 Velocity, 2 Offset, 3 Repeat, 4 Tie

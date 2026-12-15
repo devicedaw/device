@@ -58,7 +58,7 @@ pub fn apply(c: &mut Controller, view: &str) -> Result<(), String> {
             if let Some(hi) = c.pr_clip().and_then(|m| m.notes.iter().map(|n| n.pitch as i32).max()) {
                 c.pr.scroll = 0.0;
                 let v = c.pr_view();
-                c.pr.scroll = (v.y_of(hi) - crate::pianoroll::GRID_Y - v.row_h).clamp(0.0, v.max_scroll());
+                c.pr.scroll = (v.y_of(hi) - crate::clip_editor::pianoroll::GRID_Y - v.row_h).clamp(0.0, v.max_scroll());
             }
         }
         "mixer" => {

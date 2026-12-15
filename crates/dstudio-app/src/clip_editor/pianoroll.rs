@@ -342,12 +342,12 @@ pub struct PrState {
     pub(crate) last_down: Option<(Instant, f32, f32)>,
     pub size: (f32, f32),
     humanize_count: u64,
-    /// Step sequencer view of a pattern clip (src/stepseq.rs).
-    pub seq: crate::stepseq::SeqState,
+    /// Step sequencer view of a pattern clip (src/clip_editor/stepseq.rs).
+    pub seq: crate::clip_editor::stepseq::SeqState,
     /// Audio clip editor gesture (warp marker / transient), see `warpedit`.
-    pub ac_drag: Option<crate::warpedit::AcDrag>,
+    pub ac_drag: Option<crate::clip_editor::warpedit::AcDrag>,
     /// Audio clip editor value being typed in (double-click), and its clip.
-    pub ac_edit: Option<(crate::warpedit::AcEdit, ClipId)>,
+    pub ac_edit: Option<(crate::clip_editor::warpedit::AcEdit, ClipId)>,
     pub ac_last_down: Option<(Instant, f32, f32)>,
     /// Audio clip editor: the warp marker under the pointer (its source frame).
     pub ac_hover: Option<u64>,
@@ -958,7 +958,7 @@ impl Controller {
             self.pr.value_drag = None;
             self.pr.scroll = DEFAULT_SCROLL;
             (self.pr.hzoom, self.pr.vzoom) = (0.0, None);
-            self.pr.seq = crate::stepseq::SeqState::opened(self.pr_clip().and_then(|c| c.pattern.as_ref()));
+            self.pr.seq = crate::clip_editor::stepseq::SeqState::opened(self.pr_clip().and_then(|c| c.pattern.as_ref()));
             // A clip with notes opens centred on its pitch range in the grid above the velocity
             // lane (empty clips: C4).
             if let Some(c) = self.pr_clip()
@@ -988,7 +988,7 @@ impl Controller {
         }
         let pattern = self.pr_clip().and_then(|c| c.pattern.as_ref());
         if pattern.is_some() != self.pr.seq.pattern {
-            self.pr.seq = crate::stepseq::SeqState::opened(pattern);
+            self.pr.seq = crate::clip_editor::stepseq::SeqState::opened(pattern);
         }
         if self.typing.is_holding() && !(self.pr_visible() && self.pr.focused) {
             self.typing_release_all();
@@ -1019,8 +1019,12 @@ impl Controller {
 
     pub fn pr_view(&self) -> PrView {
         // Gestures keep the view, except Transpose: an unwarped clip's length follows it.
-        if let Some(view) =
-            self.pr.ac_drag.as_ref().filter(|d| !matches!(d.kind, crate::warpedit::AcDragKind::Transpose { .. })).map(|d| d.view)
+        if let Some(view) = self
+            .pr
+            .ac_drag
+            .as_ref()
+            .filter(|d| !matches!(d.kind, crate::clip_editor::warpedit::AcDragKind::Transpose { .. }))
+            .map(|d| d.view)
         {
             return view;
         }

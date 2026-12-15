@@ -5,9 +5,9 @@
 //! Every edit is one `Command::SetClipWarp` named as an undo step;
 //! drags commit live and coalesce into one step per gesture kind.
 
+use crate::clip_editor::pianoroll::{GRID_Y, PrView};
 use crate::controller::{Controller, JobResult, MenuAction};
 use crate::peaks::{L0_FRAMES, Pyramid};
-use crate::pianoroll::{GRID_Y, PrView};
 use dstudio_core::warp::{ClipWarp, SPEED_PRESETS, Transient, WarpMode};
 use dstudio_core::{AssetId, Clip, ClipId, Command};
 use std::collections::HashMap;
@@ -759,7 +759,7 @@ impl Controller {
                 }
             }
             1 => {
-                if matches!(self.pr.drag, Some(crate::pianoroll::PrDrag::Loop { .. })) {
+                if matches!(self.pr.drag, Some(crate::clip_editor::pianoroll::PrDrag::Loop { .. })) {
                     self.ui_dirty = true;
                     let raw = (self.pr_view().beat_at(x) * dstudio_core::PPQ as f64).round() as dstudio_core::Ticks;
                     self.pr_loop_move(raw);
@@ -834,7 +834,7 @@ impl Controller {
             }
             _ => {
                 self.ui_dirty = true;
-                if let Some(crate::pianoroll::PrDrag::Loop { orig, cur, .. }) = self.pr.drag.take() {
+                if let Some(crate::clip_editor::pianoroll::PrDrag::Loop { orig, cur, .. }) = self.pr.drag.take() {
                     if let Some(l) = c.clip_loop.filter(|_| orig != cur) {
                         self.execute(Command::SetClipLoop {
                             clip: c.id,

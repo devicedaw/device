@@ -3,8 +3,8 @@
 //! brushes. The transforms are \`dstudio_core::shape\`; every edit is one SetComposer
 //! command ("Shape Change"), a drag or a stroke one undo step.
 
+use crate::clip_editor::pianoroll::{GRID_X, GRID_Y, PrView};
 use crate::controller::Controller;
-use crate::pianoroll::{GRID_X, GRID_Y, PrView};
 use dstudio_core::command::ComposerEdit;
 use dstudio_core::library::PartType;
 use dstudio_core::midi::{MidiClip, Note};

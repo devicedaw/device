@@ -47,8 +47,8 @@ mod autosave;
 mod chain_gaps;
 mod chain_presets;
 mod clip_bench;
+mod clip_editor;
 mod clip_render;
-mod clipedit;
 mod composer;
 mod controller;
 mod count_in;
@@ -72,7 +72,6 @@ mod devices;
 mod devminimap;
 mod dialogs;
 mod effect_select;
-mod fades;
 mod feedback;
 mod files;
 mod fit;
@@ -91,7 +90,6 @@ mod panel_fields;
 mod panel_graph;
 mod panel_multiband;
 mod peaks;
-mod pianoroll;
 mod pointer;
 mod prefs;
 mod recording;
@@ -113,7 +111,6 @@ mod smart_fill;
 mod snap;
 mod sound_preview;
 mod splitters;
-mod stepseq;
 mod synth;
 mod takes;
 mod tempo_lane;
@@ -127,7 +124,6 @@ mod typing;
 mod unsaved_media;
 mod updates;
 mod voice;
-mod warpedit;
 mod wavgen;
 mod window_buttons;
 mod zoom;
@@ -2325,7 +2321,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         .filter(|m| !m.notes.is_empty())
                         .map(|m| m.notes.iter().map(|n| n.pitch as f32).sum::<f32>() / m.notes.len() as f32)
                     {
-                        use crate::pianoroll::{GRID_Y, ROW_H};
+                        use crate::clip_editor::pianoroll::{GRID_Y, ROW_H};
                         c.pr.scroll = (127.0 - mid) * ROW_H + ROW_H / 2.0 - (c.pr.size.1 - GRID_Y) / 2.0;
                     }
                 }
@@ -3756,7 +3752,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             return;
         }
         // A second press that completes a double-click acts on its own, and so do its moves and
-        // release (src/clipedit.rs). It leaves press_epoch alone: a bump moves keyboard focus back
+        // release (src/clip_editor/clipedit.rs). It leaves press_epoch alone: a bump moves keyboard focus back
         // to the main area, away from a rename field the double-click just opened.
         if kind == 0 {
             c.snap.bypass = cmd;
@@ -3867,7 +3863,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     on!(on_ac_bpm_drag, |c, phase: i32, dx: f32, dy: f32| c.ac_bpm_drag(phase, dx, dy));
     on!(on_ac_reverse_toggle, |c| c.ac_reverse_toggle());
     on!(on_ac_transpose_drag, |c, phase: i32, dx: f32, dy: f32| c.ac_transpose_drag(phase, dx, dy));
-    on!(on_ac_edit_start, |c, f: i32| c.ac_edit_start(if f == 0 { warpedit::AcEdit::OriginalBpm } else { warpedit::AcEdit::Transpose }));
+    on!(on_ac_edit_start, |c, f: i32| c.ac_edit_start(if f == 0 {
+        clip_editor::warpedit::AcEdit::OriginalBpm
+    } else {
+        clip_editor::warpedit::AcEdit::Transpose
+    }));
     on!(on_ac_edit_commit, |c, text: slint::SharedString| c.ac_edit_commit(&text));
     on!(on_ac_edit_cancel, |c| c.ac_edit_cancel());
     on!(on_pr_value, |c, f: i32, phase: i32, dy: f32| c.pr_value(f, phase, dy));
@@ -4646,7 +4646,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             if c.ac_clip().is_some_and(|cl| cl.warp.enabled)
                 && let Some(f) = edit.take()
             {
-                c.ac_edit_start(if f == 0 { warpedit::AcEdit::OriginalBpm } else { warpedit::AcEdit::Transpose });
+                c.ac_edit_start(if f == 0 { clip_editor::warpedit::AcEdit::OriginalBpm } else { clip_editor::warpedit::AcEdit::Transpose });
             }
         });
     }
@@ -4893,7 +4893,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     if pr_vis {
                         // The step sequencer draws in Slint; the texture keeps its size for the piano roll tab.
                         let win = app.window().size();
-                        let size = ((win.width as f32 / scale) - 10.0 - pianoroll::PANEL_ORIGIN.0 - 0.5, c.pr_panel_h());
+                        let size = ((win.width as f32 / scale) - 10.0 - clip_editor::pianoroll::PANEL_ORIGIN.0 - 0.5, c.pr_panel_h());
                         if c.pr.size != size {
                             c.pr.size = size;
                             c.ui_dirty = true;
@@ -4903,7 +4903,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             let phys = ((size.0 * scale).round() as u32, (size.1 * scale).round() as u32);
                             r.ensure_target(phys);
                             r.sync_peaks(c.peaks.generation, &c.peaks.data);
-                            pianoroll::build(&mut f.pr_dl, &sc);
+                            clip_editor::pianoroll::build(&mut f.pr_dl, &sc);
                             if let Some(tex) = r.render(&f.pr_dl) {
                                 match gpu::to_slint_image(tex) {
                                     Ok(img) => app.global::<Studio>().set_pr_image(img),
