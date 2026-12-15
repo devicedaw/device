@@ -6,7 +6,7 @@
 //! and the level plot under it (input, the reduction band down to the level
 //! before makeup, output, and the threshold or ceiling as a dashed line with a
 //! grip pill at the oldest edge, which drags it). One px/dB serves both views.
-//! The history is the window's own (src/devices_ui/window.rs polls in, out and
+//! The history is the window's own (src/devices_ui/window/ polls in, out and
 //! gain reduction while the window is open) and spans 1, 4 or 10 seconds.
 
 use crate::controller::Controller;

@@ -750,7 +750,7 @@ impl Controller {
         card.canvas = c.into_canvas(TG_W, tg_cursor(hit));
     }
 
-    /// The Trance Gate's expanded window picture (src/devices_ui/window.rs places it): the ring
+    /// The Trance Gate's expanded window picture (src/devices_ui/window/ places it): the ring
     /// and pattern track on the left panel, the envelope across the display. `w` x `h` pt.
     pub(crate) fn trance_gate_window_canvas(&self, d: &Device, def: &'static DeviceDef, accent: Color, w: f32, h: f32) -> PanelCanvas {
         let _g = TgScope::new(TG_WIN);
@@ -1034,7 +1034,7 @@ impl Controller {
         card.canvas = c.into_canvas(SH_W, cursor);
     }
 
-    /// The Shaper's expanded window picture (src/devices_ui/window.rs places it): the lane tabs
+    /// The Shaper's expanded window picture (src/devices_ui/window/ places it): the lane tabs
     /// over the display, the strip and Trigger on its caption row, the curve below. `w` x `h` pt.
     pub(crate) fn shaper_editor_window_canvas(&self, d: &Device, def: &'static DeviceDef, accent: Color, w: f32, h: f32) -> PanelCanvas {
         let _g = ShScope::new(SH_WIN);

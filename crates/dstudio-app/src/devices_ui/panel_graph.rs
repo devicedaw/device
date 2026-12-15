@@ -143,7 +143,7 @@ pub struct GraphState {
     in_window: bool,
 }
 
-/// Plot size (pt) of a restoration graph in its expanded window (src/devices_ui/window.rs).
+/// Plot size (pt) of a restoration graph in its expanded window (src/devices_ui/window/).
 pub(crate) const WIN_PLOT: (f32, f32) = (994.0, 441.0);
 
 thread_local! {
