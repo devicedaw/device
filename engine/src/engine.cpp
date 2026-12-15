@@ -59,11 +59,7 @@ Engine::Engine(double sample_rate, uint32_t max_block, uint32_t channels)
     click_scratch_.assign(max_block, 0.0f);
     device_factory_ = [] { return create_platform_audio_device(); };
     plugins_.bus().set_position_source(&pub_position_);
-    plugins_.set_asset_lookup([this](uint64_t id) -> AssetRef {
-        std::lock_guard lock(assets_mutex_);
-        auto it = assets_.find(id);
-        return it == assets_.end() ? nullptr : it->second;
-    });
+    plugins_.set_asset_lookup([this](uint64_t id) { return find_asset(id); });
 }
 
 std::unique_ptr<Engine> Engine::create(const se_config& config, std::string& err) {
@@ -313,6 +309,12 @@ int32_t Engine::asset_load_file(const char* path, se_asset_info* out, std::strin
     return asset_add_decoded(std::move(audio), out, err);
 }
 
+AssetRef Engine::find_asset(uint64_t id) const {
+    std::lock_guard lock(assets_mutex_);
+    auto it = assets_.find(id);
+    return it == assets_.end() ? nullptr : it->second;
+}
+
 int32_t Engine::asset_release(uint64_t id) {
     AssetRef victim; // dropped outside the lock
     {
@@ -329,13 +331,8 @@ int32_t Engine::asset_release(uint64_t id) {
 }
 
 int32_t Engine::asset_reverse(uint64_t id, se_asset_info* out) {
-    AssetRef src;
-    {
-        std::lock_guard lock(assets_mutex_);
-        auto it = assets_.find(id);
-        if (it == assets_.end()) return SE_ERR_NOT_FOUND;
-        src = it->second;
-    }
+    const AssetRef src = find_asset(id);
+    if (src == nullptr) return SE_ERR_NOT_FOUND;
     auto asset = std::make_shared<Asset>();
     asset->channels = src->channels;
     asset->frames = src->frames;
@@ -367,13 +364,8 @@ int32_t Engine::asset_get_info(uint64_t id, se_asset_info* out) const {
 
 int32_t Engine::asset_compute_peaks(uint64_t id, int32_t channel, uint64_t start_frame, uint32_t frames_per_peak,
                                     float* out_minmax, std::size_t capacity, std::size_t* out_count) const {
-    AssetRef asset;
-    {
-        std::lock_guard lock(assets_mutex_);
-        auto it = assets_.find(id);
-        if (it == assets_.end()) return SE_ERR_NOT_FOUND;
-        asset = it->second;
-    }
+    const AssetRef asset = find_asset(id);
+    if (asset == nullptr) return SE_ERR_NOT_FOUND;
     if (channel >= 0 && static_cast<uint32_t>(channel) >= asset->channels) return SE_ERR_INVALID_ARG;
     std::size_t count = 0;
     const float* l = asset->channel(channel < 0 ? 0 : static_cast<uint32_t>(channel));
@@ -397,13 +389,8 @@ int32_t Engine::asset_compute_peaks(uint64_t id, int32_t channel, uint64_t start
 }
 
 int32_t Engine::asset_detect_onsets(uint64_t id, se_onset* out, std::size_t capacity, std::size_t* out_count) const {
-    AssetRef asset;
-    {
-        std::lock_guard lock(assets_mutex_);
-        auto it = assets_.find(id);
-        if (it == assets_.end()) return SE_ERR_NOT_FOUND;
-        asset = it->second;
-    }
+    const AssetRef asset = find_asset(id);
+    if (asset == nullptr) return SE_ERR_NOT_FOUND;
     std::vector<se_onset> found;
     detect_onsets(*asset, sample_rate_, found);
     if (out != nullptr) std::copy_n(found.begin(), std::min(capacity, found.size()), out);
@@ -413,53 +400,30 @@ int32_t Engine::asset_detect_onsets(uint64_t id, se_onset* out, std::size_t capa
 
 // ============================================================ session
 
-int32_t Engine::publish(const se_session_desc& desc, std::string& err) {
+template <class Desc>
+int32_t Engine::publish_without_devices(const Desc& desc, std::string& err) {
     // Build entirely off the RT thread. Asset lookups take assets_mutex_.
     std::unique_ptr<RenderGraph> built;
-    const AssetLookup lookup = [this](uint64_t id) -> AssetRef {
-        std::lock_guard lock(assets_mutex_);
-        auto it = assets_.find(id);
-        return it == assets_.end() ? nullptr : it->second;
-    };
+    const AssetLookup lookup = [this](uint64_t id) { return find_asset(id); };
     const int32_t rc = build_render_graph(desc, lookup, built, err);
     if (rc != SE_OK) return rc;
     return publish_graph(std::move(built));
+}
+
+int32_t Engine::publish(const se_session_desc& desc, std::string& err) {
+    return publish_without_devices(desc, err);
 }
 
 int32_t Engine::publish(const se_session_desc_v2& desc, std::string& err) {
-    std::unique_ptr<RenderGraph> built;
-    const AssetLookup lookup = [this](uint64_t id) -> AssetRef {
-        std::lock_guard lock(assets_mutex_);
-        auto it = assets_.find(id);
-        return it == assets_.end() ? nullptr : it->second;
-    };
-    const int32_t rc = build_render_graph(desc, lookup, built, err);
-    if (rc != SE_OK) return rc;
-    return publish_graph(std::move(built));
+    return publish_without_devices(desc, err);
 }
 
 int32_t Engine::publish(const se_session_desc_v3& desc, std::string& err) {
-    std::unique_ptr<RenderGraph> built;
-    const AssetLookup lookup = [this](uint64_t id) -> AssetRef {
-        std::lock_guard lock(assets_mutex_);
-        auto it = assets_.find(id);
-        return it == assets_.end() ? nullptr : it->second;
-    };
-    const int32_t rc = build_render_graph(desc, lookup, built, err);
-    if (rc != SE_OK) return rc;
-    return publish_graph(std::move(built));
+    return publish_without_devices(desc, err);
 }
 
 int32_t Engine::publish(const se_session_desc_v4& desc, std::string& err) {
-    std::unique_ptr<RenderGraph> built;
-    const AssetLookup lookup = [this](uint64_t id) -> AssetRef {
-        std::lock_guard lock(assets_mutex_);
-        auto it = assets_.find(id);
-        return it == assets_.end() ? nullptr : it->second;
-    };
-    const int32_t rc = build_render_graph(desc, lookup, built, err);
-    if (rc != SE_OK) return rc;
-    return publish_graph(std::move(built));
+    return publish_without_devices(desc, err);
 }
 
 // Synth states outlive graph swaps: an instrument track takes over the Synth
@@ -528,11 +492,7 @@ int32_t Engine::publish(const se_session_desc_v12& desc12, std::string& err) {
     const se_session_desc_v8& desc8 = desc9.v8;
     const se_session_desc_v6& desc = desc8.v7.v6;
     std::unique_ptr<RenderGraph> built;
-    const AssetLookup lookup = [this](uint64_t id) -> AssetRef {
-        std::lock_guard lock(assets_mutex_);
-        auto it = assets_.find(id);
-        return it == assets_.end() ? nullptr : it->second;
-    };
+    const AssetLookup lookup = [this](uint64_t id) { return find_asset(id); };
     const int32_t rc = build_render_graph(desc12, lookup, built, err);
     if (rc != SE_OK) return rc;
     built->sample_rate = sample_rate_;
@@ -1409,13 +1369,8 @@ void Engine::reclaim_previews_locked() {
 }
 
 int32_t Engine::preview_play(uint64_t asset_id, int64_t start_frame, float gain, float rate, bool solo) {
-    AssetRef asset;
-    {
-        std::lock_guard lock(assets_mutex_);
-        auto it = assets_.find(asset_id);
-        if (it == assets_.end()) return SE_ERR_NOT_FOUND;
-        asset = it->second;
-    }
+    AssetRef asset = find_asset(asset_id);
+    if (asset == nullptr) return SE_ERR_NOT_FOUND;
     std::lock_guard lock(preview_mutex_);
     reclaim_previews_locked();
     TransportCommand cmd;
