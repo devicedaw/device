@@ -20,12 +20,6 @@ pub struct SectionContent {
     pub points: Vec<(Option<TrackId>, AutomationTarget, Vec<AutoPoint>)>,
 }
 
-impl SectionContent {
-    pub fn is_empty(&self) -> bool {
-        self.clips.is_empty() && self.midi_clips.is_empty() && self.points.is_empty()
-    }
-}
-
 /// Each section as (id, start, length).
 fn spans(p: &Project) -> Vec<(SectionId, Ticks, Ticks)> {
     let mut start = 0;
