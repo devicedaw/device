@@ -30,9 +30,6 @@ impl Shape {
     pub fn has_gain(self) -> bool {
         matches!(self, Shape::Bell | Shape::LowShelf | Shape::HighShelf | Shape::DualLow)
     }
-    pub fn is_pass(self) -> bool {
-        matches!(self, Shape::HighPass | Shape::LowPass)
-    }
     pub fn name(self) -> &'static str {
         match self {
             Shape::Bell => "Bell",
