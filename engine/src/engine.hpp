@@ -227,6 +227,12 @@ private:
     int32_t render_offline_impl(const RtInput& input, float* out_interleaved, uint32_t frames, std::string& err);
     void refresh_device_latency();
 
+    // The asset registered as `id`, or null. Takes assets_mutex_ (non-RT).
+    AssetRef find_asset(uint64_t id) const;
+    // The v1..v4 publishes: build the graph, then publish_graph.
+    template <class Desc>
+    int32_t publish_without_devices(const Desc& desc, std::string& err);
+
     void reclaim_locked(); // requires control_mutex_
     // Delay compensation plan of `g` from the instances' cached latencies
     // (requires plugins_.mutex()).
