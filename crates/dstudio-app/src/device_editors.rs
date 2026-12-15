@@ -248,7 +248,6 @@ impl Canvas {
         self.path(d, c, w, none());
     }
     /// Text in a box (card units); align 0 left, 1 centre, 2 right.
-    #[allow(clippy::too_many_arguments)]
     fn text(&mut self, x: f32, y: f32, w: f32, h: f32, text: impl Into<SharedString>, color: Color, size: f32, weight: i32, align: i32) {
         self.texts.push(PanelText { x: fx(x), y: fy(y), w: w * Z, h: h * Z, text: text.into(), color, size: size * Z, weight, align });
     }
@@ -645,7 +644,6 @@ fn crush_row(x: f32, compact: bool) -> CrushRow {
 /// Lane value text at curve height y.
 /// `max_beats`: the Time lane's longest repeat at the project tempo
 /// ([sh::TIME_MAX_SECONDS]); a deeper point reads as that limit.
-#[allow(clippy::too_many_arguments)]
 fn lane_text(lane: usize, y: f32, depth: f32, quarters: f64, max_beats: f64, low: f32, high: f32) -> String {
     match lane {
         0 => format!("{}%", (100.0 * (1.0 - depth * (1.0 - y))).round()),

@@ -187,7 +187,6 @@ fn rect(x: f32, y: f32, w: f32, h: f32, radius: f32, fill: Color) -> PanelPath {
 }
 
 /// Canvas of one view: boxes under the layers, the layers, boxes over them, texts.
-#[allow(clippy::too_many_arguments)]
 fn canvas(
     x: f32,
     y: f32,
@@ -215,7 +214,6 @@ fn canvas(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn text(x: f32, y: f32, w: f32, h: f32, t: &str, color: Color, size: f32, weight: i32, align: i32) -> PanelText {
     PanelText { x, y, w, h, text: s(t), color, size, weight, align }
 }
@@ -475,7 +473,6 @@ impl Controller {
 
     /// The trace's runs (input against corrected, per target note) into `layers`, from x0 to
     /// the now edge at w; returns the marker of the newest voiced frame.
-    #[allow(clippy::too_many_arguments)]
     fn trace_layers(
         &self,
         d: &Device,

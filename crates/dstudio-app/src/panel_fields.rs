@@ -139,7 +139,6 @@ impl Canvas {
         }
     }
     /// Text whose vertical centre is y; align 0 left, 1 centre, 2 right within w.
-    #[allow(clippy::too_many_arguments)]
     fn text(&mut self, x: f32, y: f32, w: f32, text: impl Into<String>, color: Color, size: f32, align: i32) {
         self.texts.push(PanelText { x, y: y - size * 0.65, w, h: size * 1.3, text: s(text.into()), color, size, weight: 600, align });
     }
@@ -595,7 +594,6 @@ impl Controller {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn draw_delay_echoes(
         &self,
         c: &mut Canvas,
@@ -722,7 +720,6 @@ impl Controller {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn draw_reverb_tail(
         &self,
         c: &mut Canvas,
@@ -851,7 +848,6 @@ impl Controller {
     // ------------------------------------------------------------- hit testing
 
     /// What a press at (x, y) in the well of device d grabs.
-    #[allow(clippy::too_many_arguments)]
     fn field_hit(&self, d: &Device, def: &DeviceDef, name: &str, w: f32, h: f32, x: f32, y: f32) -> Option<Grab> {
         let v = |id: &str| self.fv_named(d, def, id);
         let view = self.card_view(d.id);
@@ -1061,7 +1057,6 @@ impl Controller {
     }
 
     /// Pointer on a field (Studio.panel-graph): 0 down, 1 move, 2 up, 3 cancel, 4 hover, 5 leave, 6 double-click.
-    #[allow(clippy::too_many_arguments)]
     /// Parameter under (x, y) in a field well: the first one its handle moves.
     pub(crate) fn field_param_at(&self, device: DeviceId, x: f32, y: f32) -> Option<usize> {
         let d = self.project().device(device)?;
@@ -1365,7 +1360,6 @@ fn note_name(hz: f32) -> String {
 
 /// The Pitch Shifter window's labels: the In / Out notes on their lines (against the A4
 /// reference), the semitone axis, the formant caption and the legend.
-#[allow(clippy::too_many_arguments)]
 fn pitch_window_marks(c: &mut Canvas, accent: Color, x0: f32, x1: f32, shift: f32, held: bool, w: f32, main: f32) {
     let (dim, faint) = (ink(0.55), ink(0.4));
     let note = |c: &mut Canvas, x: f32, hz: f32, tag: &str, color: Color| {
@@ -1431,7 +1425,6 @@ fn pitch_window_marks(c: &mut Canvas, accent: Color, x0: f32, x1: f32, shift: f3
     });
 }
 
-#[allow(clippy::too_many_arguments)]
 fn draw_delay_eq(c: &mut Canvas, v: &dyn Fn(&str) -> f32, live: &Live, accent: Color, w: f32, h: f32, hot: Option<Grab>, selected: usize) {
     let bottom = h - 14.0 * Z;
     let y_of = |db: f32| delay_eq_y(db, h);
@@ -1496,7 +1489,6 @@ fn draw_delay_eq(c: &mut Canvas, v: &dyn Fn(&str) -> f32, live: &Live, accent: C
     );
 }
 
-#[allow(clippy::too_many_arguments)]
 fn draw_echo(c: &mut Canvas, pic: &echo::Picture, smear: f32, accent: Color, w: f32, h: f32, drag: Option<&FieldDrag>, hot: Option<Grab>) {
     let (left, right, top, bottom) = echo_box(w, h);
     let span = drag.map_or_else(|| echo_span(pic), |g| g.span);
@@ -1606,7 +1598,6 @@ fn draw_reverb_eq(c: &mut Canvas, v: &dyn Fn(&str) -> f32, live: &Live, accent: 
     c.pill(x, by + 16.0 * Z, w, "Filter", &text, hot == Some(Grab::ReverbBand));
 }
 
-#[allow(clippy::too_many_arguments)]
 fn draw_grains(
     c: &mut Canvas,
     v: &dyn Fn(&str) -> f32,

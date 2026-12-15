@@ -715,7 +715,6 @@ impl Controller {
 
     /// The graph at window size: the ladder left of the plot, the axis under it, the caption
     /// above and a legend under the axis, as on the other expanded windows.
-    #[allow(clippy::too_many_arguments)]
     fn graph_window_canvas(
         &self,
         kind: Kind,
@@ -916,7 +915,6 @@ impl Controller {
     }
 
     /// Graph pointer events (Studio.panel-graph). zone -1: hit-test the well; else a pill's zone.
-    #[allow(clippy::too_many_arguments)]
     /// Right press on a canvas well: the parameter menu (modulate, map to a macro) of the
     /// handle under the pointer, as a right press on its knob opens.
     pub fn panel_graph_menu(&mut self, device: DeviceId, x: f32, y: f32, wx: f32, wy: f32) {

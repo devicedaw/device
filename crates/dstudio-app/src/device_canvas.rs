@@ -1164,7 +1164,6 @@ impl Controller {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn field_press(
         &mut self,
         device: DeviceId,

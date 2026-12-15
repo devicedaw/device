@@ -399,7 +399,6 @@ fn crush_body(value: &dyn Fn(&str) -> f32, p_down: i32, p_bits: i32, accent: Col
     CustomBody { canvas: field, ..Default::default() }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn stereo_body(
     def: &DeviceDef,
     value: &dyn Fn(&str) -> f32,
