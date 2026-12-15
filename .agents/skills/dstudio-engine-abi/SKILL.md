@@ -7,7 +7,9 @@ description: Change the boundary between Device's Rust code and its C++ engine (
 
 The engine is a C++23 static library. Rust reaches it only through the C header
 `engine/include/dstudio_engine.h`, mirrored by hand in `crates/dstudio-engine/src/ffi.rs` (no
-bindgen, so no libclang build dependency) and wrapped safely in `crates/dstudio-engine/src/lib.rs`.
+bindgen, so no libclang build dependency) and wrapped safely by `Engine`
+(`crates/dstudio-engine/src/lib.rs`, with one module per area beside it: `session.rs` publishes
+snapshots, `builtin.rs`, `plugins.rs`, `recording.rs`, `devices_io.rs`, `midi.rs`, ...).
 Read `docs/architecture.md` › Threading and real-time rules, and `engine/README.md` for the engine's
 layout and options.
 
@@ -41,8 +43,8 @@ Allocation is fine in `prepare` and on worker threads (decode, graph build, scan
 3. **Rust mirror.** Add the declaration to `ffi.rs` with `#[repr(C)]` structs field for field.
    Extend the `abi_layout` tests at the bottom of `ffi.rs` with the size, alignment and field
    offsets of every new struct; they are what catches a mismatch on another compiler.
-4. **Safe wrapper.** Add a method on `Engine` in `lib.rs` that owns the unsafety, checks results and
-   returns `Result<_, EngineError>`.
+4. **Safe wrapper.** Add a method on `Engine` in the module of its area (`lib.rs` for assets and
+   transport) that owns the unsafety, checks results and returns `Result<_, EngineError>`.
 5. **Tests.** An engine test in `engine/tests/` for the behaviour, and an end-to-end test in
    `crates/dstudio-engine/tests/` when the Rust side matters.
 

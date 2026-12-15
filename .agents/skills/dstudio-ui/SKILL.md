@@ -19,7 +19,9 @@ through `Controller::execute` with a `Command` (`dstudio-command`).
 | State and edits | `crates/dstudio-app/src/controller.rs` |
 | Panels | one Rust module per area in `crates/dstudio-app/src/` (`timeline.rs`, `mixer.rs`, `crates/dstudio-app/src/clip_editor/pianoroll.rs`, `crates/dstudio-app/src/devices_ui/panel.rs`, ...) |
 | GPU drawing | `crates/dstudio-app/src/gpu/` |
-| Command-line options and review states | `crates/dstudio-app/src/main.rs` (run with `--help`) |
+| Command-line options | `crates/dstudio-app/src/cli.rs` (run with `--help`) |
+| Review states | named in the `--state` match in `crates/dstudio-app/src/cli.rs`, set up in `crates/dstudio-app/src/review_states.rs` |
+| Callbacks and keys | `crates/dstudio-app/src/callbacks.rs`, `crates/dstudio-app/src/keys.rs` |
 | Self-test | `crates/dstudio-app/src/selftest/` |
 
 Built-in device cards have their own rules: `dstudio-builtin-device` and `docs/devices.md`.
@@ -37,7 +39,8 @@ Built-in device cards have their own rules: `dstudio-builtin-device` and `docs/d
 `--state <name>` opens the app in a prepared state; `--screenshot <png>` saves a frame, and
 `--offscreen` renders in a hidden window so it doesn't take over the screen.
 `--exit-after-frames N` quits after N frames. `reference-<device-id>` shows any built-in device at
-its defaults; the other states are listed in the `--state` match in `main.rs`.
+its defaults; the other states are listed in the `--state` match in
+`crates/dstudio-app/src/cli.rs`, and `crates/dstudio-app/src/review_states.rs` sets them up.
 
 When a change is visible, add or reuse a state that shows it, so before and after can be rendered
 identically on `origin/main` and on the branch:
