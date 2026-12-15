@@ -354,7 +354,7 @@ component FilesPane inherits Rectangle {
 // ------------------------------------------------------------------ browser
 // Sections Projects, Devices and Files (src/files.rs, src/devices.rs). The preview bar plays the file last clicked in Files
 // (Link: PLACEHOLDER, it ties catalog loops to the arrangement).
-// Devices › Chains lists saved and factory chains (src/chain_presets.rs). Back / Forward step through visited sections and tabs.
+// Devices › Chains lists saved and factory chains (src/devices_ui/chain_presets.rs). Back / Forward step through visited sections and tabs.
 component Browser inherits Panel {
     // Section tabs: 12 px weight 700, -0.04 em, 8 px apart from 12 px in; rest #63656d, active white.
     HorizontalLayout {
@@ -580,7 +580,7 @@ component Minimap inherits Rectangle {
     }
 }
 
-// Devices minimap (src/devminimap.rs): the track's devices in miniature at the right of the
+// Devices minimap (src/devices_ui/devminimap.rs): the track's devices in miniature at the right of the
 // Clip / Devices strip, with the part the panel shows outlined and the rest in a scrim. 20 CSS px of
 // strip minus padding, 5 px radius; the window outline brightens while dragging.
 component DevMinimap inherits Rectangle {
@@ -1134,7 +1134,7 @@ component BottomPanel inherits Panel {
     IconButton { x: root.width - 29px; y: 3px; width: 21px; height: 21px; icon: Studio.bottom-collapsed ? Icons.upload : Icons.download; ink: #6b6c70; icon-size: 14px;
         tooltip: Studio.bottom-collapsed ? "Expand the bottom panel" : "Collapse the bottom panel"; clicked => { Studio.bottom-collapse-toggle(); } }
     // Device chain (Devices tab): built-in Synth card (instrument tracks without an instrument
-    // plugin; src/synth.rs), plugin cards (src/devices.rs), then "Add device". Positions come
+    // plugin; src/devices_ui/synth.rs), plugin cards (src/devices.rs), then "Add device". Positions come
     // from Rust (bottom-panel relative, scroll included); the area clips at the inspector edge.
     if Studio.bottom-tab == 0: Rectangle {
         x: 255px; y: 27px; width: root.width - 255px; height: root.height - 27px;

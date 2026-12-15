@@ -64,8 +64,8 @@ pub enum Item {
     /// A built-in device (dstudio_core::builtin), added as an insert.
     Builtin(&'static DeviceDef),
     Plugin(PluginRef),
-    /// A saved or factory device chain (src/chain_presets.rs), added as a whole.
-    Chain(crate::chain_presets::ChainRef),
+    /// A saved or factory device chain (src/devices_ui/chain_presets.rs), added as a whole.
+    Chain(crate::devices_ui::chain_presets::ChainRef),
 }
 
 impl Item {
@@ -98,7 +98,7 @@ pub fn synth_with(preset: Option<u16>) -> Device {
     d
 }
 
-/// The built-in Synth (synth-v2): an instrument device with its own card (src/synth.rs).
+/// The built-in Synth (synth-v2): an instrument device with its own card (src/devices_ui/synth.rs).
 pub fn is_builtin_synth(d: &Device) -> bool {
     dstudio_core::builtin::def_of(d).is_some_and(|def| def.id == dstudio_core::builtin::synth_v2::SYNTH_V2.id)
 }
@@ -355,29 +355,29 @@ pub enum MenuPick {
     /// Chains: one folder's chains.
     ChainFolder(Option<DeviceId>, String),
     /// Chain card: replace the chain with another.
-    ChainReplace(DeviceId, crate::chain_presets::ChainRef),
+    ChainReplace(DeviceId, crate::devices_ui::chain_presets::ChainRef),
     ChainSave(DeviceId),
     ChainSaveAs(DeviceId),
     ChainRename(DeviceId),
     ChainUnpack(DeviceId),
     ChainDelete(DeviceId),
     /// "+" between cards: insert at that slot.
-    Insert(crate::chain_gaps::InsertAt, Item),
+    Insert(crate::devices_ui::chain_gaps::InsertAt, Item),
     /// "+" menu: a category (0 Built-in, 1 Audio Units, 2 VST3, 3 CLAP, 4 Chains) for that slot.
-    InsertCategory(crate::chain_gaps::InsertAt, usize),
+    InsertCategory(crate::devices_ui::chain_gaps::InsertAt, usize),
     /// "+" menu › Chains: one folder for that slot.
-    InsertChainFolder(crate::chain_gaps::InsertAt, String),
+    InsertChainFolder(crate::devices_ui::chain_gaps::InsertAt, String),
     /// Built-in device panel: load factory preset `n`.
     Preset(DeviceId, usize),
     /// Built-in device panel: choice `n` of parameter index `i` (menu pill).
     Choice(DeviceId, i32, i32),
-    /// Built-in device interactive view (src/device_editors.rs): action code.
+    /// Built-in device interactive view (src/devices_ui/editors.rs): action code.
     View(DeviceId, i32),
     /// Built-in device panel: parameter (index) set to a choice.
     Param(DeviceId, usize, f32),
     /// Built-in device panel: the mode entry of a type menu (type index, mode index).
     Mode(DeviceId, usize, usize),
-    /// Control menu (src/device_mod.rs): show the parameter's automation lane.
+    /// Control menu (src/devices_ui/modulation.rs): show the parameter's automation lane.
     Automate(DeviceId, ModParam),
     /// Power switch menu: show the device's on/off automation lane.
     AutomateOn(DeviceId),
@@ -397,7 +397,7 @@ pub enum MenuPick {
     AddToChain(DeviceId, Item),
     /// Plugin card: show / hide a parameter.
     CardParam(DeviceId, u32),
-    /// Device window action (src/device_window.rs ACT_*): device, action, value.
+    /// Device window action (src/devices_ui/window.rs ACT_*): device, action, value.
     Window(DeviceId, i32, i32),
 }
 
@@ -434,8 +434,8 @@ pub struct DevicesUi {
     pub catalog: Catalog,
     /// Browser Devices sub-tab: 0 Instruments, 1 Effects, 2 Chains.
     pub tab: usize,
-    /// Saved and factory chains (src/chain_presets.rs).
-    pub chains: crate::chain_presets::ChainLib,
+    /// Saved and factory chains (src/devices_ui/chain_presets.rs).
+    pub chains: crate::devices_ui::chain_presets::ChainLib,
     /// Chain card whose name field is open (Rename…, Save as…).
     pub renaming: Option<DeviceId>,
     pub expanded: HashSet<String>,
@@ -448,7 +448,7 @@ pub struct DevicesUi {
     pub menu: Option<DevMenu>,
     pub dnd: Option<Dnd>,
     pub card_drag: Option<CardDrag>,
-    /// Selected effects (src/effect_select.rs); only the selected track's count.
+    /// Selected effects (src/devices_ui/effect_select.rs); only the selected track's count.
     pub fx_sel: Vec<DeviceId>,
     pub chain_scroll: f32,
     /// Last `plugin_load_errors()`, editors we opened that are still open, latencies.
@@ -458,8 +458,8 @@ pub struct DevicesUi {
     pub windows: HashSet<DeviceId>,
     /// Drag offset of each device window, kept while its device exists.
     pub window_at: HashMap<DeviceId, (f32, f32)>,
-    /// Expanded device windows: section switches and In / Out meters (src/device_window.rs).
-    pub(crate) wins: crate::device_window::WinUi,
+    /// Expanded device windows: section switches and In / Out meters (src/devices_ui/window.rs).
+    pub(crate) wins: crate::devices_ui::window::WinUi,
     pub latency: HashMap<DeviceId, u32>,
     last_poll: Option<Instant>,
     /// After opening a project: report load errors that show up in this window.
@@ -467,15 +467,15 @@ pub struct DevicesUi {
     /// Window size and browser visibility, refreshed by `update_ui` (drop hit tests).
     pub win: (f32, f32),
     pub sounds: bool,
-    /// Built-in device panels: live gesture and meter history (src/device_panel.rs).
-    pub panel: crate::device_panel::PanelState,
-    /// Modulation, chains and plugin cards (src/device_mod.rs).
-    pub modu: crate::device_mod::ModUi,
+    /// Built-in device panels: live gesture and meter history (src/devices_ui/panel.rs).
+    pub panel: crate::devices_ui::panel::PanelState,
+    /// Modulation, chains and plugin cards (src/devices_ui/modulation.rs).
+    pub modu: crate::devices_ui::modulation::ModUi,
     /// (id, folded, kind) of the cards last pushed: a change refocuses the window.
     pub card_layout: Vec<(i32, bool, i32)>,
-    /// Gaps between the chain's cards as last pushed (meters and "+", src/chain_gaps.rs).
-    pub(crate) gaps: Vec<crate::chain_gaps::Gap>,
-    pub(crate) gap_meters: crate::chain_gaps::GapMeters,
+    /// Gaps between the chain's cards as last pushed (meters and "+", src/devices_ui/chain_gaps.rs).
+    pub(crate) gaps: Vec<crate::devices_ui::chain_gaps::Gap>,
+    pub(crate) gap_meters: crate::devices_ui::chain_gaps::GapMeters,
 }
 
 impl Default for DevicesUi {
@@ -533,7 +533,7 @@ fn row(depth: i32, label: &str, count: String, icon: i32, expander: i32, leaf: b
 /// Browser tree rows for a tab: (entries, rows). Pure, for tests.
 pub fn build_tree(
     cat: &Catalog,
-    chains: &crate::chain_presets::ChainLib,
+    chains: &crate::devices_ui::chain_presets::ChainLib,
     tab: usize,
     search: &str,
     expanded: &HashSet<String>,
@@ -549,7 +549,7 @@ pub fn build_tree(
         // Saved chains first ("My chains"), then the factory folders. A search opens every
         // folder and keeps the chains whose name (or folder) matches.
         for folder in chains.folders() {
-            let fit = |r: &crate::chain_presets::ChainRef| {
+            let fit = |r: &crate::devices_ui::chain_presets::ChainRef| {
                 q.is_empty() || r.name.to_lowercase().contains(&q) || folder.to_lowercase().contains(&q)
             };
             let list: Vec<_> = chains.in_folder(folder).into_iter().filter(fit).collect();
@@ -1083,7 +1083,7 @@ impl Controller {
         let recent = &mut self.settings.prefs.recent_devices;
         recent.retain(|x| !(x.format == r.format && x.id == r.id));
         recent.insert(0, r);
-        recent.truncate(crate::chain_gaps::RECENT_MAX);
+        recent.truncate(crate::devices_ui::chain_gaps::RECENT_MAX);
         self.save_prefs();
     }
 
@@ -1127,7 +1127,7 @@ impl Controller {
     }
 
     /// "+" menu › category: its effects (or the chain folders), inserting at `at`.
-    fn insert_category_menu(&mut self, at: crate::chain_gaps::InsertAt, row: usize, x: f32, y: f32) {
+    fn insert_category_menu(&mut self, at: crate::devices_ui::chain_gaps::InsertAt, row: usize, x: f32, y: f32) {
         let mut rows: Vec<(String, String, Option<MenuPick>, bool)> = Vec::new();
         if row == 4 {
             rows.push((
@@ -1175,17 +1175,17 @@ impl Controller {
     }
 
     /// "+" menu › Chains › folder: its chains, inserting at `at`.
-    fn insert_chain_folder_menu(&mut self, at: crate::chain_gaps::InsertAt, folder: &str, x: f32, y: f32) {
+    fn insert_chain_folder_menu(&mut self, at: crate::devices_ui::chain_gaps::InsertAt, folder: &str, x: f32, y: f32) {
         let mut rows = vec![("‹ Chains".to_string(), String::new(), Some(MenuPick::InsertCategory(at, 4)), false)];
         rows.push((folder.to_string(), String::new(), None, true));
-        rows.extend(crate::chain_presets::chain_rows(&self.devices.chains, folder, |r| MenuPick::Insert(at, Item::Chain(r))));
+        rows.extend(crate::devices_ui::chain_presets::chain_rows(&self.devices.chains, folder, |r| MenuPick::Insert(at, Item::Chain(r))));
         self.devices.menu = Some(DevMenu { pos: (x, y), w: 220.0, rows });
         self.ui_dirty = true;
     }
 
     /// Insert an effect (or chain) at slot `at`: before the device the "+" stood in front of,
     /// inside its chain when that device is a chain member. One undo step.
-    pub(crate) fn insert_item(&mut self, at: crate::chain_gaps::InsertAt, item: Item) -> bool {
+    pub(crate) fn insert_item(&mut self, at: crate::devices_ui::chain_gaps::InsertAt, item: Item) -> bool {
         if item.kind() != PluginKind::Effect {
             return false;
         }
@@ -1439,14 +1439,14 @@ impl Controller {
         let mut out = Vec::new();
         let Some(t) = self.selected_track.and_then(|t| self.project().track(t)) else { return (out, ADD_X_ALONE, synth) };
         let synth_folded = synth && t.instrument_plugin.as_ref().is_some_and(|d| d.folded);
-        // The built-in Synth is drawn by its own card (src/synth.rs).
+        // The built-in Synth is drawn by its own card (src/devices_ui/synth.rs).
         let inst = if t.kind == TrackKind::Instrument { t.instrument_plugin.as_ref().filter(|d| !is_builtin_synth(d)) } else { None };
         let mut x = CHAIN_X0
             + if !synth {
                 // A chain that starts with an effect leaves room for the "+" in front of it.
-                if inst.is_none() { crate::chain_gaps::FIRST_FX_SHIFT } else { 0.0 }
+                if inst.is_none() { crate::devices_ui::chain_gaps::FIRST_FX_SHIFT } else { 0.0 }
             } else if synth_folded {
-                crate::device_mod::FOLDED_W + CARD_GAP
+                crate::devices_ui::modulation::FOLDED_W + CARD_GAP
             } else {
                 SYNTH_W + CARD_GAP
             };
@@ -1467,7 +1467,7 @@ impl Controller {
                 && !d.folded
                 && dstudio_core::modulation::members(&t.devices, i).is_empty()
             {
-                x += crate::device_mod::EMPTY_CHAIN_W + CARD_GAP;
+                x += crate::devices_ui::modulation::EMPTY_CHAIN_W + CARD_GAP;
             }
         }
         let add_x = if out.is_empty() && !synth { ADD_X_ALONE } else { x };
@@ -1483,10 +1483,10 @@ impl Controller {
         if card.builtin {
             card.editor_open = self.devices.windows.contains(&d.id);
             // Built-ins: only devices with an expanded window show the window button.
-            card.has_editor = dstudio_core::builtin::def_of(d).is_some_and(crate::device_window::has_window);
+            card.has_editor = dstudio_core::builtin::def_of(d).is_some_and(crate::devices_ui::window::has_window);
         }
-        card.accent_light = crate::device_mod::is_light(card.accent);
-        card.accent_text = crate::device_mod::accent_text(card.accent);
+        card.accent_light = crate::devices_ui::modulation::is_light(card.accent);
+        card.accent_text = crate::devices_ui::modulation::accent_text(card.accent);
         card
     }
 
@@ -1991,7 +1991,7 @@ impl Controller {
         cards.sort_by_key(|c| c.dragging);
         for (i, c) in cards.iter_mut().enumerate() {
             if let Some(old) = slint::Model::row_data(&*self.cards_model, i) {
-                crate::device_panel::reuse_card_models(&old, c);
+                crate::devices_ui::panel::reuse_card_models(&old, c);
             }
         }
         sync_model(&self.cards_model, cards);
@@ -2036,7 +2036,7 @@ impl Controller {
         for (i, c) in wins.iter_mut().enumerate() {
             (c.win_dx, c.win_dy) = self.devices.window_at.get(&DeviceId(c.id as u64)).copied().unwrap_or_default();
             if let Some(old) = slint::Model::row_data(&*self.window_cards_model, i) {
-                crate::device_panel::reuse_card_models(&old, c);
+                crate::devices_ui::panel::reuse_card_models(&old, c);
             }
         }
         sync_model(&self.window_cards_model, wins);
@@ -2350,7 +2350,7 @@ mod tests {
 
     #[test]
     fn chains_tab_lists_folders_and_opens_them() {
-        let lib = crate::chain_presets::ChainLib::default();
+        let lib = crate::devices_ui::chain_presets::ChainLib::default();
         let (entries, rows) = build_tree(&catalog(), &lib, 2, "", &HashSet::new());
         assert_eq!(rows.len(), dstudio_core::chains::FOLDERS.len(), "closed folders only");
         assert!(entries.iter().all(|e| e.folder));

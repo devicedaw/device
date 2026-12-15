@@ -5,11 +5,11 @@
 //! keeps up to History Depth frames while it is open; Hold view stops taking them.
 
 use crate::PanelCanvas;
-use crate::analyzer_views::{SPECTRUM_BANDS, spectrum_color};
 use crate::controller::Controller;
-use crate::device_canvas::{dashed, fill, path, push_tenths, rgba, stroke, text, white};
-use crate::device_panel::Z;
-use crate::device_window::Kit;
+use crate::devices_ui::analyzer_views::{SPECTRUM_BANDS, spectrum_color};
+use crate::devices_ui::canvas::{dashed, fill, path, push_tenths, rgba, stroke, text, white};
+use crate::devices_ui::panel::Z;
+use crate::devices_ui::window::Kit;
 use crate::{PanelPath, PanelText};
 use dstudio_core::builtin::DeviceDef;
 use dstudio_core::{Device, DeviceId};

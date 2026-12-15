@@ -14,7 +14,7 @@
 //! a hairline rule in the middle of every inner gutter.
 
 use crate::controller::Controller;
-use crate::device_panel::{Z, s};
+use crate::devices_ui::panel::{Z, s};
 use crate::{PanelCanvas, PanelKnob, PanelText, PanelTick, WinBox, WinMeter, WinPill, WinView};
 use dstudio_core::builtin::eq::{EqView, Shape};
 use dstudio_core::builtin::{DeviceDef, View};
@@ -81,7 +81,7 @@ pub(crate) const ACT_HOLD: i32 = 8;
 pub(crate) const ACT_SEED: i32 = 9;
 /// Dynamics windows: the history's length (value: index into 1 s, 4 s, 10 s).
 pub(crate) const ACT_SPAN: i32 = 10;
-/// Mastering Limiter: the loudness target (value: index into device_window_dynamics::TARGETS).
+/// Mastering Limiter: the loudness target (value: index into window_dynamics::TARGETS).
 pub(crate) const ACT_TARGET: i32 = 11;
 /// Mastering Limiter: restart the loudness measurement.
 pub(crate) const ACT_LOUD_RESET: i32 = 12;
@@ -117,7 +117,7 @@ const WAVE_W: f32 = 960.0;
 /// Panel-menu code of the Delay's repeat-EQ band picker.
 pub(crate) const MENU_DELAY_BAND: i32 = -7;
 
-use crate::device_window_dynamics::TARGETS;
+use crate::devices_ui::window_dynamics::TARGETS;
 
 /// Character Compressor models (its `model` choices).
 const CC_CLEAN: i32 = 0;
@@ -149,17 +149,17 @@ pub(crate) fn has_window(def: &DeviceDef) -> bool {
         || is_dynamics_window(def)
 }
 
-/// The restoration graphs drawn at window size (src/panel_graph.rs).
+/// The restoration graphs drawn at window size (src/devices_ui/panel_graph.rs).
 fn is_repair_window(def: &DeviceDef) -> bool {
     matches!(def.id, "deesser" | "dehummer" | "denoiser")
 }
 
-/// Windows of the level-history family (src/device_window_dynamics.rs).
+/// Windows of the level-history family (src/devices_ui/window_dynamics.rs).
 fn is_dynamics_window(def: &DeviceDef) -> bool {
-    crate::device_window_dynamics::spec(def.id).is_some()
+    crate::devices_ui::window_dynamics::spec(def.id).is_some()
 }
 
-/// Windows of the waveshaper family (src/device_window_wave.rs).
+/// Windows of the waveshaper family (src/devices_ui/window_wave.rs).
 fn is_wave_window(def: &DeviceDef) -> bool {
     matches!(def.id, "distortion" | "tapesaturation" | "soft-clipper" | "declipper")
 }
@@ -240,7 +240,7 @@ pub(crate) fn kit(def: &DeviceDef) -> Kit {
         // Waveshapers: the transfer square and the wave over a dB axis and legend.
         "distortion" | "tapesaturation" | "soft-clipper" => field_kit(WAVE_W, 454.0, 60.0, 44.0),
         // De-Esser, De-Hummer, De-Noiser: the graph over its ladder, the axis and legend below
-        // (its plot is crate::panel_graph::WIN_PLOT).
+        // (its plot is crate::devices_ui::panel_graph::WIN_PLOT).
         "deesser" | "dehummer" | "denoiser" => field_kit(1200.0, 510.0, 46.0, 44.0),
         // De-Clipper: the same picture on the wider face.
         "declipper" => field_kit(1200.0, 510.0, 60.0, 44.0),
@@ -299,7 +299,7 @@ pub(crate) struct WinUi {
     spectra: HashMap<DeviceId, Spectrum>,
     clock: Option<Instant>,
     /// Level histories of the open dynamics windows, and the window each shows (s).
-    history: HashMap<DeviceId, std::collections::VecDeque<crate::device_window_dynamics::Sample>>,
+    history: HashMap<DeviceId, std::collections::VecDeque<crate::devices_ui::window_dynamics::Sample>>,
     span: HashMap<DeviceId, f32>,
     /// Mastering Limiter: loudness target per window, and where its measurement restarts (s).
     target: HashMap<DeviceId, usize>,
@@ -307,9 +307,9 @@ pub(crate) struct WinUi {
     /// Start of the histories' clock.
     epoch: Option<Instant>,
     /// Stereo Widener: input and output correlation of the open windows.
-    pub(crate) corr: HashMap<DeviceId, std::collections::VecDeque<crate::device_window_widener::CorrSample>>,
+    pub(crate) corr: HashMap<DeviceId, std::collections::VecDeque<crate::devices_ui::window_widener::CorrSample>>,
     /// Spectrum: the frames each open window keeps for its 3D and Split views.
-    pub(crate) spec: HashMap<DeviceId, crate::device_window_spectrum::SpecHistory>,
+    pub(crate) spec: HashMap<DeviceId, crate::devices_ui::window_spectrum::SpecHistory>,
 }
 
 /// Which signal a window's analyser shows.
@@ -745,7 +745,7 @@ impl Controller {
             _ if def.id == "tuner" => {
                 PanelCanvas { well: false, ..self.tuner_canvas_at(d, def, k.display.2 / 2.0, TUNER_WIN_H, 2.0 * Z, accent) }
             }
-            Some(View::Custom(_)) if crate::panel_fields::field_name(def).is_some() => self.field_window_display(d, def, &k),
+            Some(View::Custom(_)) if crate::devices_ui::panel_fields::field_name(def).is_some() => self.field_window_display(d, def, &k),
             _ => PanelCanvas::default(),
         };
         display.x = (dx + k.plot.0) * Z;
@@ -896,7 +896,7 @@ impl Controller {
                 continue;
             }
             let depth = def.param("history_depth").map_or(3, |p| self.panel_value(d, def, p).round() as usize);
-            let depth = crate::device_window_spectrum::DEPTHS[depth.min(crate::device_window_spectrum::DEPTHS.len() - 1)];
+            let depth = crate::devices_ui::window_spectrum::DEPTHS[depth.min(crate::devices_ui::window_spectrum::DEPTHS.len() - 1)];
             let Some((seq, shown, _)) = self.spectrum_frame(id) else { continue };
             let shown = shown.to_vec();
             if self.devices.wins.spec.entry(id).or_default().take(seq, &shown, depth) {
@@ -911,7 +911,7 @@ impl Controller {
                 .project()
                 .device(id)
                 .and_then(dstudio_core::builtin::def_of)
-                .and_then(|def| crate::device_window_dynamics::spec(def.id))
+                .and_then(|def| crate::devices_ui::window_dynamics::spec(def.id))
             else {
                 continue;
             };
@@ -923,7 +923,7 @@ impl Controller {
                 _ => (-120.0, -120.0, 0.0),
             };
             let h = self.devices.wins.history.entry(id).or_default();
-            if crate::device_window_dynamics::push(h, (t, i, o, g), sp.bottom) {
+            if crate::devices_ui::window_dynamics::push(h, (t, i, o, g), sp.bottom) {
                 self.ui_dirty = true;
             }
         }
@@ -963,7 +963,7 @@ impl Controller {
                 // Both sides empty: no block ran since the last poll, or silence; the lane
                 // breaks across the gap.
                 if c[0] <= 1.0 || c[1] <= 1.0 {
-                    crate::device_window_widener::push_corr(self.devices.wins.corr.entry(id).or_default(), (t, c[0], c[1]));
+                    crate::devices_ui::window_widener::push_corr(self.devices.wins.corr.entry(id).or_default(), (t, c[0], c[1]));
                     self.ui_dirty = true;
                 }
             }
@@ -1016,7 +1016,7 @@ impl Controller {
             norm: if p.reversed { 1.0 - n } else { n },
             origin: p.origin(),
             cell: w * Z,
-            ticks: s(crate::device_panel::detent_ticks(p, def.detents(live.as_ref(), p))),
+            ticks: s(crate::devices_ui::panel::detent_ticks(p, def.detents(live.as_ref(), p))),
             inert: inert || def.is_inert(d, id),
             size,
             label_y: (row.top() + row.value) * Z,
@@ -1368,7 +1368,7 @@ impl Controller {
 
     // ------------------------------------------------------------ Dynamics family
 
-    pub(crate) fn win_span(&self, id: DeviceId, sp: &crate::device_window_dynamics::DynSpec) -> f32 {
+    pub(crate) fn win_span(&self, id: DeviceId, sp: &crate::devices_ui::window_dynamics::DynSpec) -> f32 {
         self.devices.wins.span.get(&id).copied().unwrap_or(sp.span)
     }
 
@@ -1382,7 +1382,7 @@ impl Controller {
     }
 
     /// Loudness target menu rows (panel-menu code MENU_TARGET).
-    pub(crate) fn win_target_rows(&self, device: DeviceId) -> crate::device_mod::MenuRows {
+    pub(crate) fn win_target_rows(&self, device: DeviceId) -> crate::devices_ui::modulation::MenuRows {
         let cur = self.win_target(device);
         TARGETS
             .iter()
@@ -1402,7 +1402,7 @@ impl Controller {
         self.devices.wins.held.contains(&id)
     }
 
-    pub(crate) fn win_history(&self, id: DeviceId) -> Option<&std::collections::VecDeque<crate::device_window_dynamics::Sample>> {
+    pub(crate) fn win_history(&self, id: DeviceId) -> Option<&std::collections::VecDeque<crate::devices_ui::window_dynamics::Sample>> {
         self.devices.wins.history.get(&id)
     }
 
@@ -1420,7 +1420,7 @@ impl Controller {
         let widths = [33.2, 36.1, 40.8];
         let left = right - widths.iter().sum::<f32>() - 2.0 * 8.0;
         let mut x = left;
-        for (i, (s, w)) in crate::device_window_dynamics::SPANS.iter().zip(widths).enumerate() {
+        for (i, (s, w)) in crate::devices_ui::window_dynamics::SPANS.iter().zip(widths).enumerate() {
             b.pill(PILL_GHOST, ACT_SPAN, i as i32, x, 10.5, w, &format!("{s:.0}s"), (span - s).abs() < 1e-3);
             x += w + 8.0;
         }
@@ -1430,7 +1430,7 @@ impl Controller {
     /// Header and control cards of a level-history window: the window lengths (and the
     /// Compressor's Hold view and style), then the device's controls with its transfer square.
     fn dynamics_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder, y: f32) -> f32 {
-        let Some(sp) = crate::device_window_dynamics::spec(def.id) else { return y };
+        let Some(sp) = crate::devices_ui::window_dynamics::spec(def.id) else { return y };
         let val = |id: &str| def.param(id).map_or(0.0, |p| self.panel_value(d, def, p));
         let idx = |id: &str| def.index_of(id).map_or(-1, |i| i as i32);
         // Header, from the right: the style pills, Hold view, then the window lengths.
@@ -1810,13 +1810,13 @@ impl Controller {
         x -= rw + 10.0 + 77.5;
         b.pill(PILL_GHOST_LATCH, ACT_HOLD, 0, x, 10.5, 77.5, "Hold view", self.win_held(d.id));
         x = Self::header_rule(b, x);
-        x = self.header_picker(d, def, b, "history_depth", "History", x, mode == crate::device_window_spectrum::MODE_2D);
+        x = self.header_picker(d, def, b, "history_depth", "History", x, mode == crate::devices_ui::window_spectrum::MODE_2D);
         self.header_picker(d, def, b, "color_scheme", "Color", x - 24.0, false);
         // Split: the 2D part in the display, the spectrogram in its own well below.
-        if mode == crate::device_window_spectrum::MODE_SPLIT {
+        if mode == crate::devices_ui::window_spectrum::MODE_SPLIT {
             let k = kit(def);
             if let Some(bx) = b.boxes.iter_mut().find(|bx| bx.kind == BOX_DISPLAY) {
-                bx.h = (k.plot.1 + crate::device_window_spectrum::SPLIT_GRAM_Y - 16.0) * Z;
+                bx.h = (k.plot.1 + crate::devices_ui::window_spectrum::SPLIT_GRAM_Y - 16.0) * Z;
             }
         }
         let row = Row::main(y);
@@ -1974,7 +1974,7 @@ impl Controller {
         let x = b.w - INSET - 77.5;
         b.pill(PILL_GHOST_LATCH, ACT_HOLD, 0, x, 10.5, 77.5, "Hold view", self.win_held(d.id));
         let row = Row::tall(y);
-        let pic = crate::device_window_shaper::PIC_W;
+        let pic = crate::devices_ui::window_shaper::PIC_W;
         let clusters = vec![
             (vec![Item::Knob("attack", "Attack", 2, 70.0, false), Item::Knob("sustain", "Sustain", 2, 70.0, false)], 10.0),
             (vec![Item::Knob("sensitivity", "Sense", 1, 52.0, false)], 10.0),
@@ -2076,7 +2076,7 @@ impl Controller {
         use slint::Model;
         let mut texts: Vec<PanelText> = c.texts.iter().collect();
         let y = -(t - 12.0) * Z;
-        texts.push(crate::device_canvas::text(
+        texts.push(crate::devices_ui::canvas::text(
             0.0,
             y,
             160.0 * Z,
@@ -2086,9 +2086,9 @@ impl Controller {
             0,
         ));
         let at = (crate::text_measure::value_width(&caption) * 1.0 + 12.0) * Z;
-        texts.push(crate::device_canvas::text(at, y, 240.0 * Z, value, TEXT, 13.0 * Z, 0));
+        texts.push(crate::devices_ui::canvas::text(at, y, 240.0 * Z, value, TEXT, 13.0 * Z, 0));
         if !right.is_empty() {
-            texts.push(crate::device_canvas::text(
+            texts.push(crate::devices_ui::canvas::text(
                 w - 240.0 * Z,
                 y,
                 240.0 * Z,
@@ -2205,7 +2205,7 @@ impl Controller {
         let (tl, tr, names) =
             if synced { ("timeDivision", "timeDivisionR", ["Note L", "Note R"]) } else { ("timeMs", "timeMsR", ["Time L", "Time R"]) };
         let band = self.delay_band(d.id);
-        let ids = crate::panel_fields::DELAY_BAND_IDS[band];
+        let ids = crate::devices_ui::panel_fields::DELAY_BAND_IDS[band];
         let on = val(ids[3]) >= 0.5;
         let latch = if on { "Band On" } else { "Band Off" };
         let band_name = dstudio_core::builtin::delay::BANDS[band].0.to_string();
@@ -2376,12 +2376,12 @@ impl Controller {
         let cy = -(t - 12.0) * Z;
         let cycle = if sync { format!("{} per cycle", fmt("rateSync")) } else { fmt("rate") };
         let mut texts: Vec<PanelText> = wave.texts.iter().collect();
-        texts.push(crate::device_canvas::text(0.0, cy, 60.0 * Z, "Shape", Color::from_argb_u8(0x8c, 0xe5, 0xe5, 0xe8), 12.0 * Z, 0));
+        texts.push(crate::devices_ui::canvas::text(0.0, cy, 60.0 * Z, "Shape", Color::from_argb_u8(0x8c, 0xe5, 0xe5, 0xe8), 12.0 * Z, 0));
         let shape = fmt("shape");
         let at = (crate::text_measure::value_width("Shape") + 12.0) * Z;
-        texts.push(crate::device_canvas::text(at, cy, 200.0 * Z, shape.clone(), TEXT, 13.0 * Z, 0));
+        texts.push(crate::devices_ui::canvas::text(at, cy, 200.0 * Z, shape.clone(), TEXT, 13.0 * Z, 0));
         let at = at + (crate::text_measure::value_width(&shape) + 16.0) * Z;
-        texts.push(crate::device_canvas::text(at, cy, 200.0 * Z, cycle, Color::from_argb_u8(0xb3, 0xe5, 0xe5, 0xe8), 11.0 * Z, 0));
+        texts.push(crate::devices_ui::canvas::text(at, cy, 200.0 * Z, cycle, Color::from_argb_u8(0xb3, 0xe5, 0xe5, 0xe8), 11.0 * Z, 0));
         wave.texts = model(texts);
         b.square = wave;
         let row = Row::main(y);
@@ -2528,7 +2528,7 @@ impl Controller {
     /// A two-handle range on a line (Reverb's Filter): the span between the handles lit, each
     /// handle dragged along the line in its parameter's control range.
     fn range_canvas(&self, d: &Device, def: &'static DeviceDef, ids: (&str, &str), w: f32, accent: Color) -> PanelCanvas {
-        use crate::device_canvas::{fill, stroke, white};
+        use crate::devices_ui::canvas::{fill, stroke, white};
         let (pw, ph) = (w * Z, 28.0 * Z);
         let (x0, x1) = (6.0 * Z, pw - 6.0 * Z);
         let cy = ph / 2.0;
@@ -2680,7 +2680,7 @@ impl Controller {
     /// Echo's tape strip: the machine's name over the tape, the erase and record heads at its
     /// start and each playback head at its distance (lit while it plays).
     fn echo_tape_canvas(&self, d: &Device, def: &'static DeviceDef, w: f32, accent: Color) -> PanelCanvas {
-        use crate::device_canvas::{fill, stroke, text, white};
+        use crate::devices_ui::canvas::{fill, stroke, text, white};
         let val = |id: &str| def.param(id).map_or(0.0, |p| self.panel_value(d, def, p));
         let machine = (val("machine").round() as usize).min(2);
         let spec = dstudio_core::builtin::echo::MACHINE_SPECS[machine];
@@ -2737,7 +2737,7 @@ impl Controller {
     }
 
     /// Delay band picker menu rows (panel-menu code MENU_DELAY_BAND).
-    pub(crate) fn win_delay_band_rows(&self, device: DeviceId) -> crate::device_mod::MenuRows {
+    pub(crate) fn win_delay_band_rows(&self, device: DeviceId) -> crate::devices_ui::modulation::MenuRows {
         let cur = self.delay_band(device);
         dstudio_core::builtin::delay::BANDS
             .iter()
@@ -2750,7 +2750,7 @@ impl Controller {
     }
 
     /// Band picker menu rows (panel-menu code MENU_MB_BAND).
-    pub(crate) fn win_mb_band_rows(&self, device: DeviceId) -> crate::device_mod::MenuRows {
+    pub(crate) fn win_mb_band_rows(&self, device: DeviceId) -> crate::devices_ui::modulation::MenuRows {
         let cur = self.multiband_band(device);
         MB_BANDS
             .iter()
@@ -3184,7 +3184,7 @@ impl Controller {
                 self.devices.wins.loud_from.insert(device, now);
             }
             (ACT_SPAN, _) => {
-                let span = crate::device_window_dynamics::SPANS[value.clamp(0, 2) as usize];
+                let span = crate::devices_ui::window_dynamics::SPANS[value.clamp(0, 2) as usize];
                 self.devices.wins.span.insert(device, span);
             }
             (ACT_SPEC_RESET, _) => {
@@ -3210,7 +3210,7 @@ impl Controller {
     }
 
     /// Analyser view menu rows (panel-menu code MENU_ANALYZER): Post, Pre, Off.
-    pub(crate) fn win_analyzer_rows(&self, device: DeviceId) -> crate::device_mod::MenuRows {
+    pub(crate) fn win_analyzer_rows(&self, device: DeviceId) -> crate::devices_ui::modulation::MenuRows {
         let view = self.devices.wins.analyzer.get(&device).copied().unwrap_or_default();
         [Analyzer::Post, Analyzer::Pre, Analyzer::Off]
             .into_iter()
@@ -3227,7 +3227,7 @@ impl Controller {
     }
 
     /// Band picker menu rows (panel-menu code MENU_BANDS).
-    pub(crate) fn win_band_rows(&self, device: DeviceId) -> Option<crate::device_mod::MenuRows> {
+    pub(crate) fn win_band_rows(&self, device: DeviceId) -> Option<crate::devices_ui::modulation::MenuRows> {
         let (d, def) = self.panel_def(device)?;
         let Some(View::Eq(v)) = def.layout.view else { return None };
         let sel = self.eq_selected(d, v);
@@ -3827,7 +3827,7 @@ mod tests {
         let before = v.display.paths.row_count();
         let h = c.devices.wins.corr.entry(did).or_default();
         for i in 0..360 {
-            crate::device_window_widener::push_corr(h, (i as f64 / 60.0, 0.8, 0.2));
+            crate::devices_ui::window_widener::push_corr(h, (i as f64 / 60.0, 0.8, 0.2));
         }
         let after = view(&c, did, def).display.paths.row_count();
         assert_eq!(after, before + 2);
@@ -3877,7 +3877,7 @@ mod tests {
         }
         let (mut c, did, def) = controller_with("denoiser");
         let t0 = c.panel_value(c.project().device(did).unwrap(), def, def.param("threshold").unwrap());
-        let (w, h) = crate::panel_graph::WIN_PLOT;
+        let (w, h) = crate::devices_ui::panel_graph::WIN_PLOT;
         let y = (-t0 / 80.0) * h * Z;
         c.panel_graph(did, 16, 0.5 * w * Z, y, false, false);
         c.panel_graph(did, 17, 0.5 * w * Z, y - 40.0, false, false);
@@ -3929,11 +3929,19 @@ mod tests {
         };
         let before = bits(&c);
         // The middle of step 1 on the window's ring (16 steps), in canvas px.
-        let g = crate::device_editors::TG_WIN;
+        let g = crate::devices_ui::editors::TG_WIN;
         let (r, a) = (0.8 * g.ring_r(), std::f32::consts::TAU * 0.5 / 16.0);
         let (x, y) = (g.ring_cx() + r * a.sin(), g.ring_cy() - r * a.cos());
-        let ev =
-            |kind| crate::device_editors::CanvasEvent { kind, x: x * Z, y: y * Z, wx: 0.0, wy: 0.0, shift: false, alt: false, wheel: 0.0 };
+        let ev = |kind| crate::devices_ui::editors::CanvasEvent {
+            kind,
+            x: x * Z,
+            y: y * Z,
+            wx: 0.0,
+            wy: 0.0,
+            shift: false,
+            alt: false,
+            wheel: 0.0,
+        };
         c.panel_editor(did, ev(16));
         c.panel_editor(did, ev(18));
         assert_eq!(bits(&c) ^ before, 1, "step 1 toggled");
@@ -3959,7 +3967,7 @@ mod tests {
         for t in ["Volume", "Pitch", "Shape", "Trigger", "Sync"] {
             assert!(texts.iter().any(|x| x == t), "missing {t}: {texts:?}");
         }
-        let at = |(x, y): (f32, f32), kind| crate::device_editors::CanvasEvent {
+        let at = |(x, y): (f32, f32), kind| crate::devices_ui::editors::CanvasEvent {
             kind,
             x: x * Z,
             y: y * Z,
@@ -3983,7 +3991,7 @@ mod tests {
         c.panel_editor(did, at(low, 16));
         c.panel_editor(did, at(low, 18));
         assert_eq!(points(&c), before + 1, "a point added on the window's curve");
-        let tab = crate::device_editors::SH_WIN.tab_name(2);
+        let tab = crate::devices_ui::editors::SH_WIN.tab_name(2);
         c.panel_editor(did, at(tab, 16));
         c.panel_editor(did, at(tab, 18));
         assert_eq!(c.shaper_lane(did), 2, "Width picked in the window");
@@ -4034,7 +4042,8 @@ mod tests {
         let empty_3d = v.display.paths.row_count();
         let h = c.devices.wins.spec.entry(did).or_default();
         for i in 1..=200u64 {
-            let f: Vec<f32> = (0..crate::analyzer_views::SPECTRUM_BANDS).map(|b| -30.0 - (b as f32 * 0.2) - (i % 7) as f32).collect();
+            let f: Vec<f32> =
+                (0..crate::devices_ui::analyzer_views::SPECTRUM_BANDS).map(|b| -30.0 - (b as f32 * 0.2) - (i % 7) as f32).collect();
             h.take(i, &f, 128);
         }
         assert_eq!(h.frames.len(), 128);
@@ -4112,7 +4121,7 @@ mod tests {
                 let h = c.devices.wins.spec.entry(did).or_default();
                 for i in 1..=128u64 {
                     let f: Vec<f32> =
-                        (0..crate::analyzer_views::SPECTRUM_BANDS).map(|b| -20.0 - b as f32 * 0.25 - (i % 9) as f32).collect();
+                        (0..crate::devices_ui::analyzer_views::SPECTRUM_BANDS).map(|b| -20.0 - b as f32 * 0.25 - (i % 9) as f32).collect();
                     h.take(i, &f, 128);
                 }
             }
@@ -4247,7 +4256,7 @@ mod tests {
         for _ in 0..16 {
             c.panel_drag(did, k.param, 1, -5.0, 1.0 / 160.0, false);
             let mut next = card(view(&c, did, def));
-            crate::device_panel::reuse_card_models(&shown, &mut next);
+            crate::devices_ui::panel::reuse_card_models(&shown, &mut next);
             assert!(next.win.knobs == shown.win.knobs, "knob rows rebuilt");
             assert!(next.win.pills == shown.win.pills && next.win.display.zones == shown.win.display.zones);
             shown = next;

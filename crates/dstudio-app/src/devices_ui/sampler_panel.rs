@@ -15,7 +15,7 @@
 //! catalogue.
 
 use crate::controller::{Controller, ImportTarget};
-use crate::device_panel::Z;
+use crate::devices_ui::panel::Z;
 use crate::{DeviceCard, PanelHandle, PanelKnob, PanelPad, PanelPick, PanelSampler};
 use dstudio_core::builtin::{self, DeviceDef, Format, LINEAR, ParamDef, drum_rack, note_name};
 use dstudio_core::{Command, Device, DeviceId, DeviceSample, Slice};

@@ -1648,7 +1648,10 @@ fn synth_menu_row(app: &AppWindow, i: usize) -> (f32, f32) {
     let (w, h) = (s.get_synth_menu_w(), s.get_synth_menu_h());
     let x = s.get_synth_menu_x().min(win().0 - 5.0 - w);
     let y = s.get_synth_menu_y().min(win().1 - 5.0 - h).max(5.0);
-    (x + 30.0, y + crate::synth::MENU_PAD + i as f32 * crate::synth::MENU_ROW + crate::synth::MENU_ROW / 2.0)
+    (
+        x + 30.0,
+        y + crate::devices_ui::synth::MENU_PAD + i as f32 * crate::devices_ui::synth::MENU_ROW + crate::devices_ui::synth::MENU_ROW / 2.0,
+    )
 }
 
 /// The Instrument track's Synth: (values, preset name).
@@ -1658,7 +1661,7 @@ fn inst_synth(c: &Controller) -> Option<(Vec<f32>, Option<String>)> {
 }
 
 fn sx(id: &str) -> usize {
-    crate::synth::ix(id)
+    crate::devices_ui::synth::ix(id)
 }
 
 /// Factory sound n as the Synth's values.
@@ -1987,7 +1990,7 @@ fn synth_steps() -> Vec<Step> {
             Box::new(move |c, a| {
                 let s = a.global::<Studio>();
                 let n = slint::Model::row_count(&s.get_synth_routes());
-                let want = crate::synth::routes(&values(c)?).len();
+                let want = crate::devices_ui::synth::routes(&values(c)?).len();
                 r13.borrow_mut().routes = n;
                 r13.borrow_mut().hist = c.doc.history_labels().len();
                 (s.get_synth_page() == 5 && n == want && s.get_synth_add_show()).then_some(()).ok_or(format!("{n} rows, {want} routes"))
@@ -2021,7 +2024,7 @@ fn synth_steps() -> Vec<Step> {
             Box::new(move |c, a| {
                 one_step(&r14, c, "Device Parameters Change")?;
                 let v = values(c)?;
-                let rs = crate::synth::routes(&v);
+                let rs = crate::devices_ui::synth::routes(&v);
                 let n = slint::Model::row_count(&a.global::<Studio>().get_synth_routes());
                 (rs.len() == r14.borrow().routes + 1 && n == rs.len() && rs.iter().any(|r| r.1 == 5))
                     .then_some(())
@@ -2080,12 +2083,9 @@ fn synth_steps() -> Vec<Step> {
             Box::new(move |c, a| {
                 let card = a.global::<Studio>().get_synth_card();
                 let n = c.doc.history_labels().len();
-                (n == fold_hist2.get() + 1 && card.folded && card.width == crate::device_mod::FOLDED_W).then_some(()).ok_or(format!(
-                    "history {} -> {n}, folded {} width {}",
-                    fold_hist2.get(),
-                    card.folded,
-                    card.width
-                ))
+                (n == fold_hist2.get() + 1 && card.folded && card.width == crate::devices_ui::modulation::FOLDED_W)
+                    .then_some(())
+                    .ok_or(format!("history {} -> {n}, folded {} width {}", fold_hist2.get(), card.folded, card.width))
             }),
         ),
         Do("Cmd+Z", Box::new(|a| key(a, "z", true, false))),
@@ -7160,7 +7160,7 @@ fn device_steps() -> Vec<Step> {
                 }
                 let Some(cd) = card_named(a, "AULowpass") else { return };
                 let id = dstudio_core::DeviceId(cd.id as u64);
-                let (x, y) = card_xy(&cd, crate::devices::CARD_W - 53.0 * crate::device_panel::Z, 16.0 * crate::device_panel::Z);
+                let (x, y) = card_xy(&cd, crate::devices::CARD_W - 53.0 * crate::devices_ui::panel::Z, 16.0 * crate::devices_ui::panel::Z);
                 click(a, x, y);
                 let (opened, err) = {
                     let c = ctl.borrow();
@@ -7177,7 +7177,8 @@ fn device_steps() -> Vec<Step> {
                     c.update_ui(a);
                 }
                 if let Some(cd) = card_named(a, "AULowpass") {
-                    let (x, y) = card_xy(&cd, crate::devices::CARD_W - 53.0 * crate::device_panel::Z, 16.0 * crate::device_panel::Z);
+                    let (x, y) =
+                        card_xy(&cd, crate::devices::CARD_W - 53.0 * crate::devices_ui::panel::Z, 16.0 * crate::devices_ui::panel::Z);
                     click(a, x, y);
                 }
                 let closed = !ctl.borrow().engine.plugin_editor_is_open(id);
@@ -7942,7 +7943,7 @@ fn builtin_value(c: &Controller, param: &str) -> Option<f32> {
 /// Window centre of knob `i` of a built-in card (ui/device_panel.slint KnobCell).
 fn panel_knob_xy(cd: &crate::DeviceCard, i: usize) -> Option<(f32, f32)> {
     let k = slint::Model::row_data(&cd.knobs, i)?;
-    let z = crate::device_panel::Z;
+    let z = crate::devices_ui::panel::Z;
     Some(card_xy(cd, k.x + 31.0 * z, k.y + 16.0 * z))
 }
 
@@ -8113,7 +8114,7 @@ fn builtin_device_steps() -> Vec<Step> {
                     && n(slint::Model::row_count(&cd.knobs)) == 7
                     && slint::Model::row_count(&cd.sliders) == 1
                     && cd.strip.visible
-                    && approx(cd.width, 521.0 * crate::device_panel::Z, 0.01)
+                    && approx(cd.width, 521.0 * crate::devices_ui::panel::Z, 0.01)
                     && builtin_value(c, "threshold") == Some(-24.0);
                 ok.then_some(()).ok_or(format!("builtin {} knobs {} width {}", cd.builtin, slint::Model::row_count(&cd.knobs), cd.width))
             }),
@@ -8168,7 +8169,7 @@ fn builtin_device_steps() -> Vec<Step> {
             "builtin: click › (next preset)",
             Box::new(|a, _| {
                 if let Some(cd) = card_named(a, "Compressor") {
-                    let z = crate::device_panel::Z;
+                    let z = crate::devices_ui::panel::Z;
                     // Header: next-preset arrow centre (fold, window, rule and nav from the right edge).
                     let (x, y) = card_xy(&cd, cd.width - 71.25 * z, 16.0 * z);
                     click(a, x, y);
@@ -8333,7 +8334,7 @@ fn analyzer_device_steps() -> Vec<Step> {
         Check(
             "analyzers: three cards with their canvases (Pitch trace, tuner, Spectrum) at the reference widths",
             Box::new(|_, a| {
-                let z = crate::device_panel::Z;
+                let z = crate::devices_ui::panel::Z;
                 let want = [("Pitch Corrector", 375.0, "Pitch"), ("Tuner", 335.0, ""), ("Spectrum", 397.0, "Spectrum")];
                 for (name, w, caption) in want {
                     let cd = card_named(a, name).ok_or(format!("no {name} card"))?;
@@ -8621,7 +8622,7 @@ fn limiter_family_steps() -> Vec<Step> {
                     && slint::Model::row_count(&cd.knobs) == knobs
                     && slint::Model::row_count(&cd.sliders) == def.layout.sliders.len()
                     && (cd.strip.visible || slint::Model::row_count(&cd.canvas.paths) > 0)
-                    && approx(cd.width, def.layout.width() * crate::device_panel::Z, 0.01)
+                    && approx(cd.width, def.layout.width() * crate::devices_ui::panel::Z, 0.01)
                     && r.len() == 3
                     && !errors.iter().any(|(e, _)| *e == d.id);
                 ok.then_some(()).ok_or(format!(
@@ -8860,7 +8861,7 @@ fn modulation_steps() -> Vec<Step> {
             "modulation: fold the LFO (header −)",
             Box::new(|a| {
                 if let Some(cd) = card_named(a, "LFO") {
-                    let z = crate::device_panel::Z;
+                    let z = crate::devices_ui::panel::Z;
                     let (x, y) = card_xy(&cd, cd.width - 33.0 * z, 16.0 * z);
                     click(a, x, y);
                 }
@@ -8871,7 +8872,7 @@ fn modulation_steps() -> Vec<Step> {
             Box::new(move |c, a| {
                 one(&h3, c, "Fold Device")?;
                 let cd = card_named(a, "LFO").ok_or("no card")?;
-                (cd.folded && approx(cd.width, crate::device_mod::FOLDED_W, 0.01))
+                (cd.folded && approx(cd.width, crate::devices_ui::modulation::FOLDED_W, 0.01))
                     .then_some(())
                     .ok_or(format!("folded {} width {}", cd.folded, cd.width))
             }),
@@ -9087,7 +9088,7 @@ fn modulation_steps() -> Vec<Step> {
                 key(a, Key::Escape, false, false);
                 let mut c = ctl.borrow_mut();
                 let Some(t) = track_of(&c, TrackKind::Audio).map(|i| c.project().tracks[i].id) else { return };
-                let r = crate::chain_presets::ChainRef { user: false, name: "Bus Glue".into() };
+                let r = crate::devices_ui::chain_presets::ChainRef { user: false, name: "Bus Glue".into() };
                 c.add_item_to_track(&crate::devices::Item::Chain(r), t, None);
                 c.update_ui(a);
             }),
@@ -9139,7 +9140,7 @@ fn modulation_steps() -> Vec<Step> {
         Check(
             "chains: the saved chain is listed under My chains and the card takes its name",
             Box::new(|c, _| {
-                let listed = c.devices.chains.in_folder(crate::chain_presets::MY_CHAINS).iter().any(|r| r.name == "My Glue");
+                let listed = c.devices.chains.in_folder(crate::devices_ui::chain_presets::MY_CHAINS).iter().any(|r| r.name == "My Glue");
                 let head = device_where(c, |d| d.label.as_deref() == Some("My Glue"));
                 (listed && head.is_some_and(|h| h.preset.as_deref() == Some("My Glue"))).then_some(()).ok_or(format!("listed {listed}"))
             }),
@@ -9248,14 +9249,14 @@ fn value_of(c: &Controller, device: &str, param: &str) -> Option<f32> {
 /// A pointer event on a custom view at a card-relative point (pt at 100%).
 fn field_event(a: &AppWindow, ctl: &Ctl, device: &str, kind: i32, x: f32, y: f32) {
     let Some(id) = device_of(&ctl.borrow(), device).map(|d| d.id.0 as i32) else { return };
-    let z = crate::device_panel::Z;
+    let z = crate::devices_ui::panel::Z;
     a.global::<Studio>().invoke_panel_editor(id, kind, x * z, y * z - 27.0, 600.0, 400.0, false, false, 0.0);
 }
 
 /// Window click on the Trance Gate's ring hole (no action): gives its field keyboard focus.
 fn focus_trance_gate(a: &AppWindow) {
     if let Some(cd) = card_named(a, "Trance Gate") {
-        let z = crate::device_panel::Z;
+        let z = crate::devices_ui::panel::Z;
         let (x, y) = card_xy(&cd, 98.0 * z, 157.5 * z + 30.0 * z);
         click(a, x, y);
     }
@@ -9322,7 +9323,7 @@ fn custom_view_steps() -> Vec<Step> {
             "views: both added (two undo steps); cards are 528 / 501 pt with an interactive canvas, 6 / 4 knobs on the dial row; engine loaded them",
             Box::new(move |c, a| {
                 grew(&h1, c, 2)?;
-                let z = crate::device_panel::Z;
+                let z = crate::devices_ui::panel::Z;
                 let tg = card_named(a, "Trance Gate").ok_or("no Trance Gate card")?;
                 let sh = card_named(a, "Shaper").ok_or("no Shaper card")?;
                 let errors = c.engine.plugin_load_errors();
@@ -9338,7 +9339,7 @@ fn custom_view_steps() -> Vec<Step> {
                     && sh.canvas.interactive
                     && [&tg.knobs, &sh.knobs]
                         .iter()
-                        .all(|k| slint::Model::iter(*k).all(|k| approx(k.y, crate::device_panel::DIAL_Y * z, 0.01)))
+                        .all(|k| slint::Model::iter(*k).all(|k| approx(k.y, crate::devices_ui::panel::DIAL_Y * z, 0.01)))
                     && ["trance-gate", "shaper"].iter().all(|id| device_of(c, id).is_some_and(|d| !errors.iter().any(|(e, _)| *e == d.id)));
                 ok.then_some(())
                     .ok_or(format!("tg {} {} sh {} {} errors {errors:?}", tg.width, tg.canvas.visible, sh.width, sh.canvas.visible))
@@ -9417,7 +9418,7 @@ fn custom_view_steps() -> Vec<Step> {
                     a,
                     |_, _| {
                         let (x, y) = (48.0 + 0.5 * 435.0, 108.0);
-                        let d = 40.0 / crate::device_panel::Z;
+                        let d = 40.0 / crate::devices_ui::panel::Z;
                         vec![(0, x, y), (1, x, y + d / 2.0), (1, x, y + d), (2, x, y + d)]
                     },
                     "shaper",
@@ -9570,7 +9571,7 @@ fn restoration_device_steps() -> Vec<Step> {
                 let ok = cd.builtin
                     && cd.canvas.visible
                     && slint::Model::row_count(&cd.knobs) == knobs
-                    && approx(cd.width, def.layout.width() * crate::device_panel::Z, 0.01)
+                    && approx(cd.width, def.layout.width() * crate::devices_ui::panel::Z, 0.01)
                     && def.params.iter().all(|p| def.value(d, p) == p.default);
                 ok.then_some(()).ok_or(format!(
                     "knobs {} width {} field {}",
@@ -9603,7 +9604,7 @@ fn restoration_device_steps() -> Vec<Step> {
                 let handle = || {
                     let p = slint::Model::iter(&f.paths).find(|p| p.commands.contains(" a"))?;
                     let mut n = p.commands.trim_start_matches('M').split_whitespace().map(|t| t.parse::<f32>().unwrap_or(0.0));
-                    Some((n.next()? + 5.0 * crate::device_panel::Z, n.next()?))
+                    Some((n.next()? + 5.0 * crate::devices_ui::panel::Z, n.next()?))
                 };
                 let (wx, wy) = match id {
                     "deesser" => handle().unwrap_or((0.0, 0.0)),
@@ -9661,7 +9662,7 @@ fn restoration_device_steps() -> Vec<Step> {
                 c.update_ui(a);
             }
             let Some(cd) = card_named(a, "De-Esser") else { return };
-            let z = crate::device_panel::Z;
+            let z = crate::devices_ui::panel::Z;
             if let Some(k) =
                 (0..slint::Model::row_count(&cd.knobs)).filter_map(|i| slint::Model::row_data(&cd.knobs, i)).find(|k| k.face == 2)
             {
@@ -9766,7 +9767,7 @@ fn time_fx_steps() -> Vec<Step> {
                     if !cd.builtin
                         || !cd.canvas.visible
                         || slint::Model::row_count(&cd.canvas.paths) == 0
-                        || !approx(cd.width, w * crate::device_panel::Z, 0.01)
+                        || !approx(cd.width, w * crate::devices_ui::panel::Z, 0.01)
                     {
                         return Err(format!("{name}: builtin {} field {} width {}", cd.builtin, cd.canvas.visible, cd.width));
                     }
@@ -9871,10 +9872,10 @@ fn time_fx_steps() -> Vec<Step> {
                 let (w, x) = {
                     let c = ctl.borrow();
                     let def = dstudio_core::builtin::find("echo").unwrap();
-                    let (_, _, w, _, _) = crate::panel_fields::field_rect(def, crate::device_panel::view_right(def));
+                    let (_, _, w, _, _) = crate::devices_ui::panel_fields::field_rect(def, crate::devices_ui::panel::view_right(def));
                     let pic = c.echo_picture(device_of(&c, "echo").unwrap(), def);
                     let ms = pic.heads.iter().filter(|h| h.on).map(|h| h.ms).fold(f32::MAX, f32::min);
-                    let (left, right) = (40.0 * crate::device_panel::Z, w - 6.0 * crate::device_panel::Z);
+                    let (left, right) = (40.0 * crate::devices_ui::panel::Z, w - 6.0 * crate::devices_ui::panel::Z);
                     (w, left + ms / 1000.0 / 3.0 * (right - left))
                 };
                 let _ = w;
@@ -9919,7 +9920,7 @@ fn time_fx_steps() -> Vec<Step> {
                 mark(&A, &ctl.borrow());
                 let Some(d) = id_of(&ctl.borrow(), "reverb") else { return };
                 // Pre-delay 10 ms on a span of a few seconds: the line sits at the left edge of the plot.
-                let x = 26.0 * crate::device_panel::Z + 1.0;
+                let x = 26.0 * crate::devices_ui::panel::Z + 1.0;
                 let mut c = ctl.borrow_mut();
                 c.panel_field_pointer(d, 0, x, 60.0, false, false);
                 c.panel_field_pointer(d, 1, x + 20.0, 60.0, false, false);
@@ -9940,7 +9941,7 @@ fn time_fx_steps() -> Vec<Step> {
                 let Some(d) = id_of(&ctl.borrow(), "pitch-shifter") else { return };
                 let def = dstudio_core::builtin::find("pitch-shifter").unwrap();
                 let mut c = ctl.borrow_mut();
-                let (_, _, w, _, _) = crate::panel_fields::field_rect(def, crate::device_panel::view_right(def));
+                let (_, _, w, _, _) = crate::devices_ui::panel_fields::field_rect(def, crate::devices_ui::panel::view_right(def));
                 let x = (7.0 + 24.5) / 49.0 * w;
                 c.panel_field_pointer(d, 0, x - 10.0, 40.0, false, false);
                 c.panel_field_pointer(d, 1, x, 40.0, false, false);
@@ -9966,10 +9967,10 @@ fn time_fx_steps() -> Vec<Step> {
                 mark(&B, &ctl.borrow());
                 let def = dstudio_core::builtin::find("grains").unwrap();
                 let x = {
-                    let (_, _, w, _, _) = crate::panel_fields::field_rect(def, crate::device_panel::view_right(def));
-                    let right = w - 5.0 * crate::device_panel::Z;
+                    let (_, _, w, _, _) = crate::devices_ui::panel_fields::field_rect(def, crate::devices_ui::panel::view_right(def));
+                    let right = w - 5.0 * crate::devices_ui::panel::Z;
                     // Frozen defaults: reach 0.25 s on a 0.5 s span.
-                    right - 0.5 * (right - 4.0 * crate::device_panel::Z)
+                    right - 0.5 * (right - 4.0 * crate::devices_ui::panel::Z)
                 };
                 ctl.borrow_mut().panel_field_pointer(d, 0, x, 50.0, false, false);
                 ctl.borrow_mut().panel_field_pointer(d, 1, x - 30.0, 50.0, false, false);
@@ -10369,7 +10370,7 @@ fn modulation_device_steps() -> Vec<Step> {
                 let ok = cd.field.visible
                     && !cd.field.main.is_empty()
                     && slint::Model::row_count(&cd.knobs) == knobs
-                    && approx(cd.width, def.layout.width() * crate::device_panel::Z, 0.01)
+                    && approx(cd.width, def.layout.width() * crate::devices_ui::panel::Z, 0.01)
                     && r.len() == 1
                     && !errors.iter().any(|(e, _)| *e == d.id);
                 ok.then_some(()).ok_or(format!(
@@ -10585,7 +10586,7 @@ fn field_device_steps() -> Vec<Step> {
                     && slint::Model::row_count(&cd.eq.tabs) == 8
                     && slint::Model::row_count(&cd.eq.cells) == 3
                     && slint::Model::row_count(&cd.sliders) == 1
-                    && approx(cd.width, 528.0 * crate::device_panel::Z, 0.01)
+                    && approx(cd.width, 528.0 * crate::devices_ui::panel::Z, 0.01)
                     && cd.eq.selected == 2;
                 ok.then_some(()).ok_or(format!(
                     "field {} eq {} tabs {} width {}",
@@ -10699,7 +10700,7 @@ fn field_device_steps() -> Vec<Step> {
                 let ok = slint::Model::row_count(&cd.eq.tabs) == 12
                     && cd.eq.bank_param >= 0
                     && !cd.eq.on
-                    && approx(cd.width, 575.0 * crate::device_panel::Z, 0.01);
+                    && approx(cd.width, 575.0 * crate::devices_ui::panel::Z, 0.01);
                 ok.then_some(()).ok_or(format!("tabs {} bank {} on {}", slint::Model::row_count(&cd.eq.tabs), cd.eq.bank_param, cd.eq.on))
             }),
         ),
@@ -12949,10 +12950,10 @@ fn minimap_steps() -> Vec<Step> {
 }
 
 /// Devices minimap: shown while the chain is wider than the panel; jump, drag (pointer hidden, put back), Esc,
-/// wheel (src/devminimap.rs, src/pointer.rs). Selects the audio track, adds built-in effects until the chain
+/// wheel (src/devices_ui/devminimap.rs, src/pointer.rs). Selects the audio track, adds built-in effects until the chain
 /// scrolls and removes them again.
 fn devminimap_steps() -> Vec<Step> {
-    use crate::devminimap as dm;
+    use crate::devices_ui::devminimap as dm;
     use crate::pointer::Op;
     use Step::*;
     // The strip in the window: the bottom panel (x 5, 1430 wide) less 252.45 from its right edge; mid-height.
@@ -19818,7 +19819,7 @@ fn live_import_steps() -> Vec<Step> {
     ]
 }
 
-/// Selected effects in the device chain (src/effect_select.rs): a header click selects, Cmd+G
+/// Selected effects in the device chain (src/devices_ui/effect_select.rs): a header click selects, Cmd+G
 /// makes a chain of them, Cmd+Shift+G unpacks it, Cmd+D copies them, Escape clears.
 fn effect_select_steps() -> Vec<Step> {
     use Step::*;

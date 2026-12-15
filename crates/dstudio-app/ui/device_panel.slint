@@ -1,7 +1,7 @@
-// Built-in device panel (src/device_panel.rs): one card per built-in device, generated
+// Built-in device panel (src/devices_ui/panel.rs): one card per built-in device, generated
 // from its definition (dstudio_core::builtin::DeviceDef). Rust lays the controls out and
 // formats every value; this file only draws them and forwards gestures as
-// Studio.panel-* callbacks (one undo step per gesture, see device_panel.rs).
+// Studio.panel-* callbacks (one undo step per gesture, see devices_ui/panel.rs).
 //
 // Geometry: the device cards are specified at 100% zoom;
 // the rest of the UI is in 85% units, so every length is
@@ -435,10 +435,10 @@ export component DeviceCanvas inherits Rectangle {
     in property <int> device;
     in property <PanelCanvas> f;
     in property <color> accent;
-    // In a device window: Rust maps the well with the window's geometry (src/device_window.rs).
+    // In a device window: Rust maps the well with the window's geometry (src/devices_ui/window.rs).
     in property <bool> window;
-    // Editor and graph events from a device window carry kind + 16 (src/device_editors.rs,
-    // src/panel_graph.rs).
+    // Editor and graph events from a device window carry kind + 16 (src/devices_ui/editors.rs,
+    // src/devices_ui/panel_graph.rs).
     property <int> ekind: root.window ? 16 : 0;
     property <float> zm: PanelStyle.z;
     property <MouseCursor> mouse-cursor: root.f.cursor == 1 ? MouseCursor.move : root.f.cursor == 2 ? MouseCursor.ew-resize : root.f.cursor == 3 ? MouseCursor.ns-resize
@@ -500,7 +500,7 @@ export component DeviceCanvas inherits Rectangle {
             }
         }
         for z in root.f.zones: ZoneDrag { x: z.x; y: z.y; width: z.w; height: z.h; device: root.device; zone: z; }
-        // pointer: Rust hit-tests the well (non-linear handles: src/panel_graph.rs, src/device_canvas.rs);
+        // pointer: Rust hit-tests the well (non-linear handles: src/devices_ui/panel_graph.rs, src/devices_ui/canvas.rs);
         // a press focuses the canvas so window shortcuts (undo, Escape) and canvas keys keep working.
         if root.f.pointer: TouchArea {
             accessible-role: slider; accessible-label: root.f.label; accessible-value: root.f.value;
@@ -522,7 +522,7 @@ export component DeviceCanvas inherits Rectangle {
             }
         }
     }
-    // interactive: an editor (src/device_editors.rs) gets every pointer event over the canvas,
+    // interactive: an editor (src/devices_ui/editors.rs) gets every pointer event over the canvas,
     // with window coordinates for its menus; a press focuses the canvas for Escape and shortcuts.
     if root.f.interactive: TouchArea {
         mouse-cursor: root.mouse-cursor;
@@ -579,7 +579,7 @@ component PickItem inherits HorizontalLayout {
             padding-left: 2.5px * zm; padding-right: 2.5px * zm; padding-top: 2.5px * zm; padding-bottom: 2.5px * zm;
             spacing: 2px * zm;
             for c[i] in root.p.choices: Rectangle {
-                // Every segment is as wide as the longest choice + 12 (src/device_panel.rs segment_width).
+                // Every segment is as wide as the longest choice + 12 (src/devices_ui/panel.rs segment_width).
                 width: root.p.width > 0 ? root.p.width : seg-text.preferred-width + 18px * zm;
                 border-radius: self.height / 2;
                 background: i == root.p.selected ? root.accent : seg-ta.has-hover ? #ffffff0a : transparent;
@@ -885,7 +885,7 @@ component FieldXover inherits Rectangle {
     if root.hot: FieldPill { text: root.c.text; x: max(0, min(root.width - self.width, root.c.x - self.width / 2)); y: 2px * root.zm; }
 }
 
-// Multiband field (src/panel_multiband.rs): dB ladder, bands with live level / gain, lines and handles.
+// Multiband field (src/devices_ui/panel_multiband.rs): dB ladder, bands with live level / gain, lines and handles.
 component MultibandField inherits Rectangle {
     in property <int> device;
     in property <PanelBands> f;
@@ -959,7 +959,7 @@ component PadCell inherits Rectangle {
     }
 }
 
-// Sampler / Pad Sampler / Drum Rack body (geometry and paths from src/sampler_panel.rs).
+// Sampler / Pad Sampler / Drum Rack body (geometry and paths from src/devices_ui/sampler_panel.rs).
 component SamplerBody inherits Rectangle {
     in property <int> device;
     in property <PanelSampler> s;
@@ -1343,7 +1343,7 @@ export component FoldedStrip inherits Rectangle {
         accessible-role: checkbox; accessible-label: "Bypass effect"; accessible-checked: root.card.enabled;
         Rectangle { x: 1px; y: root.card.enabled ? 1px : parent.height - 10px; width: 9px; height: 9px; border-radius: 4.5px; background: root.card.enabled ? #17181b : #ffffff; }
         TouchArea {
-            // Right press: "Automate On" (parameter -2 = the power switch, src/device_mod.rs).
+            // Right press: "Automate On" (parameter -2 = the power switch, src/devices_ui/modulation.rs).
             pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) { Studio.mod-menu(root.card.id, -2, self.absolute-position.x + self.mouse-x, (self.absolute-position.y - Studio.menu-dy) + self.mouse-y); } }
             clicked => { Studio.device-power(root.card.id); }
         }
@@ -1542,7 +1542,7 @@ export component CardHeader inherits Rectangle {
     in property <DeviceCard> card;
     property <float> zm: PanelStyle.z;
     property <bool> chain: root.card.modv.kind == 2;
-    // Chain cards rename in place (double-click, Rename…, Save as…; src/chain_presets.rs).
+    // Chain cards rename in place (double-click, Rename…, Save as…; src/devices_ui/chain_presets.rs).
     property <bool> renaming: Studio.renaming-device == root.card.id;
     property <bool> menu: root.card.swappable || root.chain;
     // Effect cards carry the preset nav and the assistant spark; the rule follows them.
@@ -1550,7 +1550,7 @@ export component CardHeader inherits Rectangle {
     // Cards up to 256 pt show the preset icon instead of the label and the step arrows.
     property <bool> narrow: root.card.width < 256px * zm;
     // Every card folds (instruments too). Built-ins show the window button only when they have
-    // an expanded window (src/device_window.rs has_window); instruments and racks have none.
+    // an expanded window (src/devices_ui/window.rs has_window); instruments and racks have none.
     property <bool> fold: true;
     property <bool> window: root.card.has-editor && !(root.card.builtin && root.card.instrument);
     property <length> remove-x: root.width - 23px * zm;
@@ -1712,7 +1712,7 @@ export component CardHeader inherits Rectangle {
     Rectangle { x: 0; y: root.height - 0.5px; width: root.width; height: 0.5px; background: #ffffff14; }
 }
 
-// LFO body: targets column (the wave picture is the card's canvas, src/device_mod.rs).
+// LFO body: targets column (the wave picture is the card's canvas, src/devices_ui/modulation.rs).
 component LfoBody inherits Rectangle {
     in property <DeviceCard> card;
     property <float> zm: PanelStyle.z;

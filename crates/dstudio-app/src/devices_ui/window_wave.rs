@@ -8,9 +8,9 @@
 
 use crate::PanelCanvas;
 use crate::controller::Controller;
-use crate::device_canvas::{dashed, fill, rgba, stroke, text, white};
-use crate::device_panel::Z;
-use crate::device_window::Kit;
+use crate::devices_ui::canvas::{dashed, fill, rgba, stroke, text, white};
+use crate::devices_ui::panel::Z;
+use crate::devices_ui::window::Kit;
 use crate::{PanelPath, PanelText, PanelZone};
 use dstudio_core::Device;
 use dstudio_core::builtin::{self, DeviceDef};
@@ -48,7 +48,11 @@ pub(crate) fn law(def: &DeviceDef, v: &dyn Fn(&str) -> f32) -> Law {
         // under the ceiling (the card's model).
         "declipper" => {
             let (t, c, mx) = (v("threshold"), v("ceiling"), v("mix") / 100.0);
-            Law { curve: Box::new(move |x| crate::panel_graph::declipper_wave(x, t, c, mx).0), open: Box::new(|x| x), clipper: false }
+            Law {
+                curve: Box::new(move |x| crate::devices_ui::panel_graph::declipper_wave(x, t, c, mx).0),
+                open: Box::new(|x| x),
+                clipper: false,
+            }
         }
         "soft-clipper" => {
             let (inp, ceil, soft, shape, gm, mx, out) =
@@ -157,7 +161,7 @@ impl Controller {
         let ins: Vec<f32> = (0..=n).map(|i| DB_LO + (DB_HI - DB_LO) * i as f32 / n as f32).collect();
         let out: Vec<(f32, f32)> = ins.iter().map(|&x| (x_of(x), y_of(peak_db(&*l.curve, x)))).collect();
         let open: Vec<(f32, f32)> = ins.iter().map(|&x| (x_of(x), y_of(if l.clipper { peak_db(&*l.open, x) } else { x }))).collect();
-        let mut band = crate::device_canvas::path(&out);
+        let mut band = crate::devices_ui::canvas::path(&out);
         for (x, y) in open.iter().rev() {
             band.push_str(&format!(" L{x:.1} {y:.1}"));
         }
@@ -165,7 +169,7 @@ impl Controller {
         paths.push(fill(band, rgba(accent, FILL)));
         let unity: Vec<(f32, f32)> = ins.iter().map(|&x| (x_of(x), y_of(x))).collect();
         paths.push(stroke(dashed(&unity, 3.0 * Z, 3.0 * Z), white(0.35), 1.0));
-        paths.push(stroke(crate::device_canvas::path(&out), white(0.95), 1.5 * Z));
+        paths.push(stroke(crate::devices_ui::canvas::path(&out), white(0.95), 1.5 * Z));
 
         // The wave: two cycles of a full-scale sine (dashed) and the device's output, filled
         // to the zero line, between full-scale rules.
@@ -181,10 +185,10 @@ impl Controller {
         let input: Vec<(f32, f32)> = (0..=m).map(|i| (xs(i), wy(ph_of(i).sin()))).collect();
         let shaped: Vec<(f32, f32)> = (0..=m).map(|i| (xs(i), wy((l.curve)(ph_of(i).sin())))).collect();
         paths.push(stroke(dashed(&input, 3.0 * Z, 3.0 * Z), white(0.3), 1.0));
-        let mut wave = crate::device_canvas::path(&shaped);
+        let mut wave = crate::devices_ui::canvas::path(&shaped);
         wave.push_str(&format!(" L{wx1:.1} {mid:.1} L{wx0:.1} {mid:.1} Z"));
         paths.push(fill(wave, rgba(accent, FILL)));
-        paths.push(stroke(crate::device_canvas::path(&shaped), accent, 1.5 * Z));
+        paths.push(stroke(crate::devices_ui::canvas::path(&shaped), accent, 1.5 * Z));
         texts.push(text(wx1, 6.0 * Z, 80.0 * Z, "Wave", dim, 10.0 * Z, 2));
 
         // Legend under the axis.
@@ -266,7 +270,7 @@ impl Controller {
             steps.push((x_of(i), y_of(*c)));
             steps.push((x_of(i + 1), y_of(*c)));
         }
-        let line = crate::device_canvas::path(&steps);
+        let line = crate::devices_ui::canvas::path(&steps);
         paths.push(stroke(dashed(&dry, 3.0 * Z, 3.0 * Z), white(0.25), 1.0));
         paths.push(fill(format!("{line} L{pw:.1} {mid:.1} L0 {mid:.1} Z"), rgba(accent, FILL)));
         paths.push(stroke(line, white(0.95), 1.5 * Z));

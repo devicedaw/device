@@ -11,8 +11,8 @@
 //! measurements times [Z].
 
 use crate::controller::Controller;
-use crate::device_panel::{DIAL_Y, Z, polyline};
-use crate::device_views::CustomBody;
+use crate::devices_ui::panel::{DIAL_Y, Z, polyline};
+use crate::devices_ui::views::CustomBody;
 use crate::{PanelCanvas, PanelPath, PanelText};
 use dstudio_core::builtin::{DeviceDef, TUNING_STRINGS, View};
 use dstudio_core::{Device, DeviceId};

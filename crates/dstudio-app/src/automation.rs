@@ -2237,7 +2237,7 @@ mod tests {
         c.devmenu_pick(0);
         assert!(c.auto.shown, "choosing Automate shows the lanes");
         assert!(matches!(c.auto_target(Some(t)), AutomationTarget::Builtin { ref param, .. } if param == "attack"));
-        c.mod_menu(d, crate::device_mod::POWER_PARAM, 10.0, 10.0);
+        c.mod_menu(d, crate::devices_ui::modulation::POWER_PARAM, 10.0, 10.0);
         assert_eq!(first(&c).as_deref(), Some("Automate On"));
         c.devmenu_pick(0);
         assert!(matches!(c.auto_target(Some(t)), AutomationTarget::DeviceOn { device, .. } if device == d));

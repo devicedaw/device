@@ -12,8 +12,8 @@
 //! multiplied by Z.
 
 use crate::controller::Controller;
-use crate::device_panel::{CAPTION_H, Z};
-use crate::gain_scope::ScopeHistory;
+use crate::devices_ui::gain_scope::ScopeHistory;
+use crate::devices_ui::panel::{CAPTION_H, Z};
 use crate::{PanelButton, PanelCanvas, PanelGrip, PanelPath, PanelText, PanelZone};
 use dstudio_core::Device;
 use dstudio_core::builtin::{self, DeviceDef};

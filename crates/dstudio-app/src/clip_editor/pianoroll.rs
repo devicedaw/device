@@ -442,8 +442,8 @@ pub struct PrScene<'a> {
     pub wave: Option<(Vec<crate::peaks::Slot>, Vec<crate::peaks::WaveSeg>)>,
     /// The clip's scale while the footer's Scale switch is on: in-scale rows and keys are tinted.
     pub key: Option<ScaleKey>,
-    /// Shape tab curves over the notes (src/shape_rack.rs).
-    pub curves: Vec<crate::shape_rack::CurveDraw>,
+    /// Shape tab curves over the notes (src/devices_ui/shape_rack.rs).
+    pub curves: Vec<crate::devices_ui::shape_rack::CurveDraw>,
     /// MIDI clip loop bar: range in clip-relative beats and whether looping is on.
     pub clip_loop: Option<(f64, f64, bool)>,
     /// Keyboard keys drawn as pressed (bit = pitch): the previewed note and the typed ones.

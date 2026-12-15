@@ -476,7 +476,7 @@ impl Controller {
         let left = |x: f32| r(x - CHAIN_AREA_X);
         let mut blocks = Vec::new();
         if let Some(synth) = self.synth_device().and_then(|id| self.project().device(id)) {
-            let w = if synth.folded { crate::device_mod::FOLDED_W } else { crate::devices::SYNTH_W };
+            let w = if synth.folded { crate::devices_ui::modulation::FOLDED_W } else { crate::devices::SYNTH_W };
             blocks.push(Block {
                 left: left(CHAIN_X0),
                 width: r(w),

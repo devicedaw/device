@@ -4,7 +4,7 @@
 //! tick labels, a rest line, up to three traces, a fill or a min..max band,
 //! the caption value and the live LFO overlay. Coordinates are normalised:
 //! x runs 0..1 across the plot, y runs 0 (top) to 1 (bottom); the panel code
-//! (device_panel.rs) scales them to the well and builds the paths.
+//! (panel.rs) scales them to the well and builds the paths.
 //!
 //! The tremolo, auto-panner, chorus, flanger, phaser and ring-mod models
 //! follow each device's drawing law.

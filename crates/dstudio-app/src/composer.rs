@@ -6,7 +6,7 @@
 //! (Drum Rack) lists drum grooves and shows Genre only. Loading a row plays it
 //! in place of the clip's own notes, which the card keeps behind its Original pill.
 //!
-//! Shape tab (MIDI clips): the rack and its curves are in `shape_rack.rs`. Each
+//! Shape tab (MIDI clips): the rack and its curves are in `devices_ui/shape_rack.rs`. Each
 //! part, and the kept notes, keep their own Shape; a loaded pattern plays under it.
 
 use crate::controller::Controller;
@@ -38,7 +38,7 @@ pub struct SidebarView {
     /// Shape can open (a MIDI clip with notes) and is the tab showing.
     pub shape_ok: bool,
     pub shape_tab: bool,
-    pub shape_rows: Vec<crate::shape_rack::ShapeRowView>,
+    pub shape_rows: Vec<crate::devices_ui::shape_rack::ShapeRowView>,
 }
 
 fn preview(notes: &[dstudio_core::Note], length: i64) -> Vec<(f32, f32, f32)> {

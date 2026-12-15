@@ -12,7 +12,7 @@
 //! a gesture is one undo step. Escape / cancel restores the start values.
 
 use crate::controller::Controller;
-use crate::device_panel::Z;
+use crate::devices_ui::panel::Z;
 use crate::{EqCell, EqGlyph, EqTab, PanelCanvas, PanelDot, PanelEq, PanelGrip, PanelPath, PanelText};
 use dstudio_core::builtin::eq::{self, EqView, NodeDoubleClick, Shape};
 use dstudio_core::builtin::{DeviceDef, FilterSetting, ParamDef, View, dj_map};
@@ -493,7 +493,7 @@ impl Controller {
     }
 
     fn eq_plot_on(&self, def: &DeviceDef, v: &EqView, win: bool) -> (f32, f32, f32, Plot) {
-        if win && let Some((w, h)) = crate::device_window::plot_size(def) {
+        if win && let Some((w, h)) = crate::devices_ui::window::plot_size(def) {
             return (0.0, 0.0, h, Plot { w, h, top_db: v.top_db, bottom_db: v.bottom_db, axis: 0.0, park: 1.0 * Z });
         }
         let width = def.layout.width();
@@ -548,7 +548,7 @@ impl Controller {
         self.eq_parts_on(d, def, v, accent, false)
     }
 
-    /// The display of an EQ's expanded window (src/device_window.rs).
+    /// The display of an EQ's expanded window (src/devices_ui/window.rs).
     pub(crate) fn eq_window_field(&self, d: &Device, def: &'static DeviceDef, v: &'static EqView, accent: Color) -> PanelCanvas {
         self.eq_parts_on(d, def, v, accent, true).0
     }
@@ -717,7 +717,7 @@ impl Controller {
             x: fx,
             y: fy,
             w: p.w,
-            h: if win { fh + crate::device_window::PLOT_B * Z } else { fh },
+            h: if win { fh + crate::devices_ui::window::PLOT_B * Z } else { fh },
             well_y: 0.0,
             well: !win,
             paths: model(paths),
@@ -833,7 +833,7 @@ impl Controller {
     }
 
     fn af_plot_on(&self, def: &DeviceDef, win: bool) -> (f32, f32, f32, Plot) {
-        if win && let Some((w, h)) = crate::device_window::plot_size(def) {
+        if win && let Some((w, h)) = crate::devices_ui::window::plot_size(def) {
             return (0.0, 0.0, h, Plot { w, h, top_db: AF_TOP_DB, bottom_db: AF_BOTTOM_DB, axis: 0.0, park: 0.0 });
         }
         let width = def.layout.width();
@@ -896,7 +896,7 @@ impl Controller {
         self.auto_filter_field_on(d, def, accent, false)
     }
 
-    /// The display of the Auto Filter's expanded window (src/device_window.rs).
+    /// The display of the Auto Filter's expanded window (src/devices_ui/window.rs).
     pub(crate) fn auto_filter_window_field(&self, d: &Device, def: &'static DeviceDef, accent: Color) -> PanelCanvas {
         self.auto_filter_field_on(d, def, accent, true)
     }
@@ -1049,7 +1049,7 @@ impl Controller {
             x: fx,
             y: fy,
             w: p.w,
-            h: if win { fh + crate::device_window::PLOT_B * Z } else { fh },
+            h: if win { fh + crate::devices_ui::window::PLOT_B * Z } else { fh },
             well_y: if win { 0.0 } else { AF_CAPTION * Z },
             caption: s(if win { "" } else { "Response" }),
             well: !win,
@@ -1130,7 +1130,7 @@ impl Controller {
         // A window's canvas runs on under the plot (axis and legend): nothing to grab there.
         if self.devices.panel.canvas.window
             && phase == 0
-            && let Some((_, h)) = crate::device_window::plot_size(def)
+            && let Some((_, h)) = crate::devices_ui::window::plot_size(def)
             && y > h + 4.0 * Z
         {
             return;

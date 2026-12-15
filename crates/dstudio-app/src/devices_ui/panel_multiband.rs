@@ -10,7 +10,7 @@
 //! Geometry is the 100%-zoom card measurements, scaled by [Z].
 
 use crate::controller::Controller;
-use crate::device_panel::{VIEW_SELECT, Z};
+use crate::devices_ui::panel::{VIEW_SELECT, Z};
 use crate::{PanelBand, PanelBands, PanelFreq, PanelPick, PanelTick, PanelXover};
 use dstudio_core::builtin::{DeviceDef, MULTIBAND_BANDS, Transfer, View, multiband_gain};
 use dstudio_core::{Device, DeviceId};
@@ -150,7 +150,7 @@ impl Controller {
             choices: NAMES.with(|n| n.clone()),
             selected: self.view_state(d.id).band as i32,
             enabled: true,
-            width: crate::device_panel::segment_width(&BAND_NAMES) * crate::device_panel::Z,
+            width: crate::devices_ui::panel::segment_width(&BAND_NAMES) * crate::devices_ui::panel::Z,
             ..Default::default()
         })
     }

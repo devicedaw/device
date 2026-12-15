@@ -9,9 +9,9 @@
 use crate::assistant::panel::AssistantState;
 use crate::assistant::provider::Provider;
 use crate::clip_editor::pianoroll::{self, PrState};
+use crate::devices_ui::synth::SynthUi;
 use crate::mixer::{self, Ballistics, MASTER_METER_ID};
 use crate::peaks::{L0_FRAMES, PeakStore, Pyramid};
-use crate::synth::SynthUi;
 use crate::timeline::{self, ClipVis, Hit, TrackVis, View, Zone};
 use crate::{
     AppWindow, AutoExtra, AutoLabel, ChatEntry, ChoiceItem, ClipLabel, DeviceCard, HighlightRect, MenuItem, MixerStrip, PatternRow,
@@ -584,8 +584,8 @@ pub struct Controller {
     pub(crate) smart: crate::smart_fill::SmartFill,
     /// Transport bar tempo, signature and key fields (src/transport_fields.rs).
     pub(crate) tf: crate::transport_fields::State,
-    /// Devices minimap (src/devminimap.rs) and the pointer hide / warp requests of minimap drags (src/pointer.rs).
-    pub(crate) dm: crate::devminimap::State,
+    /// Devices minimap (src/devices_ui/devminimap.rs) and the pointer hide / warp requests of minimap drags (src/pointer.rs).
+    pub(crate) dm: crate::devices_ui::devminimap::State,
     pub(crate) ptr: crate::pointer::Queue,
     pub clip_vis: Vec<ClipVis>,
     /// Group lanes' clip bars (src/groups.rs).
@@ -643,11 +643,11 @@ pub struct Controller {
     /// The rows last pushed to `composer_row_model` (rebuilt only when they change).
     pub(crate) composer_rows_shown: std::cell::RefCell<Vec<crate::composer::RowView>>,
     pub(crate) composer_shape_model: Rc<VecModel<ShapeRow>>,
-    pub(crate) composer_shape_shown: std::cell::RefCell<Vec<crate::shape_rack::ShapeRowView>>,
+    pub(crate) composer_shape_shown: std::cell::RefCell<Vec<crate::devices_ui::shape_rack::ShapeRowView>>,
     /// The clip sidebar tab picked (true: Shape); None until one is picked.
     pub(crate) composer_shape_tab: Option<bool>,
     /// Shape tab: the curve the piano roll edits, draw mode, brush.
-    pub(crate) shape_ui: crate::shape_rack::ShapeUi,
+    pub(crate) shape_ui: crate::devices_ui::shape_rack::ShapeUi,
     pub(crate) menu_model: Rc<VecModel<MenuItem>>,
     pub(crate) sub_model: Rc<VecModel<MenuItem>>,
     /// Metronome on/off (app preference, not saved in the project).
@@ -671,7 +671,7 @@ pub struct Controller {
     chat_model: Rc<VecModel<ChatEntry>>,
     chat_rev: Option<u64>,
     highlights_model: Rc<VecModel<HighlightRect>>,
-    // ---- synth device (src/synth.rs) ----
+    // ---- synth device (src/devices_ui/synth.rs) ----
     pub synth: SynthUi,
     pub(crate) synth_params_model: Rc<VecModel<SynthParam>>,
     pub(crate) synth_displays_model: Rc<VecModel<SynthDisplay>>,
@@ -691,7 +691,7 @@ pub struct Controller {
     pub(crate) midi_inputs_model: Rc<VecModel<crate::MidiInputRow>>,
     // ---- plugin devices (src/devices.rs) ----
     pub devices: crate::devices::DevicesUi,
-    /// Chain card whose open name field saves the chain ("Save as…", src/chain_presets.rs).
+    /// Chain card whose open name field saves the chain ("Save as…", src/devices_ui/chain_presets.rs).
     pub(crate) chain_save_as: Option<dstudio_core::DeviceId>,
     pub(crate) tree_model: Rc<VecModel<TreeRow>>,
     // ---- browser Files section and Back / Forward (src/files.rs) ----
@@ -786,7 +786,7 @@ impl Controller {
             tools: Default::default(),
             smart: Default::default(),
             tf: crate::transport_fields::State::new(),
-            dm: crate::devminimap::State::new(),
+            dm: crate::devices_ui::devminimap::State::new(),
             ptr: crate::pointer::Queue::default(),
             section_label_model: Rc::new(VecModel::default()),
             tempo_mark_model: Rc::new(VecModel::default()),
@@ -2739,7 +2739,7 @@ impl Controller {
         }
         let mut metering = ml > 1e-5 || mr > 1e-5;
 
-        // Meters between the device chain's cards (src/chain_gaps.rs).
+        // Meters between the device chain's cards (src/devices_ui/chain_gaps.rs).
         metering |= self.chain_meters_tick();
 
         // Track-header meters (always shown) and the mixer meters share one ballistics state.
