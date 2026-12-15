@@ -132,8 +132,8 @@ a pull request runs the parts its changes reach (see docs/building.md).
 The app (`crates/dstudio-app`) builds on all three. The hosted jobs run it
 without a GPU or audio device: on Linux under Xvfb with Mesa lavapipe (software Vulkan;
 `SLINT_WGPU_CPU=1`), a `--state reference-default` screenshot and the full `--self-test
---no-audio` (125 checks pass; the 21 checks of the Audio Unit devices section
-are reported as skipped off macOS), as a required step; on Windows with WARP
+--no-audio` (893 checks on macOS; the 22 of the Audio Unit devices section
+are reported as skipped elsewhere), as a required step; on Windows with WARP
 (DX12 software adapter) the same, also failing the job when a check fails (the
 full self-test runs on main, nightly and labelled pull requests that change
 the app; see docs/building.md): the screenshot renders, the self-test passes and the

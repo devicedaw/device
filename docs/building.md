@@ -200,7 +200,7 @@ jobs that run side by side:
 - **self-test (Windows, part K)** runs the full self-test under WARP on the
   Windows app job's build, in three parts side by side (`--self-test-part 1`
   to `3`: each runs the shared setup and about a third of the sections listed in
-  `SECTIONS` in `crates/dstudio-app/src/selftest.rs`, roughly 20 to 25 minutes
+  `SECTIONS` in `crates/dstudio-app/src/selftest/mod.rs`, roughly 20 to 25 minutes
   each instead of about 50 in one job). It runs on the nightly run, manual runs,
   and pull requests labelled `windows-self-test` whose changes reach the app; add
   the label and push a commit to request it on a PR. Run one part locally with

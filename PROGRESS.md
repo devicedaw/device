@@ -7,9 +7,12 @@ feature, device, platform or build step, or visibly changes the screens it shows
 `docs/building.md`, re-rendered `docs/assets/art/` artwork) in the same PR. The checklist is in README.md ›
 Development › Keeping this README up to date.
 
-## Current milestone
+## Where things stand
 
-**Phase 1 (inspection + architecture) and the first slice of Phase 3 (functional audio).**
+Version 0.5.1 is released (2026-12-11; [CHANGELOG.md](CHANGELOG.md)). What works and what is missing, area by area, is
+in [README.md](README.md) › Status. The work still to build, in priority order, is the
+[song-ready roadmap](specs/025-song-ready-roadmap/spec.md) (spec 025, in progress). The status log below is a dated
+history: an entry describes the code as it was that day.
 
 ## Repository map
 
@@ -19,7 +22,10 @@ Development › Keeping this README up to date.
 | `crates/dstudio-core` | Model, commands, undo/redo, persistence, snapshots | App architecture |
 | `crates/dstudio-engine` | Safe Rust FFI wrapper + end-to-end tests | App architecture |
 | `crates/dstudio-app` | Desktop app (Slint shell + wgpu surfaces) | UI engineering |
-| `docs/` | Architecture spec, ADRs | Lead |
+| `docs/` | Architecture spec, ADRs, built-in devices, build guide | Lead |
+| `specs/` | Principles, the spec workflow, one folder per spec | Lead |
+
+The folder map inside each crate is in [AGENTS.md](AGENTS.md) › Folder map and the crates' READMEs.
 
 ## How to build and test
 
@@ -53,7 +59,7 @@ see `.github/workflows/ci.yml`). Platform status: `engine/README.md` › Platfor
   60 fps with ≈0.06 ms of our render CPU per frame.
   Run: `cargo run --release -p dstudio-app -- --demo`.
 
-**Known gaps / next steps**
+**Known gaps / next steps** (as of this session; most are done since, see README.md › Status)
 1. Note preview/audition, velocity lane, clip loop, synth bypass + modulation/macros/effects; SIMD unison;
    splitters, track rename/resize, native menu bar.
    Engine: input/recording, loop crossfade, tempo map for the metronome.
@@ -75,7 +81,7 @@ see `.github/workflows/ci.yml`). Platform status: `engine/README.md` › Platfor
 - Mixer (header toggle / ⇧⌘X): per-track strips with real fader, pan, stereo `peek_meters`, M/S, peak hold;
   Master strip; add-track column.
 - Assistant panel (header toggle / ⇧⌘A): Assist/Teach over `dstudio_core::assistant`, one undo step per turn,
-  highlight overlay (`src/highlight.rs`), Anthropic Messages API provider (`src/assistant_provider.rs`, key from
+  highlight overlay (`src/highlight.rs`), Anthropic Messages API provider (`src/assistant/provider.rs`, key from
   `ANTHROPIC_API_KEY` only, model `DSTUDIO_ASSISTANT_MODEL`, default `claude-opus-5-5`). **No live API call has been
   exercised yet** (no key in the dev environment); the pipeline is covered by the labelled TEST provider
   `--assistant-fixture`.
@@ -193,7 +199,7 @@ see `.github/workflows/ci.yml`). Platform status: `engine/README.md` › Platfor
 
 - Header minimap drags (window and zoom grabs) hide the pointer and put it back on the grabbed spot on release
   (`src/pointer.rs`: NSCursor + winit warp; self-test records the requests).
-- Devices minimap at the right of the Clip / Devices strip (`src/devminimap.rs`, `DevMinimap` in `ui/app.slint`):
+- Devices minimap at the right of the Clip / Devices strip (`src/devices_ui/devminimap.rs`, `DevMinimap` in `ui/app.slint`):
   tiles with glyphs, chain frames, window, jump / drag / wheel, Esc restores. Not done: the hover name.
 
 ### 2026-11-10: grid size and snap, clip-editor rulers, minimap pictures and motion (SAIN-33)
@@ -692,7 +698,7 @@ The piano roll already previewed a pressed key, a note being drawn and a note dr
 while the mouse was down, and a plain click on a note was silent. Now a click on a note plays it too, and a released
 preview keeps sounding until the note has played its length, capped at one second (`AUDITION_CAP_S`); a click on the
 keyboard sounds at least a quarter of a second. Previews go through the engine's preview path, so nothing is recorded
-or added to the undo history. `pr_audition`, `pr_preview_release` and `pr_preview_tick` in `src/pianoroll.rs`; the
+or added to the undo history. `pr_audition`, `pr_preview_release` and `pr_preview_tick` in `src/clip_editor/pianoroll.rs`; the
 poll timer ends released previews. Self-test: the audition steps in `midi_steps`.
 
 ### 2026-11-20: sends between return tracks
@@ -884,8 +890,8 @@ Compressor, Utility or Channel EQ (on, not in a chain, not modulated, no automat
 mono) is rendered before its effects; the set puts Live's Compressor, Utility and EQ Eight on that track with
 the settings mapped to Live's units, and Live's mixer gets the track's volume and pan. Other tracks render
 after their effects as before. The notes list both, with the reason, and any setting clamped to Live's range.
-`live_devices.rs` holds the mappings; `live_set.rs` writes them; `dialogs.rs::live_chain` decides per track
-and `make_dry` renders before the effects. Tests: `live_devices` unit tests, a structure check test, and the
+`live/devices.rs` holds the mappings; `live/set.rs` writes them; `dialogs.rs::live_chain` decides per track
+and `make_dry` renders before the effects. Tests: `live::devices` unit tests, a structure check test, and the
 self-test section `live_convert_steps`.
 
 ### 2026-11-21: Settings › Downloads
@@ -984,7 +990,7 @@ self-test steps in the warp section; unit tests for the anchors and the neighbou
 
 The Windows WARP self-test had grown to 44 to 55 minutes against a 60-minute limit, and the nightly failed in 6 of 12
 runs with nobody told. `--self-test-part 1..3` runs the shared setup and one contiguous third of the sections
-(`SECTIONS` in `selftest.rs`); CI runs the three parts side by side on the Windows app job's build, a failed scheduled
+(`SECTIONS` in `selftest/mod.rs`); CI runs the three parts side by side on the Windows app job's build, a failed scheduled
 CI or Security run opens or comments on a `ci-nightly` issue, and the release draft waits for the three parts on the
 packaged Windows build. The piano roll's keyboard preview ends on a cancelled press (the window lost the pointer), which
 had left the note sounding; the preview steps press and slide in one step so a pointer-exit between timer ticks cannot

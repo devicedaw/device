@@ -15,12 +15,15 @@ is made of up to three parts:
 ~~~mermaid
 flowchart LR
     Def["DeviceDef<br/>crates/dstudio-core/src/builtin/&lt;id&gt;.rs"] --> Model["Device in the track chain<br/>params by id, undo, save"]
-    Def --> Panel["Generic card<br/>src/device_panel.rs + ui/device_panel.slint"]
+    Def --> Panel["Generic card<br/>src/devices_ui/panel.rs + ui/device_panel.slint"]
     Model --> Snap["Snapshot: values in definition order<br/>SE_PLUGIN_BUILTIN + se_builtin_state"]
     Snap --> Engine["BuiltinInstance → BuiltinProcessor<br/>engine/src/devices/&lt;id&gt;.cpp"]
     Engine -- readouts --> Panel
     Panel -- live drag values --> Engine
 ~~~
+
+App files named here without a folder are in `crates/dstudio-app/src/devices_ui/`; `src/` and `ui/`
+paths are in `crates/dstudio-app/`.
 
 ## How a built-in device lives in the app
 
@@ -34,8 +37,8 @@ flowchart LR
   (preset loads, "Load Preset <name>") and `Command::SetDeviceSidechain`.
 - **Automation.** `AutomationTarget::Builtin { device, device_type, param }`:
   lanes hold plain values in the parameter's unit; log parameters interpolate
-  geometrically. `builtin::mod_targets` lists LFO / macro targets
-  (`not_automatable` parameters are left out).
+  geometrically. LFO and macro links take the same parameters
+  (`modulation::link_refusal`); `not_automatable` ones take neither.
 - **Engine.** The snapshot sends each built-in device with
   `format = SE_PLUGIN_BUILTIN`, `plugin_id` = the id, and an
   `se_builtin_state` blob (header + float32 values in definition order + the
@@ -44,10 +47,10 @@ flowchart LR
   dragged the panel calls `se_builtin_set_param` (lock-free, applied at the
   next block) and commits one command on release. See the ABI block at the end
   of `engine/include/dstudio_engine.h`.
-- **Panel.** `device_panel.rs` turns the definition's `Layout` into a
+- **Panel.** `src/devices_ui/panel.rs` turns the definition's `Layout` into a
   `DeviceCard` (picker row, view row with slider column, dial row of knob
   clusters) and `ui/device_panel.slint` draws it. Lengths are
-  100%-zoom card measurements times `device_panel::Z` (0.85, the zoom the rest
+  100%-zoom card measurements times `panel::Z` (0.85, the zoom the rest
   of the UI is built at). Card width follows one rule:
   knobs × 62 + inner gaps × 10 + cluster gaps × 21 + 16, taken from the
   widest `shown_when` state so the card never resizes when a mode changes.
@@ -61,8 +64,8 @@ flowchart LR
   `se_builtin_analysis` / `Engine::builtin_analysis(id, &mut Vec<f32>)`, which
   returns the frame's sequence number so a poll can skip unchanged frames.
 - **Expanded windows.** The window button on a card opens the device's
-  expanded window (`device_window.rs`, `ui/device_window.slint`) when the
-  device has one (`device_window::has_window`; Auto Filter, Channel EQ,
+  expanded window (`window/`, `ui/device_window.slint`) when the
+  device has one (`window::has_window`; Auto Filter, Channel EQ,
   Character EQ and the plotted-field family: Tremolo, Auto-Panner, Chorus,
   Flanger, Phaser, Ring Mod and Character Mod; and the dynamics family:
   Compressor, Limiter, Gate, Glue Compressor, Character Compressor and Mastering
@@ -72,14 +75,14 @@ flowchart LR
   large display (the card's canvas drawn at window size with its axis and
   legend), In / Out meters, and rows of controls laid out with the same
   gutter rule (fixed clusters, even gaps, a rule in each inner gap). A field
-  window's display (`device_window_fields.rs`) asks the card's curve model in
-  `device_fields.rs` for its window form (`Input::win`): a taller ladder, a
+  window's display (`window_fields.rs`) asks the card's curve model in
+  `fields.rs` for its window form (`Input::win`): a taller ladder, a
   time or frequency axis with units under the plot, and a legend naming each
   series; dragging the plot moves the card field's two parameters. Character
   Mod's picture reads in its circuit's own unit (ms delay, Hz sweep, dB gain or
   pan) with the band its series travel, and its rack card drops the artifacts
   a circuit lacks; its Seed pill plays the next take (`ACT_SEED`). A dynamics
-  window's display (`device_window_dynamics.rs`) is a level history: each
+  window's display (`window_dynamics.rs`) is a level history: each
   meter poll appends the device's input, output and gain reduction
   (`builtin_readouts`) to a ring of the last 10.5 s, and the display draws the
   span the header pills pick (1, 4 or 10 s, `ACT_SPAN`) as a gain-reduction lane
@@ -95,11 +98,11 @@ flowchart LR
   (`MENU_TARGET`: Streaming −14, Broadcast −23, Hot −9 LUFS), restarted by
   Loudness Reset (`ACT_LOUD_RESET`), and draws its ceiling as a second,
   solid line with its own grip. Transient Shaper's window
-  (`device_window_shaper.rs`) scopes the output (the card's gain scope) with
+  (`window_shaper.rs`) scopes the output (the card's gain scope) with
   the gain it applied, and its card holds a picture of a model hit (the
   kernel's detector run on a synthetic kick) whose two handles drag Attack
   with its time and Sustain with its time. Multiband Compressor's window
-  (`device_window_multiband.rs`) draws the three bands on a log 20 Hz..20 kHz
+  (`window_multiband.rs`) draws the three bands on a log 20 Hz..20 kHz
   axis against 0..−80 dBFS: each band's level and gain (the card's smoothed
   band meters), its Threshold and Up Threshold as lines you drag, and the two
   crossovers as vertical handles. Its rack card edits the band picked in its
@@ -120,7 +123,7 @@ flowchart LR
   it plays. Its Throw pill is momentary (`PILL_MOMENTARY`, `panel_latch`),
   and its Character latch (`ACT_SECTION`) swaps the rack between the tail
   filters and ducking and the machine's character. The waveshapers
-  (src/device_window_wave.rs) draw the static transfer from the core's
+  (`window_wave.rs`) draw the static transfer from the core's
   `distortion_transfer`, `tape_transfer` and `clipper_transfer` as the sine
   peak out against the sine peak in on a 48 dB square, and the Bit Crusher
   draws `crush_picture` across its display. Utility's window has no display,
@@ -128,12 +131,12 @@ flowchart LR
   `se_builtin_correlation` (`Engine::builtin_correlation`): while metering is
   on the audio thread sums L·R, L² and R² of the input and the output of each
   block, and each poll takes them as a correlation per side (2 where a side
-  was silent). The Spectrum window (src/device_window_spectrum.rs) keeps
+  was silent). The Spectrum window (`window_spectrum.rs`) keeps
   its own history of analyser frames (`SpecHistory`, as deep as the History
   picker, frozen by Hold view, cleared by Reset) and draws it as a waterfall
   (up to 32 lines) or a spectrogram (up to 64 rows), each frame placed at its
   age so a history still filling up starts at the front. The Trance Gate
-  window reuses the card's editor (src/device_editors.rs): `tg_draw` and
+  window reuses the card's editor (`editors.rs`): `tg_draw` and
   `tg_hit` read their geometry from `TgScope` (`TG_CARD` or `TG_WIN`), and
   the window's canvas sends its editor events with kind + 16 so they are hit
   tested in the window's geometry. The De-Clipper joins the waveshapers
@@ -197,7 +200,7 @@ specific to one effect.
   events, the base restored when the last route goes), with no allocation on the
   audio thread. Plugin card knobs set values with `se_plugin_set_param`; a
   modulated parameter keeps that as its base (`se_mod_base`).
-- **UI** (`src/device_mod.rs`). Right-click any control (built-in or plugin card)
+- **UI** (`src/devices_ui/modulation.rs`). Right-click any control (built-in or plugin card)
   for Automate, Modulators (New LFO, the track's LFOs, Remove) and Macros inside a
   chain. Modulated knobs draw the reach of their sources and a dot at the live
   value. The LFO and chain head have custom bodies (`View::Custom("lfo" |
@@ -236,7 +239,7 @@ system. Any built-in device can use them.
   pitched up), envelopes, the filter, the LFO and the granular warp. All
   three samplers use it.
 - **Panel.** `View::Custom("sampler" | "pad-sampler" | "drum-rack")` uses
-  `src/sampler_panel.rs`. It has the waveform well with its flags, slices and
+  `src/devices_ui/sampler_panel.rs`. It has the waveform well with its flags, slices and
   playheads, the tabs with a picture canvas, and the pad grid. Files are loaded
   from the file picker or by dropping them on the window
   (`ImportTarget::DeviceSample`).
@@ -266,7 +269,7 @@ system. Any built-in device can use them.
      the preset menu from a chevron after the name. `Control::Toggle` on an
      Off/On choice draws a latch capsule in the dial row.
    - `View::Field` is a plotted well (motion / response / sweep
-     fields): name a curve model in `crates/dstudio-app/src/device_fields.rs`
+     fields): name a curve model in `crates/dstudio-app/src/devices_ui/fields.rs`
      (traces, fill or band, ticks, caption value, live overlay), the caption,
      the parameters dragged on x and y, and the field's width; the card is
      at least field + sliders + padding wide. Field cards centre their dial
@@ -343,7 +346,7 @@ system. Any built-in device can use them.
 3. **EQ view.** `View::Eq(&EqView)` (`builtin/eq.rs`) describes an EQ card:
    its bands (parameter ids per band), the shapes and their picker order,
    pass slopes, Output, Bank and Auto Gain parameters, the dB window and
-   the node behaviour. `device_canvas.rs` draws it (band tabs, On latch,
+   the node behaviour. `canvas.rs` draws it (band tabs, On latch,
    Bank menu, response field with nodes and Q wings, type glyphs, value
    cells, Output slider) and runs its gestures. The panel curve and the
    engine use the same design (`eq::sections`, `engine/src/devices/eq_sections.hpp`);
@@ -354,27 +357,27 @@ system. Any built-in device can use them.
    an arm in `Controller::builtin_card` that fills the card's view data, and a
    Slint component in `ui/device_panel.slint` chosen by that data. Reuse
    `ParamDrag` / `ParamDragX`, `KnobCell` and `SliderCol` for the gestures. Custom bodies
-   return a `PanelCanvas` from `Controller::custom_body` (`device_views.rs`):
+   return a `PanelCanvas` from `Controller::custom_body` (`views.rs`):
    paths, texts, grip pills and linear drag zones. When handles need
    non-linear mapping or hit-testing (several handles on one well, a live
    spectrum), set `pointer: true` and handle `Studio.panel-graph` in Rust,
-   as the restoration devices do (`crates/dstudio-app/src/panel_graph.rs`: hit
+   as the restoration devices do (`crates/dstudio-app/src/devices_ui/panel_graph.rs`: hit
    zones, spectrum ballistics from the readouts, one undo step per gesture).
-   The analyzers (`src/analyzer_views.rs`) are `custom_body` arms too: they
+   The analyzers (`src/devices_ui/analyzer_views.rs`) are `custom_body` arms too: they
    poll analysis frames (`Controller::panel_poll_views`), draw gradient
    fills with `PanelPath.fill2` (applied only when it differs from `fill`),
    set a knob cell width (`CustomBody.cell`) and take their card width from
    `Layout::fixed_width`.
    View-local state (a selected band, meter ballistics) goes through
-   `Studio.panel-view(device, action, value)`; `src/panel_multiband.rs` is
+   `Studio.panel-view(device, action, value)`; `src/devices_ui/panel_multiband.rs` is
    an example with its own Slint component (band selector, threshold / floor
    and crossover handles, dial row following the selected band).
-   The EQ and Auto Filter canvases (`device_canvas.rs`) use the same flag and
+   The EQ and Auto Filter canvases (`canvas.rs`) use the same flag and
    add dots, anchored grips, double-click (phase 6), wheel and keys
    (`panel-graph-wheel`, `panel-graph-key`).
    Full editors with their own gestures and menus (step grids, curve
    editors) add an arm to `custom_card` in
-   `crates/dstudio-app/src/device_editors.rs` and set `interactive: true`:
+   `crates/dstudio-app/src/devices_ui/editors.rs` and set `interactive: true`:
    `DeviceCanvas` then sends every press, drag, release, hover,
    double-click, right-click and wheel over the canvas to `panel_editor`,
    with window coordinates for menus. A gesture sends live values to the
@@ -404,7 +407,7 @@ system. Any built-in device can use them.
    defaults. Render it with `--offscreen --screenshot <png>` (a hidden
    window, so it does not take over the screen) and check the
    result. Add the device to the app self-test (the dynamics,
-   modulation and restoration sections in `src/selftest.rs` add each device
+   modulation and restoration sections in `src/selftest/builtin_devices.rs` add each device
    through Add device › Built-in).
    `--state review-analyzers` feeds a sung-like line through Pitch
    Corrector, Tuner and Spectrum so their views show live data.

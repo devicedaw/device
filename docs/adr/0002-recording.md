@@ -14,7 +14,8 @@ buffer size in Settings › Audio. Our engine was output-only.
   the take's latency-compensated start.
 - **Device setup is an app preference, not project state:** output/input device, sample rate, buffer size and
   input mute.
-- **Engine API (Rust contract in `crates/dstudio-engine/src/lib.rs`):** `list_devices`, `configure_device`,
+- **Engine API (Rust contract in `crates/dstudio-engine/src/lib.rs`; since split into
+  `crates/dstudio-engine/src/recording.rs` and `crates/dstudio-engine/src/devices_io.rs`):** `list_devices`, `configure_device`,
   `device_status`, `set_input_muted`, `start_recording(dir)`, `stop_recording() -> Vec<RecordedTake>`,
   `recording_state`, `recording_peaks`, and `render_offline_with_input` for deterministic tests.
 - **Real-time path:** the input callback writes into preallocated per-track ring buffers. A non-RT writer
