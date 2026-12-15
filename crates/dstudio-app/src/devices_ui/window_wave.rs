@@ -9,18 +9,14 @@
 use crate::PanelCanvas;
 use crate::controller::Controller;
 use crate::devices_ui::canvas::{dashed, fill, rgba, stroke, text, white};
+use crate::devices_ui::model;
 use crate::devices_ui::panel::Z;
 use crate::devices_ui::window::Kit;
 use crate::{PanelPath, PanelText, PanelZone};
 use dstudio_core::Device;
 use dstudio_core::builtin::{self, DeviceDef};
-use slint::{Color, ModelRc, VecModel};
+use slint::Color;
 use std::f32::consts::TAU;
-use std::rc::Rc;
-
-fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
-    ModelRc::from(Rc::new(VecModel::from(v)))
-}
 
 /// The square's range: input and output peak level (dBFS).
 const DB_LO: f32 = -36.0;

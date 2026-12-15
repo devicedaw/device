@@ -26,3 +26,11 @@ pub(crate) mod window_shaper;
 pub(crate) mod window_spectrum;
 pub(crate) mod window_wave;
 pub(crate) mod window_widener;
+
+use slint::{ModelRc, VecModel};
+use std::rc::Rc;
+
+/// A Slint list model over `v`, for handing a freshly built list to a property.
+pub(crate) fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
+    ModelRc::from(Rc::new(VecModel::from(v)))
+}

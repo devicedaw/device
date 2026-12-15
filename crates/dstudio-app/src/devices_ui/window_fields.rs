@@ -12,17 +12,13 @@
 use crate::controller::Controller;
 use crate::devices_ui::canvas::{MUTE_TEXT, dashed, fill, path, rgba, stroke, text, white};
 use crate::devices_ui::fields::{self, Fill, Mark, Style};
+use crate::devices_ui::model;
 use crate::devices_ui::panel::Z;
 use crate::devices_ui::window::Kit;
 use crate::{PanelCanvas, PanelPath, PanelText, PanelZone};
 use dstudio_core::Device;
 use dstudio_core::builtin::{DeviceDef, Field};
-use slint::{Color, ModelRc, VecModel};
-use std::rc::Rc;
-
-fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
-    ModelRc::from(Rc::new(VecModel::from(v)))
-}
+use slint::Color;
 
 /// Inks of the window plots.
 const FAINT: f32 = 0.05;

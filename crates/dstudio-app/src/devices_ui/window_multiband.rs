@@ -8,17 +8,13 @@
 use crate::PanelCanvas;
 use crate::controller::Controller;
 use crate::devices_ui::canvas::{dashed, fill, rgba, stroke, text, white};
+use crate::devices_ui::model;
 use crate::devices_ui::panel::Z;
 use crate::devices_ui::window::Kit;
 use crate::{PanelGrip, PanelPath, PanelText, PanelZone};
 use dstudio_core::Device;
 use dstudio_core::builtin::{DeviceDef, MULTIBAND_BANDS};
-use slint::{Color, ModelRc, VecModel};
-use std::rc::Rc;
-
-fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
-    ModelRc::from(Rc::new(VecModel::from(v)))
-}
+use slint::Color;
 
 const F_LO: f32 = 20.0;
 const F_HI: f32 = 20000.0;

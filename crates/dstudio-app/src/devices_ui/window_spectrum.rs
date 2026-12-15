@@ -8,19 +8,15 @@ use crate::PanelCanvas;
 use crate::controller::Controller;
 use crate::devices_ui::analyzer_views::{SPECTRUM_BANDS, spectrum_color};
 use crate::devices_ui::canvas::{dashed, fill, path, push_tenths, rgba, stroke, text, white};
+use crate::devices_ui::model;
 use crate::devices_ui::panel::Z;
 use crate::devices_ui::window::Kit;
 use crate::{PanelPath, PanelText};
 use dstudio_core::builtin::DeviceDef;
 use dstudio_core::{Device, DeviceId};
-use slint::{Color, ModelRc, VecModel};
+use slint::Color;
 use std::collections::VecDeque;
 use std::fmt::Write;
-use std::rc::Rc;
-
-fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
-    ModelRc::from(Rc::new(VecModel::from(v)))
-}
 
 /// History Depth choices (frames).
 pub(crate) const DEPTHS: [usize; 6] = [32, 64, 96, 128, 192, 256];

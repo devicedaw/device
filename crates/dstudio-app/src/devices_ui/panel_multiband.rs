@@ -10,6 +10,7 @@
 //! Geometry is the 100%-zoom card measurements, scaled by [Z].
 
 use crate::controller::Controller;
+use crate::devices_ui::model;
 use crate::devices_ui::panel::{VIEW_SELECT, Z};
 use crate::{PanelBand, PanelBands, PanelFreq, PanelPick, PanelTick, PanelXover};
 use dstudio_core::builtin::{DeviceDef, MULTIBAND_BANDS, Transfer, View, multiband_gain};
@@ -85,10 +86,6 @@ impl ViewState {
 
 fn s(v: impl Into<SharedString>) -> SharedString {
     v.into()
-}
-
-fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
-    ModelRc::from(Rc::new(VecModel::from(v)))
 }
 
 fn is_multiband(def: &DeviceDef) -> bool {

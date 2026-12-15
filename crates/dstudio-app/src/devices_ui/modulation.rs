@@ -10,14 +10,14 @@
 
 use crate::controller::{Controller, card_color};
 use crate::devices::{DevMenu, Item, MenuPick, format_badge};
+use crate::devices_ui::model;
 use crate::devices_ui::panel::Z;
 use crate::{ChainFrame, DeviceCard, ModCard, ModTarget, PanelCanvas, PanelKnob, PanelPath, PanelPick, PanelSlider, PanelText, PanelZone};
 use dstudio_core::builtin::{self, DeviceDef};
 use dstudio_core::modulation::{self as modu, DEFAULT_AMOUNT};
 use dstudio_core::{Command, Device, DeviceId, ModLink, ModParam, PluginFormat, PluginKind, TrackId};
-use slint::{ModelRc, SharedString, VecModel};
+use slint::SharedString;
 use std::collections::HashMap;
-use std::rc::Rc;
 
 /// `param` of a control menu request that names the device's power switch.
 pub const POWER_PARAM: i32 = -2;
@@ -78,10 +78,6 @@ pub struct ModUi {
 
 fn s(v: impl Into<SharedString>) -> SharedString {
     v.into()
-}
-
-fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
-    ModelRc::from(Rc::new(VecModel::from(v)))
 }
 
 fn rgb(c: u32) -> slint::Color {

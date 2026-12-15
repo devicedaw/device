@@ -11,18 +11,14 @@
 
 use crate::controller::Controller;
 use crate::devices_ui::canvas::{MUTE_TEXT, fill, rgba, stroke, text, white};
+use crate::devices_ui::model;
 use crate::devices_ui::panel::Z;
 use crate::devices_ui::window::Kit;
 use crate::{PanelCanvas, PanelGrip, PanelPath, PanelText, PanelZone};
 use dstudio_core::Device;
 use dstudio_core::builtin::DeviceDef;
-use slint::{Color, ModelRc, VecModel};
+use slint::Color;
 use std::collections::VecDeque;
-use std::rc::Rc;
-
-fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
-    ModelRc::from(Rc::new(VecModel::from(v)))
-}
 
 /// One history sample: (seconds, input dB, output dB, gain reduction dB <= 0).
 pub(crate) type Sample = (f64, f32, f32, f32);

@@ -7,18 +7,14 @@
 use crate::PanelCanvas;
 use crate::controller::Controller;
 use crate::devices_ui::canvas::{fill, path, rgba, stroke, text, white};
+use crate::devices_ui::model;
 use crate::devices_ui::panel::Z;
 use crate::devices_ui::window::Kit;
 use crate::{PanelPath, PanelText, PanelZone};
 use dstudio_core::builtin::{self, DeviceDef};
 use dstudio_core::{Device, DeviceId};
-use slint::{Color, ModelRc, VecModel};
+use slint::Color;
 use std::collections::VecDeque;
-use std::rc::Rc;
-
-fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
-    ModelRc::from(Rc::new(VecModel::from(v)))
-}
 
 /// The field's frequency axis (Hz) and width ladder (%).
 const F_LO: f32 = 20.0;

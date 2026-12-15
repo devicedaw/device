@@ -32,6 +32,7 @@ use crate::controller::{Controller, card_color};
 use crate::devices::{DevMenu, MenuPick};
 use crate::devices_ui::canvas::{EQ_SLIDER_BOTTOM, EQ_SLIDER_TOP};
 use crate::devices_ui::fields::{self, Fill, Live, Style};
+use crate::devices_ui::model;
 use crate::text_measure::{choice_width, name_width, value_width};
 use crate::{DeviceCard, PanelCanvas, PanelEq, PanelField, PanelKnob, PanelPick, PanelSlider, PanelStrip, PanelTick};
 use dstudio_core::builtin::{CLUSTER_GAP, Control, DeviceDef, Face, Field, KNOB_CELL, KNOB_GAP, ParamDef, Strip, Transfer, View};
@@ -39,7 +40,6 @@ use dstudio_core::{Command, Device, DeviceId, TrackId};
 use slint::{ModelRc, SharedString, VecModel};
 use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
-use std::rc::Rc;
 
 /// Card lengths are at 100% zoom; they are drawn at 85%.
 pub const Z: f32 = 0.85;
@@ -147,10 +147,6 @@ pub struct PanelState {
 
 pub(crate) fn s(v: impl Into<SharedString>) -> SharedString {
     v.into()
-}
-
-fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
-    ModelRc::from(Rc::new(VecModel::from(v)))
 }
 
 thread_local! {
