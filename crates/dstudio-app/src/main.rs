@@ -72,6 +72,7 @@ mod tour;
 mod track_menu;
 mod transport_fields;
 mod typing;
+mod ui_helpers;
 mod unsaved_media;
 mod updates;
 mod voice;
