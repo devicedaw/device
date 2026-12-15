@@ -118,15 +118,6 @@ struct Biquad {
         a1 = static_cast<float>(na1 / na0);
         a2 = static_cast<float>(na2 / na0);
     }
-    // Magnitude (dB) of the current design at f.
-    float response_db(float f, double sample_rate) const noexcept {
-        const double w = 2.0 * 3.14159265358979323846 * static_cast<double>(f) / sample_rate;
-        const double c1 = std::cos(w), s1 = std::sin(w), c2 = std::cos(2 * w), s2 = std::sin(2 * w);
-        const auto B0 = static_cast<double>(b0), B1 = static_cast<double>(b1), B2 = static_cast<double>(b2), A1 = static_cast<double>(a1), A2 = static_cast<double>(a2);
-        const double nr = B0 + B1 * c1 + B2 * c2, ni = -(B1 * s1 + B2 * s2);
-        const double dr = 1 + A1 * c1 + A2 * c2, di = -(A1 * s1 + A2 * s2);
-        return static_cast<float>(10.0 * std::log10((nr * nr + ni * ni) / std::max(1e-30, dr * dr + di * di)));
-    }
 };
 
 // One-pole low-pass / high-pass (6 dB/oct), matched at the cutoff.
