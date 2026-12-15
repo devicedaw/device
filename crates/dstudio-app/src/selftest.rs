@@ -2668,7 +2668,7 @@ fn steps() -> Vec<Step> {
                 let gz = std::fs::read(folder.join("set.als")).map_err(|e| format!("set.als: {e}"))?;
                 let mut xml = String::new();
                 std::io::Read::read_to_string(&mut flate2::read::GzDecoder::new(&gz[..]), &mut xml).map_err(|e| e.to_string())?;
-                let sum = crate::live_set::validate(&xml, Some(&folder))?;
+                let sum = crate::live::set::validate(&xml, Some(&folder))?;
                 let p = c.project();
                 let with_clips = p.tracks.iter().filter(|t| !t.clips.is_empty() || !t.midi_clips.is_empty()).count();
                 let midi: usize = p.tracks.iter().map(|t| t.midi_clips.len()).sum();
@@ -19656,7 +19656,7 @@ pub fn start(app: &AppWindow, ctl: Ctl, part: Option<usize>) {
 /// File › Import Ableton Live Set…: a set written by our own exporter (a warped audio clip on a
 /// generated WAV, a MIDI clip) replaces the project after the unsaved-changes prompt.
 fn live_import_steps() -> Vec<Step> {
-    use crate::live_set::{LiveSet, SetAudioClip, SetContent, SetMidiClip, SetNote, SetTrack};
+    use crate::live::set::{LiveSet, SetAudioClip, SetContent, SetMidiClip, SetNote, SetTrack};
     use Step::*;
     let dir = || run_dir().join("live");
     vec![
@@ -19726,7 +19726,7 @@ fn live_import_steps() -> Vec<Step> {
                     r#"<Devices><DrumGroupDevice Id="0"><Branches><DrumBranch Id="0"><BranchInfo><ReceivingNote Value="92" /></BranchInfo><DeviceChain><MidiToAudioDeviceChain><Devices><OriginalSimpler Id="0"><Player><MultiSampleMap><SampleParts><MultiSamplePart Id="0"><SampleRef><FileRef><RelativePathType Value="3" /><RelativePath Value="Samples/kick.wav" /><Path Value="{}" /></FileRef><DefaultDuration Value="4800" /></SampleRef></MultiSamplePart></SampleParts></MultiSampleMap></Player><Globals><PlaybackMode Value="1" /></Globals></OriginalSimpler></Devices></MidiToAudioDeviceChain></DeviceChain></DrumBranch></Branches></DrumGroupDevice></Devices>"#,
                     kick.display()
                 );
-                let xml = crate::live_set::to_xml(&set);
+                let xml = crate::live::set::to_xml(&set);
                 let at = xml.find("<MidiTrack").unwrap();
                 let at = at + xml[at..].find("<Devices />").unwrap();
                 let xml = format!("{}{rack}{}", &xml[..at], &xml[at + "<Devices />".len()..]);
@@ -19735,7 +19735,7 @@ fn live_import_steps() -> Vec<Step> {
                 let at = at + xml[at..].find("<Devices />").unwrap();
                 let xml = format!("{}{fx}{}", &xml[..at], &xml[at + "<Devices />".len()..]);
                 let als = d.join("Imported Set.als");
-                std::fs::write(&als, crate::live_set::gzip(&xml).unwrap()).unwrap();
+                std::fs::write(&als, crate::live::set::gzip(&xml).unwrap()).unwrap();
                 ctl.borrow_mut().import_live_set_request(als);
             }),
         ),
@@ -19974,7 +19974,7 @@ fn live_convert_steps() -> Vec<Step> {
                 let gz = std::fs::read(folder.join("conv.als")).map_err(|e| format!("conv.als: {e}"))?;
                 let mut xml = String::new();
                 std::io::Read::read_to_string(&mut flate2::read::GzDecoder::new(&gz[..]), &mut xml).map_err(|e| e.to_string())?;
-                crate::live_set::validate(&xml, Some(&folder))?;
+                crate::live::set::validate(&xml, Some(&folder))?;
                 let notes = std::fs::read_to_string(folder.join("DStudio Export Notes.txt")).unwrap_or_default();
                 let at = xml.find("<Compressor2 Id=").ok_or("no Compressor in the set")?;
                 let threshold = xml[at..]

@@ -2,7 +2,7 @@
 //! Live saves (Live 11 and 12) and [build]
 //! turns it into a DStudio project. Arrangement clips come in; looped clips repeat their loop
 //! the way Live plays them. What DStudio can't hold yet is counted in [Report].
-use crate::live_set::{child, number, path, value};
+use crate::live::set::{child, number, path, value};
 use dstudio_core::{
     Asset, AssetId, Clip, ClipId, ClipWarp, Device, DeviceId, MidiClip, Note, PPQ, PluginFormat, PluginKind, PluginRef, Project, Track,
     TrackId, TrackKind, WarpMarker, WarpMode,
@@ -881,7 +881,7 @@ impl crate::controller::Controller {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::live_set::{LiveSet, SetAudioClip, SetContent, SetMidiClip, SetNote, SetTrack, to_xml};
+    use crate::live::set::{LiveSet, SetAudioClip, SetContent, SetMidiClip, SetNote, SetTrack, to_xml};
 
     fn set() -> LiveSet {
         LiveSet {
@@ -1163,7 +1163,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("dstudio-als-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let als = dir.join("Set.als");
-        std::fs::write(&als, crate::live_set::gzip(&to_xml(&set())).unwrap()).unwrap();
+        std::fs::write(&als, crate::live::set::gzip(&to_xml(&set())).unwrap()).unwrap();
         assert_eq!(read_file(&als).unwrap().tracks.len(), 2);
         std::fs::write(&als, "<Other />").unwrap();
         assert!(read_file(&als).is_err());
