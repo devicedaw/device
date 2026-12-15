@@ -80,7 +80,7 @@ impl Engine {
     /// Publish an immutable session snapshot to the audio thread
     /// (`se_session_publish_v12`: the tempo map (spec 015); audio clip fades; channel-strip trim, width and mono (spec 005); return tracks, sends and outputs (spec 002); audio clips, warped ones with their map, looped ones with their loop, plus, on instrument tracks,
     /// MIDI notes rendered by the engine's built-in synth with the track's
-    /// [`SynthParams`] (`synth: None` uses the engine defaults, which equal
+    /// [`SynthParams`](dstudio_core::instrument::SynthParams) (`synth: None` uses the engine defaults, which equal
     /// `SynthParams::default()`) or by the track's instrument plugin; each
     /// track's record arm, input monitoring and input routing; each
     /// track's insert chain (`devices`); and the automation lanes of every
