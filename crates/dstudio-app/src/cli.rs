@@ -19,10 +19,8 @@
 //!              [--card-accent <RRGGBB>  (device cards in that colour, e.g. white as on the Master track)]
 //! ```
 
-use crate::{
-    CLIP_FADES_REVIEW, CLIP_MENU_BOUNCE, CLIP_TAKES_REVIEW, ZOOM_FIT_REVIEW, controller, feedback, selftest, settings_search, showcase,
-    timeline,
-};
+use crate::review_states::{CLIP_FADES_REVIEW, CLIP_MENU_BOUNCE, CLIP_TAKES_REVIEW, ZOOM_FIT_REVIEW};
+use crate::{controller, feedback, selftest, settings_search, showcase, timeline};
 use std::path::PathBuf;
 
 #[derive(Default, Debug)]
