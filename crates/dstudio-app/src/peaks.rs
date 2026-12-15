@@ -180,7 +180,6 @@ fn unroll(segs: &[WaveSeg], start: f64, end: f64, length: f64) -> Vec<WaveSeg> {
 /// Wave instances for `segs`: `x_of` maps clip-relative beats to logical x,
 /// `visible` is the logical x range to fill and `(y, h)` the logical band.
 /// Pieces meet on whole pixels, so none overlaps its neighbour.
-#[allow(clippy::too_many_arguments)]
 pub fn push_wave(
     out: &mut Vec<WaveInst>,
     slot: Slot,

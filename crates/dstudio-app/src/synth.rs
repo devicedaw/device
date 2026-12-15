@@ -1601,7 +1601,6 @@ impl Page {
         self.faders.push(SynthFaderItem { idx: ix(id) as i32, x, y: FADER_Y, label: label.into() });
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn pill(&mut self, x: f32, y: f32, w: f32, label: &str, value: impl Into<String>, action: i32, arg: usize) {
         self.pills.push(SynthPillItem {
             x,
@@ -1642,7 +1641,6 @@ impl Page {
         });
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn scope(&mut self, slot: usize, x: f32, w: f32, grid: i32, zero: bool) {
         self.scopes.push(SynthScopeItem { slot: slot as i32, x, y: PIC_Y, w, h: DISP_H, grid, hgrid: 1, zero });
     }

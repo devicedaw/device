@@ -534,7 +534,6 @@ impl Controller {
 
 /// A computed static curve (Character Compressor's models, the Multiband's selected band)
 /// as a law over all input levels: unity below the computed span, its last slope above it.
-#[allow(clippy::type_complexity)]
 fn transfer_law(t: dstudio_core::builtin::Transfer, at: f32) -> Option<(Box<dyn Fn(f32) -> f32>, f32, (f32, f32))> {
     let pts = t.points;
     if pts.len() < 2 {

@@ -598,7 +598,6 @@ impl Builder {
         });
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn pill(&mut self, kind: i32, param: i32, index: i32, x: f32, y: f32, w: f32, label: &str, active: bool) -> &mut WinPill {
         self.pills.push(WinPill { kind, param, index, x: x * Z, y: y * Z, w: w * Z, label: s(label), active, ..Default::default() });
         self.pills.last_mut().expect("just pushed")
@@ -606,7 +605,6 @@ impl Builder {
 
     /// A pill row on its track: `items` are (label, active, index); returns the row width.
     /// gap: space between pills (the header's groups use 8, card rows 2).
-    #[allow(clippy::too_many_arguments)]
     fn pill_row(&mut self, kind: i32, param: i32, x: f32, y: f32, items: &[(String, bool, i32)], gap: f32, track: bool) -> f32 {
         let w: f32 = items.iter().map(|(l, _, _)| pill_w(l)).sum::<f32>() + gap * (items.len().saturating_sub(1)) as f32 + 4.0;
         if track {
@@ -982,7 +980,6 @@ impl Controller {
     // ------------------------------------------------------------ controls
 
     /// A window knob: cell [x, x + w], dial centred on the row's dial line.
-    #[allow(clippy::too_many_arguments)]
     fn win_knob(
         &self,
         d: &Device,
@@ -1145,7 +1142,6 @@ impl Controller {
 
     /// Header pill groups, right-aligned in the top bar with a rule between groups.
     /// Each group: (kind, param, items (label, active, index), gap, on a track).
-    #[allow(clippy::type_complexity)]
     fn win_header(&self, b: &mut Builder, groups: Vec<(i32, i32, Vec<(String, bool, i32)>, f32, bool)>) {
         let widths: Vec<f32> = groups
             .iter()
@@ -1777,7 +1773,6 @@ impl Controller {
     }
 
     /// A picker in the header after its name, right-aligned at `right`; returns the left.
-    #[allow(clippy::too_many_arguments)]
     fn header_picker(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder, id: &str, name: &str, right: f32, inert: bool) -> f32 {
         let label = def.param(id).map_or_else(String::new, |p| p.format(self.panel_value(d, def, p)));
         let pw = pill_w(&label) + 14.0;

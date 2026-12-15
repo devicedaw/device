@@ -160,7 +160,6 @@ impl Controller {
     }
 
     /// The 2D picture `w` x `h`: grid, ladder, axis, tilt guide, peak hold and curve.
-    #[allow(clippy::too_many_arguments)]
     fn spectrum_2d(
         frame: Option<(u64, &[f32], &[f32])>,
         w: f32,
@@ -218,8 +217,6 @@ impl Controller {
 
     /// The waterfall: up to MAX_LINES frames from the back (oldest, raised and narrowed)
     /// to the front (newest), each filled with the display so it hides those behind it.
-    #[allow(clippy::too_many_arguments)]
-    #[allow(clippy::too_many_arguments)]
     fn spectrum_waterfall(
         history: Option<&SpecHistory>,
         depth_frames: usize,
@@ -276,7 +273,6 @@ impl Controller {
     }
 
     /// The spectrogram: one row per frame (newest at the top), its level in STEPS inks.
-    #[allow(clippy::too_many_arguments)]
     fn spectrogram(
         history: Option<&SpecHistory>,
         depth_frames: usize,
