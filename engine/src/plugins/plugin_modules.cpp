@@ -182,21 +182,6 @@ std::shared_ptr<ClapModule> load_clap_module(const std::string& path, std::strin
     m->path = path;
     m->bundle = bundle;
     const auto* entry = static_cast<const clap_plugin_entry*>(CFBundleGetDataPointerForName(bundle, CFSTR("clap_entry")));
-    if (entry == nullptr) {
-        err = "no clap_entry symbol in " + path;
-        return nullptr;
-    }
-    if (!clap_version_is_compatible(entry->clap_version)) {
-        err = "incompatible CLAP version in " + path;
-        return nullptr;
-    }
-    if (!entry->init(path.c_str())) {
-        err = "clap_entry.init failed for " + path;
-        return nullptr;
-    }
-    m->entry = entry;
-    g_clap_modules[path] = m;
-    return m;
 #else
     // Windows/Linux: the .clap is a single shared library. The library is
     // never unloaded (see the header).
@@ -206,6 +191,7 @@ std::shared_ptr<ClapModule> load_clap_module(const std::string& path, std::strin
     m->path = path;
     m->bundle = lib;
     const auto* entry = static_cast<const clap_plugin_entry*>(find_symbol(lib, "clap_entry"));
+#endif
     if (entry == nullptr) {
         err = "no clap_entry symbol in " + path;
         return nullptr;
@@ -221,7 +207,6 @@ std::shared_ptr<ClapModule> load_clap_module(const std::string& path, std::strin
     m->entry = entry;
     g_clap_modules[path] = m;
     return m;
-#endif
 }
 
 // Loads (or reuses, while still referenced) the VST3 module at `path`, runs
