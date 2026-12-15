@@ -233,14 +233,14 @@ pub(crate) fn pick_project_dir(save: bool, projects: Option<PathBuf>, name: &str
     }
 }
 
-/// Run a keymap action. File dialogs run with the controller NOT borrowed,
-/// since the modal loop keeps rendering (and the renderer borrows it).
 /// Whether a held key's auto-repeat runs `action` again (all actions except tap tempo, where
 /// each repeat would count as a tap).
 fn repeats(action: &str) -> bool {
     action != "transport.tap_tempo"
 }
 
+/// Run a keymap action. File dialogs run with the controller NOT borrowed,
+/// since the modal loop keeps rendering (and the renderer borrows it).
 pub(crate) fn run_action(ctl: &Ctl, action: &str) -> bool {
     match action {
         "transport.play_pause" => ctl.borrow_mut().play_toggle(),

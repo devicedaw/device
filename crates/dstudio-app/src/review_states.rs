@@ -23,8 +23,6 @@ pub(crate) static CLIP_TAKES_REVIEW: std::sync::atomic::AtomicBool = std::sync::
 /// review-zoom-fit(-before): 2 = clips spread over 16 bars at a close zoom, 1 = then W and H.
 pub(crate) static ZOOM_FIT_REVIEW: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
-/// Synth test state (osc 2 FM, LFO 1 slow, 2 routes, one macro
-/// mapping, Tape off / Chorus / Delay / Reverb); not a factory sound.
 /// review-window-<id>'s test signal: a harmonic chord on 110 Hz over low-passed noise.
 #[derive(Default)]
 struct WindowSignal {
@@ -65,6 +63,8 @@ impl WindowSignal {
     }
 }
 
+/// Synth test state (osc 2 FM, LFO 1 slow, 2 routes, one macro
+/// mapping, Tape off / Chorus / Delay / Reverb); not a factory sound.
 fn synth_test_state(device: dstudio_core::DeviceId) -> dstudio_core::Command {
     let params = [
         ("osc1_wave", 1.0),
