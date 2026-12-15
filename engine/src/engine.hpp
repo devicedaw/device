@@ -227,6 +227,8 @@ private:
     int32_t render_offline_impl(const RtInput& input, float* out_interleaved, uint32_t frames, std::string& err);
     void refresh_device_latency();
 
+    // Gives `asset` the next id, fills `out` (if not null) and stores it. Takes assets_mutex_ (non-RT).
+    void register_asset(std::shared_ptr<Asset> asset, se_asset_info* out);
     // The asset registered as `id`, or null. Takes assets_mutex_ (non-RT).
     AssetRef find_asset(uint64_t id) const;
     // The v1..v4 publishes: build the graph, then publish_graph.
