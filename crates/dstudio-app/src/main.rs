@@ -11,6 +11,7 @@
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 
 mod api_key;
+#[cfg(target_os = "macos")]
 mod appmenu;
 mod assistant;
 mod automation;
@@ -495,9 +496,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     if !args.import.is_empty() {
         ctl.borrow_mut().import_files(args.import.clone(), ImportTarget::Selected, None);
     }
-    let app_menu_timer = slint::Timer::default();
-    app_menu_timer.start(slint::TimerMode::Repeated, Duration::from_millis(16), appmenu::adopt_items);
-    slint::Timer::single_shot(Duration::ZERO, appmenu::set_dock_icon);
+    #[cfg(target_os = "macos")]
+    let _app_menu_timer = {
+        let t = slint::Timer::default();
+        t.start(slint::TimerMode::Repeated, Duration::from_millis(16), appmenu::adopt_items);
+        slint::Timer::single_shot(Duration::ZERO, appmenu::set_dock_icon);
+        t
+    };
     // Updates (updates.rs): a real run checks once at launch, in the background and quietly.
     // Self-tests and review states never use the network: their checks answer at once.
     {
