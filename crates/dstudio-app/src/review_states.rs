@@ -322,6 +322,22 @@ fn midi_clip(args: &Args, app: &AppWindow, ctl: &Ctl) {
     }
 }
 
+/// Instrument track 1 with a one-bar MIDI clip at bar 6, Audio track 2 selected, playhead
+/// 00:11.000, Devices tab.
+fn instrument_and_audio_tracks(c: &mut Controller) {
+    let mut p = Project::default();
+    p.tracks.swap(0, 1);
+    c.replace_project(p);
+    let inst = c.project().tracks[0].id;
+    let audio = c.project().tracks[1].id;
+    c.select_track(inst);
+    c.seek_beats(20.0);
+    c.insert_midi_clip();
+    c.select_track(audio);
+    c.set_bottom_tab(BottomTab::Devices);
+    c.seek_beats(22.0);
+}
+
 /// The Synth's card, the fake device listing and the input menu.
 fn synth_and_input_menu(args: &Args, ctl: &Ctl) {
     if args.synth_state {
@@ -375,18 +391,8 @@ fn synth_and_input_menu(args: &Args, ctl: &Ctl) {
     if args.input_menu_state {
         // reference-input-menu: Instrument track 1 (1-bar MIDI clip at bar 6), Audio track 2 selected,
         // playhead 00:11.000, Devices tab, "In" popup open ("None ✓", "Input 1 (Mono)").
-        let mut p = Project::default();
-        p.tracks.swap(0, 1);
         let mut c = ctl.borrow_mut();
-        c.replace_project(p);
-        let inst = c.project().tracks[0].id;
-        let audio = c.project().tracks[1].id;
-        c.select_track(inst);
-        c.seek_beats(20.0);
-        c.insert_midi_clip();
-        c.select_track(audio);
-        c.set_bottom_tab(BottomTab::Devices);
-        c.seek_beats(22.0);
+        instrument_and_audio_tracks(&mut c);
         c.open_input_menu();
     }
 }
@@ -574,18 +580,8 @@ fn lanes_and_files(args: &Args, ctl: &Ctl) {
     if args.automation_state {
         // reference-automation: same project layout as reference-input-menu (Instrument 1 with a MIDI clip at bar 6, Audio 2
         // selected, playhead 00:11.000, Devices tab) with the automation lanes shown.
-        let mut p = Project::default();
-        p.tracks.swap(0, 1);
         let mut c = ctl.borrow_mut();
-        c.replace_project(p);
-        let inst = c.project().tracks[0].id;
-        let audio = c.project().tracks[1].id;
-        c.select_track(inst);
-        c.seek_beats(20.0);
-        c.insert_midi_clip();
-        c.select_track(audio);
-        c.set_bottom_tab(BottomTab::Devices);
-        c.seek_beats(22.0);
+        instrument_and_audio_tracks(&mut c);
         c.auto_toggle_shown();
     }
     if args.live_state {
