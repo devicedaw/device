@@ -526,6 +526,7 @@ pub struct Controller {
     pub(crate) files_model: Rc<VecModel<crate::FileRow>>,
     pub(crate) files_guides_model: Rc<VecModel<crate::FileGuide>>,
     pub(crate) cards_model: Rc<VecModel<DeviceCard>>,
+    pub(crate) chain_frames_model: Rc<VecModel<crate::ChainFrame>>,
     pub(crate) chain_gaps_model: Rc<VecModel<crate::ChainGap>>,
     pub(crate) window_cards_model: Rc<VecModel<DeviceCard>>,
     pub(crate) add_results_model: Rc<VecModel<MenuItem>>,
@@ -696,6 +697,7 @@ impl Controller {
             files_model: Rc::new(VecModel::default()),
             files_guides_model: Rc::new(VecModel::default()),
             cards_model: Rc::new(VecModel::default()),
+            chain_frames_model: Rc::new(VecModel::default()),
             chain_gaps_model: Rc::new(VecModel::default()),
             window_cards_model: Rc::new(VecModel::default()),
             add_results_model: Rc::new(VecModel::default()),
@@ -763,6 +765,7 @@ impl Controller {
         s.set_files(ModelRc::from(self.files_model.clone()));
         s.set_files_guides(ModelRc::from(self.files_guides_model.clone()));
         s.set_device_cards(ModelRc::from(self.cards_model.clone()));
+        s.set_chain_frames(ModelRc::from(self.chain_frames_model.clone()));
         s.set_chain_gaps(ModelRc::from(self.chain_gaps_model.clone()));
         s.set_device_window_cards(ModelRc::from(self.window_cards_model.clone()));
         s.set_add_results(ModelRc::from(self.add_results_model.clone()));

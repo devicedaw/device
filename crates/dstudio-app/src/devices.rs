@@ -1967,7 +1967,7 @@ impl Controller {
                 f
             })
             .collect();
-        s.set_chain_frames(slint::ModelRc::from(std::rc::Rc::new(slint::VecModel::from(frames))));
+        sync_model(&self.chain_frames_model, frames);
         let layout: Vec<(i32, bool, i32)> = cards.iter().map(|(_, c)| (c.id, c.folded, c.modv.kind)).collect();
         if layout != self.devices.card_layout {
             self.devices.card_layout = layout;
