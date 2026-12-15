@@ -446,7 +446,7 @@ impl Controller {
         let p = self.project();
         let cur = self.menu.section.and_then(|id| p.section_index(id)).map(|i| p.sections[i].color);
         if self.menu.sub_for == Some(MenuAction::SectionColor) {
-            let (mut rows, h) = crate::clipedit::layout_items(
+            let (mut rows, h) = crate::clip_editor::clipedit::layout_items(
                 PALETTE_NAMES
                     .iter()
                     .zip(PALETTE)
@@ -458,7 +458,7 @@ impl Controller {
             }
             return (rows, h);
         }
-        crate::clipedit::layout_items(INSERT_ROWS.iter().map(|l| (l.to_string(), String::new(), true, false, false)))
+        crate::clip_editor::clipedit::layout_items(INSERT_ROWS.iter().map(|l| (l.to_string(), String::new(), true, false, false)))
     }
 
     /// ⌘X / ⌘C / ⌘V act on the selected marker when no clip is selected.

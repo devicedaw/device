@@ -2,8 +2,8 @@
 //! clipboard (⌘X / ⌘C / ⌘V), rename, the clip context menu, and pushing the
 //! Clip tab / piano-roll view models to Slint. Every edit is one Command.
 
+use crate::clip_editor::pianoroll::{self, GRID_Y, ROW_H};
 use crate::controller::{BottomTab, ClipboardItem, Controller, MenuAction, sync_model, track_color};
-use crate::pianoroll::{self, GRID_Y, ROW_H};
 use crate::{MenuItem, PatternRow, PreviewNote, RulerLabel, SeqCell, SeqNum, SeqRow, ShapeRow, Studio, YLabel};
 use dstudio_core::midi::{self, MidiClip};
 use dstudio_core::steps::StepPattern;
@@ -253,7 +253,7 @@ impl Controller {
     fn add_empty_midi_clip(&mut self, track: TrackId, start: Ticks, max_len: Option<Ticks>) -> Option<ClipId> {
         let p = self.project();
         let t = p.track(track)?;
-        let rack = t.instrument_plugin.as_ref().is_some_and(crate::stepseq::is_drum_rack);
+        let rack = t.instrument_plugin.as_ref().is_some_and(crate::clip_editor::stepseq::is_drum_rack);
         let id = ClipId(p.next_id);
         let mut clip = if rack {
             MidiClip::empty_pattern(start, dstudio_core::steps::StepRows::Pads)
@@ -1214,15 +1214,15 @@ impl Controller {
             (None, Some(c)) => {
                 s.set_ac_gain_text(format!("{:.1} dB", dstudio_core::model::gain_to_db(c.gain).max(-99.9)).into());
                 s.set_ac_bpm_text(format!("{}", self.ac_original_bpm(c).round()).into());
-                s.set_ac_speed_text(crate::warpedit::format_speed(c.warp.effective_speed()).into());
+                s.set_ac_speed_text(crate::clip_editor::warpedit::format_speed(c.warp.effective_speed()).into());
                 s.set_ac_warped(c.warp.enabled);
                 s.set_ac_mode_text(c.warp.mode.label().into());
                 s.set_ac_reversed(c.warp.reverse);
                 s.set_ac_transpose_text(self.ac_transpose_text(c).into());
                 s.set_ac_transpose_enabled(Self::ac_transpose_editable(c));
                 let edit = match self.pr.ac_edit.map(|e| e.0) {
-                    Some(crate::warpedit::AcEdit::OriginalBpm) => 0,
-                    Some(crate::warpedit::AcEdit::Transpose) => 1,
+                    Some(crate::clip_editor::warpedit::AcEdit::OriginalBpm) => 0,
+                    Some(crate::clip_editor::warpedit::AcEdit::Transpose) => 1,
                     None => -1,
                 };
                 if edit != s.get_ac_edit_field() {

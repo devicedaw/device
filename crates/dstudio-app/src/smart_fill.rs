@@ -328,11 +328,11 @@ impl Controller {
             label: label.into(),
             checked,
             hint: false,
-            y: crate::clipedit::MENU_PAD + i as f32 * crate::clipedit::MENU_ROW,
-            h: crate::clipedit::MENU_ROW,
+            y: crate::clip_editor::clipedit::MENU_PAD + i as f32 * crate::clip_editor::clipedit::MENU_ROW,
+            h: crate::clip_editor::clipedit::MENU_ROW,
         })
         .collect();
-        s.set_smart_menu_h(crate::clipedit::MENU_PAD * 2.0 + rows.len() as f32 * crate::clipedit::MENU_ROW);
+        s.set_smart_menu_h(crate::clip_editor::clipedit::MENU_PAD * 2.0 + rows.len() as f32 * crate::clip_editor::clipedit::MENU_ROW);
         s.set_smart_items(ModelRc::new(VecModel::from(rows)));
         s.set_smart_typing(self.typing.active);
         s.set_smart_count_in(self.count_in_bars() > 0);

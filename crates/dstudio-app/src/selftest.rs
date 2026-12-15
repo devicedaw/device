@@ -265,13 +265,13 @@ fn clip_start_beats(c: &Controller, track: usize) -> Option<f64> {
 
 /// Piano-roll texture origin in the window.
 fn pr_origin() -> (f32, f32) {
-    (bottom_x() + crate::pianoroll::PANEL_ORIGIN.0, bottom_y() + crate::pianoroll::PANEL_ORIGIN.1)
+    (bottom_x() + crate::clip_editor::pianoroll::PANEL_ORIGIN.0, bottom_y() + crate::clip_editor::pianoroll::PANEL_ORIGIN.1)
 }
 
 /// Window point at the centre of a piano-roll cell (beat is clip-relative).
 fn pr_xy(ctl: &Ctl, beat: f64, pitch: i32) -> (f32, f32) {
     let v = ctl.borrow().pr_view();
-    (pr_origin().0 + v.x_of(beat), pr_origin().1 + v.y_of(pitch) + crate::pianoroll::ROW_H / 2.0)
+    (pr_origin().0 + v.x_of(beat), pr_origin().1 + v.y_of(pitch) + crate::clip_editor::pianoroll::ROW_H / 2.0)
 }
 
 /// Presses Tab until the footer control `index` (FooterKeys) has the keyboard focus.
@@ -443,7 +443,10 @@ fn midi_steps() -> Vec<Step> {
         ),
         // The default view shows about ten rows below C4; put B3 (59) on the top row so the
         // notes drawn below (D3..B3) are all on screen.
-        DoC("scroll the piano roll to B3 at the top", Box::new(|_, ctl| ctl.borrow_mut().pr.scroll = 68.0 * crate::pianoroll::ROW_H)),
+        DoC(
+            "scroll the piano roll to B3 at the top",
+            Box::new(|_, ctl| ctl.borrow_mut().pr.scroll = 68.0 * crate::clip_editor::pianoroll::ROW_H),
+        ),
         DoC(
             "click empty grid (focus) and press B (pen)",
             Box::new(|a, ctl| {
@@ -506,7 +509,7 @@ fn midi_steps() -> Vec<Step> {
             "drag the G3 note up 2 semitones",
             Box::new(|a, ctl| {
                 let (x, y) = pr_xy(ctl, 1.1, 55);
-                drag(a, x, y, x, y - 2.0 * crate::pianoroll::ROW_H);
+                drag(a, x, y, x, y - 2.0 * crate::clip_editor::pianoroll::ROW_H);
             }),
         ),
         Check(
@@ -739,7 +742,7 @@ fn midi_steps() -> Vec<Step> {
             "audition: the click sounded the note, for its length (capped), with its note-off scheduled; no edit",
             Box::new(|c, _| {
                 let n = notes_of(c).into_iter().max_by_key(|n| n.length).ok_or("no notes")?;
-                let want = c.project().ticks_to_seconds(n.length).clamp(0.05, crate::pianoroll::AUDITION_CAP_S);
+                let want = c.project().ticks_to_seconds(n.length).clamp(0.05, crate::clip_editor::pianoroll::AUDITION_CAP_S);
                 let (pitch, secs, off) = AUDITION_SEEN.with(Cell::get);
                 let ok = pitch == Some(n.pitch) && secs.is_some_and(|s| (s - want).abs() < 1e-6) && off;
                 ok.then_some(()).ok_or(format!("pitch {pitch:?} (want {}) secs {secs:?} (want {want}) off {off}", n.pitch))
@@ -767,7 +770,11 @@ fn midi_steps() -> Vec<Step> {
             Box::new(move |_, ctl| {
                 let c = ctl.borrow();
                 let v = c.pr_view();
-                zm1.set((c.pr.scroll, v.pitch_at(crate::pianoroll::GRID_Y + (v.h - crate::pianoroll::GRID_Y) / 2.0), v.start));
+                zm1.set((
+                    c.pr.scroll,
+                    v.pitch_at(crate::clip_editor::pianoroll::GRID_Y + (v.h - crate::clip_editor::pianoroll::GRID_Y) / 2.0),
+                    v.start,
+                ));
             }),
         ),
         Check(
@@ -775,8 +782,8 @@ fn midi_steps() -> Vec<Step> {
             Box::new(|c, a| {
                 let s = a.global::<Studio>();
                 let v = c.pr_view();
-                let (lo, hi) = crate::pianoroll::row_h_range(&v);
-                let want = (crate::pianoroll::ROW_H - lo) / (hi - lo);
+                let (lo, hi) = crate::clip_editor::pianoroll::row_h_range(&v);
+                let want = (crate::clip_editor::pianoroll::ROW_H - lo) / (hi - lo);
                 (s.get_pr_hzoom() == 0.0 && approx(s.get_pr_vzoom(), want, 1e-3) && s.get_snap_text() == "1/16")
                     .then_some(())
                     .ok_or(format!("h {} v {} (want {want}) snap {}", s.get_pr_hzoom(), s.get_pr_vzoom(), s.get_snap_text()))
@@ -794,7 +801,7 @@ fn midi_steps() -> Vec<Step> {
             Box::new(move |c, a| {
                 let v = c.pr_view();
                 let len = instrument_clip(c).map_or(0, |m| m.length) as f64 / dstudio_core::PPQ as f64;
-                let fit = crate::pianoroll::PrView::fit(c.pr.size, len, 0.0).ppb;
+                let fit = crate::clip_editor::pianoroll::PrView::fit(c.pr.size, len, 0.0).ppb;
                 let want = (fit * dstudio_core::PPQ as f64 * crate::timeline::REF).sqrt();
                 let ok = approx(a.global::<Studio>().get_pr_hzoom(), 0.5, 1e-3)
                     && ((v.ppb - want) / want).abs() < 1e-3
@@ -830,7 +837,7 @@ fn midi_steps() -> Vec<Step> {
             "zoom: rows near 32 ref px tall, the middle pitch kept",
             Box::new(move |c, _| {
                 let v = c.pr_view();
-                let mid = v.pitch_at(crate::pianoroll::GRID_Y + (v.h - crate::pianoroll::GRID_Y) / 2.0);
+                let mid = v.pitch_at(crate::clip_editor::pianoroll::GRID_Y + (v.h - crate::clip_editor::pianoroll::GRID_Y) / 2.0);
                 let ok = v.row_h > 26.0 && v.row_h <= 32.0 * 0.85 + 1e-3 && mid == zm4.get().1;
                 ok.then_some(()).ok_or(format!("row {} mid {mid} want {}", v.row_h, zm4.get().1))
             }),
@@ -995,9 +1002,9 @@ fn midi_steps() -> Vec<Step> {
                 let (x, y) = {
                     let c = ctl.borrow();
                     let v = c.pr_view();
-                    let mid = (v.h - crate::pianoroll::GRID_Y) / 2.0;
+                    let mid = (v.h - crate::clip_editor::pianoroll::GRID_Y) / 2.0;
                     *wz3.borrow_mut() = (v.ppb, ((v.scroll + mid) / v.row_h) as f64, v.row_h, v.scroll);
-                    (pr_origin().0 + v.gx + 200.0, pr_origin().1 + crate::pianoroll::GRID_Y + mid)
+                    (pr_origin().0 + v.gx + 200.0, pr_origin().1 + crate::clip_editor::pianoroll::GRID_Y + mid)
                 };
                 let w = a.window();
                 dispatch(w, WindowEvent::PointerMoved { position: LogicalPosition::new(x, y) });
@@ -1011,7 +1018,7 @@ fn midi_steps() -> Vec<Step> {
             Box::new(move |c, _| {
                 let (ppb, row_at, row_h, _) = *wz4.borrow();
                 let v = c.pr_view();
-                let mid = (v.h - crate::pianoroll::GRID_Y) / 2.0;
+                let mid = (v.h - crate::clip_editor::pianoroll::GRID_Y) / 2.0;
                 let ok = ((v.row_h / row_h) - 1.2).abs() < 1e-3
                     && (((v.scroll + mid) / v.row_h) as f64 - row_at).abs() < 1e-3
                     && ((v.ppb - ppb) / ppb).abs() < 1e-9;
@@ -1044,7 +1051,8 @@ fn midi_steps() -> Vec<Step> {
             Box::new(move |c, _| {
                 let (ppb, ..) = *wz6.borrow();
                 let v = c.pr_view();
-                let fit = crate::pianoroll::PrView::fit(c.pr.size, c.pr_clip().map_or(0, |m| m.length) as f64 / PPQ as f64, 0.0).ppb;
+                let fit =
+                    crate::clip_editor::pianoroll::PrView::fit(c.pr.size, c.pr_clip().map_or(0, |m| m.length) as f64 / PPQ as f64, 0.0).ppb;
                 ((v.ppb - (ppb * 0.1).max(fit)).abs() < 1e-6 && v.ppb >= fit - 1e-9)
                     .then_some(())
                     .ok_or(format!("ppb {ppb} -> {} fit {fit}", v.ppb))
@@ -1317,7 +1325,9 @@ fn midi_steps() -> Vec<Step> {
                 let v = c.pr_view();
                 let key = m.scale.and_then(|s| s.key).ok_or("no key")?;
                 let shown: Vec<i32> = (0..v.rows.len())
-                    .map(|i| v.pitch_at(crate::pianoroll::GRID_Y + i as f32 * crate::pianoroll::ROW_H - v.scroll + 1.0))
+                    .map(|i| {
+                        v.pitch_at(crate::clip_editor::pianoroll::GRID_Y + i as f32 * crate::clip_editor::pianoroll::ROW_H - v.scroll + 1.0)
+                    })
                     .collect();
                 let ok = m.scale.is_some_and(|s| s.fold)
                     && v.rows.folded()
@@ -1456,7 +1466,7 @@ fn midi_steps() -> Vec<Step> {
                 let end = ctl.borrow().pr_loop().map_or(0, |l| l.end) as f64 / PPQ as f64;
                 let (x, _) = pr_xy(ctl, end, 60);
                 let (x1, _) = pr_xy(ctl, end - 1.0, 60);
-                let y = pr_origin().1 + (crate::pianoroll::BAR_Y.0 + crate::pianoroll::BAR_Y.1) / 2.0;
+                let y = pr_origin().1 + (crate::clip_editor::pianoroll::BAR_Y.0 + crate::clip_editor::pianoroll::BAR_Y.1) / 2.0;
                 drag(a, x - 1.0, y, x1 - 1.0, y);
             }),
         ),
@@ -3071,7 +3081,7 @@ fn steps() -> Vec<Step> {
             Box::new(|c, _| {
                 let sc = c.pr_scene(1.0, &[]).ok_or("no clip editor scene")?;
                 let mut dl = crate::gpu::DrawList::default();
-                crate::pianoroll::build(&mut dl, &sc);
+                crate::clip_editor::pianoroll::build(&mut dl, &sc);
                 let (x0, x1) = (sc.view.x_of(sc.range.0), sc.view.x_of(sc.range.1).min(sc.view.w));
                 let span = dl.waves.iter().map(|w| w.rect[2]).sum::<f32>();
                 (dl.waves.len() == 1 && (span - (x1 - x0)).abs() <= 1.0).then_some(()).ok_or(format!(
@@ -3098,7 +3108,7 @@ fn steps() -> Vec<Step> {
             Box::new(|c, _| {
                 let sc = c.pr_scene(1.0, &[]).ok_or("no clip editor scene")?;
                 let mut dl = crate::gpu::DrawList::default();
-                crate::pianoroll::build(&mut dl, &sc);
+                crate::clip_editor::pianoroll::build(&mut dl, &sc);
                 let alphas: Vec<f32> = dl.base.iter().filter(|r| r.rect[3] > 20.0 && r.rect[2] <= 1.01).map(|r| r.color[3]).collect();
                 let bar = alphas.iter().filter(|a| (**a - 0.06).abs() < 1e-4).count();
                 let beat = alphas.iter().filter(|a| (**a - 0.038).abs() < 1e-4).count();
@@ -3395,7 +3405,7 @@ fn steps() -> Vec<Step> {
                 let segs = sc.wave.as_ref().map(|w| w.1.clone()).unwrap_or_default();
                 let marker = c.ac_marker_beats().get(1).copied().unwrap_or(f64::NAN);
                 let mut dl = crate::gpu::DrawList::default();
-                crate::pianoroll::build(&mut dl, &sc);
+                crate::clip_editor::pianoroll::build(&mut dl, &sc);
                 let lanes = sc.wave.as_ref().map_or(0, |w| w.0.len());
                 (segs.len() == 2
                     && dl.waves.len() == 2 * lanes
@@ -3433,7 +3443,7 @@ fn steps() -> Vec<Step> {
                 let ea = *c.asset_map.get(&clip.asset).ok_or("no engine asset")?;
                 let sc = c.pr_scene(1.0, &[]).ok_or("no clip editor scene")?;
                 let mut dl = crate::gpu::DrawList::default();
-                crate::pianoroll::build(&mut dl, &sc);
+                crate::clip_editor::pianoroll::build(&mut dl, &sc);
                 let (top, bottom) = (dl.waves.first().map(|w| w.rect[1]), dl.waves.last().map(|w| w.rect[1]));
                 (stereo && slots.len() == 2 && Some(slots) == c.peaks.channel_slots(ea).map(|s| s.to_vec()) && top < bottom)
                     .then_some(())
@@ -3835,7 +3845,7 @@ fn steps() -> Vec<Step> {
                 let want = (before + 2 * PPQ).min(content - len);
                 let tpb = c.project().ticks_per_bar();
                 (l.start == want
-                    && a.global::<Studio>().get_pr_position_text() == crate::pianoroll::fmt_pos(want, tpb)
+                    && a.global::<Studio>().get_pr_position_text() == crate::clip_editor::pianoroll::fmt_pos(want, tpb)
                     && c.doc.undo_label() == Some("Clip Loop"))
                 .then_some(())
                 .ok_or(format!("{l:?} want start {want} content {content}"))
@@ -3892,8 +3902,8 @@ fn steps() -> Vec<Step> {
                     && (c.clip_vis[i].len_beats - len as f64 / PPQ as f64).abs() < 1e-6
                     && (last - len as f64 / PPQ as f64).abs() < 1e-6
                     && segs.len() > 2
-                    && s.get_pr_position_text() == crate::pianoroll::fmt_pos(content / 4, tpb)
-                    && s.get_pr_length_text() == crate::pianoroll::fmt_len(content / 2 - content / 4, tpb);
+                    && s.get_pr_position_text() == crate::clip_editor::pianoroll::fmt_pos(content / 4, tpb)
+                    && s.get_pr_length_text() == crate::clip_editor::pianoroll::fmt_len(content / 2 - content / 4, tpb);
                 ok.then_some(()).ok_or(format!(
                     "len {len} of {content}, {} pieces to {last}, pos {} length {} {:?}",
                     segs.len(),
@@ -3935,7 +3945,10 @@ fn steps() -> Vec<Step> {
                 clip.clip_loop.is_none().then_some(()).ok_or(format!("{:?}", clip.clip_loop))
             }),
         ),
-        DoC("original BPM: double-click to type", Box::new(|_, ctl| ctl.borrow_mut().ac_edit_start(crate::warpedit::AcEdit::OriginalBpm))),
+        DoC(
+            "original BPM: double-click to type",
+            Box::new(|_, ctl| ctl.borrow_mut().ac_edit_start(crate::clip_editor::warpedit::AcEdit::OriginalBpm)),
+        ),
         Check(
             "Original BPM edit box open with the shown value",
             Box::new(|_, a| {
@@ -3952,7 +3965,7 @@ fn steps() -> Vec<Step> {
             Box::new(|_, ctl| {
                 let mut c = ctl.borrow_mut();
                 c.ac_edit_commit("96.5");
-                c.ac_edit_start(crate::warpedit::AcEdit::OriginalBpm);
+                c.ac_edit_start(crate::clip_editor::warpedit::AcEdit::OriginalBpm);
                 let shown = c.ac_clip().cloned().map(|clip| c.ac_edit_initial(&clip)).unwrap_or_default();
                 c.ac_edit_commit(&shown);
             }),
@@ -3977,7 +3990,7 @@ fn steps() -> Vec<Step> {
             "original BPM: clear the field, Enter",
             Box::new(|_, ctl| {
                 let mut c = ctl.borrow_mut();
-                c.ac_edit_start(crate::warpedit::AcEdit::OriginalBpm);
+                c.ac_edit_start(crate::clip_editor::warpedit::AcEdit::OriginalBpm);
                 c.ac_edit_commit("");
             }),
         ),
@@ -3996,13 +4009,13 @@ fn steps() -> Vec<Step> {
             "transpose: type -7, then nonsense, then Escape, then Enter on an edit opened for another clip",
             Box::new(|_, ctl| {
                 let mut c = ctl.borrow_mut();
-                c.ac_edit_start(crate::warpedit::AcEdit::Transpose);
+                c.ac_edit_start(crate::clip_editor::warpedit::AcEdit::Transpose);
                 c.ac_edit_commit("-7");
-                c.ac_edit_start(crate::warpedit::AcEdit::Transpose);
+                c.ac_edit_start(crate::clip_editor::warpedit::AcEdit::Transpose);
                 c.ac_edit_commit("abc");
-                c.ac_edit_start(crate::warpedit::AcEdit::Transpose);
+                c.ac_edit_start(crate::clip_editor::warpedit::AcEdit::Transpose);
                 c.ac_edit_cancel();
-                c.ac_edit_start(crate::warpedit::AcEdit::Transpose);
+                c.ac_edit_start(crate::clip_editor::warpedit::AcEdit::Transpose);
                 if let Some(e) = c.pr.ac_edit.as_mut() {
                     e.1 = dstudio_core::ClipId(u64::MAX);
                 }
@@ -4719,7 +4732,7 @@ fn menu_row_xy(a: &AppWindow, label: &str) -> Option<(f32, f32)> {
     let s = a.global::<Studio>();
     let items = s.get_menu_items();
     let m = (0..items.row_count()).filter_map(|i| items.row_data(i)).find(|m| m.label == label)?;
-    Some((s.get_menu_x() + 40.0, s.get_menu_y() + m.y + crate::clipedit::MENU_ROW / 2.0))
+    Some((s.get_menu_x() + 40.0, s.get_menu_y() + m.y + crate::clip_editor::clipedit::MENU_ROW / 2.0))
 }
 
 fn route_row(ctl: &Ctl, i: usize) -> (f32, f32) {
@@ -6182,7 +6195,7 @@ fn loop_take_steps() -> Vec<Step> {
         (0..slint::Model::row_count(&items))
             .filter_map(|i| slint::Model::row_data(&items, i))
             .find(|m| m.label == label && m.enabled)
-            .map(|m| (s.get_menu_x() + 40.0, s.get_menu_y() + m.y + crate::clipedit::MENU_ROW / 2.0))
+            .map(|m| (s.get_menu_x() + 40.0, s.get_menu_y() + m.y + crate::clip_editor::clipedit::MENU_ROW / 2.0))
     }
     fn sub_rows(a: &AppWindow) -> Vec<(String, String)> {
         let items = a.global::<Studio>().get_sub_items();
@@ -6195,7 +6208,10 @@ fn loop_take_steps() -> Vec<Step> {
         let s = a.global::<Studio>();
         let items = s.get_sub_items();
         (0..slint::Model::row_count(&items)).filter_map(|i| slint::Model::row_data(&items, i)).find(|m| m.label == label).map(|m| {
-            (s.get_menu_x() + crate::clipedit::MENU_W - 4.0 + 40.0, s.get_menu_y() + s.get_sub_y() + m.y + crate::clipedit::MENU_ROW / 2.0)
+            (
+                s.get_menu_x() + crate::clip_editor::clipedit::MENU_W - 4.0 + 40.0,
+                s.get_menu_y() + s.get_sub_y() + m.y + crate::clip_editor::clipedit::MENU_ROW / 2.0,
+            )
         })
     }
     let hist = Rc::new(Cell::new(0usize));
@@ -6608,7 +6624,7 @@ fn count_in_steps() -> Vec<Step> {
         (0..items.row_count())
             .filter_map(|i| items.row_data(i))
             .find(|m| m.label == label)
-            .map(|m| (s.get_menu_x() + 40.0, s.get_menu_y() + m.y + crate::clipedit::MENU_ROW / 2.0))
+            .map(|m| (s.get_menu_x() + 40.0, s.get_menu_y() + m.y + crate::clip_editor::clipedit::MENU_ROW / 2.0))
     }
     let clips = Rc::new(Cell::new(0usize));
     let (k1, k2) = (clips.clone(), clips.clone());
@@ -10846,8 +10862,8 @@ fn seq_xy(a: &AppWindow, row: u16, step: u16) -> (f32, f32) {
     let s = a.global::<Studio>();
     let (pitch, w, scroll) = (s.get_seq_col_pitch(), s.get_seq_cell_w(), s.get_seq_scroll_y());
     (
-        pr_origin().0 + crate::stepseq::COL_X0 + step as f32 * pitch + w / 2.0,
-        bottom_y() + 27.0 + crate::stepseq::ROW_Y0 + row as f32 * crate::stepseq::ROW_PITCH + 9.75 - scroll,
+        pr_origin().0 + crate::clip_editor::stepseq::COL_X0 + step as f32 * pitch + w / 2.0,
+        bottom_y() + 27.0 + crate::clip_editor::stepseq::ROW_Y0 + row as f32 * crate::clip_editor::stepseq::ROW_PITCH + 9.75 - scroll,
     )
 }
 
@@ -11005,7 +11021,8 @@ fn step_sequencer_steps() -> Vec<Step> {
                 click(
                     a,
                     pr_origin().0 + 101.0,
-                    bottom_y() + 27.0 + crate::stepseq::ROW_Y0 + crate::stepseq::ROW_PITCH + 9.75 - s.get_seq_scroll_y(),
+                    bottom_y() + 27.0 + crate::clip_editor::stepseq::ROW_Y0 + crate::clip_editor::stepseq::ROW_PITCH + 9.75
+                        - s.get_seq_scroll_y(),
                 );
             }),
         ),
@@ -11186,7 +11203,7 @@ fn step_sequencer_steps() -> Vec<Step> {
             Box::new(move |c, _| {
                 let rack = track_of(c, TrackKind::Instrument)
                     .and_then(|i| c.project().tracks[i].instrument_plugin.as_ref())
-                    .is_some_and(crate::stepseq::is_drum_rack);
+                    .is_some_and(crate::clip_editor::stepseq::is_drum_rack);
                 let left = track_of(c, TrackKind::Instrument)
                     .map_or(0, |i| c.project().tracks[i].midi_clips.iter().filter(|m| m.start >= 236 * PPQ).count());
                 (hist.get() == 1 && !rack && left == 0)
@@ -12448,7 +12465,7 @@ fn section_steps() -> Vec<Step> {
         (0..slint::Model::row_count(&items))
             .filter_map(|i| slint::Model::row_data(&items, i))
             .find(|m| m.label == label)
-            .map(|m| (s.get_menu_x() + 40.0, s.get_menu_y() + m.y + crate::clipedit::MENU_ROW / 2.0))
+            .map(|m| (s.get_menu_x() + 40.0, s.get_menu_y() + m.y + crate::clip_editor::clipedit::MENU_ROW / 2.0))
     }
     let first = Rc::new(Cell::new(0u64));
     let (f1, f2) = (first.clone(), first.clone());
@@ -15348,7 +15365,7 @@ fn gesture_steps() -> Vec<Step> {
                 c.set_bottom_tab(crate::controller::BottomTab::Clip);
                 c.pr.selected.clear();
                 let v = c.pr_view();
-                let (x, y) = (v.x_of(0.5), v.y_of(60) + crate::pianoroll::ROW_H / 2.0);
+                let (x, y) = (v.x_of(0.5), v.y_of(60) + crate::clip_editor::pianoroll::ROW_H / 2.0);
                 c.pr.last_down = None;
                 for kind in [0, 2, 0, 2] {
                     c.pr_pointer(kind, x, y, false, false, false);
@@ -16003,7 +16020,7 @@ fn track_menu_steps() -> Vec<Step> {
         (0..slint::Model::row_count(&items))
             .filter_map(|i| slint::Model::row_data(&items, i))
             .find(|m| m.label == label && m.enabled)
-            .map(|m| (s.get_menu_x() + 40.0, s.get_menu_y() + m.y + crate::clipedit::MENU_ROW / 2.0))
+            .map(|m| (s.get_menu_x() + 40.0, s.get_menu_y() + m.y + crate::clip_editor::clipedit::MENU_ROW / 2.0))
     }
     // Middle of track `i`'s header row, over its number (no control there).
     fn row_xy(c: &Controller, i: usize) -> (f32, f32) {
@@ -16861,7 +16878,7 @@ fn clip_menu_steps() -> Vec<Step> {
         (0..slint::Model::row_count(&items))
             .filter_map(|i| slint::Model::row_data(&items, i))
             .find(|m| m.label == label)
-            .map(|m| (s.get_menu_x() + 40.0, s.get_menu_y() + m.y + crate::clipedit::MENU_ROW / 2.0, m.enabled))
+            .map(|m| (s.get_menu_x() + 40.0, s.get_menu_y() + m.y + crate::clip_editor::clipedit::MENU_ROW / 2.0, m.enabled))
     }
     fn click_entry(a: &AppWindow, label: &str) {
         if let Some((x, y, _)) = menu_entry(a, label) {
@@ -16951,7 +16968,7 @@ fn clip_menu_steps() -> Vec<Step> {
                 let ok = a.global::<Studio>().get_menu_open()
                     && on("Split")
                     && on("Disable")
-                    && on(crate::clipedit::SHOW_IN_FILES)
+                    && on(crate::clip_editor::clipedit::SHOW_IN_FILES)
                     && menu_entry(a, "Consolidate").is_some_and(|e| !e.2);
                 ok.then_some(()).ok_or("clip menu entries".into())
             }),
@@ -17106,13 +17123,17 @@ fn clip_render_steps() -> Vec<Step> {
     fn click_entry(a: &AppWindow, label: &str) {
         let s = a.global::<Studio>();
         if let Some(m) = entry(&s.get_menu_items(), label) {
-            click(a, s.get_menu_x() + 40.0, s.get_menu_y() + m.y + crate::clipedit::MENU_ROW / 2.0);
+            click(a, s.get_menu_x() + 40.0, s.get_menu_y() + m.y + crate::clip_editor::clipedit::MENU_ROW / 2.0);
         }
     }
     fn click_sub(a: &AppWindow, label: &str) {
         let s = a.global::<Studio>();
         if let Some(m) = entry(&s.get_sub_items(), label) {
-            click(a, s.get_menu_x() + 209.0 - 4.0 + 40.0, s.get_menu_y() + s.get_sub_y() + m.y + crate::clipedit::MENU_ROW / 2.0);
+            click(
+                a,
+                s.get_menu_x() + 209.0 - 4.0 + 40.0,
+                s.get_menu_y() + s.get_sub_y() + m.y + crate::clip_editor::clipedit::MENU_ROW / 2.0,
+            );
         }
     }
     fn clip_xy(c: &Controller, id: ClipId) -> (f32, f32) {
@@ -17258,7 +17279,7 @@ fn clip_render_steps() -> Vec<Step> {
                 let on = |l: &str| entry(&items, l).is_some_and(|m| m.enabled);
                 let ok = on("Consolidate")
                     && on("Bounce")
-                    && on(crate::clipedit::EXPORT_TO_FILES)
+                    && on(crate::clip_editor::clipedit::EXPORT_TO_FILES)
                     && on("Ask")
                     && entry(&items, "Bounce").is_some_and(|m| m.submenu);
                 ok.then_some(()).ok_or("menu entries".into())
@@ -17426,7 +17447,7 @@ fn clip_render_steps() -> Vec<Step> {
                 right_click(a, x, y);
             }),
         ),
-        Do("clip render: choose Export audio to Finder", Box::new(|a| click_entry(a, crate::clipedit::EXPORT_TO_FILES))),
+        Do("clip render: choose Export audio to Finder", Box::new(|a| click_entry(a, crate::clip_editor::clipedit::EXPORT_TO_FILES))),
         Check(
             "clip render: the exported WAV is stereo 48 kHz with sound, 2-4 s long, and the project is untouched",
             Box::new(move |c, _| {
@@ -17456,7 +17477,7 @@ fn clip_render_steps() -> Vec<Step> {
                 let labels: Vec<&str> = c.menu.items.iter().map(|(a, _)| a.label()).collect();
                 let at = |l: &str| labels.iter().position(|x| *x == l);
                 let ok = c.menu.open
-                    && matches!((at(crate::clipedit::SHOW_IN_FILES), at("Export MIDI"), at(crate::clipedit::EXPORT_TO_FILES)), (Some(a), Some(b), Some(e)) if a + 1 == b && b + 1 == e)
+                    && matches!((at(crate::clip_editor::clipedit::SHOW_IN_FILES), at("Export MIDI"), at(crate::clip_editor::clipedit::EXPORT_TO_FILES)), (Some(a), Some(b), Some(e)) if a + 1 == b && b + 1 == e)
                     && c.menu.items.iter().any(|&(a, en)| a == crate::controller::MenuAction::ExportMidi && en);
                 ok.then_some(()).ok_or(format!("{labels:?}"))
             }),
@@ -18951,7 +18972,9 @@ fn note_redraw_steps() -> Vec<Step> {
             Box::new(|a, ctl| {
                 let mut c = ctl.borrow_mut();
                 let v = c.pr_view();
-                c.pr.scroll = (v.y_of(62) + v.scroll - crate::pianoroll::GRID_Y - (v.h - crate::pianoroll::GRID_Y) / 2.0).max(0.0);
+                c.pr.scroll =
+                    (v.y_of(62) + v.scroll - crate::clip_editor::pianoroll::GRID_Y - (v.h - crate::clip_editor::pianoroll::GRID_Y) / 2.0)
+                        .max(0.0);
                 c.update_ui(a);
             }),
         ),
@@ -19015,7 +19038,7 @@ fn note_redraw_steps() -> Vec<Step> {
 }
 
 fn velocity_lane_steps() -> Vec<Step> {
-    use crate::pianoroll::VEL_H;
+    use crate::clip_editor::pianoroll::VEL_H;
     use Step::*;
     let hist = Rc::new(Cell::new(0usize));
     let (h1, h2, h3) = (hist.clone(), hist.clone(), hist.clone());
@@ -19031,7 +19054,7 @@ fn velocity_lane_steps() -> Vec<Step> {
     // Window point on note `beat`'s stem at velocity `vel`.
     fn stem(ctl: &Ctl, beat: f64, vel: u8) -> (f32, f32) {
         let v = ctl.borrow().pr_view();
-        (pr_origin().0 + v.x_of(beat), pr_origin().1 + crate::pianoroll::vel_y(&v, vel))
+        (pr_origin().0 + v.x_of(beat), pr_origin().1 + crate::clip_editor::pianoroll::vel_y(&v, vel))
     }
     vec![
         DoC(

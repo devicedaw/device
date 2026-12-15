@@ -112,7 +112,7 @@ impl SeqGeom {
             StepRows::Pads => drum_rack::PADS as u16,
             StepRows::Pitches => 128,
         };
-        let view_h = (height + crate::pianoroll::PANEL_ORIGIN.1 - 27.0 - ROW_Y0).max(0.0);
+        let view_h = (height + crate::clip_editor::pianoroll::PANEL_ORIGIN.1 - 27.0 - ROW_Y0).max(0.0);
         let max = (rows as f32 * ROW_PITCH - view_h + 4.0).max(0.0);
         SeqGeom {
             cols,
@@ -575,7 +575,12 @@ mod tests {
     use super::*;
     use dstudio_core::steps::StepLane;
 
-    const SIZE: (f32, f32) = (1174.5, crate::pianoroll::CLIP_PANEL_H - crate::pianoroll::PANEL_ORIGIN.1 - crate::pianoroll::FOOTER_H);
+    const SIZE: (f32, f32) = (
+        1174.5,
+        crate::clip_editor::pianoroll::CLIP_PANEL_H
+            - crate::clip_editor::pianoroll::PANEL_ORIGIN.1
+            - crate::clip_editor::pianoroll::FOOTER_H,
+    );
 
     fn beat() -> StepPattern {
         let mut p = StepPattern::default();
