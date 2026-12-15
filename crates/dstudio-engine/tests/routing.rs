@@ -5,57 +5,11 @@
 //! Every track is panned hard left (left gain 1, right gain 0), so the left
 //! channel carries the signal unscaled.
 
+mod common;
+
+use common::{engine, render, write_ramp_wav};
 use dstudio_core::snapshot::{ClipSnapshot, SendSnapshot, SessionSnapshot, TrackSnapshot};
-use dstudio_engine::{Config, Engine};
-use std::path::Path;
-
-const RATE: u32 = 48_000;
-
-/// 16-bit PCM mono WAV whose sample i is `(i % 30000) as i16`, so every
-/// decoded value is exact in f32 and distinct within the first 30000 frames.
-fn write_ramp_wav(path: &Path, frames: u32) -> Vec<f32> {
-    let data_len = frames * 2;
-    let mut b = Vec::with_capacity(44 + data_len as usize);
-    b.extend_from_slice(b"RIFF");
-    b.extend_from_slice(&(36 + data_len).to_le_bytes());
-    b.extend_from_slice(b"WAVEfmt ");
-    b.extend_from_slice(&16u32.to_le_bytes());
-    b.extend_from_slice(&1u16.to_le_bytes()); // PCM
-    b.extend_from_slice(&1u16.to_le_bytes()); // mono
-    b.extend_from_slice(&RATE.to_le_bytes());
-    b.extend_from_slice(&(RATE * 2).to_le_bytes());
-    b.extend_from_slice(&2u16.to_le_bytes());
-    b.extend_from_slice(&16u16.to_le_bytes());
-    b.extend_from_slice(b"data");
-    b.extend_from_slice(&data_len.to_le_bytes());
-    let mut expect = Vec::with_capacity(frames as usize);
-    for i in 0..frames {
-        let v = (i % 30_000) as i16;
-        b.extend_from_slice(&v.to_le_bytes());
-        expect.push(v as f32 / 32768.0);
-    }
-    std::fs::write(path, b).unwrap();
-    expect
-}
-
-fn engine() -> Engine {
-    Engine::new(Config { sample_rate: RATE as f64, max_block_size: 256 }).unwrap()
-}
-
-/// Render `total` frames in odd-sized chunks; returns interleaved stereo.
-fn render(e: &Engine, total: usize) -> Vec<f32> {
-    let mut out = vec![0f32; total * 2];
-    let sizes = [7usize, 333, 64, 1, 129, 500];
-    let mut done = 0;
-    let mut k = 0;
-    while done < total {
-        let n = sizes[k % sizes.len()].min(total - done);
-        e.render_offline(&mut out[done * 2..(done + n) * 2]).unwrap();
-        done += n;
-        k += 1;
-    }
-    out
-}
+use dstudio_engine::Engine;
 
 fn track(id: u64) -> TrackSnapshot {
     TrackSnapshot {
@@ -125,7 +79,7 @@ fn send_and_output_reach_the_master_through_a_return() {
     let path = dir.path().join("ramp.wav");
     let frames = 4_000;
     let src = write_ramp_wav(&path, frames);
-    let e = engine();
+    let e = engine(256);
     let asset = e.load_file(&path).unwrap().asset_id;
     let n = frames as usize;
 
@@ -171,7 +125,7 @@ fn send_and_output_reach_the_master_through_a_return() {
 
 #[test]
 fn routing_to_a_track_that_is_not_a_return_is_refused() {
-    let e = engine();
+    let e = engine(256);
     let mut t = track(1);
     t.sends.push(SendSnapshot { target: 2, gain: 1.0, pre_fader: false });
     let snap = SessionSnapshot {

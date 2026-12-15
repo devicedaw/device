@@ -3,43 +3,13 @@
 //! undo of a removal restores the device with the same id and state;
 //! plugin_states + sync_device_states round-trip through persist.
 
+mod common;
+
+use common::{PAN_C, add_asset, add_clip, clap_gain, engine, render_left, write_dc_wav};
 use dstudio_core::*;
-use dstudio_engine::{Config, Engine, PluginInfo};
+use dstudio_engine::{Engine, PluginInfo};
 use std::collections::HashMap;
 use std::path::Path;
-
-fn write_dc_wav(path: &Path, frames: u32, v: i16) {
-    let data_len = frames * 4;
-    let mut b = Vec::new();
-    b.extend_from_slice(b"RIFF");
-    b.extend_from_slice(&(36 + data_len).to_le_bytes());
-    b.extend_from_slice(b"WAVEfmt ");
-    b.extend_from_slice(&16u32.to_le_bytes());
-    b.extend_from_slice(&1u16.to_le_bytes());
-    b.extend_from_slice(&2u16.to_le_bytes());
-    b.extend_from_slice(&48_000u32.to_le_bytes());
-    b.extend_from_slice(&(48_000u32 * 4).to_le_bytes());
-    b.extend_from_slice(&4u16.to_le_bytes());
-    b.extend_from_slice(&16u16.to_le_bytes());
-    b.extend_from_slice(b"data");
-    b.extend_from_slice(&data_len.to_le_bytes());
-    for _ in 0..frames * 2 {
-        b.extend_from_slice(&v.to_le_bytes());
-    }
-    std::fs::write(path, b).unwrap();
-}
-
-fn clap_gain() -> PluginRef {
-    PluginRef {
-        format: PluginFormat::Clap,
-        id: "studio.dstudio.test.gain".into(),
-        path: Some(dstudio_engine::test_plugin_dir().join("DStudioTestGain.clap").to_string_lossy().into_owned()),
-        name: "DStudio Test Gain".into(),
-        vendor: "DStudio".into(),
-        version: "1.0.0".into(),
-        kind: PluginKind::Effect,
-    }
-}
 
 /// CLAP test gain state: the gain as a little-endian f32.
 fn gain_state(g: f32) -> String {
@@ -58,28 +28,13 @@ struct Rig {
 
 impl Rig {
     fn new(project: Project) -> Self {
-        let engine = Engine::new(Config { sample_rate: 48_000.0, max_block_size: 512 }).unwrap();
+        let engine = engine(512);
         engine.set_plugin_catalog(&[info(clap_gain())]);
         Rig { engine, doc: Document::new(project), map: HashMap::new() }
     }
     fn import(&mut self, path: &Path) -> AssetId {
         let info = self.engine.load_file(path).unwrap();
-        self.doc
-            .execute(
-                Command::AddAsset {
-                    asset: Asset {
-                        id: AssetId(0),
-                        relative_path: None,
-                        absolute_path: path.to_string_lossy().into(),
-                        sample_rate: 48_000.0,
-                        channels: 2,
-                        frames: info.frames,
-                    },
-                },
-                Origin::User,
-            )
-            .unwrap();
-        let id = self.doc.project().assets.last().unwrap().id;
+        let id = add_asset(&mut self.doc, path, 2, info.frames);
         self.map.insert(id, info.asset_id);
         id
     }
@@ -96,48 +51,19 @@ impl Rig {
     }
     /// Left channel of `frames` frames rendered from the start.
     fn render_left(&self, frames: usize) -> Vec<f32> {
-        self.engine.seek(0).unwrap();
-        self.engine.play().unwrap();
-        let mut out = vec![0f32; frames * 2];
-        for chunk in out.chunks_mut(2 * 300) {
-            self.engine.render_offline(chunk).unwrap();
-        }
-        out.iter().step_by(2).copied().collect()
+        render_left(&self.engine, frames)
     }
 }
-
-const PAN_C: f32 = std::f32::consts::FRAC_1_SQRT_2;
 
 #[test]
 fn clap_gain_from_the_model_halves_the_signal_and_survives_undo_and_persist() {
     let dir = tempfile::tempdir().unwrap();
     let wav = dir.path().join("dc.wav");
-    write_dc_wav(&wav, 9600, 16384); // 0.5 full scale
+    write_dc_wav(&wav, 2, 9600, 16384); // 0.5 full scale
     let mut rig = Rig::new(Project::default());
     let asset = rig.import(&wav);
     let track = rig.doc.project().tracks[0].id;
-    rig.doc
-        .execute(
-            Command::AddClip {
-                track,
-                clip: Clip {
-                    id: ClipId(0),
-                    asset,
-                    name: "dc".into(),
-                    start: 0,
-                    source_offset: 0,
-                    source_length: 9600,
-                    gain: 1.0,
-                    warp: Default::default(),
-                    disabled: false,
-                    clip_loop: None,
-                    fades: Default::default(),
-                    takes: Vec::new(),
-                },
-            },
-            Origin::User,
-        )
-        .unwrap();
+    add_clip(&mut rig.doc, track, asset, "dc", 9600);
     rig.publish();
     let dry = rig.render_left(4800);
     assert!((dry[100] - 0.5 * PAN_C).abs() < 1e-4, "dry {}", dry[100]);
@@ -231,33 +157,12 @@ fn missing_plugin_is_reported_and_passes_through() {
 fn uncatalogued_effect_is_not_loaded_and_passes_audio_through() {
     let dir = tempfile::tempdir().unwrap();
     let wav = dir.path().join("dc.wav");
-    write_dc_wav(&wav, 9600, 16384);
+    write_dc_wav(&wav, 2, 9600, 16384);
     let mut rig = Rig::new(Project::default());
     rig.engine.set_plugin_catalog(&[]);
     let asset = rig.import(&wav);
     let track = rig.doc.project().tracks[0].id;
-    rig.doc
-        .execute(
-            Command::AddClip {
-                track,
-                clip: Clip {
-                    id: ClipId(0),
-                    asset,
-                    name: "dc".into(),
-                    start: 0,
-                    source_offset: 0,
-                    source_length: 9600,
-                    gain: 1.0,
-                    warp: Default::default(),
-                    disabled: false,
-                    clip_loop: None,
-                    fades: Default::default(),
-                    takes: Vec::new(),
-                },
-            },
-            Origin::User,
-        )
-        .unwrap();
+    add_clip(&mut rig.doc, track, asset, "dc", 9600);
     // Valid real CLAP path on disk, gain = 0.0: must NOT be loaded when absent from the catalogue.
     let mut dev = Device::new(clap_gain());
     dev.state = Some(gain_state(0.0));
@@ -306,32 +211,11 @@ fn uncatalogued_instrument_is_not_loaded_and_renders_silence() {
 fn catalogued_plugin_ignores_tampered_or_foreign_device_path() {
     let dir = tempfile::tempdir().unwrap();
     let wav = dir.path().join("dc.wav");
-    write_dc_wav(&wav, 9600, 16384);
+    write_dc_wav(&wav, 2, 9600, 16384);
     let mut rig = Rig::new(Project::default());
     let asset = rig.import(&wav);
     let track = rig.doc.project().tracks[0].id;
-    rig.doc
-        .execute(
-            Command::AddClip {
-                track,
-                clip: Clip {
-                    id: ClipId(0),
-                    asset,
-                    name: "dc".into(),
-                    start: 0,
-                    source_offset: 0,
-                    source_length: 9600,
-                    gain: 1.0,
-                    warp: Default::default(),
-                    disabled: false,
-                    clip_loop: None,
-                    fades: Default::default(),
-                    takes: Vec::new(),
-                },
-            },
-            Origin::User,
-        )
-        .unwrap();
+    add_clip(&mut rig.doc, track, asset, "dc", 9600);
     // Device carries a foreign/nonexistent path, while the catalogue holds the local test plugin.
     let mut foreign = clap_gain();
     foreign.path = Some("/nonexistent/other-machine/Evil.clap".into());

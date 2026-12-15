@@ -3,33 +3,14 @@
 //! reports readouts, takes live parameter updates and SE_AUTO_BUILTIN
 //! automation, and bypasses.
 
+mod common;
+
+use common::{engine, write_dc_wav};
 use dstudio_core::automation::AutomationTarget;
 use dstudio_core::builtin;
 use dstudio_core::snapshot::{ClipSnapshot, LaneSnapshot, NoteSnapshot, SessionSnapshot, TrackSnapshot};
 use dstudio_core::{AssetId, DeviceId, DeviceSample, Slice, TrackId};
-use dstudio_engine::{Config, Engine, builtin_registry, builtin_state, builtin_state_v2};
-use std::path::Path;
-
-fn write_dc_wav(path: &Path, frames: u32, v: i16) {
-    let data_len = frames * 2;
-    let mut b = Vec::new();
-    b.extend_from_slice(b"RIFF");
-    b.extend_from_slice(&(36 + data_len).to_le_bytes());
-    b.extend_from_slice(b"WAVEfmt ");
-    b.extend_from_slice(&16u32.to_le_bytes());
-    b.extend_from_slice(&1u16.to_le_bytes());
-    b.extend_from_slice(&1u16.to_le_bytes());
-    b.extend_from_slice(&48_000u32.to_le_bytes());
-    b.extend_from_slice(&96_000u32.to_le_bytes());
-    b.extend_from_slice(&2u16.to_le_bytes());
-    b.extend_from_slice(&16u16.to_le_bytes());
-    b.extend_from_slice(b"data");
-    b.extend_from_slice(&data_len.to_le_bytes());
-    for _ in 0..frames {
-        b.extend_from_slice(&v.to_le_bytes());
-    }
-    std::fs::write(path, b).unwrap();
-}
+use dstudio_engine::{Engine, builtin_registry, builtin_state, builtin_state_v2};
 
 #[test]
 fn engine_registry_matches_core_definitions() {
@@ -76,8 +57,8 @@ impl Rig {
     fn with(device: &str) -> Rig {
         let dir = tempfile::tempdir().unwrap();
         let wav = dir.path().join("dc.wav");
-        write_dc_wav(&wav, 96_000, 16384); // 0.5, about -6 dBFS
-        let engine = Engine::new(Config { sample_rate: 48_000.0, max_block_size: 256 }).unwrap();
+        write_dc_wav(&wav, 1, 96_000, 16384); // 0.5, about -6 dBFS
+        let engine = engine(256);
         let info = engine.load_file(&wav).unwrap();
         let mut dev = builtin::find(device).unwrap().instantiate();
         dev.id = DeviceId(DEV);
@@ -283,8 +264,8 @@ fn sidechain_from_another_track() {
 fn drum_rig(notes: Vec<NoteSnapshot>) -> (Engine, SessionSnapshot, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let wav = dir.path().join("dc.wav");
-    write_dc_wav(&wav, 96_000, 16384);
-    let engine = Engine::new(Config { sample_rate: 48_000.0, max_block_size: 256 }).unwrap();
+    write_dc_wav(&wav, 1, 96_000, 16384);
+    let engine = engine(256);
     let info = engine.load_file(&wav).unwrap();
     let mut dev = builtin::find("drum-rack").unwrap().instantiate();
     dev.id = DeviceId(DEV);
