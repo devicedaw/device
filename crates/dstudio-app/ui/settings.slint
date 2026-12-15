@@ -753,7 +753,7 @@ export component SettingsPanel inherits Rectangle {
     Rectangle { x: 64.5px - 7px; y: 20px - 7px; width: 14px; height: 14px; border-radius: 7px; background: #55b736; }
     Text { x: 16.5px; y: 33px; height: 24px; text: "Settings"; color: #ececee; font-size: 17.25px; font-weight: 700; vertical-alignment: center; }
     // Search settings (src/settings_search.rs): filters the sidebar to pages with matching rows,
-    // which the open page highlights. Escape clears it (src/main.rs); ⌘F focuses it.
+    // which the open page highlights. Escape clears it (src/keys.rs); ⌘F focuses it.
     Rectangle {
         x: 10px; y: 64.5px; width: 166.5px; height: 20.5px; border-radius: 10.25px; background: Tokens.bg-control;
         border-width: 0.5px; border-color: settings-search.has-focus ? #4a4b50 : #35363a;

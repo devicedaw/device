@@ -102,7 +102,6 @@ fn finish_run(failed: usize) {
     }
 }
 
-/// Run the scripted steps, one per timer tick. Prints a summary and quits.
 /// The self-test's sections after the shared setup, in the order the full run takes them, each
 /// with its part (`--self-test-part`). A part is a contiguous run of this list, so each section
 /// still sees what the sections before it in its part left; a part starts at a section that sets
@@ -193,7 +192,7 @@ pub const PARTS: usize = 3;
 
 /// Runs the self-test: every section, or with `part` (1..=[PARTS]) the shared setup (the window
 /// checks and [steps], which builds the project the other sections work on) and that part's
-/// sections only.
+/// sections only. The scripted steps run one per timer tick; the end prints a summary and quits.
 pub fn start(app: &AppWindow, ctl: Ctl, part: Option<usize>) {
     APP.with(|a| *a.borrow_mut() = Some(app.as_weak()));
     let mut all = steps();

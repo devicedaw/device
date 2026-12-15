@@ -59,7 +59,7 @@ pub fn adopt_items() {
         let _: () = msg_send![app_menu, insertItem: separator, atIndex: at];
         // Quit (⌘Q) terminates the app outright, so it could never ask about unsaved changes.
         // It closes the window instead, the way the close button does: the window's close
-        // request then asks first when the project has unsaved changes (main.rs), and closing
+        // request then asks first when the project has unsaved changes (callbacks.rs), and closing
         // the last window quits.
         let n: isize = msg_send![app_menu, numberOfItems];
         for i in 0..n {

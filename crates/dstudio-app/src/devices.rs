@@ -98,7 +98,7 @@ pub fn synth_with(preset: Option<u16>) -> Device {
     d
 }
 
-/// The built-in Synth (synth-v2): an instrument device with its own card (src/devices_ui/synth.rs).
+/// The built-in Synth (synth-v2): an instrument device with its own card (src/devices_ui/synth/).
 pub fn is_builtin_synth(d: &Device) -> bool {
     dstudio_core::builtin::def_of(d).is_some_and(|def| def.id == dstudio_core::builtin::synth_v2::SYNTH_V2.id)
 }
@@ -397,7 +397,7 @@ pub enum MenuPick {
     AddToChain(DeviceId, Item),
     /// Plugin card: show / hide a parameter.
     CardParam(DeviceId, u32),
-    /// Device window action (src/devices_ui/window.rs ACT_*): device, action, value.
+    /// Device window action (src/devices_ui/window/mod.rs ACT_*): device, action, value.
     Window(DeviceId, i32, i32),
 }
 
@@ -458,7 +458,7 @@ pub struct DevicesUi {
     pub windows: HashSet<DeviceId>,
     /// Drag offset of each device window, kept while its device exists.
     pub window_at: HashMap<DeviceId, (f32, f32)>,
-    /// Expanded device windows: section switches and In / Out meters (src/devices_ui/window.rs).
+    /// Expanded device windows: section switches and In / Out meters (src/devices_ui/window/).
     pub(crate) wins: crate::devices_ui::window::WinUi,
     pub latency: HashMap<DeviceId, u32>,
     last_poll: Option<Instant>,
@@ -1439,7 +1439,7 @@ impl Controller {
         let mut out = Vec::new();
         let Some(t) = self.selected_track.and_then(|t| self.project().track(t)) else { return (out, ADD_X_ALONE, synth) };
         let synth_folded = synth && t.instrument_plugin.as_ref().is_some_and(|d| d.folded);
-        // The built-in Synth is drawn by its own card (src/devices_ui/synth.rs).
+        // The built-in Synth is drawn by its own card (src/devices_ui/synth/).
         let inst = if t.kind == TrackKind::Instrument { t.instrument_plugin.as_ref().filter(|d| !is_builtin_synth(d)) } else { None };
         let mut x = CHAIN_X0
             + if !synth {

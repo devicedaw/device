@@ -1052,7 +1052,6 @@ impl Controller {
         }
     }
 
-    /// Pointer on a field (Studio.panel-graph): 0 down, 1 move, 2 up, 3 cancel, 4 hover, 5 leave, 6 double-click.
     /// Parameter under (x, y) in a field well: the first one its handle moves.
     pub(crate) fn field_param_at(&self, device: DeviceId, x: f32, y: f32) -> Option<usize> {
         let d = self.project().device(device)?;
@@ -1063,6 +1062,7 @@ impl Controller {
         self.grab_params(def, d, grab).into_iter().filter(|id| !id.ends_with("Enabled")).find_map(|id| def.index_of(id))
     }
 
+    /// Pointer on a field (Studio.panel-graph): 0 down, 1 move, 2 up, 3 cancel, 4 hover, 5 leave, 6 double-click.
     pub fn panel_field_pointer(&mut self, device: DeviceId, phase: i32, x: f32, y: f32, shift: bool, alt: bool) {
         let Some(d) = self.project().device(device).cloned() else { return };
         let Some(def) = dstudio_core::builtin::def_of(&d) else { return };

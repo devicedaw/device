@@ -550,7 +550,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     }
                 }
             }
-            // Keep view models current outside the rendering notifier (see the `on!` macro).
+            // Keep view models current outside the rendering notifier (see the `on!` macro in callbacks.rs).
             if c.ui_dirty
                 && let Some(a) = aw.upgrade()
             {

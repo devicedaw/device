@@ -4,7 +4,7 @@
 //! Three bands split at two crossovers. Each band compresses downwards above
 //! its threshold and upwards below its floor (up threshold); Depth, Upward,
 //! Downward and Time act on all bands. The card shows one band at a time (a
-//! band selector and the band field, crates/dstudio-app/src/panel_multiband.rs);
+//! band selector and the band field, crates/dstudio-app/src/devices_ui/panel_multiband.rs);
 //! the dial row is defined with the Low band's knobs and follows the selection.
 
 use super::*;
