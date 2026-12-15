@@ -544,7 +544,7 @@ impl Controller {
         self.eq_parts_on(d, def, v, accent, false)
     }
 
-    /// The display of an EQ's expanded window (src/devices_ui/window.rs).
+    /// The display of an EQ's expanded window (src/devices_ui/window/).
     pub(crate) fn eq_window_field(&self, d: &Device, def: &'static DeviceDef, v: &'static EqView, accent: Color) -> PanelCanvas {
         self.eq_parts_on(d, def, v, accent, true).0
     }
@@ -892,7 +892,7 @@ impl Controller {
         self.auto_filter_field_on(d, def, accent, false)
     }
 
-    /// The display of the Auto Filter's expanded window (src/devices_ui/window.rs).
+    /// The display of the Auto Filter's expanded window (src/devices_ui/window/).
     pub(crate) fn auto_filter_window_field(&self, d: &Device, def: &'static DeviceDef, accent: Color) -> PanelCanvas {
         self.auto_filter_field_on(d, def, accent, true)
     }
