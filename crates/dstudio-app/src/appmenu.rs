@@ -7,11 +7,9 @@
 //! originals stay in the holder because the next rebuild removes them from there. Quit is
 //! pointed at the window's close so that it asks about unsaved changes first.
 
-#[cfg(target_os = "macos")]
 const HOLDER: &str = "Device";
 
 /// Polls cheaply: nothing happens unless the menu bar was rebuilt since the last call.
-#[cfg(target_os = "macos")]
 pub fn adopt_items() {
     use objc2::runtime::{AnyClass, AnyObject, Sel};
     use objc2::{class, msg_send};
@@ -77,12 +75,8 @@ pub fn adopt_items() {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
-pub fn adopt_items() {}
-
 /// Outside its bundle (cargo run) the app has no Info.plist icon, so the Dock would show a
 /// generic one: give it the app icon. Inside Device.app the bundle's icon is used as is.
-#[cfg(target_os = "macos")]
 pub fn set_dock_icon() {
     use objc2::runtime::AnyObject;
     use objc2::{class, msg_send};
@@ -106,6 +100,3 @@ pub fn set_dock_icon() {
         let _: () = msg_send![app, setApplicationIconImage: image];
     }
 }
-
-#[cfg(not(target_os = "macos"))]
-pub fn set_dock_icon() {}
