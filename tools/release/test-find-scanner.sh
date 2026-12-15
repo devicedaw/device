@@ -28,7 +28,7 @@ put "$win"
 expect "Windows name" "$win" "$tmp/win/release"
 
 put "$tmp/two/release/build/dstudio-engine/aaaa/out/build/dstudio_plugin_scanner"
-touch -d '2026-01-01' "$tmp/two/release/build/dstudio-engine/aaaa/out/build/dstudio_plugin_scanner"
+touch -t 202601010000 "$tmp/two/release/build/dstudio-engine/aaaa/out/build/dstudio_plugin_scanner"
 newest="$tmp/two/release/build/dstudio-engine/bbbb/out/build/dstudio_plugin_scanner"
 put "$newest"
 expect "newest of two" "$newest" "$tmp/two/release"
