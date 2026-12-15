@@ -3,12 +3,14 @@
 //! `Command::SetAutomationLane` volume lane on a DC clip → snapshot →
 //! `se_session_publish_v6` → offline render → undo.
 
+mod common;
+
+use common::{add_asset, add_clip, clap_gain, engine, write_dc_wav};
 use dstudio_core::automation::{AutoPoint, AutomationLane, AutomationTarget, SynthParam};
 use dstudio_core::snapshot::LaneSnapshot;
 use dstudio_core::*;
-use dstudio_engine::{Config, Engine, engine_eval_lane};
+use dstudio_engine::engine_eval_lane;
 use std::collections::HashMap;
-use std::path::Path;
 
 /// Deterministic pseudo-random numbers (no extra dependency).
 struct Rng(u64);
@@ -101,28 +103,6 @@ fn engine_rejects_lanes_core_rejects() {
     assert!(engine_eval_lane(&bad, &[0]).is_err());
 }
 
-/// 16-bit PCM mono WAV with a constant value.
-fn write_dc_wav(path: &Path, frames: u32, v: i16) {
-    let data_len = frames * 2;
-    let mut b = Vec::new();
-    b.extend_from_slice(b"RIFF");
-    b.extend_from_slice(&(36 + data_len).to_le_bytes());
-    b.extend_from_slice(b"WAVEfmt ");
-    b.extend_from_slice(&16u32.to_le_bytes());
-    b.extend_from_slice(&1u16.to_le_bytes());
-    b.extend_from_slice(&1u16.to_le_bytes());
-    b.extend_from_slice(&48_000u32.to_le_bytes());
-    b.extend_from_slice(&96_000u32.to_le_bytes());
-    b.extend_from_slice(&2u16.to_le_bytes());
-    b.extend_from_slice(&16u16.to_le_bytes());
-    b.extend_from_slice(b"data");
-    b.extend_from_slice(&data_len.to_le_bytes());
-    for _ in 0..frames {
-        b.extend_from_slice(&v.to_le_bytes());
-    }
-    std::fs::write(path, b).unwrap();
-}
-
 fn db_gain(db: f32) -> f64 {
     if db <= -60.0 { 0.0 } else { 10f64.powf(db as f64 / 20.0) }
 }
@@ -131,48 +111,14 @@ fn db_gain(db: f32) -> f64 {
 fn volume_lane_from_a_document_shapes_the_output_and_undo_restores_it() {
     let dir = tempfile::tempdir().unwrap();
     let wav = dir.path().join("dc.wav");
-    write_dc_wav(&wav, 72_000, 16384); // 0.5
-    let engine = Engine::new(Config { sample_rate: 48_000.0, max_block_size: 1024 }).unwrap();
+    write_dc_wav(&wav, 1, 72_000, 16384); // 0.5
+    let engine = engine(1024);
     let info = engine.load_file(&wav).unwrap();
     let mut doc = Document::new(Project::default());
-    doc.execute(
-        Command::AddAsset {
-            asset: Asset {
-                id: AssetId(0),
-                relative_path: None,
-                absolute_path: wav.to_string_lossy().into(),
-                sample_rate: 48_000.0,
-                channels: 1,
-                frames: 72_000,
-            },
-        },
-        Origin::User,
-    )
-    .unwrap();
-    let asset = doc.project().assets.last().unwrap().id;
+    let asset = add_asset(&mut doc, &wav, 1, 72_000);
     let map = HashMap::from([(asset, info.asset_id)]);
     let track = doc.project().tracks.iter().find(|t| t.kind == TrackKind::Audio).unwrap().id;
-    doc.execute(
-        Command::AddClip {
-            track,
-            clip: Clip {
-                id: ClipId(0),
-                asset,
-                name: "dc".into(),
-                start: 0,
-                source_offset: 0,
-                source_length: 72_000,
-                gain: 1.0,
-                warp: Default::default(),
-                disabled: false,
-                clip_loop: None,
-                fades: Default::default(),
-                takes: Vec::new(),
-            },
-        },
-        Origin::User,
-    )
-    .unwrap();
+    add_clip(&mut doc, track, asset, "dc", 72_000);
     doc.execute(Command::SetTrackPan { track, pan: -1.0 }, Origin::User).unwrap(); // left = the fader gain
 
     let render = |doc: &Document, frames: usize| -> Vec<f32> {
@@ -239,47 +185,13 @@ fn volume_lane_from_a_document_shapes_the_output_and_undo_restores_it() {
 fn master_volume_lane_reaches_the_engine() {
     let dir = tempfile::tempdir().unwrap();
     let wav = dir.path().join("dc.wav");
-    write_dc_wav(&wav, 24_000, 16384);
-    let engine = Engine::new(Config { sample_rate: 48_000.0, max_block_size: 512 }).unwrap();
+    write_dc_wav(&wav, 1, 24_000, 16384);
+    let engine = engine(512);
     let info = engine.load_file(&wav).unwrap();
     let mut doc = Document::new(Project::default());
-    doc.execute(
-        Command::AddAsset {
-            asset: Asset {
-                id: AssetId(0),
-                relative_path: None,
-                absolute_path: wav.to_string_lossy().into(),
-                sample_rate: 48_000.0,
-                channels: 1,
-                frames: 24_000,
-            },
-        },
-        Origin::User,
-    )
-    .unwrap();
-    let asset = doc.project().assets.last().unwrap().id;
+    let asset = add_asset(&mut doc, &wav, 1, 24_000);
     let track = doc.project().tracks.iter().find(|t| t.kind == TrackKind::Audio).unwrap().id;
-    doc.execute(
-        Command::AddClip {
-            track,
-            clip: Clip {
-                id: ClipId(0),
-                asset,
-                name: "dc".into(),
-                start: 0,
-                source_offset: 0,
-                source_length: 24_000,
-                gain: 1.0,
-                warp: Default::default(),
-                disabled: false,
-                clip_loop: None,
-                fades: Default::default(),
-                takes: Vec::new(),
-            },
-        },
-        Origin::User,
-    )
-    .unwrap();
+    add_clip(&mut doc, track, asset, "dc", 24_000);
     doc.execute(Command::SetTrackPan { track, pan: -1.0 }, Origin::User).unwrap();
     let lane =
         AutomationLane { target: AutomationTarget::Volume, enabled: true, points: vec![AutoPoint { time: 0, value: -6.0, curve: 0.0 }] };
@@ -297,58 +209,16 @@ fn master_volume_lane_reaches_the_engine() {
 fn plugin_lane_and_parameter_queries_through_the_document() {
     let dir = tempfile::tempdir().unwrap();
     let wav = dir.path().join("dc.wav");
-    write_dc_wav(&wav, 24_000, 16384);
-    let engine = Engine::new(Config { sample_rate: 48_000.0, max_block_size: 256 }).unwrap();
+    write_dc_wav(&wav, 1, 24_000, 16384);
+    let engine = engine(256);
     let info = engine.load_file(&wav).unwrap();
     let mut doc = Document::new(Project::default());
-    doc.execute(
-        Command::AddAsset {
-            asset: Asset {
-                id: AssetId(0),
-                relative_path: None,
-                absolute_path: wav.to_string_lossy().into(),
-                sample_rate: 48_000.0,
-                channels: 1,
-                frames: 24_000,
-            },
-        },
-        Origin::User,
-    )
-    .unwrap();
-    let asset = doc.project().assets.last().unwrap().id;
+    let asset = add_asset(&mut doc, &wav, 1, 24_000);
     let map = HashMap::from([(asset, info.asset_id)]);
     let track = doc.project().tracks.iter().find(|t| t.kind == TrackKind::Audio).unwrap().id;
-    doc.execute(
-        Command::AddClip {
-            track,
-            clip: Clip {
-                id: ClipId(0),
-                asset,
-                name: "dc".into(),
-                start: 0,
-                source_offset: 0,
-                source_length: 24_000,
-                gain: 1.0,
-                warp: Default::default(),
-                disabled: false,
-                clip_loop: None,
-                fades: Default::default(),
-                takes: Vec::new(),
-            },
-        },
-        Origin::User,
-    )
-    .unwrap();
+    add_clip(&mut doc, track, asset, "dc", 24_000);
     doc.execute(Command::SetTrackPan { track, pan: -1.0 }, Origin::User).unwrap();
-    let gain = PluginRef {
-        format: PluginFormat::Clap,
-        id: "studio.dstudio.test.gain".into(),
-        path: Some(dstudio_engine::test_plugin_dir().join("DStudioTestGain.clap").to_string_lossy().into_owned()),
-        name: "DStudio Test Gain".into(),
-        vendor: "DStudio".into(),
-        version: "1.0.0".into(),
-        kind: PluginKind::Effect,
-    };
+    let gain = clap_gain();
     engine.set_plugin_catalog(&[dstudio_engine::PluginInfo { plugin: gain.clone(), has_editor: false, audio_inputs: 2, audio_outputs: 2 }]);
     doc.execute(Command::AddDevice { track, index: None, device: Device::new(gain) }, Origin::User).unwrap();
     let dev = doc.project().track(track).unwrap().devices[0].id;
