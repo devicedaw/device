@@ -274,8 +274,8 @@ pub enum JobResult {
     Voice(Result<String, String>),
     /// Settings › Downloads: the speech model download finished.
     SpeechModel(Result<(), String>),
-    /// File › Import Ableton Live Set… read and its samples decoded (src/live_import.rs).
-    LiveSet(Box<crate::live_import::LiveSetJob>),
+    /// File › Import Ableton Live Set… read and its samples decoded (src/live/import.rs).
+    LiveSet(Box<crate::live::import::LiveSetJob>),
 }
 
 /// Blocking decode + peak analysis. Runs on a worker thread.
@@ -527,7 +527,7 @@ pub struct Controller {
     pub midi_dialog_request: Option<(ClipId, String)>,
     pub unsaved_open: bool,
     /// A Live set to import once the unsaved-changes prompt is answered.
-    pub(crate) pending_import: Option<crate::live_import::PendingImport>,
+    pub(crate) pending_import: Option<crate::live::import::PendingImport>,
     /// What runs once the unsaved-changes prompt is answered with Save or Don't Save (opening
     /// another project, or quitting). None with no import pending means File › New Project.
     pub after_unsaved: Option<crate::dialogs::AfterUnsaved>,

@@ -38,7 +38,7 @@ pub enum Recipe {
     #[default]
     Mixdown,
     Stems,
-    /// An Ableton Live set (src/live_set.rs).
+    /// An Ableton Live set (src/live/set.rs).
     Project,
 }
 
@@ -296,7 +296,7 @@ pub(crate) fn make_dry(snap: &mut dstudio_core::snapshot::SessionSnapshot, id: T
 /// Spec 019: the Live devices for track `t`'s effects, or why it is rendered after them instead.
 /// Bypassed effects are left out. Trim, width, mono and automation have no place on Live's side,
 /// and chains, LFOs and modulated effects no Live device here.
-pub(crate) fn live_chain(t: &dstudio_core::Track) -> Result<Vec<crate::live_devices::LiveDevice>, String> {
+pub(crate) fn live_chain(t: &dstudio_core::Track) -> Result<Vec<crate::live::devices::LiveDevice>, String> {
     if t.trim_db.abs() > 1e-6 || (t.width - 1.0).abs() > 1e-6 || t.mono {
         return Err("its trim, width or mono".into());
     }
@@ -311,7 +311,7 @@ pub(crate) fn live_chain(t: &dstudio_core::Track) -> Result<Vec<crate::live_devi
         if t.devices.iter().any(|m| m.links.iter().any(|l| l.target == d.id)) {
             return Err(format!("{} is modulated", d.display_name()));
         }
-        out.push(crate::live_devices::convert(d)?);
+        out.push(crate::live::devices::convert(d)?);
     }
     if out.is_empty() {
         return Err("every effect is bypassed".into());
@@ -460,7 +460,7 @@ impl Controller {
         self.export.range_menu = false;
         self.unsaved_open = false;
         self.after_unsaved = None;
-        if let Some(crate::live_import::PendingImport::Loaded(job)) = self.pending_import.take() {
+        if let Some(crate::live::import::PendingImport::Loaded(job)) = self.pending_import.take() {
             self.release_live_set(*job);
         }
         self.updates_open = false;
@@ -665,7 +665,10 @@ impl Controller {
     }
 
     fn write_project(&mut self, name: &str, folder: &Path) -> Result<(Vec<PathBuf>, Result<(), String>), String> {
-        use crate::live_set::{self, LiveSet, SetAudioClip, SetContent, SetMidiClip, SetNote, SetTrack};
+        use crate::live::{
+            self,
+            set::{LiveSet, SetAudioClip, SetContent, SetMidiClip, SetNote, SetTrack},
+        };
         const RENDERS: &str = "Samples/Processed/DStudio";
         let has_clips = |t: &dstudio_core::Track| !t.clips.is_empty() || !t.midi_clips.is_empty();
         // A return with devices is rendered too (its wet sound, since Live can't load the
@@ -684,7 +687,7 @@ impl Controller {
         }
         // Spec 019: with Convert to Live devices, a track whose effects all have a Live device keeps
         // them and is rendered before them.
-        let mut live: Vec<(TrackId, Vec<crate::live_devices::LiveDevice>)> = Vec::new();
+        let mut live: Vec<(TrackId, Vec<crate::live::devices::LiveDevice>)> = Vec::new();
         let mut kept_rendered: Vec<String> = Vec::new();
         if self.export.convert_fx {
             for t in self.project().tracks.iter().filter(|t| !t.is_return() && has_clips(t) && !t.devices.is_empty()) {
@@ -722,7 +725,7 @@ impl Controller {
         let map = p.tempo_map();
         let render_secs = frames as f64 / rate;
         let render_beats = map.ticks_at(render_secs) / dstudio_core::PPQ as f64;
-        let markers = live_set::render_markers(&map, render_secs);
+        let markers = live::set::render_markers(&map, render_secs);
         let mut tracks = Vec::new();
         let mut notes = String::new();
         let mut off = Vec::new();
@@ -758,10 +761,10 @@ impl Controller {
                         to_return.push(format!("{} to {}", t.name, r.name));
                         level += 1.0;
                     }
-                    if level > live_set::SEND_RANGE.1 as f32 + 1e-4 {
+                    if level > live::set::SEND_RANGE.1 as f32 + 1e-4 {
                         clamped.push(format!("{} to {}", t.name, r.name));
                     }
-                    level.min(live_set::SEND_RANGE.1 as f32)
+                    level.min(live::set::SEND_RANGE.1 as f32)
                 })
                 .collect();
             (levels, t.output.is_some_and(|o| returns.iter().any(|r| r.id == o)))
@@ -858,7 +861,7 @@ impl Controller {
         let tr = &p.transport;
         let set = LiveSet {
             bpm: tr.bpm,
-            tempo: live_set::tempo_envelope(&map),
+            tempo: live::set::tempo_envelope(&map),
             numerator: tr.time_signature.numerator as u32,
             denominator: tr.time_signature.denominator as u32,
             loop_on: tr.loop_enabled,
@@ -868,7 +871,7 @@ impl Controller {
             // A rendered return's Live return is turned off, or its sends would sound twice.
             returns: returns
                 .iter()
-                .map(|r| live_set::SetReturn {
+                .map(|r| live::set::SetReturn {
                     name: r.name.clone(),
                     color: r.color.0 as u32 % 70,
                     on: !r.mute && !rendered_returns.contains(&r.name),
@@ -880,11 +883,11 @@ impl Controller {
                 })
                 .collect(),
         };
-        let xml = live_set::to_xml(&set);
-        live_set::mark_project(folder).map_err(|e| e.to_string())?;
-        live_set::validate(&xml, Some(folder)).map_err(|e| format!("the Live set failed its structure check: {e}"))?;
+        let xml = live::set::to_xml(&set);
+        live::set::mark_project(folder).map_err(|e| e.to_string())?;
+        live::set::validate(&xml, Some(folder)).map_err(|e| format!("the Live set failed its structure check: {e}"))?;
         let als = folder.join(format!("{name}.als"));
-        let bytes = live_set::gzip(&xml).map_err(|e| e.to_string())?;
+        let bytes = live::set::gzip(&xml).map_err(|e| e.to_string())?;
         std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
         std::fs::write(&als, bytes).map_err(|e| e.to_string())?;
         let _ = writeln!(notes, "Exported from Device for Ableton Live 11 or later.\n");
@@ -1154,7 +1157,7 @@ impl Controller {
 
     /// The unsaved-changes prompt was answered with Save or Don't Save: go on with what asked.
     pub fn unsaved_continue(&mut self) {
-        use crate::live_import::PendingImport;
+        use crate::live::import::PendingImport;
         match self.pending_import.take() {
             Some(PendingImport::File(file)) => {
                 self.dialogs_close();

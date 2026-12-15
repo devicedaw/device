@@ -82,7 +82,7 @@ pub struct SetTrack {
     pub content: SetContent,
     /// Live devices on the track, in order (spec 019); empty when the track is rendered after
     /// its effects.
-    pub devices: Vec<crate::live_devices::LiveDevice>,
+    pub devices: Vec<crate::live::devices::LiveDevice>,
 }
 
 pub enum SetContent {
@@ -694,7 +694,7 @@ impl Xml {
         self.v("TakeCounter", 1);
         self.close("Recorder");
     }
-    fn inner_chain(&mut self, devices: &[crate::live_devices::LiveDevice]) {
+    fn inner_chain(&mut self, devices: &[crate::live::devices::LiveDevice]) {
         self.open("DeviceChain", &[]);
         if devices.is_empty() {
             self.empty("Devices", &[]);
@@ -708,8 +708,8 @@ impl Xml {
         self.empty("SignalModulations", &[]);
         self.close("DeviceChain");
     }
-    /// A Live device (src/live_devices.rs): the device head, then its elements in order.
-    fn live_device(&mut self, d: &crate::live_devices::LiveDevice) {
+    /// A Live device (src/live/devices.rs): the device head, then its elements in order.
+    fn live_device(&mut self, d: &crate::live::devices::LiveDevice) {
         let id = self.id();
         self.open(d.tag, &[("Id", id.to_string())]);
         self.device_head(false);
@@ -718,8 +718,8 @@ impl Xml {
         }
         self.close(d.tag);
     }
-    fn live_param(&mut self, p: &crate::live_devices::LiveParam) {
-        use crate::live_devices::LiveParam;
+    fn live_param(&mut self, p: &crate::live::devices::LiveParam) {
+        use crate::live::devices::LiveParam;
         match p {
             LiveParam::Float(tag, v, range, modulation) => {
                 self.float_param(tag, *v, *range, *modulation);
@@ -1518,7 +1518,7 @@ mod tests {
         let mut set = sample_set();
         let comp = dstudio_core::builtin::find("compressor").unwrap().instantiate();
         let util = dstudio_core::builtin::find("utility").unwrap().instantiate();
-        set.tracks[0].devices = vec![crate::live_devices::convert(&comp).unwrap(), crate::live_devices::convert(&util).unwrap()];
+        set.tracks[0].devices = vec![crate::live::devices::convert(&comp).unwrap(), crate::live::devices::convert(&util).unwrap()];
         let xml = to_xml(&set);
         validate(&xml, None).unwrap();
         let (c, u) = (xml.find("<Compressor2 Id=").expect("a Compressor"), xml.find("<StereoGain Id=").expect("a Utility"));
