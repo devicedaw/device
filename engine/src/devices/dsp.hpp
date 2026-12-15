@@ -138,11 +138,6 @@ struct SvfCoeffs {
         const float k = 1.0f / (q * a);
         return make(prewarp(hz, sr), k, 1.0f, k * (a * a - 1.0f), 0.0f);
     }
-    static SvfCoeffs lowshelf(float hz, float q, float db, double sr) noexcept {
-        const float a = std::pow(10.0f, db / 40.0f);
-        const float k = 1.0f / q;
-        return make(prewarp(hz, sr) / std::sqrt(a), k, 1.0f, k * (a - 1.0f), a * a - 1.0f);
-    }
     static SvfCoeffs highshelf(float hz, float q, float db, double sr) noexcept {
         const float a = std::pow(10.0f, db / 40.0f);
         const float k = 1.0f / q;
