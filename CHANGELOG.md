@@ -11,6 +11,8 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-16
+
 ### Changed
 
 - Dragging a device card along the chain, and updating the chain in general, takes less work, so it is smoother with
