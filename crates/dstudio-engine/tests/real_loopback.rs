@@ -15,8 +15,10 @@
 //! is #[ignore]d and additionally gated on DSTUDIO_TEST_REAL_INPUT=1:
 //!   DSTUDIO_TEST_REAL_INPUT=1 cargo test -p dstudio-engine --test real_loopback -- --ignored --nocapture
 
+mod common;
+
 use dstudio_core::snapshot::{SessionSnapshot, TrackSnapshot};
-use dstudio_core::{Device, DeviceId, InputSource, PluginFormat, PluginKind, PluginRef};
+use dstudio_core::{Device, DeviceId, InputSource};
 use dstudio_engine::{Config, DeviceConfig, Engine, MetronomeConfig};
 
 #[test]
@@ -78,15 +80,7 @@ fn loopback(pdc_latency: Option<u32>) {
         lat.track_id = 2;
         lat.arm = false;
         lat.input = None;
-        let plugin = PluginRef {
-            format: PluginFormat::Clap,
-            id: "studio.dstudio.test.latency".into(),
-            path: Some(dstudio_engine::test_plugin_dir().join("DStudioTestLatency.clap").to_string_lossy().into_owned()),
-            name: "DStudio Test Latency".into(),
-            vendor: "DStudio".into(),
-            version: "1.0.0".into(),
-            kind: PluginKind::Effect,
-        };
+        let plugin = common::clap_latency();
         engine.set_plugin_catalog(&[dstudio_engine::PluginInfo {
             plugin: plugin.clone(),
             has_editor: false,

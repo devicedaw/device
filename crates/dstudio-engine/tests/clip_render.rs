@@ -6,6 +6,7 @@
 
 mod common;
 
+use common::{clap_gain, clap_latency, clap_sine};
 use dstudio_core::render_plan::{self, RenderMode};
 use dstudio_core::*;
 use dstudio_engine::offline::{self, OfflineError, OfflineRender};
@@ -231,20 +232,8 @@ fn a_missing_audio_file_fails_the_render_and_names_the_file() {
     }
 }
 
-fn test_plugin(file: &str, id: &str, name: &str) -> PluginRef {
-    PluginRef {
-        format: PluginFormat::Clap,
-        id: id.into(),
-        path: Some(dstudio_engine::test_plugin_dir().join(file).to_string_lossy().into_owned()),
-        name: name.into(),
-        vendor: "DStudio".into(),
-        version: "1.0.0".into(),
-        kind: PluginKind::Effect,
-    }
-}
-
 fn gain_plugin(gain: Option<f32>) -> Device {
-    let mut d = Device::new(test_plugin("DStudioTestGain.clap", "studio.dstudio.test.gain", "DStudio Test Gain"));
+    let mut d = Device::new(clap_gain());
     d.state = gain.map(|g| device::b64::encode(&g.to_le_bytes()));
     d
 }
@@ -307,7 +296,7 @@ fn the_plugin_starts_from_the_live_instances_current_state_not_the_saved_one() {
 #[test]
 fn a_latency_plugin_is_rendered_aligned_to_the_timeline() {
     let n: u32 = 1000;
-    let mut latency = Device::new(test_plugin("DStudioTestLatency.clap", "studio.dstudio.test.latency", "DStudio Test Latency"));
+    let mut latency = Device::new(clap_latency());
     latency.state = Some(device::b64::encode(&n.to_le_bytes()));
     let (with, span) = audio_rig(Some(latency));
     let (without, _) = audio_rig(None);
@@ -393,10 +382,7 @@ fn a_missing_file_on_another_track_does_not_fail_a_clip_render() {
 
 #[test]
 fn a_plugin_that_cannot_be_loaded_fails_the_render_by_name_before_any_audio() {
-    let missing = Device::new(PluginRef {
-        path: Some("/nonexistent/Missing.clap".into()),
-        ..test_plugin("DStudioTestGain.clap", "studio.dstudio.test.gain", "Missing Verb")
-    });
+    let missing = Device::new(PluginRef { path: Some("/nonexistent/Missing.clap".into()), name: "Missing Verb".into(), ..clap_gain() });
     let (r, span) = audio_rig(Some(missing));
     let done = AtomicUsize::new(0);
     match offline::render(r.job(&span, RenderMode::Bounce, 0.0), &AtomicBool::new(false), &done) {
@@ -411,11 +397,7 @@ fn an_instrument_plugin_is_rendered_and_a_plugin_on_another_track_is_left_out() 
     let mut r = rig(1.0);
     let (a, inst) = (r.doc.project().tracks[0].id, r.doc.project().tracks[1].id);
     r.doc.execute(Command::AddDevice { track: a, index: None, device: gain_plugin(None) }, Origin::User).unwrap();
-    let sine = Device::new(PluginRef {
-        kind: PluginKind::Instrument,
-        ..test_plugin("DStudioTestSine.clap", "studio.dstudio.test.sine", "DStudio Test Sine")
-    });
-    r.doc.execute(Command::SetInstrumentPlugin { track: inst, device: Some(sine) }, Origin::User).unwrap();
+    r.doc.execute(Command::SetInstrumentPlugin { track: inst, device: Some(Device::new(clap_sine())) }, Origin::User).unwrap();
     r.doc.execute(Command::AddMidiClip { track: inst, clip: midi_clip(0, 1, 60) }, Origin::User).unwrap();
     let id = r.doc.project().tracks[1].midi_clips[0].id;
     let span = render_plan::clip_span(r.doc.project(), id).unwrap();

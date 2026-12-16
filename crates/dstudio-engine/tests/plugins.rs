@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::{PAN_C, add_asset, add_clip, clap_gain, engine, render_left, write_dc_wav};
+use common::{PAN_C, add_asset, add_clip, clap_gain, clap_sine, engine, render_left, write_dc_wav};
 use dstudio_core::*;
 use dstudio_engine::{Engine, PluginInfo};
 use std::collections::HashMap;
@@ -184,16 +184,7 @@ fn uncatalogued_instrument_is_not_loaded_and_renders_silence() {
     let mut rig = Rig::new(Project::default());
     rig.engine.set_plugin_catalog(&[]);
     let inst_track = rig.doc.project().tracks[1].id;
-    let sine = PluginRef {
-        format: PluginFormat::Clap,
-        id: "studio.dstudio.test.sine".into(),
-        path: Some(dstudio_engine::test_plugin_dir().join("DStudioTestSine.clap").to_string_lossy().into_owned()),
-        name: "DStudio Test Sine".into(),
-        vendor: "DStudio".into(),
-        version: "1.0.0".into(),
-        kind: PluginKind::Instrument,
-    };
-    rig.doc.execute(Command::SetInstrumentPlugin { track: inst_track, device: Some(Device::new(sine)) }, Origin::User).unwrap();
+    rig.doc.execute(Command::SetInstrumentPlugin { track: inst_track, device: Some(Device::new(clap_sine())) }, Origin::User).unwrap();
     let id = rig.doc.project().tracks[1].instrument_plugin.as_ref().unwrap().id;
     let mut clip = MidiClip::empty(0, 4 * PPQ);
     clip.notes = vec![Note { id: 1, pitch: 60, start: 0, length: PPQ, velocity: 120 }];
