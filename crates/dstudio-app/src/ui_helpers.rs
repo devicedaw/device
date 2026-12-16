@@ -1,7 +1,7 @@
 //! Value mappings (sliders, faders, meters), dB, pan and width text, track colours and the row-wise
-//! model update the panels share. Nothing here knows the `Controller`, which re-exports it all.
+//! model update the panels share. Nothing here uses another app module; `controller` re-exports all of
+//! it but `rgb`, which `timeline` does.
 
-use crate::timeline;
 use dstudio_core::{ColorIndex, Project, db_to_gain, gain_to_db};
 use slint::{Model, VecModel};
 
@@ -148,8 +148,12 @@ pub fn track_palette_len() -> usize {
     TRACK_PALETTE.len()
 }
 
+pub fn rgb(hex: u32) -> [f32; 3] {
+    [((hex >> 16) & 0xff) as f32 / 255.0, ((hex >> 8) & 0xff) as f32 / 255.0, (hex & 0xff) as f32 / 255.0]
+}
+
 pub fn track_color(c: ColorIndex) -> [f32; 3] {
-    timeline::rgb(TRACK_PALETTE[c.0 as usize % TRACK_PALETTE.len()])
+    rgb(TRACK_PALETTE[c.0 as usize % TRACK_PALETTE.len()])
 }
 
 /// Colour for a new track: the first palette entry after the last track's colour that no track
