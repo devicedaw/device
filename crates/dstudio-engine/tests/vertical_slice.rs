@@ -1,6 +1,8 @@
 //! End-to-end milestone-1 test: project model → commands → snapshot → C++
 //! engine offline render, without an audio device.
 
+mod common;
+
 use dstudio_core::*;
 use dstudio_engine::{Config, Engine};
 use std::collections::HashMap;
@@ -8,25 +10,7 @@ use std::path::Path;
 
 /// Write a 16-bit PCM stereo WAV with a constant value per channel.
 fn write_dc_wav(path: &Path, rate: u32, frames: u32, l: i16, r: i16) {
-    let data_len = frames * 4;
-    let mut b = Vec::with_capacity(44 + data_len as usize);
-    b.extend_from_slice(b"RIFF");
-    b.extend_from_slice(&(36 + data_len).to_le_bytes());
-    b.extend_from_slice(b"WAVEfmt ");
-    b.extend_from_slice(&16u32.to_le_bytes());
-    b.extend_from_slice(&1u16.to_le_bytes()); // PCM
-    b.extend_from_slice(&2u16.to_le_bytes());
-    b.extend_from_slice(&rate.to_le_bytes());
-    b.extend_from_slice(&(rate * 4).to_le_bytes());
-    b.extend_from_slice(&4u16.to_le_bytes());
-    b.extend_from_slice(&16u16.to_le_bytes());
-    b.extend_from_slice(b"data");
-    b.extend_from_slice(&data_len.to_le_bytes());
-    for _ in 0..frames {
-        b.extend_from_slice(&l.to_le_bytes());
-        b.extend_from_slice(&r.to_le_bytes());
-    }
-    std::fs::write(path, b).unwrap();
+    common::write_wav(path, rate, 2, &[l, r].repeat(frames as usize));
 }
 
 struct Slice {

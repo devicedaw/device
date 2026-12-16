@@ -1,6 +1,8 @@
 //! Clip warping end to end: `Command::SetClipWarp` → snapshot → `se_session_publish_v7`
 //! → offline render, plus onset detection through `Engine::detect_onsets`.
 
+mod common;
+
 use dstudio_core::warp::{ClipWarp, Transient, WarpMode};
 use dstudio_core::*;
 use dstudio_engine::{Config, Engine};
@@ -11,30 +13,8 @@ const RATE: f64 = 48_000.0;
 
 /// 16-bit PCM stereo WAV from a sample function.
 fn write_wav(path: &Path, frames: u32, f: impl Fn(u32) -> f64) {
-    let data_len = frames * 4;
-    let mut b = Vec::with_capacity(44 + data_len as usize);
-    b.extend_from_slice(b"RIFF");
-    b.extend_from_slice(&(36 + data_len).to_le_bytes());
-    b.extend_from_slice(b"WAVEfmt ");
-    for v in [
-        16u32.to_le_bytes().as_slice(),
-        &1u16.to_le_bytes(),
-        &2u16.to_le_bytes(),
-        &48_000u32.to_le_bytes(),
-        &(48_000u32 * 4).to_le_bytes(),
-        &4u16.to_le_bytes(),
-        &16u16.to_le_bytes(),
-    ] {
-        b.extend_from_slice(v);
-    }
-    b.extend_from_slice(b"data");
-    b.extend_from_slice(&data_len.to_le_bytes());
-    for i in 0..frames {
-        let s = (f(i).clamp(-1.0, 1.0) * 32767.0) as i16;
-        b.extend_from_slice(&s.to_le_bytes());
-        b.extend_from_slice(&s.to_le_bytes());
-    }
-    std::fs::write(path, b).unwrap();
+    let samples: Vec<i16> = (0..frames).flat_map(|i| [(f(i).clamp(-1.0, 1.0) * 32767.0) as i16; 2]).collect();
+    common::write_wav(path, RATE as u32, 2, &samples);
 }
 
 struct Rig {

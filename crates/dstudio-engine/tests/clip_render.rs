@@ -4,6 +4,8 @@
 //! dstudio-engine --test clip_render -- --ignored --nocapture`) prints how long a 4-bar clip takes,
 //! engine start and file loading included.
 
+mod common;
+
 use dstudio_core::render_plan::{self, RenderMode};
 use dstudio_core::*;
 use dstudio_engine::offline::{self, OfflineError, OfflineRender};
@@ -17,20 +19,8 @@ const RATE: f64 = 48_000.0;
 /// 16-bit mono WAV of a sine.
 fn write_sine(path: &std::path::Path, secs: f64, hz: f64, amp: f64) {
     let n = (RATE * secs) as usize;
-    let mut b = Vec::new();
-    b.extend_from_slice(b"RIFF");
-    b.extend_from_slice(&(36 + 2 * n as u32).to_le_bytes());
-    b.extend_from_slice(b"WAVEfmt ");
-    for v in [16u32, 0x0001_0001, RATE as u32, RATE as u32 * 2, 0x0010_0002] {
-        b.extend_from_slice(&v.to_le_bytes());
-    }
-    b.extend_from_slice(b"data");
-    b.extend_from_slice(&(2 * n as u32).to_le_bytes());
-    for i in 0..n {
-        let v = amp * (std::f64::consts::TAU * hz * i as f64 / RATE).sin();
-        b.extend_from_slice(&((v * 32767.0) as i16).to_le_bytes());
-    }
-    std::fs::write(path, b).unwrap();
+    let samples: Vec<i16> = (0..n).map(|i| (amp * (std::f64::consts::TAU * hz * i as f64 / RATE).sin() * 32767.0) as i16).collect();
+    common::write_wav(path, RATE as u32, 1, &samples);
 }
 
 struct Rig {

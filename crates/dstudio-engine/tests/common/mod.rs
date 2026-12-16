@@ -10,8 +10,8 @@ pub const RATE: u32 = 48_000;
 /// Gain of a centred pan.
 pub const PAN_C: f32 = std::f32::consts::FRAC_1_SQRT_2;
 
-/// 16-bit PCM WAV at [`RATE`] from interleaved samples.
-fn write_wav(path: &Path, channels: u16, samples: &[i16]) {
+/// 16-bit PCM WAV from interleaved samples.
+pub fn write_wav(path: &Path, rate: u32, channels: u16, samples: &[i16]) {
     let data_len = samples.len() as u32 * 2;
     let mut b = Vec::with_capacity(44 + data_len as usize);
     b.extend_from_slice(b"RIFF");
@@ -20,8 +20,8 @@ fn write_wav(path: &Path, channels: u16, samples: &[i16]) {
     b.extend_from_slice(&16u32.to_le_bytes());
     b.extend_from_slice(&1u16.to_le_bytes()); // PCM
     b.extend_from_slice(&channels.to_le_bytes());
-    b.extend_from_slice(&RATE.to_le_bytes());
-    b.extend_from_slice(&(RATE * channels as u32 * 2).to_le_bytes());
+    b.extend_from_slice(&rate.to_le_bytes());
+    b.extend_from_slice(&(rate * channels as u32 * 2).to_le_bytes());
     b.extend_from_slice(&(channels * 2).to_le_bytes());
     b.extend_from_slice(&16u16.to_le_bytes());
     b.extend_from_slice(b"data");
@@ -34,14 +34,14 @@ fn write_wav(path: &Path, channels: u16, samples: &[i16]) {
 
 /// WAV with a constant value.
 pub fn write_dc_wav(path: &Path, channels: u16, frames: u32, v: i16) {
-    write_wav(path, channels, &vec![v; frames as usize * channels as usize]);
+    write_wav(path, RATE, channels, &vec![v; frames as usize * channels as usize]);
 }
 
 /// Mono WAV whose sample i is `(i % 30000) as i16`, so every decoded value is
 /// exact in f32 and distinct within the first 30000 frames.
 pub fn write_ramp_wav(path: &Path, frames: u32) -> Vec<f32> {
     let samples: Vec<i16> = (0..frames).map(|i| (i % 30_000) as i16).collect();
-    write_wav(path, 1, &samples);
+    write_wav(path, RATE, 1, &samples);
     samples.iter().map(|&v| v as f32 / 32768.0).collect()
 }
 
@@ -49,7 +49,7 @@ pub fn write_ramp_wav(path: &Path, frames: u32) -> Vec<f32> {
 pub fn write_impulse_wav(path: &Path, frames: u32, at: u32) {
     let mut samples = vec![0i16; frames as usize * 2];
     samples[at as usize * 2..][..2].fill(16384);
-    write_wav(path, 2, &samples);
+    write_wav(path, RATE, 2, &samples);
 }
 
 /// An engine at [`RATE`] without an audio device.
