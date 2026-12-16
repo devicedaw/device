@@ -1394,7 +1394,11 @@ impl Controller {
             let by = l.bottom_y();
             if x >= PANEL_X + CHAIN_AREA_X && x < l.w - 5.0 && y >= by + 27.0 && y < by + l.bottom_h() {
                 let track = self.selected_track?;
-                let index = if item.kind() == PluginKind::Effect { Some(self.chain_insert_index(x - PANEL_X, None)) } else { None };
+                let index = if item.kind() == PluginKind::Effect {
+                    Some(self.chain_insert_index(&self.chain_layout_unscrolled().0, x - PANEL_X, None))
+                } else {
+                    None
+                };
                 return Some(DropTarget::Chain { track, index });
             }
         }
@@ -1537,9 +1541,8 @@ impl Controller {
     }
 
     /// Insert index in the selected track's chain for a card centre at bottom-panel x
-    /// (`moving`: the card being dragged, left out of the count).
-    fn chain_insert_index(&self, centre: f32, moving: Option<DeviceId>) -> usize {
-        let (cards, _, _) = self.chain_layout_unscrolled();
+    /// (`moving`: the card being dragged, left out of the count). `cards` is the unscrolled layout.
+    fn chain_insert_index(&self, cards: &[(f32, DeviceCard)], centre: f32, moving: Option<DeviceId>) -> usize {
         let cx = centre + self.devices.chain_scroll;
         cards.iter().filter(|(_, c)| !c.instrument && Some(DeviceId(c.id as u64)) != moving).filter(|(x, c)| x + c.width / 2.0 < cx).count()
     }
@@ -1560,9 +1563,9 @@ impl Controller {
         anchor.and_then(|a| order.iter().position(|x| *x == a)).unwrap_or(order.len())
     }
 
-    /// Marker x (bottom-panel relative, scrolled) for an insert index.
-    fn chain_marker_x(&self, index: usize, moving: Option<DeviceId>) -> f32 {
-        let (cards, add_x, synth) = self.chain_layout_unscrolled();
+    /// Marker x (bottom-panel relative, scrolled) for an insert index. `cards`, `add_x` and `synth`
+    /// are the unscrolled layout.
+    fn chain_marker_x(&self, cards: &[(f32, DeviceCard)], add_x: f32, synth: bool, index: usize, moving: Option<DeviceId>) -> f32 {
         let inserts: Vec<(f32, f32)> =
             cards.iter().filter(|(_, c)| !c.instrument && Some(DeviceId(c.id as u64)) != moving).map(|(x, c)| (*x, c.width)).collect();
         let first = cards.iter().find(|(_, c)| !c.instrument).map(|(x, _)| *x).unwrap_or(add_x);
@@ -1680,7 +1683,7 @@ impl Controller {
                 let (cards, _, _) = self.chain_layout_unscrolled();
                 let Some((x0, c)) = cards.iter().find(|(_, c)| c.id as u64 == d.id.0) else { return };
                 let centre = x0 - self.devices.chain_scroll + (d.cur_x - d.start_x) + c.width / 2.0;
-                let index = self.chain_device_index(self.chain_insert_index(centre, Some(d.id)), Some(d.id));
+                let index = self.chain_device_index(self.chain_insert_index(&cards, centre, Some(d.id)), Some(d.id));
                 self.move_in_chain(d.id, track, from, index);
             }
         }
@@ -1914,6 +1917,9 @@ impl Controller {
         s.set_tree_scroll(self.devices.tree_scroll);
         s.set_tree_empty(empty.into());
 
+        // Building the layout builds every card, so one layout serves the drop markers and the chain.
+        let (cards, add_x, synth) = self.chain_layout_unscrolled();
+
         // ---- drag and drop ghost + target ----
         match self.devices.dnd.clone().filter(|d| d.active) {
             Some(d) => {
@@ -1931,7 +1937,11 @@ impl Controller {
                     Some(DropTarget::Chain { track, index }) => {
                         let l = self.layout();
                         let r = (PANEL_X + CHAIN_AREA_X, l.bottom_y() + 27.0, l.w - 2.0 * PANEL_X - CHAIN_AREA_X, l.bottom_h() - 27.0);
-                        (ok_kind(track), if index.is_none() { Some(r) } else { None }, index.map(|i| self.chain_marker_x(i, None)))
+                        (
+                            ok_kind(track),
+                            if index.is_none() { Some(r) } else { None },
+                            index.map(|i| self.chain_marker_x(&cards, add_x, synth, i, None)),
+                        )
                     }
                     None => (false, None, None),
                 };
@@ -1958,7 +1968,6 @@ impl Controller {
         }
 
         // ---- device chain ----
-        let (cards, add_x, _) = self.chain_layout_unscrolled();
         self.clamp_chain_scroll_to(add_x);
         let scroll = self.devices.chain_scroll;
         self.devmm_sync_chain(&cards, add_x);
@@ -1979,6 +1988,14 @@ impl Controller {
             s.set_cards_epoch(s.get_cards_epoch().wrapping_add(1));
         }
         let drag = self.devices.card_drag.filter(|d| d.active);
+        if let Some(d) = drag
+            && let Some((x0, c)) = cards.iter().find(|(_, c)| c.id as u64 == d.id.0)
+        {
+            let centre = x0 - scroll + (d.cur_x - d.start_x) + c.width / 2.0;
+            let idx = self.chain_insert_index(&cards, centre, Some(d.id));
+            s.set_chain_marker_visible(true);
+            s.set_chain_marker_x(self.chain_marker_x(&cards, add_x, synth, idx, Some(d.id)));
+        }
         let cards: Vec<DeviceCard> = cards
             .into_iter()
             .map(|(x, mut c)| {
@@ -2043,15 +2060,6 @@ impl Controller {
         sync_model(&self.window_cards_model, wins);
         s.set_chain_scroll(scroll);
         s.set_add_device_x(add_x - scroll);
-        if let Some(d) = drag {
-            let (cards, _, _) = self.chain_layout_unscrolled();
-            if let Some((x0, c)) = cards.iter().find(|(_, c)| c.id as u64 == d.id.0) {
-                let centre = x0 - scroll + (d.cur_x - d.start_x) + c.width / 2.0;
-                let idx = self.chain_insert_index(centre, Some(d.id));
-                s.set_chain_marker_visible(true);
-                s.set_chain_marker_x(self.chain_marker_x(idx, Some(d.id)));
-            }
-        }
         // Inspector instrument name.
         let sel = self.selected_track.and_then(|t| self.project().track(t));
         let inst = sel
