@@ -1585,6 +1585,11 @@ impl Controller {
 
     pub(crate) fn clamp_chain_scroll(&mut self) {
         let (_, add_x, _) = self.chain_layout_unscrolled();
+        self.clamp_chain_scroll_to(add_x);
+    }
+
+    /// `clamp_chain_scroll` for a caller that already has the layout, which builds every card.
+    fn clamp_chain_scroll_to(&mut self, add_x: f32) {
         let content = add_x + ADD_W + 8.0 - CHAIN_AREA_X;
         let max = (content - self.chain_view_w()).max(0.0);
         self.devices.chain_scroll = self.devices.chain_scroll.clamp(0.0, max);
@@ -1953,9 +1958,9 @@ impl Controller {
         }
 
         // ---- device chain ----
-        self.clamp_chain_scroll();
-        let scroll = self.devices.chain_scroll;
         let (cards, add_x, _) = self.chain_layout_unscrolled();
+        self.clamp_chain_scroll_to(add_x);
+        let scroll = self.devices.chain_scroll;
         self.devmm_sync_chain(&cards, add_x);
         self.devices.gaps = self.chain_gaps(&cards);
         let frames: Vec<crate::ChainFrame> = self
