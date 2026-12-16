@@ -2290,10 +2290,14 @@ mod tests {
         assert_eq!(s.get_device_cards().row_count(), 8);
         assert_eq!(s.get_chain_frames().row_count(), 1);
         let n = 500;
-        for (case, step) in [("unchanged", 0.0), ("scrolling", 1.0)] {
+        // The dragged card's drop marker follows the pointer along the chain.
+        let dragged = c.project().track(t).unwrap().devices[2].id;
+        for (case, step, drag_step) in [("unchanged", 0.0, None), ("scrolling", 1.0, None), ("dragging a card", 0.0, Some(10.0))] {
             let (mut push, mut rows) = (Vec::with_capacity(n), Vec::with_capacity(n));
             for i in 0..n + 20 {
                 c.devices.chain_scroll = 600.0 + step * (i % 40) as f32;
+                c.devices.card_drag =
+                    drag_step.map(|step| CardDrag { id: dragged, start_x: 0.0, cur_x: step * (i % 40) as f32, active: true });
                 let t0 = Instant::now();
                 c.push_devices(&s);
                 let pushed = t0.elapsed();
