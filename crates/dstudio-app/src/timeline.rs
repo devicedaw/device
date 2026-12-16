@@ -6,6 +6,7 @@
 
 use crate::gpu::{DrawList, RectInst};
 use crate::peaks::{self, Slot, WaveSeg};
+pub(crate) use crate::ui_helpers::rgb;
 
 pub const RULER_H: f32 = 39.0;
 /// Track rows are 88 px at the default zoom (88 × 0.85), including a 0.5 pt rule.
@@ -593,10 +594,6 @@ pub fn hit_test(v: &View, size: (f32, f32), tracks: usize, clips: &[ClipVis], x:
         Some(t) if t < tracks && y < v.track_top(t) + v.pitch(t) - 0.5 => Hit::Track(t),
         _ => Hit::Empty,
     }
-}
-
-pub fn rgb(hex: u32) -> [f32; 3] {
-    [((hex >> 16) & 0xff) as f32 / 255.0, ((hex >> 8) & 0xff) as f32 / 255.0, (hex & 0xff) as f32 / 255.0]
 }
 
 fn rgba(c: [f32; 3], a: f32) -> [f32; 4] {
