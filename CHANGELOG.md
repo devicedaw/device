@@ -11,6 +11,20 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 
 ## [Unreleased]
 
+### Changed
+
+- Dragging a device card along the chain, and updating the chain in general, takes less work, so it is smoother with
+  many devices.
+
+### Fixed
+
+- With Settings › General › Let AI apps control Device turned on, an idle window no longer redraws all the time. That
+  used about 31% CPU; it now uses about the same as with the setting off, between 1% and 2%.
+- With that setting off, a status message now clears on time and track meters fall all the way while Device is idle.
+  Before, they could stay on screen until you next did something.
+- Smart Fill: choosing from the Type and Genre menus no longer sometimes does nothing when you press a row a little
+  longer.
+
 ## [0.5.1] - 2026-12-11
 
 ### Added
