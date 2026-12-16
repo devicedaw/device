@@ -294,7 +294,7 @@ impl Controller {
     }
 
     pub(crate) fn push_smart_fill(&self, s: &crate::Studio) {
-        use slint::{ModelRc, SharedString, VecModel};
+        use slint::{Model, ModelRc, SharedString, VecModel};
         s.set_smart_on(self.smart.on);
         let Some(f) = &self.smart.fill else {
             s.set_smart_open(false);
@@ -333,7 +333,10 @@ impl Controller {
         })
         .collect();
         s.set_smart_menu_h(crate::clip_editor::clipedit::MENU_PAD * 2.0 + rows.len() as f32 * crate::clip_editor::clipedit::MENU_ROW);
-        s.set_smart_items(ModelRc::new(VecModel::from(rows)));
+        // A new model rebuilds the menu's rows, and a row rebuilt while it is pressed loses its click.
+        if !s.get_smart_items().iter().eq(rows.iter().cloned()) {
+            s.set_smart_items(ModelRc::new(VecModel::from(rows)));
+        }
         s.set_smart_typing(self.typing.active);
         s.set_smart_count_in(self.count_in_bars() > 0);
         s.set_smart_loop(f.looping);
