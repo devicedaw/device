@@ -7,17 +7,13 @@
 
 mod common;
 
-use common::{PAN_C, add_asset, add_clip, clap_effect, engine, render_left, write_impulse_wav};
+use common::{PAN_C, add_asset, add_clip, clap_latency, engine, render_left, write_impulse_wav};
 use dstudio_core::*;
 use dstudio_engine::{LatencyReport, PluginInfo};
 use std::collections::HashMap;
 
 const N: u32 = 1000;
 const IMPULSE_AT: usize = 4800;
-
-fn latency_plugin() -> PluginRef {
-    clap_effect("DStudioTestLatency.clap", "studio.dstudio.test.latency", "DStudio Test Latency")
-}
 
 fn nonzero(v: &[f32]) -> Vec<usize> {
     v.iter().enumerate().filter(|(_, x)| **x != 0.0).map(|(i, _)| i).collect()
@@ -30,7 +26,7 @@ fn latency_plugin_on_one_of_two_tracks_is_compensated_and_toggle_off_restores_th
     write_impulse_wav(&wav, 9600, IMPULSE_AT as u32);
 
     let engine = engine(512);
-    engine.set_plugin_catalog(&[PluginInfo { plugin: latency_plugin(), has_editor: false, audio_inputs: 2, audio_outputs: 2 }]);
+    engine.set_plugin_catalog(&[PluginInfo { plugin: clap_latency(), has_editor: false, audio_inputs: 2, audio_outputs: 2 }]);
     assert!(engine.delay_compensation_enabled(), "on by default");
     let mut doc = Document::new(Project::default());
     let info = engine.load_file(&wav).unwrap();
@@ -46,7 +42,7 @@ fn latency_plugin_on_one_of_two_tracks_is_compensated_and_toggle_off_restores_th
     for &track in &audio {
         add_clip(&mut doc, track, asset, "impulse", 9600);
     }
-    let mut dev = Device::new(latency_plugin());
+    let mut dev = Device::new(clap_latency());
     dev.state = Some(device::b64::encode(&N.to_le_bytes()));
     doc.execute(Command::AddDevice { track: audio[0], index: None, device: dev }, Origin::User).unwrap();
     let dev_id = doc.project().tracks.iter().find(|t| t.id == audio[0]).unwrap().devices[0].id;

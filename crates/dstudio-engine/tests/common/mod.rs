@@ -84,7 +84,7 @@ pub fn render_left(e: &Engine, frames: usize) -> Vec<f32> {
 }
 
 /// A CLAP test effect built with the engine (`bundle` in the test plugin folder).
-pub fn clap_effect(bundle: &str, id: &str, name: &str) -> PluginRef {
+fn clap_effect(bundle: &str, id: &str, name: &str) -> PluginRef {
     PluginRef {
         format: PluginFormat::Clap,
         id: id.into(),
@@ -98,6 +98,15 @@ pub fn clap_effect(bundle: &str, id: &str, name: &str) -> PluginRef {
 
 pub fn clap_gain() -> PluginRef {
     clap_effect("DStudioTestGain.clap", "studio.dstudio.test.gain", "DStudio Test Gain")
+}
+
+/// Delays its input by the frame count in its state, and reports that latency.
+pub fn clap_latency() -> PluginRef {
+    clap_effect("DStudioTestLatency.clap", "studio.dstudio.test.latency", "DStudio Test Latency")
+}
+
+pub fn clap_sine() -> PluginRef {
+    PluginRef { kind: PluginKind::Instrument, ..clap_effect("DStudioTestSine.clap", "studio.dstudio.test.sine", "DStudio Test Sine") }
 }
 
 /// Adds the audio file at `path` to the project.
