@@ -1,9 +1,11 @@
 //! Self-test sections: the assistant and Smart Fill.
 
 use super::harness::*;
-use crate::Studio;
+use crate::clip_editor::clipedit::{MENU_PAD, MENU_ROW};
 use crate::controller::Controller;
+use crate::{AppWindow, Studio};
 use dstudio_core::TrackKind;
+use dstudio_core::library::GENRES;
 use slint::ComponentHandle;
 use slint::platform::Key;
 use std::cell::Cell;
@@ -178,8 +180,8 @@ pub(super) fn assistant_full_steps() -> Vec<Step> {
     ]
 }
 
-/// Smart Fill (spec 021): the mode on, a range dragged on the instrument track, the box, a Create
-/// from the library as one undo step, undo, Escape.
+/// Smart Fill (spec 021): the mode on, a range dragged on the instrument track, the box, a Type and
+/// a Genre picked from their menus, a Create from the library as one undo step, undo, Escape.
 pub(super) fn smart_fill_steps() -> Vec<Step> {
     use Step::*;
     thread_local! {
@@ -198,6 +200,20 @@ pub(super) fn smart_fill_steps() -> Vec<Step> {
         c.smart_pointer(0, x0, y);
         c.smart_pointer(1, (x0 + x1) / 2.0, y);
         c.smart_pointer(2, x1, y);
+    }
+    // Window point at (x, y) in the open box (329 x 79 pt on the Create tab, placed as ui/app.slint does).
+    fn in_box(a: &AppWindow, x: f32, y: f32) -> (f32, f32) {
+        let (s, g, (w, h)) = (a.global::<Studio>(), geo(), win());
+        let left = (g.lanes_x + s.get_smart_x() - 329.0 / 2.0).min(w - 329.0 - 5.0).max(5.0);
+        let top = (g.lanes_y + s.get_smart_y() + 8.0).min(h - 79.0 - 5.0);
+        (left + x, top + y)
+    }
+    // The Bass row of the Type menu, and the first row of the Genre menu (under its search field).
+    fn type_row(a: &AppWindow) -> (f32, f32) {
+        in_box(a, 60.0, 82.0 + MENU_PAD + 2.5 * MENU_ROW)
+    }
+    fn genre_row(a: &AppWindow) -> (f32, f32) {
+        in_box(a, 110.0, 82.0 + 25.0 + MENU_PAD + 0.5 * MENU_ROW)
     }
     vec![
         DoC(
@@ -234,11 +250,76 @@ pub(super) fn smart_fill_steps() -> Vec<Step> {
                 ))
             }),
         ),
+        // Press and release are separate steps: the UI updates in between, as it does during a real
+        // click, and the pressed row has to survive that.
+        Do(
+            "smart fill: open the Type menu",
+            Box::new(|a| {
+                let (x, y) = in_box(a, 20.0, 65.0);
+                click(a, x, y);
+            }),
+        ),
+        Do(
+            "smart fill: press the Bass row",
+            Box::new(|a| {
+                let (x, y) = type_row(a);
+                press(a, x, y);
+            }),
+        ),
+        Do(
+            "smart fill: release it after the UI has updated",
+            Box::new(|a| {
+                let (x, y) = type_row(a);
+                release(a, x, y);
+            }),
+        ),
+        Check(
+            "smart fill: a click held across UI updates picks Bass and closes the Type menu",
+            Box::new(|_, a| {
+                let s = a.global::<Studio>();
+                (s.get_smart_type() == "Bass" && s.get_smart_menu() == 0).then_some(()).ok_or(format!(
+                    "type {} menu {}",
+                    s.get_smart_type(),
+                    s.get_smart_menu()
+                ))
+            }),
+        ),
+        Do(
+            "smart fill: open the Genre menu",
+            Box::new(|a| {
+                let (x, y) = in_box(a, 75.0, 65.0);
+                click(a, x, y);
+            }),
+        ),
+        Do(
+            "smart fill: press its first row",
+            Box::new(|a| {
+                let (x, y) = genre_row(a);
+                press(a, x, y);
+            }),
+        ),
+        Do(
+            "smart fill: release it after the UI has updated",
+            Box::new(|a| {
+                let (x, y) = genre_row(a);
+                release(a, x, y);
+            }),
+        ),
+        Check(
+            "smart fill: a click held across UI updates picks the first genre and closes the Genre menu",
+            Box::new(|_, a| {
+                let s = a.global::<Studio>();
+                (s.get_smart_genre() == GENRES[1] && s.get_smart_menu() == 0).then_some(()).ok_or(format!(
+                    "genre {} menu {}",
+                    s.get_smart_genre(),
+                    s.get_smart_menu()
+                ))
+            }),
+        ),
         DoC(
-            "smart fill: Type Bass, then Create with an empty field",
+            "smart fill: Create with an empty field",
             Box::new(|a, ctl| {
                 let mut c = ctl.borrow_mut();
-                c.smart_pick_type(2);
                 c.smart_create();
                 c.update_ui(a);
             }),
