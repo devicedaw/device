@@ -61,7 +61,10 @@ clang, MSVC and GCC, so please build on more than one compiler if you can, or ch
 
 ## Code style
 
-- Rust: `cargo fmt --all` (settings in `rustfmt.toml`) and `cargo clippy --workspace --all-targets -- -D warnings`. CI checks both.
+- Rust: `cargo +1.97.0 fmt --all -- --check` (settings in `rustfmt.toml`; drop `-- --check` to format) and
+  `cargo +1.97.0 clippy --workspace --all-targets --locked -- -D warnings`. CI checks both with that pinned toolchain
+  (`RUST_LINT_TOOLCHAIN` in `.github/workflows/ci.yml`); another version can disagree with it. To get it:
+  `rustup toolchain install 1.97.0 --profile minimal --component rustfmt --component clippy`.
 - C++: C++23, follow the style of the surrounding code, no exceptions or allocation on the audio thread.
 - Internal names use `dstudio` (crates, namespaces, `DSTUDIO_*` options). Do not use bare `device` as an identifier
   prefix: it already names effects and instruments throughout the code.

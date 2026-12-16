@@ -15,11 +15,16 @@ One change per pull request, on a branch from the latest `main`. Spec-driven wor
 ## 2. The local gate
 
 ```sh
-cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings
+cargo +1.97.0 fmt --all -- --check
+cargo +1.97.0 clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace
 cd engine && cmake --preset default && cmake --build --preset default && ctest --preset default
 cargo run --release -p dstudio-app -- --self-test --no-audio
 ```
+
+CI lints with that pinned toolchain (`RUST_LINT_TOOLCHAIN` in `.github/workflows/ci.yml`); another
+version can disagree with it. To get it:
+`rustup toolchain install 1.97.0 --profile minimal --component rustfmt --component clippy`.
 
 ## 3. Evidence
 
