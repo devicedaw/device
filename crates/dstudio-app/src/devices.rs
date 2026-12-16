@@ -1244,14 +1244,14 @@ impl Controller {
             self.devices.chain_scroll = 0.0;
             return;
         }
-        let (cards, _, _) = self.chain_layout_unscrolled();
+        let (cards, add_x, _) = self.chain_layout_unscrolled();
         if let Some((x, c)) = cards.iter().rev().find(|(_, c)| c.name.as_str() == item.name()) {
             let view_w = self.chain_view_w();
             if *x + c.width > CHAIN_AREA_X + view_w + self.devices.chain_scroll {
                 self.devices.chain_scroll = *x + c.width + CARD_GAP + ADD_W + 8.0 - CHAIN_AREA_X - view_w;
             }
         }
-        self.clamp_chain_scroll();
+        self.clamp_chain_scroll_to(add_x);
     }
 
     fn close_instrument_editor(&mut self, track: TrackId) {
