@@ -538,22 +538,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 c.pr_retry_note_offs();
             }
             c.pr_preview_tick();
-            if c.pending_jobs > 0 || c.mcp.server.is_some() {
-                let worked = c.poll_jobs();
-                if let Some(a) = aw.upgrade() {
-                    if worked || c.pending_jobs > 0 || c.ui_dirty {
-                        a.window().request_redraw();
-                    } else {
-                        // Only the AI app server is on. Falling meters, an expiring status or a stop
-                        // still change properties here, and Slint redraws only if one did.
-                        c.update_ui(&a);
-                    }
+            let polling = c.pending_jobs > 0 || c.mcp.server.is_some();
+            let redraw = polling && (c.poll_jobs() || c.pending_jobs > 0 || c.ui_dirty);
+            if let Some(a) = aw.upgrade() {
+                if redraw {
+                    a.window().request_redraw();
                 }
-            }
-            // Keep view models current outside the rendering notifier (see the `on!` macro in callbacks.rs).
-            if c.ui_dirty
-                && let Some(a) = aw.upgrade()
-            {
+                // Keep view models current outside the rendering notifier (see the `on!` macro in callbacks.rs).
+                // Falling meters, an expiring status or a stop change properties here even when idle,
+                // and Slint redraws only if one did.
                 c.update_ui(&a);
             }
             drop(c);
