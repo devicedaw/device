@@ -2263,7 +2263,8 @@ mod tests {
                 Ok(Rc::new_cyclic(|w: &std::rc::Weak<Headless>| Headless { window: slint::Window::new(w.clone()), renderer }))
             }
         }
-        slint::platform::set_platform(Box::new(HeadlessPlatform)).unwrap();
+        // Another headless benchmark on this thread may have set its platform already.
+        let _ = slint::platform::set_platform(Box::new(HeadlessPlatform));
         let app = crate::AppWindow::new().unwrap();
         let size = slint::LogicalSize::new(1440.0, 820.0);
         app.window().dispatch_event(WindowEvent::Resized { size });
