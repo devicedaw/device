@@ -9,7 +9,7 @@ Development › Keeping this README up to date.
 
 ## Where things stand
 
-Version 0.5.2 is released (2026-12-16; [CHANGELOG.md](CHANGELOG.md)). What works and what is missing, area by area, is
+Version 0.5.3 is released (2026-12-18; [CHANGELOG.md](CHANGELOG.md)). What works and what is missing, area by area, is
 in [README.md](README.md) › Status. The work still to build, in priority order, is the
 [song-ready roadmap](specs/025-song-ready-roadmap/spec.md) (spec 025, in progress). The status log below is a dated
 history: an entry describes the code as it was that day.
