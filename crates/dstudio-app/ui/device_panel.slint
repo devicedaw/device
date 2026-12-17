@@ -58,6 +58,12 @@ export component ParamDrag inherits TouchArea {
         if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) { Studio.panel-drag(root.device, root.param, 2, 0, root.rate, false); }
         if (e.kind == PointerEventKind.cancel) { Studio.panel-drag(root.device, root.param, 3, 0, root.rate, false); }
     }
+    // Vertical wheel turns the knob; horizontal scrolling still scrolls the chain.
+    scroll-event(e) => {
+        if (e.delta-y == 0 || !self.enabled) { return reject; }
+        if (Studio.panel-knob-wheel(root.device, root.param, e.delta-y / 1px)) { return accept; }
+        reject
+    }
 }
 
 // Horizontal drag on a parameter (multiband crossover lines): same gestures as ParamDrag,

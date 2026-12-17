@@ -878,6 +878,17 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
             }
             used
         });
+        let (ctl3, aw3) = (ctl.clone(), app.as_weak());
+        studio.on_panel_knob_wheel(move |id, param, dy| {
+            let used = ctl3.borrow_mut().panel_knob_wheel(dstudio_core::DeviceId(id as u64), param, dy);
+            if let Some(a) = aw3.upgrade() {
+                if let Ok(mut c) = ctl3.try_borrow_mut() {
+                    c.update_ui(&a);
+                }
+                a.window().request_redraw();
+            }
+            used
+        });
         let (ctl2, aw2) = (ctl.clone(), app.as_weak());
         studio.on_panel_graph_key(move |id, key, shift, alt| {
             let used = ctl2.borrow_mut().panel_canvas_key(dstudio_core::DeviceId(id as u64), key.as_str(), shift, alt);

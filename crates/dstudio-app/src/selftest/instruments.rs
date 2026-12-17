@@ -631,8 +631,17 @@ pub(super) fn sampler_steps() -> Vec<Step> {
             .ok_or(format!("history {was} -> {n}, last {:?} (want {label})", c.doc.undo_label()))
     }
     let (h0, h1, h2, h3, h4, h5, h6) = (hist.clone(), hist.clone(), hist.clone(), hist.clone(), hist.clone(), hist.clone(), hist.clone());
-    let (w1, w2, w3, w4) = (wav.clone(), wav.clone(), wav.clone(), wav);
+    let (w1, w2, w3, w4, w5) = (wav.clone(), wav.clone(), wav.clone(), wav.clone(), wav);
     let h4b = h4.clone();
+    let h3b = hist.clone();
+    let first_asset = Rc::new(Cell::new(0u64));
+    let first_asset2 = first_asset.clone();
+    let knobs_before: Rc<Cell<Option<slint::ModelRc<crate::PanelKnob>>>> = Rc::new(Cell::new(None));
+    let knobs_before2 = knobs_before.clone();
+    let wheel_hist2 = Rc::new(Cell::new(0usize));
+    let wheel_hist3 = wheel_hist2.clone();
+    let wheel_before = Rc::new(Cell::new(0.0f32));
+    let wheel_before2 = wheel_before.clone();
     let (hp, hp2) = (hist.clone(), hist.clone());
     vec![
         Do("sampler: Escape (close menus)", Box::new(|a| key(a, Key::Escape, false, false))),
@@ -721,11 +730,44 @@ pub(super) fn sampler_steps() -> Vec<Step> {
                 ))
             }),
         ),
-        DoC("sampler: drop it again (second sound of pad 1)", Box::new(move |_, ctl| ctl.borrow_mut().drop_files(vec![w2.clone()]))),
+        DoC(
+            "sampler: drop it again (replaces pad 1's shown sound)",
+            Box::new(move |_, ctl| {
+                let mut c = ctl.borrow_mut();
+                first_asset.set(inst_device(&c).and_then(|d| d.sample(0).map(|s| s.asset.0)).unwrap_or(0));
+                c.drop_files(vec![w2.clone()]);
+            }),
+        ),
+        Check(
+            "sampler: pad 1 still holds one sound, now the new file (one undo step), shown as 1/1",
+            Box::new(move |c, a| {
+                one(&h3, c, "Load Sample")?;
+                let d = inst_device(c).ok_or("no instrument")?;
+                let cd = sampler_card(a).ok_or("no card")?;
+                let asset = d.sample(0).map(|s| s.asset.0);
+                let ok = asset.is_some_and(|x| x != first_asset2.get()) && d.sample(1).is_none() && cd.sampler.layer_text == "1/1";
+                ok.then_some(()).ok_or(format!(
+                    "asset {asset:?} (was {}) slot1 {} layer {}",
+                    first_asset2.get(),
+                    d.sample(1).is_some(),
+                    cd.sampler.layer_text
+                ))
+            }),
+        ),
+        DoC(
+            "sampler: step to the pad's empty second sound and drop the file there",
+            Box::new(move |_, ctl| {
+                let mut c = ctl.borrow_mut();
+                if let Some(d) = inst_device(&c) {
+                    c.sampler_layer(d.id, 1);
+                }
+                c.drop_files(vec![w5.clone()]);
+            }),
+        ),
         Check(
             "sampler: pad 1 holds two alternating sounds (slots 0 and 1); the panel shows sound 2/2",
             Box::new(move |c, a| {
-                one(&h3, c, "Load Sample")?;
+                one(&h3b, c, "Load Sample")?;
                 let d = inst_device(c).ok_or("no instrument")?;
                 let cd = sampler_card(a).ok_or("no card")?;
                 (d.sample(1).is_some() && cd.sampler.layer_text == "2/2").then_some(()).ok_or(format!(
@@ -760,6 +802,84 @@ pub(super) fn sampler_steps() -> Vec<Step> {
                     && c.doc.undo_label() == Some("Load Sample");
                 ok.then_some(())
                     .ok_or(format!("{} / {} / loaded {} / knob {}", s.layer_name, s.mapped, s.loaded, def.params[k.param as usize].id))
+            }),
+        ),
+        DoC(
+            "sampler: drag D1's Transpose up, refreshing the panel between moves",
+            Box::new(move |a, ctl| {
+                let mut c = ctl.borrow_mut();
+                let Some(d) = inst_device(&c) else { return };
+                let i = dstudio_core::builtin::find("drum-rack").unwrap().index_of("p3_transpose").unwrap() as i32;
+                knobs_before.set(sampler_card(a).map(|cd| cd.sampler.knobs));
+                c.panel_drag(d.id, i, 0, 0.0, 1.0 / 160.0, false);
+                for _ in 0..20 {
+                    c.panel_drag(d.id, i, 1, 4.0, 1.0 / 160.0, false);
+                    c.update_ui(a);
+                }
+                c.panel_drag(d.id, i, 2, 0.0, 1.0 / 160.0, false);
+            }),
+        ),
+        Check(
+            "sampler: Transpose moved well past a step or two (the dial row kept its model, so the knob kept its drag)",
+            Box::new(move |c, a| {
+                let d = inst_device(c).ok_or("no instrument")?;
+                let def = dstudio_core::builtin::find("drum-rack").unwrap();
+                let v = def.value(&d, def.param("p3_transpose").unwrap());
+                let same = sampler_card(a).zip(knobs_before2.take()).is_some_and(|(cd, k)| cd.sampler.knobs == k);
+                (v >= 10.0 && same).then_some(()).ok_or(format!("transpose {v} same knobs model {same}"))
+            }),
+        ),
+        DoC(
+            "sampler: two mouse-wheel notches down over D1's Transpose",
+            Box::new(move |_, ctl| {
+                let mut c = ctl.borrow_mut();
+                let Some(d) = inst_device(&c) else { return };
+                let i = dstudio_core::builtin::find("drum-rack").unwrap().index_of("p3_transpose").unwrap() as i32;
+                wheel_before
+                    .set(dstudio_core::builtin::find("drum-rack").map_or(0.0, |def| def.value(&d, def.param("p3_transpose").unwrap())));
+                wheel_hist2.set(c.doc.history_labels().len());
+                c.panel_knob_wheel(d.id, i, -120.0);
+                c.panel_knob_wheel(d.id, i, -120.0);
+            }),
+        ),
+        Check(
+            "sampler: each notch is one semitone, and both are one undo step",
+            Box::new(move |c, _| {
+                let d = inst_device(c).ok_or("no instrument")?;
+                let def = dstudio_core::builtin::find("drum-rack").unwrap();
+                let v = def.value(&d, def.param("p3_transpose").unwrap());
+                let n = c.doc.history_labels().len();
+                (v == wheel_before2.get() - 2.0 && n == wheel_hist3.get() + 1).then_some(()).ok_or(format!(
+                    "transpose {v} (was {}) history {} -> {n}",
+                    wheel_before2.get(),
+                    wheel_hist3.get()
+                ))
+            }),
+        ),
+        DoC(
+            "sampler: switch the track to the Sampler and back to the Drum Rack",
+            Box::new(move |_, ctl| {
+                let mut c = ctl.borrow_mut();
+                let t = track_of(&c, TrackKind::Instrument).map(|i| c.project().tracks[i].id);
+                if let Some(t) = t {
+                    for id in ["sampler-steam", "drum-rack"] {
+                        c.add_item_to_track(&crate::devices::Item::Builtin(dstudio_core::builtin::find(id).unwrap()), t, None);
+                    }
+                }
+            }),
+        ),
+        Check(
+            "sampler: the Drum Rack comes back with pad 1's two sounds, not empty",
+            Box::new(move |c, a| {
+                let d = inst_device(c).ok_or("no instrument")?;
+                let cd = sampler_card(a).ok_or("no card")?;
+                let filled = slint::Model::row_data(&cd.sampler.pads, 0).is_some_and(|p| p.filled);
+                (d.plugin.id == "drum-rack" && d.sample(0).is_some() && d.sample(1).is_some() && filled).then_some(()).ok_or(format!(
+                    "id {} slot0 {} slot1 {} pad filled {filled}",
+                    d.plugin.id,
+                    d.sample(0).is_some(),
+                    d.sample(1).is_some()
+                ))
             }),
         ),
         DoC(

@@ -11,6 +11,26 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 
 ## [Unreleased]
 
+### Added
+
+- Turn a device knob with the mouse wheel: one step per notch (one semitone on Transpose), and a run of notches undoes
+  as one step.
+
+### Changed
+
+- Dropping a sample on a Drum Rack or Pad Sampler pad that already has a sound now replaces the sound it shows. To add
+  another alternating sound, step to the pad's empty layer with the arrows first. Remove a single sound with the ✕ on
+  its waveform.
+
+### Fixed
+
+- Drum Rack, Pad Sampler and Sampler knobs (Transpose, Gain, Pan, fades) kept turning for only a step or two and then
+  stopped while you dragged. They now follow the whole drag.
+- The arrow keys now move Transpose (and other knobs with large steps) by one step; before, they could leave it
+  where it was.
+- Switching a track's instrument to another one and back no longer leaves an empty Drum Rack: the track brings back the
+  rack it had, with its pads' sounds and settings (and the same for the Sampler and Pad Sampler).
+
 ## [0.5.2] - 2026-12-16
 
 ### Changed

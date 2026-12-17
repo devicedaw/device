@@ -451,6 +451,10 @@ pub struct DevicesUi {
     /// Selected effects (src/devices_ui/effect_select.rs); only the selected track's count.
     pub fx_sel: Vec<DeviceId>,
     pub chain_scroll: f32,
+    /// Instruments replaced through the instrument menus this session, by track and plugin id:
+    /// picking that instrument again on the track brings this one back (its samples and
+    /// settings) instead of a fresh one.
+    pub swapped: HashMap<(TrackId, String), Device>,
     /// Last `plugin_load_errors()`, editors we opened that are still open, latencies.
     pub load_errors: Vec<(DeviceId, String)>,
     pub editors: HashSet<DeviceId>,
@@ -499,6 +503,7 @@ impl Default for DevicesUi {
             card_drag: None,
             fx_sel: Vec::new(),
             chain_scroll: 0.0,
+            swapped: HashMap::new(),
             load_errors: Vec::new(),
             editors: HashSet::new(),
             windows: HashSet::new(),
@@ -1048,16 +1053,39 @@ impl Controller {
             }
             (PluginKind::Instrument, Item::Plugin(p)) => {
                 self.close_instrument_editor(track);
-                self.execute(Command::SetInstrumentPlugin { track, device: Some(Device::new(p.clone())) })
+                self.swap_instrument(track, &p.id, || Device::new(p.clone()))
             }
             (PluginKind::Instrument, Item::Builtin(d)) => {
                 self.close_instrument_editor(track);
-                self.execute(Command::SetInstrumentPlugin { track, device: Some(d.instantiate()) })
+                self.swap_instrument(track, d.id, || d.instantiate())
             }
             (PluginKind::Effect, Item::BuiltinSynth(_)) | (PluginKind::Instrument, Item::Chain(_)) => false,
         };
         if ok {
             self.added_to_chain(item, track, index);
+        }
+        ok
+    }
+
+    /// Make `fresh()` (plugin `id`) the instrument of `track`, or the `id` instrument this track
+    /// had before it was swapped out this session, so trying another instrument and coming
+    /// back keeps a filled Drum Rack or Sampler. The replaced instrument is kept the same way.
+    fn swap_instrument(&mut self, track: TrackId, id: &str, fresh: impl FnOnce() -> Device) -> bool {
+        let old = self.project().track(track).and_then(|t| t.instrument_plugin.clone());
+        let stashed = self.devices.swapped.remove(&(track, id.to_string()));
+        let p = self.project();
+        let kept = stashed.filter(|d| {
+            // Undo may have put it back already, and every sample must still have its audio.
+            p.device(d.id).is_none() && d.samples.iter().all(|s| p.asset(s.asset).is_some())
+        });
+        let restored = kept.is_some();
+        let device = kept.unwrap_or_else(fresh);
+        let ok = self.execute(Command::SetInstrumentPlugin { track, device: Some(device) });
+        if ok && let Some(old) = old.filter(|o| o.plugin.id != id) {
+            self.devices.swapped.insert((track, old.plugin.id.clone()), old);
+        }
+        if ok && restored {
+            self.set_status("Brought back this track's earlier instrument with its sounds and settings", 3);
         }
         ok
     }
