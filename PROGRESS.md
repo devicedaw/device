@@ -996,3 +996,13 @@ packaged Windows build. The piano roll's keyboard preview ends on a cancelled pr
 had left the note sounding; the preview steps press and slide in one step so a pointer-exit between timer ticks cannot
 end the hold, and a new step checks the cancelled press.
 
+
+### 2026-12-18: Flatpak (spec 032, #196)
+
+`tools/flatpak/` builds Device as a Flatpak (`io.github.devicedaw.Device`, Freedesktop 26.08 runtime + Rust
+extension), offline: `build.sh` generates the crate sources from `Cargo.lock` and checks the engine's third-party
+git sources against the pins in `engine/CMakeLists.txt` (`build.rs` now forwards all six
+`FETCHCONTENT_SOURCE_DIR_DSTUDIO_*`). The `flatpak` app module (`FLATPAK_ID`) adds the Flathub plugin extensions and
+the host's `/run/host/usr` plugin folders (app and scanner), turns the update check off and makes the AI apps snippet
+use `flatpak run`. Linux windows now set the XDG app id so the desktop entry's icon shows. The Flatpak workflow
+builds, validates, installs and screenshots the bundle; releases attach it. Flathub submission is still to do.

@@ -15,6 +15,8 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 
 ### Added
 
+- A Flatpak for Linux (`Device-<version>-linux-x86_64.flatpak`): install it from your software centre or with
+  `flatpak install`. It finds your VST3 and CLAP plugins, including plugins packaged for Flathub.
 - Turn a device knob with the mouse wheel: one step per notch (one semitone on Transpose), and a run of notches undoes
   as one step.
 
