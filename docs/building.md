@@ -407,7 +407,7 @@ so SmartScreen warns on first run. The packaging scripts are in
 `io.github.devicedaw.Device`, on the Freedesktop runtime with its Rust extension:
 
 ```sh
-sudo apt install flatpak flatpak-builder python3-venv   # or your distribution's packages
+sudo apt install flatpak flatpak-builder elfutils python3-venv   # or your distribution's packages
 tools/flatpak/build.sh dist                             # dist/Device-<version>-linux-<arch>.flatpak
 flatpak install --user dist/Device-*.flatpak && flatpak run io.github.devicedaw.Device
 ```

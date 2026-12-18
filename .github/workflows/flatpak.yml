@@ -33,7 +33,7 @@ jobs:
       - name: Install flatpak-builder
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder appstream xvfb python3-venv dbus
+          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder elfutils appstream xvfb python3-venv dbus
       # The runtime, SDK and Rust extension (about 1.5 GB) and the compiler cache.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
