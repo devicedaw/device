@@ -54,7 +54,7 @@ jobs:
           flatpak install --user -y --noninteractive dist/*.flatpak
           # flatpak run needs a session bus and a runtime directory, which a runner has no login for.
           export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg-runtime"
-          mkdir -p -m 700 "$XDG_RUNTIME_DIR"
+          mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
           dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24" flatpak run --env=SLINT_WGPU_CPU=1 io.github.devicedaw.Device \
             --no-audio --state reference-default --screenshot "$PWD/flatpak-reference-default.png" --exit-after-frames 5
           test -s flatpak-reference-default.png
