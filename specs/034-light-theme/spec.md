@@ -1,6 +1,6 @@
 # Light theme
 
-Status: Done · Spec: 032 · Issue: [#204](https://github.com/devicedaw/device/issues/204)
+Status: Done · Spec: 034 · Issue: [#204](https://github.com/devicedaw/device/issues/204)
 
 ## Problem
 

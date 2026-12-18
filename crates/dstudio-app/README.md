@@ -31,7 +31,7 @@ renders) runs on worker threads and comes back as a `JobResult` in `poll_jobs`.
 | `src/callbacks.rs`, `src/keys.rs` | Slint callbacks; keyboard events, the keymap and its actions |
 | `src/ui_helpers.rs` | Value mappings, text formats, colours and `sync_model` (updates a list model row by row) |
 | `src/timeline.rs`, `src/gpu/` | Timeline geometry, hit-testing and draw list; the wgpu renderer |
-| `src/theme.rs` | The light theme: the one colour mapping Slint (`Tokens.ink`) and the shaders follow (spec 032) |
+| `src/theme.rs` | The light theme: the one colour mapping Slint (`Tokens.ink`) and the shaders follow (spec 034) |
 | `src/clip_editor/` | Clip menu and clipboard, piano roll, step sequencer, warping, fades |
 | `src/devices.rs` | The plugin catalogue, the device chain and the browser's Devices tab |
 | `src/devices_ui/` | Device cards: the generic card (`panel.rs`), plotted fields and custom views, modulation |
@@ -41,7 +41,7 @@ renders) runs on worker threads and comes back as a `JobResult` in `poll_jobs`.
 | `src/live/` | Ableton Live sets: import, export, device mapping |
 | `src/mcp.rs` | Control from AI apps over the Model Context Protocol |
 | `src/selftest/` | `--self-test`: `harness.rs` (steps and input events), `setup.rs` (shared start), one file per area, the list in `SECTIONS` (`mod.rs`) |
-| `ui/` | Slint components: `app.slint` the root, `studio.slint` the `Studio` global, `widgets.slint` shared controls, `tokens.slint` colours, sizes and `Tokens.ink()` (every colour goes through it, spec 032) |
+| `ui/` | Slint components: `app.slint` the root, `studio.slint` the `Studio` global, `widgets.slint` shared controls, `tokens.slint` colours, sizes and `Tokens.ink()` (every colour goes through it, spec 034) |
 | `fixtures/` | Files the tests and the self-test read |
 
 The other files in `src/` are one feature each; the `//!` comment at the top says which.

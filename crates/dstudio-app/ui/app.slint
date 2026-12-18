@@ -1401,7 +1401,7 @@ export component AppWindow inherits Window {
     background: Tokens.bg-window;
     default-font-size: 9.5px;
     // The in-window menu bar on Windows and Linux is a standard widget (build.rs picks its dark
-    // style); it follows the theme through the style's colour scheme (spec 032).
+    // style); it follows the theme through the style's colour scheme (spec 034).
     property <bool> light-theme: Tokens.light;
     changed light-theme => { Palette.color-scheme = self.light-theme ? ColorScheme.light : ColorScheme.dark; }
     default-font-family: Tokens.font-ui;

@@ -31,7 +31,7 @@ pub(crate) struct Args {
     pub save_to: Option<PathBuf>,
     pub audio: bool,
     pub demo: bool,
-    /// `--theme dark|light`: the theme for this run (spec 032), over the saved preference.
+    /// `--theme dark|light`: the theme for this run (spec 034), over the saved preference.
     pub theme_light: Option<bool>,
     pub reference_default: bool,
     /// Extra panels for the `reference-*` states.

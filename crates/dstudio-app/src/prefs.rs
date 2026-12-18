@@ -230,7 +230,7 @@ pub struct GeneralPrefs {
     /// description of the selection's sound (dstudio_core::listen). Off by default, because
     /// that description is sent to the assistant's provider.
     pub assistant_listen: bool,
-    /// Appearance › Theme (spec 032): the light theme instead of the dark one.
+    /// Appearance › Theme (spec 034): the light theme instead of the dark one.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub light_theme: bool,
 }

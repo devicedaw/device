@@ -3,7 +3,7 @@
 
 struct Globals {
     target_size: vec2<f32>,
-    light: f32,     // 1 = light theme (spec 032), 0 = dark
+    light: f32,     // 1 = light theme (spec 034), 0 = dark
     _pad: f32,
 };
 
@@ -27,7 +27,7 @@ fn to_clip(p: vec2<f32>) -> vec4<f32> {
 
 // ---------------------------------------------------------------- theme
 // A dark-theme colour as the current theme shows it: the same mapping as `Tokens.ink()` in
-// ui/tokens.slint and `theme::ink` in src/theme.rs (spec 032). Neutral colours (OKLCH chroma under
+// ui/tokens.slint and `theme::ink` in src/theme.rs (spec 034). Neutral colours (OKLCH chroma under
 // 0.015) and dark tints have their lightness turned over; bright colourful ones and translucent
 // dark ones stay.
 fn srgb_to_lin(v: vec3<f32>) -> vec3<f32> {

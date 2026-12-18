@@ -46,7 +46,7 @@ pub(super) fn general_settings_steps() -> Vec<Step> {
             "general: click Stop in place",
             Box::new(|a| click(a, page_x() + content_w() - 20.5 - 172.5 + 87.0 + 40.0, set_y() + 223.4 + 8.6)),
         ),
-        // Appearance › Theme (spec 032): Light recolours the window and is saved; Dark brings it back.
+        // Appearance › Theme (spec 034): Light recolours the window and is saved; Dark brings it back.
         Do(
             "general: click Theme › Light",
             Box::new(|a| click(a, page_x() + content_w() - 20.5 - 172.5 + 87.0 + 40.0, set_y() + 283.4 + 8.6)),

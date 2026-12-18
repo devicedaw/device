@@ -645,7 +645,7 @@ pub fn build(dl: &mut DrawList, sc: &PrScene) {
     if !sc.audio {
         b.push(px.rect(0.0, GRID_Y, gx, h - GRID_Y, rgba(rgb(0x1a1b1e), 1.0)));
         b.push(px.rect(0.5, GRID_Y, 49.5, h - GRID_Y, rgba(WHITE, 1.0)).fixed());
-        // The keys keep their colours in the light theme (spec 032): `.fixed()`.
+        // The keys keep their colours in the light theme (spec 034): `.fixed()`.
         // A pressed key takes the preview colour (white #b0b0b0, black #444). A white key spans
         // its own row plus half of a black neighbour's row, as the separators below show.
         let lit = |p: i32| (0..128).contains(&p) && sc.lit >> p & 1 == 1;

@@ -27,7 +27,7 @@ pub const PEAK_TEX_WIDTH: u32 = 4096;
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct Globals {
     target_size: [f32; 2],
-    /// 1 = light theme (spec 032): the shaders map every colour through `ink`.
+    /// 1 = light theme (spec 034): the shaders map every colour through `ink`.
     light: f32,
     _pad: f32,
 }
@@ -41,7 +41,7 @@ pub struct RectInst {
 }
 
 impl RectInst {
-    /// The same colour in both themes (spec 032), e.g. piano keys: the shader skips `ink`.
+    /// The same colour in both themes (spec 034), e.g. piano keys: the shader skips `ink`.
     pub fn fixed(mut self) -> Self {
         self.params[3] = 1.0;
         self
@@ -136,7 +136,7 @@ pub struct Renderer {
     /// (new target, new peaks).
     drawn: DrawList,
     stale: bool,
-    /// Light theme on (spec 032), see [`Renderer::set_light`].
+    /// Light theme on (spec 034), see [`Renderer::set_light`].
     light: bool,
     /// Frames submitted but maybe not finished, oldest first (see [`Renderer::end_frame`]).
     in_flight: std::collections::VecDeque<wgpu::SubmissionIndex>,
@@ -297,7 +297,7 @@ impl Renderer {
         Globals { target_size: [size.0 as f32, size.1 as f32], light: if self.light { 1.0 } else { 0.0 }, _pad: 0.0 }
     }
 
-    /// Draw in the light theme's colours (spec 032). The draw list stays in dark-theme colours:
+    /// Draw in the light theme's colours (spec 034). The draw list stays in dark-theme colours:
     /// the shaders map them, and the pass's clear colour goes through `theme::ink_rgb`.
     pub fn set_light(&mut self, on: bool) {
         if self.light == on {

@@ -1,4 +1,4 @@
-//! Light and dark theme (spec 032).
+//! Light and dark theme (spec 034).
 //!
 //! Every colour in the app is written for the dark theme. The light theme is one mapping applied
 //! where colours are drawn, so the two themes can never drift apart:
