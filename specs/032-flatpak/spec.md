@@ -1,6 +1,6 @@
 # Flatpak package for Linux
 
-Status: Building · Spec: 032 · Issue: [#196](https://github.com/devicedaw/device/issues/196)
+Status: Done · Spec: 032 · Issue: [#196](https://github.com/devicedaw/device/issues/196)
 
 ## Problem
 

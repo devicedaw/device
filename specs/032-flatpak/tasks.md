@@ -10,4 +10,4 @@ Plan: [plan.md](plan.md)
 - [x] T6. Manifest, desktop entry, metainfo and `build.sh` — verify: `tools/flatpak/build.sh` builds, `appstreamcli validate` passes
 - [x] T7. Flatpak workflow and release attachment — verify: the PR's Flatpak run builds, installs and screenshots the app
 - [x] T8. Docs: README, docs/building.md, CHANGELOG, PROGRESS.md — verify: read them against the change
-- [ ] T9. Evidence: the CI screenshot for the pull request — verify: `spec-verify`
+- [x] T9. Evidence: the CI screenshot for the pull request — verify: `spec-verify`
