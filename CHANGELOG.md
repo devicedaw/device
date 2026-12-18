@@ -11,6 +11,8 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-18
+
 ### Added
 
 - Turn a device knob with the mouse wheel: one step per notch (one semitone on Transpose), and a run of notches undoes
