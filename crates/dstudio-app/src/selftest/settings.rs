@@ -2,7 +2,7 @@
 
 use super::harness::*;
 use crate::controller::Controller;
-use crate::{AppWindow, Studio};
+use crate::{AppWindow, Studio, Tokens};
 use slint::platform::{Key, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition, Model};
 use std::cell::Cell;
@@ -46,17 +46,47 @@ pub(super) fn general_settings_steps() -> Vec<Step> {
             "general: click Stop in place",
             Box::new(|a| click(a, page_x() + content_w() - 20.5 - 172.5 + 87.0 + 40.0, set_y() + 223.4 + 8.6)),
         ),
+        // Appearance › Theme (spec 032): Light recolours the window and is saved; Dark brings it back.
+        Do(
+            "general: click Theme › Light",
+            Box::new(|a| click(a, page_x() + content_w() - 20.5 - 172.5 + 87.0 + 40.0, set_y() + 283.4 + 8.6)),
+        ),
+        Check(
+            "general: the light theme is on, saved and drawn light",
+            Box::new(|c, a| {
+                let t = a.global::<Tokens>();
+                let bg = t.get_bg_window().to_oklch().lightness;
+                (c.settings.prefs.general.light_theme && t.get_light() && bg > 0.9)
+                    .then_some(())
+                    .ok_or(format!("light {} window lightness {bg}", t.get_light()))
+            }),
+        ),
+        Do(
+            "general: click Theme › Dark",
+            Box::new(|a| click(a, page_x() + content_w() - 20.5 - 172.5 + 2.0 + 40.0, set_y() + 283.4 + 8.6)),
+        ),
+        Check(
+            "general: the dark theme is back",
+            Box::new(|c, a| {
+                let t = a.global::<Tokens>();
+                (!c.settings.prefs.general.light_theme
+                    && !t.get_light()
+                    && t.get_bg_window() == slint::Color::from_rgb_u8(0x10, 0x11, 0x14))
+                .then_some(())
+                .ok_or(format!("light {} window {:?}", t.get_light(), t.get_bg_window()))
+            }),
+        ),
         Do(
             "general: click Auto-show built-in effect windows",
             Box::new(move |a| {
-                let (x, y) = switch_xy(356.5);
+                let (x, y) = switch_xy(416.5);
                 click(a, x, y);
             }),
         ),
         Do(
             "general: click Let the assistant listen to audio",
             Box::new(move |a| {
-                let (x, y) = switch_xy(431.8);
+                let (x, y) = switch_xy(491.8);
                 click(a, x, y);
             }),
         ),
@@ -71,7 +101,7 @@ pub(super) fn general_settings_steps() -> Vec<Step> {
         Do(
             "general: click it again (off)",
             Box::new(move |a| {
-                let (x, y) = switch_xy(431.8);
+                let (x, y) = switch_xy(491.8);
                 click(a, x, y);
             }),
         ),
@@ -79,9 +109,9 @@ pub(super) fn general_settings_steps() -> Vec<Step> {
         Do(
             "general: click Hold talk key to record and Auto-send",
             Box::new(move |a| {
-                let (x, y) = switch_xy(538.9);
+                let (x, y) = switch_xy(598.9);
                 click(a, x, y);
-                let (x, y) = switch_xy(559.1);
+                let (x, y) = switch_xy(619.1);
                 click(a, x, y);
             }),
         ),
@@ -98,9 +128,9 @@ pub(super) fn general_settings_steps() -> Vec<Step> {
         Do(
             "general: click them again (off); open Language and pick French",
             Box::new(move |a| {
-                let (x, y) = switch_xy(538.9);
+                let (x, y) = switch_xy(598.9);
                 click(a, x, y);
-                let (x, y) = switch_xy(559.1);
+                let (x, y) = switch_xy(619.1);
                 click(a, x, y);
                 let s = a.global::<Studio>();
                 s.invoke_settings_dropdown(7);
@@ -412,7 +442,7 @@ pub(super) fn settings_help_steps() -> Vec<Step> {
         Do("settings help: open General", Box::new(|a| a.global::<Studio>().invoke_settings_page_select(0))),
         Check("settings help: changing page hides the tip", Box::new(move |_, a| tip(a).is_empty().then_some(()).ok_or(tip(a)))),
         // No row on General is greyed any more (voice input works, spec 024): Talk key has help too.
-        Do("settings help: hover Talk key's (i)", Box::new(|a| hover_settings_info(a, 516.3))),
+        Do("settings help: hover Talk key's (i)", Box::new(|a| hover_settings_info(a, 576.3))),
         Check(
             "settings help: Talk key's sentence",
             Box::new(move |_, a| (tip(a) == crate::settings_search::help("Talk key")).then_some(()).ok_or(tip(a))),

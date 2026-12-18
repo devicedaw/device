@@ -230,6 +230,9 @@ pub struct GeneralPrefs {
     /// description of the selection's sound (dstudio_core::listen). Off by default, because
     /// that description is sent to the assistant's provider.
     pub assistant_listen: bool,
+    /// Appearance › Theme (spec 032): the light theme instead of the dark one.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub light_theme: bool,
 }
 
 impl Default for GeneralPrefs {
@@ -244,6 +247,7 @@ impl Default for GeneralPrefs {
             sections_move_clips: false,
             check_updates_at_launch: true,
             assistant_listen: false,
+            light_theme: false,
         }
     }
 }
@@ -330,6 +334,7 @@ mod tests {
                 load_last_session: true,
                 stop_in_place: true,
                 projects_folder: Some("/tmp/My Songs".into()),
+                light_theme: true,
                 ..GeneralPrefs::default()
             },
             voice: crate::voice::VoicePrefs {
@@ -368,6 +373,7 @@ mod tests {
         assert_eq!(loaded.count_in_bars, 0, "files without a count-in record straight away");
         assert!(!loaded.crash_reports_off, "files without the Privacy switch send crash reports");
         assert_eq!(loaded.general.projects_folder, None, "files without a projects folder use the default one");
+        assert!(!loaded.general.light_theme, "files without a theme use the dark one");
         let _ = std::fs::remove_dir_all(dir);
     }
 

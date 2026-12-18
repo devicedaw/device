@@ -260,6 +260,7 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
         });
     }
     on!(on_general_stop_mode, |c, on: bool| c.general_stop_in_place(on));
+    on!(on_general_theme, |c, light: bool| c.set_light_theme(light));
     on!(on_undo_history_close, |c| c.dialogs_close());
     on!(on_undo_history_travel, |c, row: i32| c.undo_history_travel(row));
     {

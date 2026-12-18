@@ -16,6 +16,7 @@ through `Controller::execute` with a `Command` (`dstudio-command`).
 |---|---|
 | Slint components | `crates/dstudio-app/ui/*.slint` (`app.slint` is the root, `widgets.slint` the shared controls) |
 | Colours, sizes, type | `crates/dstudio-app/ui/tokens.slint`; use tokens, never literal colours |
+| Light theme | colours are written for the dark theme; every literal goes through `Tokens.ink(#...)`, and so does every colour Rust hands to Slint (`crates/dstudio-app/src/theme.rs`). Check visible changes with `--theme light` too |
 | State and edits | `crates/dstudio-app/src/controller.rs` |
 | Panels | one Rust module per area in `crates/dstudio-app/src/` (`timeline.rs`, `mixer.rs`, `crates/dstudio-app/src/clip_editor/pianoroll.rs`, `crates/dstudio-app/src/devices_ui/panel.rs`, ...) |
 | GPU drawing | `crates/dstudio-app/src/gpu/` |

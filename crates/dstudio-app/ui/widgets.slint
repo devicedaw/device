@@ -174,7 +174,7 @@ export component Pill inherits Raised {
     in property <bool> active: false;
     in property <length> font-size: 9px;
     in property <length> letter-spacing: 0;
-    in property <color> text-color: active ? Tokens.on-accent : #c9c9cc;
+    in property <color> text-color: active ? Tokens.on-accent : Tokens.ink(#c9c9cc);
     callback clicked;
     border-radius: self.height / 2;
     fill: active ? Tokens.accent : Tokens.bg-control;
@@ -227,10 +227,10 @@ export component SmallButton inherits Rectangle {
     in property <bool> soft: false;
     callback clicked;
     border-radius: 2px;
-    background: on ? on-color : root.soft ? #2f3032 : Tokens.small-button;
+    background: on ? on-color : root.soft ? Tokens.ink(#2f3032) : Tokens.small-button;
     drop-shadow-blur: root.soft ? 1.5px : 0px;
-    drop-shadow-color: root.soft ? #00000066 : transparent;
-    Text { text: root.text; color: root.on ? #18191c : #afafb1; font-size: root.font-size; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+    drop-shadow-color: root.soft ? Tokens.ink(#00000066) : transparent;
+    Text { text: root.text; color: root.on ? Tokens.ink(#18191c) : Tokens.ink(#afafb1); font-size: root.font-size; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
     TouchArea { clicked => { root.clicked(); } }
 }
 
@@ -247,9 +247,9 @@ export component ZoomSlider inherits Rectangle {
     accessible-value-minimum: 0;
     accessible-value-maximum: 1;
     accessible-value: root.value;
-    Rectangle { y: 9px; height: 2px; border-radius: 1px; background: #2f3036; }
-    if root.fill: Rectangle { x: 0; y: 9px; width: root.value * root.width; height: 2px; background: #e5e5e8; }
-    Rectangle { x: max(0px, min(root.width - 8px, root.value * root.width - 4px)); y: 6px; width: 8px; height: 8px; border-radius: 4px; background: #f2f2f2; }
+    Rectangle { y: 9px; height: 2px; border-radius: 1px; background: Tokens.ink(#2f3036); }
+    if root.fill: Rectangle { x: 0; y: 9px; width: root.value * root.width; height: 2px; background: Tokens.ink(#e5e5e8); }
+    Rectangle { x: max(0px, min(root.width - 8px, root.value * root.width - 4px)); y: 6px; width: 8px; height: 8px; border-radius: 4px; background: Tokens.ink(#f2f2f2); }
     TouchArea {
         pointer-event(e) => {
             if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { root.changed(max(0, min(1, self.mouse-x / self.width))); }
@@ -275,7 +275,7 @@ export component HSlider inherits Rectangle {
         border-radius: self.height / 2;
         lip: root.lip;
         fill: root.lip > Tokens.hairline ? Tokens.bg-raised : Tokens.bg-slider-track;
-        bottom: root.lip > Tokens.hairline ? Tokens.inset-bottom : #3f4044;
+        bottom: root.lip > Tokens.hairline ? Tokens.inset-bottom : Tokens.ink(#3f4044);
     }
     Rectangle {
         x: root.pos * root.travel;
@@ -315,10 +315,10 @@ export component Knob inherits Rectangle {
     in property <bool> groove: false;
     in property <float> groove-radius: 12.5;
     in property <color> groove-color: Tokens.knob-groove;
-    in property <color> tick-color: #b9d3e4;
+    in property <color> tick-color: Tokens.ink(#b9d3e4);
     in property <color> arc-color: Tokens.value-blue;
-    in property <brush> ring-brush: @radial-gradient(circle, #111214 55%, #1c1d20 100%);
-    in property <brush> body-brush: root.ring ? @linear-gradient(180deg, #202125 0%, Tokens.bg-knob 100%) : #222327;
+    in property <brush> ring-brush: @radial-gradient(circle, Tokens.ink(#111214) 55%, Tokens.ink(#1c1d20) 100%);
+    in property <brush> body-brush: root.ring ? @linear-gradient(180deg, Tokens.ink(#202125) 0%, Tokens.bg-knob 100%) : Tokens.ink(#222327);
     in property <length> arc-width: 1.5px;
     in property <float> value;      // current value forwarded to drags
     in property <float> min-value: -1;
@@ -348,8 +348,8 @@ export component Knob inherits Rectangle {
         width: root.body; height: root.body;
         border-radius: self.width / 2;
         background: Tokens.knob-face;
-        border-width: 0.45px; border-color: #262729;
-        drop-shadow-offset-y: 2px; drop-shadow-blur: 5px; drop-shadow-color: #000000a6;
+        border-width: 0.45px; border-color: Tokens.ink(#262729);
+        drop-shadow-offset-y: 2px; drop-shadow-blur: 5px; drop-shadow-color: Tokens.ink(#000000a6);
     }
     if root.groove && !root.show-arc: Path {
         width: root.width; height: root.height;
@@ -369,7 +369,7 @@ export component Knob inherits Rectangle {
         border-radius: self.width / 2;
         background: root.body-brush;
         border-width: root.ring ? 0.5px : 1px;
-        border-color: root.ring ? #2e2f33 : #1b1c1f;
+        border-color: root.ring ? Tokens.ink(#2e2f33) : Tokens.ink(#1b1c1f);
     }
     if root.show-arc: Path {
         width: root.width; height: root.height;
@@ -428,11 +428,11 @@ export component Switch inherits Rectangle {
     callback context(length, length);
     width: 20px; height: 11px;
     border-radius: self.height / 2;
-    background: on ? Tokens.value-blue : #3a3b40;
+    background: on ? Tokens.value-blue : Tokens.ink(#3a3b40);
     Rectangle {
         x: root.on ? root.width - self.width - 1px : 1px;
         width: 9px; height: 9px; border-radius: 4.5px;
-        background: #ffffff;
+        background: Tokens.ink(#ffffff);
     }
     TouchArea {
         clicked => { root.toggled(); }

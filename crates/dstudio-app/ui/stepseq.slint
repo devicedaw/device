@@ -18,7 +18,7 @@ component SeqTool inherits Rectangle {
     width: t.preferred-width;
     t := Text {
         x: 0; text: root.text;
-        color: root.enabled ? (ta.has-hover ? #e5e5e8 : #a6a8ac) : #63656c;
+        color: root.enabled ? (ta.has-hover ? Tokens.ink(#e5e5e8) : Tokens.ink(#a6a8ac)) : Tokens.ink(#63656c);
         font-size: 9.75px; font-weight: 500; vertical-alignment: center;
     }
     ta := TouchArea {
@@ -36,10 +36,10 @@ component PageTab inherits Rectangle {
     in property <bool> group-enabled;
     callback clicked();
     width: 23px; height: 21px; border-radius: 10.5px;
-    background: root.active && root.group-enabled ? #2651f5 : (ta.has-hover && root.enabled ? #ffffff0d : transparent);
+    background: root.active && root.group-enabled ? Tokens.ink(#2651f5) : (ta.has-hover && root.enabled ? Tokens.ink(#ffffff0d) : transparent);
     Text {
         text: root.text; font-size: 10.2px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center;
-        color: !root.group-enabled ? #303236 : root.active ? #ffffff : root.enabled ? (ta.has-hover ? #ffffff : #a6a8ad) : #4a4b50;
+        color: !root.group-enabled ? Tokens.ink(#303236) : root.active ? Tokens.ink(#ffffff) : root.enabled ? (ta.has-hover ? Tokens.ink(#ffffff) : Tokens.ink(#a6a8ad)) : Tokens.ink(#4a4b50);
     }
     ta := TouchArea { clicked => { if (root.enabled) { root.clicked(); } } }
 }
@@ -70,8 +70,8 @@ component RowButton inherits Rectangle {
     in property <color> on-fill;
     in property <color> on-ink;
     width: 12px; height: 12px; border-radius: 2.5px;
-    background: root.on ? root.on-fill : #232426;
-    Text { text: root.text; color: root.on ? root.on-ink : #63656c; font-size: 7px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+    background: root.on ? root.on-fill : Tokens.ink(#232426);
+    Text { text: root.text; color: root.on ? root.on-ink : Tokens.ink(#63656c); font-size: 7px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
 }
 
 export component StepSequencer inherits Rectangle {
@@ -125,9 +125,9 @@ export component StepSequencer inherits Rectangle {
     for name[i] in ["Steps", "Velocity", "Offset", "Repeat", "Tie"]: Rectangle {
         x: [150px, 208px, 276px, 336px, 400px][i] - 13.35px; y: 3px;
         width: lt.preferred-width + 26.7px; height: 21px; border-radius: 10.5px;
-        background: Studio.seq-lane == i ? #2651f5 : transparent;
+        background: Studio.seq-lane == i ? Tokens.ink(#2651f5) : transparent;
         lt := Text {
-            x: 13.35px; text: name; color: Studio.seq-lane == i ? #ffffff : (pta.has-hover ? #ffffff : #d0d0d1);
+            x: 13.35px; text: name; color: Studio.seq-lane == i ? Tokens.ink(#ffffff) : (pta.has-hover ? Tokens.ink(#ffffff) : Tokens.ink(#d0d0d1));
             font-size: 10.2px; font-weight: 600; vertical-alignment: center;
         }
         pta := TouchArea {
@@ -144,7 +144,7 @@ export component StepSequencer inherits Rectangle {
         x: root.width - 23.4px - (root.tabs - 1) * 36.6px - 36.8px - 13.65px; y: 0; width: 27.3px; height: 27px;
         Icon {
             width: 20.5px; height: 20.5px; d: "M3 3.5V5.5M3 7V9M3 10.5V12.5M6 8H13M10 5L13 8L10 11"; stroke-width: 1.4px;
-            ink: !root.paged ? #303236 : Studio.seq-follow ? #e5e5e8 : fta.has-hover ? #b3b4b6 : #63656d;
+            ink: !root.paged ? Tokens.ink(#303236) : Studio.seq-follow ? Tokens.ink(#e5e5e8) : fta.has-hover ? Tokens.ink(#b3b4b6) : Tokens.ink(#63656d);
         }
         fta := TouchArea {
             changed has-hover => { root.tip-hover(self.has-hover, "Follow playhead", parent.x, parent.y + parent.height); }
@@ -162,7 +162,7 @@ export component StepSequencer inherits Rectangle {
     // ---- step numbers ----
     for n in Studio.seq-nums: Text {
         x: n.x; y: 39px; width: Studio.seq-cell-w; height: 14px; text: n.text;
-        color: n.beat && n.active ? #e5e5e8 : #6b6c70; font-size: 8.5px; font-weight: 600;
+        color: n.beat && n.active ? Tokens.ink(#e5e5e8) : Tokens.ink(#6b6c70); font-size: 8.5px; font-weight: 600;
         horizontal-alignment: center; vertical-alignment: center;
     }
 
@@ -172,14 +172,14 @@ export component StepSequencer inherits Rectangle {
         clip: true;
         for r in Studio.seq-rows: Rectangle {
             x: 0; y: r.y - root.row-y0; width: root.col-x0; height: root.row-pitch;
-            Rectangle { x: 0.5px; y: 2.25px; width: 3px; height: 15px; border-radius: 1.5px; background: r.audible ? #63656c : #3c3d43; }
-            Text { x: 11px; y: 0; height: root.cell-h; text: r.number; color: #6c6e74; font-size: 9px; font-weight: 500; vertical-alignment: center; }
+            Rectangle { x: 0.5px; y: 2.25px; width: 3px; height: 15px; border-radius: 1.5px; background: r.audible ? Tokens.ink(#63656c) : Tokens.ink(#3c3d43); }
+            Text { x: 11px; y: 0; height: root.cell-h; text: r.number; color: Tokens.ink(#6c6e74); font-size: 9px; font-weight: 500; vertical-alignment: center; }
             Text {
                 x: 20px; y: 0; width: 68px; height: root.cell-h; text: r.name; overflow: elide;
-                color: r.audible ? #8e8f93 : #4a4b50; font-size: 9.5px; font-weight: 600; horizontal-alignment: right; vertical-alignment: center;
+                color: r.audible ? Tokens.ink(#8e8f93) : Tokens.ink(#4a4b50); font-size: 9.5px; font-weight: 600; horizontal-alignment: right; vertical-alignment: center;
             }
-            RowButton { x: 95px; y: 3.75px; text: "M"; on: r.muted; on-fill: #1253ff; on-ink: #ffffff; }
-            RowButton { x: 112px; y: 3.75px; text: "S"; on: r.soloed; on-fill: #f1f607; on-ink: #1a1b1e; }
+            RowButton { x: 95px; y: 3.75px; text: "M"; on: r.muted; on-fill: Tokens.ink(#1253ff); on-ink: Tokens.ink(#ffffff); }
+            RowButton { x: 112px; y: 3.75px; text: "S"; on: r.soloed; on-fill: Tokens.ink(#f1f607); on-ink: Tokens.ink(#1a1b1e); }
         }
         for c in Studio.seq-cells: Rectangle {
             x: c.x; y: c.y - root.row-y0; width: c.w; height: root.cell-h;
@@ -187,14 +187,14 @@ export component StepSequencer inherits Rectangle {
             opacity: c.dim ? 0.45 : 1;
             // Value lanes: empty steps as dark as past the end; Velocity and Offset
             // cells on a lighter base, Velocity filled from the bottom (value / 127).
-            background: c.state == 0 ? #212225 : c.state == 1 ? (c.lane == 0 ? #28292c : #212225) : (c.lane == 1 || c.lane == 2 ? #28292c : #353639);
-            if c.state == 2 && c.lane == 1: Rectangle { x: 0; y: parent.height * (1 - c.bar); width: parent.width; height: parent.height * c.bar; background: #424345; }
-            if c.state == 2 && c.lane == 2: Rectangle { x: Studio.seq-cell-w * c.bar - 1px; y: 4px; width: 2px; height: parent.height - 8px; border-radius: 1px; background: #9a9ba0; }
+            background: c.state == 0 ? Tokens.ink(#212225) : c.state == 1 ? (c.lane == 0 ? Tokens.ink(#28292c) : Tokens.ink(#212225)) : (c.lane == 1 || c.lane == 2 ? Tokens.ink(#28292c) : Tokens.ink(#353639));
+            if c.state == 2 && c.lane == 1: Rectangle { x: 0; y: parent.height * (1 - c.bar); width: parent.width; height: parent.height * c.bar; background: Tokens.ink(#424345); }
+            if c.state == 2 && c.lane == 2: Rectangle { x: Studio.seq-cell-w * c.bar - 1px; y: 4px; width: 2px; height: parent.height - 8px; border-radius: 1px; background: Tokens.ink(#9a9ba0); }
             if c.state == 2 && c.lane == 3: Rectangle {
-                for k in c.marks - 1: Rectangle { x: (k + 1) * Studio.seq-cell-w / c.marks; y: 0; width: 1px; height: parent.height; background: #1a1b1e; }
+                for k in c.marks - 1: Rectangle { x: (k + 1) * Studio.seq-cell-w / c.marks; y: 0; width: 1px; height: parent.height; background: Tokens.ink(#1a1b1e); }
             }
-            if c.state == 2 && c.lane == 4: Icon { x: parent.width - 13px; y: (parent.height - 10px) / 2; width: 10px; height: 10px; d: Icons.chevron-right; ink: #e5e5e8; stroke-width: 1.6px; }
-            if c.label != "": Text { text: c.label; color: #ffffff; font-size: 8.5px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+            if c.state == 2 && c.lane == 4: Icon { x: parent.width - 13px; y: (parent.height - 10px) / 2; width: 10px; height: 10px; d: Icons.chevron-right; ink: Tokens.ink(#e5e5e8); stroke-width: 1.6px; }
+            if c.label != "": Text { text: c.label; color: Tokens.ink(#ffffff); font-size: 8.5px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
         }
         // playing step: a white ring on its column while the transport plays, and a short
         // flash on the cells it hits (Steps lane)
@@ -205,18 +205,18 @@ export component StepSequencer inherits Rectangle {
                 x: grid.play-x - 2.5px * grid.flash-ease; y: fy - root.row-y0 - 2.5px * grid.flash-ease;
                 width: Studio.seq-cell-w + 5px * grid.flash-ease; height: root.cell-h + 5px * grid.flash-ease;
                 border-radius: 3px + 2.5px * grid.flash-ease;
-                background: transparent; border-width: 1px; border-color: rgba(255, 255, 255, 0.4 * (1 - grid.flash-ease));
+                background: transparent; border-width: 1px; border-color: Tokens.ink(rgba(255, 255, 255, 0.4 * (1 - grid.flash-ease)));
                 Rectangle {
                     x: 2.5px * grid.flash-ease; y: 2.5px * grid.flash-ease; width: Studio.seq-cell-w; height: root.cell-h; border-radius: 3px;
-                    background: rgba(255, 255, 255, Studio.seq-flash <= 0.35 ? 0.18 - 0.12 * Studio.seq-flash / 0.35 : 0.06 * (1 - (Studio.seq-flash - 0.35) / 0.65));
-                    border-width: 2px - 1px * grid.flash-ease; border-color: rgba(255, 255, 255, 1 - grid.flash-ease);
+                    background: Tokens.ink(rgba(255, 255, 255, Studio.seq-flash <= 0.35 ? 0.18 - 0.12 * Studio.seq-flash / 0.35 : 0.06 * (1 - (Studio.seq-flash - 0.35) / 0.65)));
+                    border-width: 2px - 1px * grid.flash-ease; border-color: Tokens.ink(rgba(255, 255, 255, 1 - grid.flash-ease));
                 }
             }
         }
         if Studio.seq-play-col >= 0: Rectangle {
             for r in Studio.seq-rows: Rectangle {
                 x: grid.play-x; y: r.y - root.row-y0; width: Studio.seq-cell-w; height: root.cell-h;
-                border-radius: 3px; border-width: 1px; border-color: #ffffff;
+                border-radius: 3px; border-width: 1px; border-color: Tokens.ink(#ffffff);
             }
         }
         // hovered cell
@@ -224,7 +224,7 @@ export component StepSequencer inherits Rectangle {
         property <int> hr: floor((ta.mouse-y + Studio.seq-scroll-y) / root.row-pitch);
         if ta.has-hover && !ta.pressed && ta.mouse-x >= root.col-x0 && grid.hc < Studio.seq-cols && grid.hr >= 0 && grid.hr < Studio.seq-row-count: Rectangle {
             x: root.col-x0 + grid.hc * Studio.seq-col-pitch; y: grid.hr * root.row-pitch - Studio.seq-scroll-y;
-            width: Studio.seq-cell-w; height: root.cell-h; border-radius: 3px; background: #ffffff0a;
+            width: Studio.seq-cell-w; height: root.cell-h; border-radius: 3px; background: Tokens.ink(#ffffff0a);
         }
         ta := TouchArea {
             pointer-event(e) => {
@@ -258,8 +258,8 @@ export component StepSequencer inherits Rectangle {
         x: min(max(5px, Studio.seq-tip-ax), root.width - self.width - 5px);
         y: Studio.seq-tip-ay + 5px;
         width: tt.preferred-width + 11.9px; height: 18.7px; border-radius: 5.1px;
-        background: #212227; border-width: 0.5px; border-color: #ffffff33;
-        drop-shadow-blur: 20px; drop-shadow-offset-y: 7px; drop-shadow-color: #00000066;
-        tt := Text { x: 5.95px; text: Studio.seq-tip; color: #ffffff; font-size: 9.35px; vertical-alignment: center; }
+        background: Tokens.ink(#212227); border-width: 0.5px; border-color: Tokens.ink(#ffffff33);
+        drop-shadow-blur: 20px; drop-shadow-offset-y: 7px; drop-shadow-color: Tokens.ink(#00000066);
+        tt := Text { x: 5.95px; text: Studio.seq-tip; color: Tokens.ink(#ffffff); font-size: 9.35px; vertical-alignment: center; }
     }
 }

@@ -9,13 +9,13 @@ import { Studio, MenuItem, DeviceCard } from "studio.slint";
 import { KnobCell, CardHeader, FoldedStrip } from "device_panel.slint";
 
 global CardStyle {
-    out property <color> card: #212227;
-    out property <color> edge: #313236;
-    out property <color> line: #323338;
-    out property <color> dim: #818389;
-    out property <color> badge: #2f3034;
-    out property <color> warn-bg: #4a3415;
-    out property <color> warn: #f5a524;
+    out property <color> card: Tokens.ink(#212227);
+    out property <color> edge: Tokens.ink(#313236);
+    out property <color> line: Tokens.ink(#323338);
+    out property <color> dim: Tokens.ink(#818389);
+    out property <color> badge: Tokens.ink(#2f3034);
+    out property <color> warn-bg: Tokens.ink(#4a3415);
+    out property <color> warn: Tokens.light ? #8a5200 : #f5a524;   // text on warn-bg (a hand-picked light value: bright text has no automatic light form)
     out property <length> width: 220px;
 }
 
@@ -32,7 +32,7 @@ component PluginFace inherits Rectangle {
     border-width: root.card.dragging ? 1px : 0.5px;
     border-color: root.card.dragging ? Tokens.accent : CardStyle.edge;
     drop-shadow-blur: root.card.dragging ? 12px : 0px;
-    drop-shadow-color: #00000080;
+    drop-shadow-color: Tokens.ink(#00000080);
     accessible-role: groupbox;
     accessible-label: root.card.name;
 
@@ -41,17 +41,17 @@ component PluginFace inherits Rectangle {
     Rectangle {
         x: 0; y: 0; width: root.width; height: root.height;
         opacity: root.card.enabled ? 1.0 : 0.5;
-        for k in root.card.knobs: KnobCell { x: k.x + 8px; y: k.y; device: root.card.id; k: k; accent: root.card.accent; value-ink: root.card.accent-text; }
+        for k in root.card.knobs: KnobCell { x: k.x + 8px; y: k.y; device: root.card.id; k: k; accent: root.card.accent; value-ink: Tokens.text-ink(root.card.accent-text); }
         // "+ Add": the only control of a new card, then under the controls.
         add := Rectangle {
             x: root.card.knobs.length == 0 ? 15px : 11px; y: root.card.knobs.length == 0 ? 40px : root.height - 27px;
             width: add-row.preferred-width; height: 18px; border-radius: 9px;
-            background: add-ta.has-hover ? #333438 : #28292d; border-width: 0.5px; border-color: #3d3e42;
+            background: add-ta.has-hover ? Tokens.ink(#333438) : Tokens.ink(#28292d); border-width: 0.5px; border-color: Tokens.ink(#3d3e42);
             accessible-role: button; accessible-label: "Add controls";
             add-row := HorizontalLayout {
                 padding-left: 7px; padding-right: 9px; spacing: 4px;
-                Icon { y: 4px; width: 10px; height: 10px; d: Icons.plus; ink: #e5e5e8; stroke-width: 1.4px; }
-                Text { text: "Add"; color: #e5e5e8; font-size: 9.5px; font-weight: 600; vertical-alignment: center; }
+                Icon { y: 4px; width: 10px; height: 10px; d: Icons.plus; ink: Tokens.ink(#e5e5e8); stroke-width: 1.4px; }
+                Text { text: "Add"; color: Tokens.ink(#e5e5e8); font-size: 9.5px; font-weight: 600; vertical-alignment: center; }
             }
             add-ta := TouchArea { clicked => { Studio.card-add-menu(root.card.id, self.absolute-position.x, (self.absolute-position.y - Studio.menu-dy) + self.height + 2px); } }
         }
@@ -59,7 +59,7 @@ component PluginFace inherits Rectangle {
             x: root.width - 80px; y: root.height - 27px; width: 70px; height: 18px; spacing: 2px; alignment: end;
             for dir[i] in [-1, 1]: Rectangle {
                 width: 16px; accessible-role: button; accessible-label: i == 0 ? "Previous page" : "Next page";
-                Icon { x: 3px; y: 4px; width: 10px; height: 10px; d: i == 0 ? Icons.chevron-left : Icons.chevron-right; ink: pg-ta.has-hover ? #e5e5e8 : CardStyle.dim; stroke-width: 1.3px; }
+                Icon { x: 3px; y: 4px; width: 10px; height: 10px; d: i == 0 ? Icons.chevron-left : Icons.chevron-right; ink: pg-ta.has-hover ? Tokens.ink(#e5e5e8) : CardStyle.dim; stroke-width: 1.3px; }
                 pg-ta := TouchArea { clicked => { Studio.card-page(root.card.id, dir); } }
             }
             Text { text: (root.card.page + 1) + "/" + root.card.pages; color: CardStyle.dim; font-size: 9px; font-weight: 600; vertical-alignment: center; }
@@ -95,13 +95,13 @@ export component AddDeviceCard inherits Rectangle {
     border-radius: 6px;
     background: Tokens.bg-raised;
     border-width: 0.5px;
-    border-color: #313236;
-    Text { x: 11.5px; y: 6.5px; height: 14px; text: "Add device"; color: #a0a0a3; font-size: 10px; font-weight: 600; vertical-alignment: center; }
-    Rectangle { x: 0; y: 26.5px; width: parent.width; height: 0.5px; background: #313236; }
+    border-color: Tokens.ink(#313236);
+    Text { x: 11.5px; y: 6.5px; height: 14px; text: "Add device"; color: Tokens.ink(#a0a0a3); font-size: 10px; font-weight: 600; vertical-alignment: center; }
+    Rectangle { x: 0; y: 26.5px; width: parent.width; height: 0.5px; background: Tokens.ink(#313236); }
     Field {
         x: 5.5px; y: 31.5px; width: 171px; height: 20px; border-radius: 10px;
-        Icon { x: 8.5px; width: 13px; height: 13px; d: Icons.search; ink: #b0b0b3; }
-        if Studio.add-search == "": Text { x: 26px; text: "Search devices"; color: #a5a5a8; font-size: 9px; vertical-alignment: center; }
+        Icon { x: 8.5px; width: 13px; height: 13px; d: Icons.search; ink: Tokens.ink(#b0b0b3); }
+        if Studio.add-search == "": Text { x: 26px; text: "Search devices"; color: Tokens.ink(#a5a5a8); font-size: 9px; vertical-alignment: center; }
         TextInput {
             x: 26px; width: parent.width - 32px; height: parent.height;
             text: Studio.add-search; color: Tokens.text-primary; font-size: 9px; vertical-alignment: center;
@@ -116,9 +116,9 @@ export component AddDeviceCard inherits Rectangle {
         for name[i] in ["Built-in", "Audio Units", "VST3", "CLAP", "Chains"]: Rectangle {
             x: 0; y: i * 22px; width: parent.width; height: 22px;
             accessible-role: button; accessible-label: name;
-            Rectangle { x: 4px; width: parent.width - 8px; border-radius: 4px; background: row-ta.has-hover ? #2a2b30 : transparent; }
+            Rectangle { x: 4px; width: parent.width - 8px; border-radius: 4px; background: row-ta.has-hover ? Tokens.ink(#2a2b30) : transparent; }
             Text { x: 11.5px; text: name; color: Tokens.text-primary; font-size: 9.5px; font-weight: 600; vertical-alignment: center; }
-            Icon { x: parent.width - 18px; width: 10px; height: 10px; d: Icons.chevron-right; ink: #a0a0a3; }
+            Icon { x: parent.width - 18px; width: 10px; height: 10px; d: Icons.chevron-right; ink: Tokens.ink(#a0a0a3); }
             row-ta := TouchArea { clicked => { Studio.add-category(i, root.absolute-position.x + root.width - 4px, (parent.absolute-position.y - Studio.menu-dy) + parent.y); } }
         }
     }
@@ -128,9 +128,9 @@ export component AddDeviceCard inherits Rectangle {
         for it[i] in Studio.add-results: Rectangle {
             x: 0; y: i * 22px; width: parent.width; height: 22px;
             accessible-role: button; accessible-label: it.label;
-            Rectangle { x: 4px; width: parent.width - 8px; border-radius: 4px; background: res-ta.has-hover && it.enabled ? #2a2b30 : transparent; }
+            Rectangle { x: 4px; width: parent.width - 8px; border-radius: 4px; background: res-ta.has-hover && it.enabled ? Tokens.ink(#2a2b30) : transparent; }
             Text { x: 11.5px; width: parent.width - 52px; text: it.label; color: it.enabled ? Tokens.text-primary : Tokens.text-tertiary; font-size: 9.5px; font-weight: 600; vertical-alignment: center; overflow: elide; }
-            Text { x: parent.width - 10px - self.preferred-width; text: it.shortcut; color: #8a8b8e; font-size: 8.5px; font-weight: 600; vertical-alignment: center; }
+            Text { x: parent.width - 10px - self.preferred-width; text: it.shortcut; color: Tokens.ink(#8a8b8e); font-size: 8.5px; font-weight: 600; vertical-alignment: center; }
             res-ta := TouchArea { enabled: it.enabled; clicked => { Studio.add-result-pick(i); } }
         }
     }
@@ -143,11 +143,11 @@ export component DevMenuList inherits Rectangle {
     in property <length> content-h;
     callback picked(int);
     border-radius: 7px;
-    background: #222327;
+    background: Tokens.ink(#222327);
     border-width: 0.5px;
-    border-color: #3a3b40;
+    border-color: Tokens.ink(#3a3b40);
     drop-shadow-blur: 14px;
-    drop-shadow-color: #00000090;
+    drop-shadow-color: Tokens.ink(#00000090);
     clip: true;
     Flickable {
         content-height: root.content-h;
@@ -155,14 +155,14 @@ export component DevMenuList inherits Rectangle {
             x: 4px; y: it.y; width: root.width - 8px; height: 20.5px;
             accessible-role: button;
             accessible-label: it.label;
-            if it.separator: Rectangle { x: 6px; y: -1.5px; width: parent.width - 12px; height: 0.5px; background: #3a3b40; }
+            if it.separator: Rectangle { x: 6px; y: -1.5px; width: parent.width - 12px; height: 0.5px; background: Tokens.ink(#3a3b40); }
             Rectangle { border-radius: 4px; background: ta.has-hover && it.enabled ? Tokens.accent : transparent; }
             Text {
                 x: it.enabled ? 10px : 8px; width: parent.width - 70px; text: it.label;
-                color: it.enabled ? #f0f0f2 : #808186; font-size: it.enabled ? 9.5px : 8.5px; font-weight: it.enabled ? 600 : 700;
+                color: it.enabled ? Tokens.ink(#f0f0f2) : Tokens.ink(#808186); font-size: it.enabled ? 9.5px : 8.5px; font-weight: it.enabled ? 600 : 700;
                 vertical-alignment: center; overflow: elide;
             }
-            Text { x: parent.width - 10px - self.preferred-width; text: it.shortcut; color: #a9aaae; font-size: 8.75px; font-weight: 500; vertical-alignment: center; }
+            Text { x: parent.width - 10px - self.preferred-width; text: it.shortcut; color: Tokens.ink(#a9aaae); font-size: 8.75px; font-weight: 500; vertical-alignment: center; }
             ta := TouchArea { enabled: it.enabled; clicked => { root.picked(i); } }
         }
     }

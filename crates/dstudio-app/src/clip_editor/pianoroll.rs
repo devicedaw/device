@@ -644,7 +644,8 @@ pub fn build(dl: &mut DrawList, sc: &PrScene) {
     // ---- keyboard (covers notes scrolled left of the grid) ----
     if !sc.audio {
         b.push(px.rect(0.0, GRID_Y, gx, h - GRID_Y, rgba(rgb(0x1a1b1e), 1.0)));
-        b.push(px.rect(0.5, GRID_Y, 49.5, h - GRID_Y, rgba(WHITE, 1.0)));
+        b.push(px.rect(0.5, GRID_Y, 49.5, h - GRID_Y, rgba(WHITE, 1.0)).fixed());
+        // The keys keep their colours in the light theme (spec 032): `.fixed()`.
         // A pressed key takes the preview colour (white #b0b0b0, black #444). A white key spans
         // its own row plus half of a black neighbour's row, as the separators below show.
         let lit = |p: i32| (0..128).contains(&p) && sc.lit >> p & 1 == 1;
@@ -652,18 +653,18 @@ pub fn build(dl: &mut DrawList, sc: &PrScene) {
             let y = v.y_of(p);
             let top = if is_black(p + 1) && !v.rows.folded() { y - v.row_h / 2.0 } else { y };
             let bottom = if is_black(p - 1) && !v.rows.folded() { y + 1.5 * v.row_h } else { y + v.row_h };
-            b.push(px.rect(0.5, top, 49.5, bottom - top, rgba(rgb(0xb0b0b0), 1.0)));
+            b.push(px.rect(0.5, top, 49.5, bottom - top, rgba(rgb(0xb0b0b0), 1.0)).fixed());
         }
         for p in v.visible() {
             let y = v.y_of(p);
             let line = rgba(rgb(0x555555), 1.0);
             if is_black(p) {
-                b.push(px.rect(30.5, y + v.row_h / 2.0 - 1.0, 19.5, 1.0, line));
-                b.push(px.rect(0.5, y, 30.0, v.row_h, rgba(rgb(if lit(p) { 0x444444 } else { 0x1a1a1a }), 1.0)));
-                b.push(px.rect(0.5, y, 30.0, 1.0, rgba(rgb(0x3c3c3c), 1.0)));
-                b.push(px.rect(0.5, y + v.row_h - 1.0, 30.0, 1.0, rgba(rgb(0x0d0d0d), 1.0)));
+                b.push(px.rect(30.5, y + v.row_h / 2.0 - 1.0, 19.5, 1.0, line).fixed());
+                b.push(px.rect(0.5, y, 30.0, v.row_h, rgba(rgb(if lit(p) { 0x444444 } else { 0x1a1a1a }), 1.0)).fixed());
+                b.push(px.rect(0.5, y, 30.0, 1.0, rgba(rgb(0x3c3c3c), 1.0)).fixed());
+                b.push(px.rect(0.5, y + v.row_h - 1.0, 30.0, 1.0, rgba(rgb(0x0d0d0d), 1.0)).fixed());
             } else if matches!(p.rem_euclid(12), 0 | 5) || v.rows.folded() {
-                b.push(px.rect(0.5, y + v.row_h - 1.0, 49.5, 1.0, line));
+                b.push(px.rect(0.5, y + v.row_h - 1.0, 49.5, 1.0, line).fixed());
             }
             if let Some(k) = sc.key.filter(|k| k.contains(p)) {
                 let sw = if k.is_root(p) { 6.0 } else { 3.0 };

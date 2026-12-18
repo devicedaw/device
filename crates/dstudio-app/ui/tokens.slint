@@ -1,65 +1,104 @@
 // Design tokens, in points at the 1440x820 design size.
+//
+// Theme (spec 032): every colour in the UI is written for the dark theme and goes through
+// `Tokens.ink()`, which returns it unchanged in the dark theme and maps it to its light-theme
+// counterpart when `light` is on. Rust sets `light` (src/theme.rs); the timeline's wgpu shader
+// applies the same mapping (src/gpu/shaders.wgsl, `ink`), and src/theme.rs mirrors it for tests.
 export global Tokens {
+    // Light theme on (Settings › General › Appearance).
+    in-out property <bool> light: false;
+
+    // A dark-theme colour as the current theme shows it. Neutral colours (OKLCH chroma under
+    // 0.015) and dark tints (lightness under 0.4) have their lightness turned over, so dark
+    // surfaces become light ones and light text dark text; translucent near-black colours (shadows,
+    // scrims, under 90 % opaque) and bright colours (track colours, the accent, meters) stay as
+    // they are. Keep in step with src/theme.rs.
+    public pure function ink(c: color) -> color {
+        if (!root.light) {
+            return c;
+        }
+        let k = c.to-oklch();
+        if ((k.chroma >= 0.015 && k.lightness >= 0.4) || (k.alpha < 0.9 && k.lightness < 0.12)) {
+            return c;
+        }
+        return oklch(clamp(0.97 - (k.lightness - 0.17), 0.0, 1.0), k.chroma, k.hue, k.alpha);
+    }
+
+    // A bright colour used as text (value read-outs in a card's accent, the automation
+    // parameter name). `ink()` keeps bright colours, which on light surfaces are too pale to
+    // read, so in the light theme text colours brighter than OKLCH lightness 0.6 are taken down
+    // to 0.5 (same hue and chroma). Keep in step with src/theme.rs (`text_ink`).
+    public pure function text-ink(c: color) -> color {
+        if (!root.light) {
+            return c;
+        }
+        let k = c.to-oklch();
+        if (k.chroma < 0.015 || k.lightness <= 0.6) {
+            return ink(c);
+        }
+        return oklch(0.5, k.chroma, k.hue, k.alpha);
+    }
+
     // Surfaces
-    out property <color> bg-window: #101114;
-    out property <color> bg-panel: #1a1b1e;
-    out property <color> bg-raised: #212227;
-    out property <color> bg-control: #292a2f;
-    out property <color> bg-input: #25262b;
-    out property <color> bg-track-header-selected: #232428;
-    out property <color> bg-slider-track: #1f2024;
-    out property <color> bg-knob: #131417;
+    out property <color> bg-window: ink(#101114);
+    out property <color> bg-panel: ink(#1a1b1e);
+    out property <color> bg-raised: ink(#212227);
+    out property <color> bg-control: ink(#292a2f);
+    out property <color> bg-input: ink(#25262b);
+    out property <color> bg-track-header-selected: ink(#232428);
+    out property <color> bg-slider-track: ink(#1f2024);
+    out property <color> bg-knob: ink(#131417);
     // Lines
-    out property <color> line-separator: #2c2d30;
+    out property <color> line-separator: ink(#2c2d30);
     // Text
-    out property <color> text-primary: #e5e5e8;
-    out property <color> text-bright: #ffffff;
-    out property <color> text-secondary: #9d9d9f;
-    out property <color> text-tertiary: #767678;
-    out property <color> text-title: #54565c;
+    out property <color> text-primary: ink(#e5e5e8);
+    out property <color> text-bright: ink(#ffffff);
+    out property <color> text-secondary: ink(#9d9d9f);
+    out property <color> text-tertiary: ink(#767678);
+    out property <color> text-title: ink(#54565c);
     // Accent / track colours
-    out property <color> accent: #2752f5;
+    out property <color> accent: ink(#2752f5);
     out property <color> on-accent: #f2f5fe;
-    out property <color> track-audio: #ec5c9f;
-    out property <color> track-instrument: #de7e36;
-    out property <color> track-master: #ffffff;
+    out property <color> track-audio: ink(#ec5c9f);
+    out property <color> track-instrument: ink(#de7e36);
+    out property <color> track-master: ink(#ffffff);
     // Typography
     out property <string> font-ui: "Inter";
     // Geometry
     out property <length> gutter: 5px;
     out property <length> panel-radius: 8px;
     // ---- Panels and controls ----
-    out property <color> panel-edge-top: #3c3d40;      // 0.5 pt top highlight of panels
-    out property <color> panel-edge-bottom: #1f2023;
-    out property <color> separator-dim: #323338;       // transport pill separators
-    out property <color> icon: #8e8f93;                // inactive header icons
-    out property <color> small-button: #37383b;        // M/S/R/I backgrounds
-    out property <color> value-blue: #77a6bd;          // knob values, fader fill
-    out property <color> handle: #dddddd;              // slider handles
-    out property <color> meter-green: #4fc57b;         // meter bars
-    out property <color> record-red: #e5484d;          // armed R and the recording record button (src/controller.rs RECORD_RED)
-    out property <color> popup-border: #424347;        // "In" popup outline
-    out property <color> popup-border-top: #5a5b5f;    // its 0.5 pt top highlight
+    out property <color> panel-edge-top: ink(#3c3d40);      // 0.5 pt top highlight of panels
+    out property <color> panel-edge-bottom: ink(#1f2023);
+    out property <color> separator-dim: ink(#323338);       // transport pill separators
+    out property <color> icon: ink(#8e8f93);                // inactive header icons
+    out property <color> small-button: ink(#37383b);        // M/S/R/I backgrounds
+    out property <color> value-blue: ink(#77a6bd);          // knob values, fader fill
+    out property <color> handle: ink(#dddddd);              // slider handles
+    out property <color> meter-green: ink(#4fc57b);         // meter bars
+    out property <color> record-red: ink(#e5484d);          // armed R and the recording record button (src/controller.rs RECORD_RED)
+    out property <color> popup-border: ink(#424347);        // "In" popup outline
+    out property <color> popup-border-top: ink(#5a5b5f);    // its 0.5 pt top highlight
     out property <length> track-pitch: 74.8px;         // 88 px row: lane + 0.5 pt rule (src/timeline.rs)
     out property <length> lane-x: 191px;               // lanes start, timeline-panel relative
     out property <float> slider-zero-db: 0.8;          // (unitless) slider pos of 0 dB, header + track sliders
     // ---- Depth (soft raised / inset surfaces) ----
     // One device pixel at 100 % zoom on a 2x display is 0.425 of our units.
     out property <length> hairline: 0.45px;
-    out property <color> raised-rim: #3c3d40;          // 1 px top highlight of raised controls
+    out property <color> raised-rim: ink(#3c3d40);          // 1 px top highlight of raised controls
     out property <color> raised-rim-accent: #436af5;   // same, on accent-filled pills
-    out property <color> raised-shadow: #0000004d;     // soft shadow under raised controls
-    out property <color> field-rim: #35363a;           // even outline of search fields
-    out property <color> inset-top: #0e0f11;           // dark top lip of grooves and wells
-    out property <color> inset-shade: #1b1c20;         // inner shadow just below that lip
-    out property <color> inset-bottom: #424347;        // light bottom lip
-    out property <color> knob-face: #232426;           // inspector knob body
-    out property <color> knob-groove: #242528;         // inspector knob value ring track
+    out property <color> raised-shadow: ink(#0000004d);     // soft shadow under raised controls
+    out property <color> field-rim: ink(#35363a);           // even outline of search fields
+    out property <color> inset-top: ink(#0e0f11);           // dark top lip of grooves and wells
+    out property <color> inset-shade: ink(#1b1c20);         // inner shadow just below that lip
+    out property <color> inset-bottom: ink(#424347);        // light bottom lip
+    out property <color> knob-face: ink(#232426);           // inspector knob body
+    out property <color> knob-groove: ink(#242528);         // inspector knob value ring track
     // ---- Track headers (CSS values, saturated colours in the display-P3 values
     // shown on screen) ----
     out property <length> track-h: 74.3px;             // track-pitch minus the 0.5 pt rule (TRACK_H)
-    out property <color> track-solo-on: #f2f652;
-    out property <color> track-arm-on: #d53721;
-    out property <color> track-monitor-on: #e89a38;
-    out property <color> meter-master: #abfcb6;
+    out property <color> track-solo-on: ink(#f2f652);
+    out property <color> track-arm-on: ink(#d53721);
+    out property <color> track-monitor-on: ink(#e89a38);
+    out property <color> meter-master: ink(#abfcb6);
 }

@@ -27,7 +27,9 @@ pub const PEAK_TEX_WIDTH: u32 = 4096;
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct Globals {
     target_size: [f32; 2],
-    _pad: [f32; 2],
+    /// 1 = light theme (spec 032): the shaders map every colour through `ink`.
+    light: f32,
+    _pad: f32,
 }
 
 #[repr(C)]
@@ -36,6 +38,14 @@ pub struct RectInst {
     pub rect: [f32; 4],
     pub color: [f32; 4],
     pub params: [f32; 4],
+}
+
+impl RectInst {
+    /// The same colour in both themes (spec 032), e.g. piano keys: the shader skips `ink`.
+    pub fn fixed(mut self) -> Self {
+        self.params[3] = 1.0;
+        self
+    }
 }
 
 #[repr(C)]
@@ -126,6 +136,8 @@ pub struct Renderer {
     /// (new target, new peaks).
     drawn: DrawList,
     stale: bool,
+    /// Light theme on (spec 032), see [`Renderer::set_light`].
+    light: bool,
     /// Frames submitted but maybe not finished, oldest first (see [`Renderer::end_frame`]).
     in_flight: std::collections::VecDeque<wgpu::SubmissionIndex>,
     /// Frames whose [`Renderer::end_frame`] had to wait, and the total wait.
@@ -241,6 +253,7 @@ impl Renderer {
             last_counts: (0, 0, 0),
             drawn: DrawList::default(),
             stale: true,
+            light: false,
             in_flight: Default::default(),
             throttled: (0, std::time::Duration::ZERO),
         }
@@ -280,6 +293,23 @@ impl Renderer {
 
     /// Ensure the offscreen target has the given physical size (the next [`Renderer::render`]
     /// draws into it and hands it over).
+    fn globals(&self, size: (u32, u32)) -> Globals {
+        Globals { target_size: [size.0 as f32, size.1 as f32], light: if self.light { 1.0 } else { 0.0 }, _pad: 0.0 }
+    }
+
+    /// Draw in the light theme's colours (spec 032). The draw list stays in dark-theme colours:
+    /// the shaders map them, and the pass's clear colour goes through `theme::ink_rgb`.
+    pub fn set_light(&mut self, on: bool) {
+        if self.light == on {
+            return;
+        }
+        self.light = on;
+        self.stale = true;
+        if let Some(t) = &self.target {
+            self.queue.write_buffer(&t.globals, 0, bytemuck::bytes_of(&self.globals(t.size)));
+        }
+    }
+
     pub fn ensure_target(&mut self, size: (u32, u32)) {
         let size = (size.0.max(1), size.1.max(1));
         if self.target.as_ref().map(|t| t.size) == Some(size) {
@@ -299,7 +329,7 @@ impl Renderer {
         let view = texture.create_view(&Default::default());
         let globals = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("globals"),
-            contents: bytemuck::bytes_of(&Globals { target_size: [size.0 as f32, size.1 as f32], _pad: [0.0; 2] }),
+            contents: bytemuck::bytes_of(&self.globals(size)),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
         self.target = Some(Target { texture, view, size, globals });
@@ -390,7 +420,10 @@ impl Renderer {
                     resolve_target: None,
                     depth_slice: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color { r: dl.clear[0], g: dl.clear[1], b: dl.clear[2], a: 1.0 }),
+                        load: wgpu::LoadOp::Clear({
+                            let c = if self.light { crate::theme::ink_rgb(dl.clear) } else { dl.clear };
+                            wgpu::Color { r: c[0], g: c[1], b: c[2], a: 1.0 }
+                        }),
                         store: wgpu::StoreOp::Store,
                     },
                 })],

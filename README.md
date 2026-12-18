@@ -97,6 +97,8 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   top of the Settings sidebar, finds any setting by name or by what it's for (⌘F), and hovering the (i) after a
   setting's name says in one sentence what it does. Settings › Downloads will list optional content such as sound
   libraries; there is none yet.
+  Settings › General › Appearance switches between the dark and the light theme; track colours, meters and
+  waveforms look the same in both.
 - **Piano roll.** Draw, move and resize notes, then quantize, transpose or humanize them. Clicking, drawing or dragging a
   note, or clicking a key, plays it through the track's instrument for its length (up to a second). A velocity lane under the
   notes lets you drag one note's velocity, or sweep across several to paint them.

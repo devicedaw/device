@@ -2509,6 +2509,7 @@ impl Controller {
     /// Returns true while something is animating (playing, meters decaying, jobs).
     pub fn update_ui(&mut self, app: &AppWindow) -> bool {
         let s = app.global::<Studio>();
+        self.push_theme(app);
         {
             let scale = app.window().scale_factor();
             let sz = app.window().size();
