@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Device
+GenericName=Digital Audio Workstation
+Comment=Make music: arrange, record and mix
+Exec=device-studio
+Icon=io.github.devicedaw.Device
+Terminal=false
+Categories=AudioVideo;Audio;Midi;Music;
+Keywords=DAW;music;audio;recording;MIDI;mixer;sequencer;VST3;CLAP;

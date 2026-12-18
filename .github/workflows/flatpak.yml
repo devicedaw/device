@@ -1,0 +1,72 @@
+name: Flatpak
+
+# Builds Device as a Flatpak bundle (spec 032, tools/flatpak/), installs it and checks that it
+# starts and renders. Runs on pull requests that change the Flatpak files or what the offline
+# build depends on (the crates in Cargo.lock, the engine's pinned third-party code), on manual
+# runs, and from the Release workflow, whose draft release picks up the bundle
+# (Device-<version>-linux-x86_64.flatpak) with the other packages.
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/flatpak.yml'
+      - 'tools/flatpak/**'
+      - 'tools/release/find-scanner.sh'
+      - 'Cargo.lock'
+      - 'engine/CMakeLists.txt'
+      - 'crates/dstudio-engine/build.rs'
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  flatpak:
+    name: Flatpak (x86_64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install flatpak-builder
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder appstream xvfb python3-venv dbus
+      # The runtime, SDK and Rust extension (about 1.5 GB) and the compiler cache.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.local/share/flatpak
+            tools/flatpak/.build/state/ccache
+          key: flatpak-${{ hashFiles('tools/flatpak/io.github.devicedaw.Device.yml') }}-${{ github.sha }}
+          restore-keys: |
+            flatpak-${{ hashFiles('tools/flatpak/io.github.devicedaw.Device.yml') }}-
+            flatpak-
+      - name: Build the bundle
+        run: bash tools/flatpak/build.sh dist
+      - name: Validate the AppStream metadata
+        run: appstreamcli validate --no-net tools/flatpak/.build/app/files/share/metainfo/io.github.devicedaw.Device.metainfo.xml
+      - name: Smoke test (install the bundle, the app starts and renders)
+        run: |
+          set -euo pipefail
+          flatpak install --user -y --noninteractive dist/*.flatpak
+          # flatpak run needs a session bus and a runtime directory, which a runner has no login for.
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg-runtime"
+          mkdir -p -m 700 "$XDG_RUNTIME_DIR"
+          dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24" flatpak run --env=SLINT_WGPU_CPU=1 io.github.devicedaw.Device \
+            --no-audio --state reference-default --screenshot "$PWD/flatpak-reference-default.png" --exit-after-frames 5
+          test -s flatpak-reference-default.png
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-linux-flatpak
+          path: dist/*.flatpak
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: flatpak-screenshot
+          path: flatpak-reference-default.png
+          if-no-files-found: ignore
+          retention-days: 14

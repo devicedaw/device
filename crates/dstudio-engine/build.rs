@@ -5,8 +5,12 @@
 //!
 //! The VST 3 SDK and CLAP headers are fetched by CMake at pinned tags into
 //! `<target>/dstudio-third-party` (shared by all profiles; see
-//! engine/third_party_licenses.md). Offline builds: set
-//! FETCHCONTENT_SOURCE_DIR_DSTUDIO_CLAP / FETCHCONTENT_SOURCE_DIR_DSTUDIO_VST3SDK.
+//! engine/third_party_licenses.md). Offline builds (the Flatpak, tools/flatpak/): set
+//! FETCHCONTENT_SOURCE_DIR_<NAME> for each of [`THIRD_PARTY`] to a local checkout.
+
+/// The engine's fetched dependencies (engine/CMakeLists.txt), as FetchContent names.
+const THIRD_PARTY: [&str; 6] =
+    ["DSTUDIO_CLAP", "DSTUDIO_VST3SDK", "DSTUDIO_SIGNALSMITH_STRETCH", "DSTUDIO_SIGNALSMITH_LINEAR", "DSTUDIO_DR_LIBS", "DSTUDIO_STB"];
 
 /// Configures and builds the engine with CMake, then emits the link lines for
 /// the target OS: system frameworks on macOS, libstdc++ and libdl on Linux
@@ -19,8 +23,9 @@ fn main() {
     for sub in ["include", "src", "scanner", "test_plugins", "CMakeLists.txt"] {
         println!("cargo:rerun-if-changed={}", engine.join(sub).display());
     }
-    println!("cargo:rerun-if-env-changed=FETCHCONTENT_SOURCE_DIR_DSTUDIO_CLAP");
-    println!("cargo:rerun-if-env-changed=FETCHCONTENT_SOURCE_DIR_DSTUDIO_VST3SDK");
+    for name in THIRD_PARTY {
+        println!("cargo:rerun-if-env-changed=FETCHCONTENT_SOURCE_DIR_{name}");
+    }
     println!("cargo:rerun-if-env-changed=DSTUDIO_ENGINE_PIPEWIRE");
     println!("cargo:rerun-if-env-changed=DSTUDIO_ENGINE_ALSA");
     // Linux PipeWire backend: ON unless DSTUDIO_ENGINE_PIPEWIRE=OFF (then
@@ -60,8 +65,9 @@ fn main() {
         .define("DSTUDIO_ENGINE_X11", if x11 { "ON" } else { "OFF" })
         .define("DSTUDIO_ENGINE_ALSA", if alsa { "ON" } else { "OFF" })
         .build_target("dstudio_engine_rust");
-    for var in ["FETCHCONTENT_SOURCE_DIR_DSTUDIO_CLAP", "FETCHCONTENT_SOURCE_DIR_DSTUDIO_VST3SDK"] {
-        if let Ok(v) = std::env::var(var) {
+    for name in THIRD_PARTY {
+        let var = format!("FETCHCONTENT_SOURCE_DIR_{name}");
+        if let Ok(v) = std::env::var(&var) {
             cfg.define(var, v);
         }
     }
