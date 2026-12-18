@@ -25,7 +25,8 @@ launch thread.
    Outputs**: one audio track per extra output is added right after the instrument track (after
    the tracks already taking its outputs), named after the output, coloured like the instrument
    track, already playing that output. One undo step, "Create Tracks for Outputs". Outputs that
-   already feed a track are skipped. With no extra outputs the item is disabled.
+   already feed a track are skipped; the row shows how many are left and is disabled at 0. An
+   instrument without extra outputs does not show it.
 4. The instrument track keeps playing its main output. The extra outputs are heard only through
    the audio tracks that take them, so muting or soloing those tracks works per drum.
 5. The routing is saved with the project. Opening the project with the plugin missing (or a

@@ -113,6 +113,20 @@ impl Controller {
     }
 }
 
+/// The engine's multi-output test CLAP (outputs "Main", "Kick", "Snare"), for the self-test and
+/// review screenshots. Only loads where the engine's test plugins were built.
+pub(crate) fn test_plugin() -> dstudio_core::PluginRef {
+    dstudio_core::PluginRef {
+        format: dstudio_core::PluginFormat::Clap,
+        id: "studio.dstudio.test.multiout".into(),
+        path: Some(dstudio_engine::test_plugin_dir().join("DStudioTestMultiOut.clap").to_string_lossy().into_owned()),
+        name: "DStudio Test MultiOut".into(),
+        vendor: "DStudio".into(),
+        version: "1.0.0".into(),
+        kind: dstudio_core::PluginKind::Instrument,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -9,20 +9,17 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 fn multiout() -> dstudio_core::PluginRef {
-    dstudio_core::PluginRef {
-        format: dstudio_core::PluginFormat::Clap,
-        id: "studio.dstudio.test.multiout".into(),
-        path: Some(dstudio_engine::test_plugin_dir().join("DStudioTestMultiOut.clap").to_string_lossy().into_owned()),
-        name: "DStudio Test MultiOut".into(),
-        vendor: "DStudio".into(),
-        version: "1.0.0".into(),
-        kind: dstudio_core::PluginKind::Instrument,
-    }
+    crate::plugin_outputs::test_plugin()
 }
 
 /// The instrument track of the default project.
 fn inst(c: &Controller) -> Option<dstudio_core::TrackId> {
     c.project().tracks.iter().find(|t| t.kind == TrackKind::Instrument).map(|t| t.id)
+}
+
+/// The first audio track that plays no plugin output (the one the In popup steps use).
+fn reader(c: &Controller) -> Option<dstudio_core::TrackId> {
+    c.project().tracks.iter().find(|t| t.kind == TrackKind::Audio && t.plugin_input.is_none()).map(|t| t.id)
 }
 
 /// The engine's multi-output test CLAP on the instrument track: the instrument menu offers
@@ -89,10 +86,10 @@ pub(super) fn plugin_output_steps() -> Vec<Step> {
             }),
         ),
         DoC(
-            "outputs: select audio track 1 and open its In popup",
+            "outputs: select the first audio track that takes no output and open its In popup",
             Box::new(|_, ctl| {
                 let mut c = ctl.borrow_mut();
-                let t = c.project().tracks[0].id;
+                let Some(t) = reader(&c) else { return };
                 c.select_track(t);
                 c.open_input_menu();
             }),
@@ -121,14 +118,15 @@ pub(super) fn plugin_output_steps() -> Vec<Step> {
             }),
         ),
         Check(
-            "outputs: track 1 plays output 2 (Input Change); the In field names it",
+            "outputs: the selected audio track plays output 2 (Input Change); the In field names it",
             Box::new(move |c, a| {
                 one(&h2, c, "Input Change")?;
                 let t = inst(c).ok_or("no instrument track")?;
                 let text = a.global::<Studio>().get_sel_input_text().to_string();
-                (c.project().tracks[0].plugin_input == Some(PluginInput { track: t, output: 2 }) && text.ends_with("› Snare"))
+                let input = c.selected_track.and_then(|r| c.project().track(r)).and_then(|r| r.plugin_input);
+                (input == Some(PluginInput { track: t, output: 2 }) && text.ends_with("› Snare"))
                     .then_some(())
-                    .ok_or(format!("plugin input {:?} text {text:?}", c.project().tracks[0].plugin_input))
+                    .ok_or(format!("plugin input {input:?} text {text:?}"))
             }),
         ),
         DoC(
@@ -140,7 +138,7 @@ pub(super) fn plugin_output_steps() -> Vec<Step> {
             }),
         ),
         Check(
-            "outputs: back to the built-in instrument, no output tracks, track 1 takes no plugin output",
+            "outputs: back to the built-in instrument, no output tracks, no track takes a plugin output",
             Box::new(|c, _| {
                 let clean = c.project().tracks.iter().all(|t| t.plugin_input.is_none() && t.name != "Kick" && t.name != "Snare");
                 let plugin_gone = inst(c)
