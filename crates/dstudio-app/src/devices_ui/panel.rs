@@ -74,6 +74,8 @@ const FIELD_TOP: f32 = 4.0;
 const FIELD_BOTTOM: f32 = 6.0;
 /// Pointer travel before a press becomes a drag (px).
 const DRAG_SLOP: f32 = 3.0;
+/// Pixels of wheel per knob step (one notch of a mouse wheel).
+const WHEEL_TICK: f32 = 24.0;
 /// Resonance given when DJ mode is entered with none.
 const DJ_RESONANCE: f32 = 0.2;
 const MINUS: char = '\u{2212}';
@@ -123,6 +125,10 @@ struct FieldDrag {
 #[derive(Debug, Default)]
 pub struct PanelState {
     drag: Option<ParamDrag>,
+    /// Knob wheel: (device, parameter) under the wheel and its unspent pixels.
+    wheel: Option<(DeviceId, i32, f32)>,
+    /// The next commit continues the wheel run on the same knob: don't seal the undo step.
+    wheel_run: bool,
     field: Option<FieldDrag>,
     meters: HashMap<DeviceId, MeterHistory>,
     /// Gain scope histories (transient shaper) and the clock they run on.
@@ -231,6 +237,17 @@ pub(crate) fn reuse_card_models(old: &DeviceCard, new: &mut DeviceCard) {
     keep(&old.canvas.paths, &mut new.canvas.paths);
     keep(&old.canvas.texts, &mut new.canvas.texts);
     keep(&old.canvas.grips, &mut new.canvas.grips);
+    // Sampler family (Sampler, Pad Sampler, Drum Rack): the dial row, pads and picture
+    // handles are touch areas too.
+    let (os, ns) = (&old.sampler, &mut new.sampler);
+    keep(&os.knobs, &mut ns.knobs);
+    keep(&os.pads, &mut ns.pads);
+    keep(&os.pic_pads, &mut ns.pic_pads);
+    keep(&os.handles, &mut ns.handles);
+    keep(&os.head_picks, &mut ns.head_picks);
+    keep(&os.row_picks, &mut ns.row_picks);
+    keep(&os.tab_picks, &mut ns.tab_picks);
+    keep(&os.grips, &mut ns.grips);
     // Expanded window: it is rebuilt every frame while open, so fresh rows would recreate the
     // knob under the pointer and end its drag after the first move.
     let (ow, nw) = (&old.win, &mut new.win);
@@ -1573,9 +1590,15 @@ impl Controller {
     /// One gesture = one undo step: never merge with the previous edit of the same parameter.
     pub(crate) fn panel_commit(&mut self, cmd: Command) -> bool {
         let cmd = self.sampler_followups(cmd);
-        self.doc.seal_coalescing();
+        // A run of wheel notches on one knob stays open so its steps coalesce (panel_knob_wheel).
+        let wheel = std::mem::take(&mut self.devices.panel.wheel_run);
+        if !wheel {
+            self.doc.seal_coalescing();
+        }
         let ok = self.execute(cmd);
-        self.doc.seal_coalescing();
+        if !wheel {
+            self.doc.seal_coalescing();
+        }
         ok
     }
 
@@ -1629,8 +1652,40 @@ impl Controller {
             if !detents.is_empty() {
                 return next;
             }
-            Some(p.from_normalized(p.to_normalized(v) + delta as f32 * if fine { 0.002 } else { 0.01 }))
+            let next = p.snap(p.from_normalized(p.to_normalized(v) + delta as f32 * if fine { 0.002 } else { 0.01 }));
+            // A coarse step (a semitone of Transpose) is more than 1% of the range: take one whole step,
+            // or the value would round back to where it was and the key or wheel would do nothing.
+            if next == v && p.step > 0.0 { Some(v + delta as f32 * p.step) } else { Some(next) }
         });
+    }
+
+    /// Mouse wheel over a knob: one step per notch or per 24 px of trackpad scrolling (the
+    /// arrow keys' step, so a stepped parameter such as Transpose moves one value per notch). Ticks on the same
+    /// knob coalesce into one undo step. Returns whether the knob used the wheel.
+    pub fn panel_knob_wheel(&mut self, device: DeviceId, index: i32, dy: f32) -> bool {
+        if self.devices.panel.drag.is_some() || dy == 0.0 {
+            return false;
+        }
+        // A mouse notch arrives as one large delta (its size differs by system): one step.
+        // Trackpads send small pixel deltas, which add up to a step.
+        let same = self.devices.panel.wheel.is_some_and(|(d, i, _)| d == device && i == index);
+        if !same {
+            self.doc.seal_coalescing();
+        }
+        let acc = match self.devices.panel.wheel {
+            _ if dy.abs() >= WHEEL_TICK => dy.signum() * WHEEL_TICK,
+            Some((d, i, px)) if d == device && i == index && px.signum() == dy.signum() => px + dy,
+            _ => dy,
+        };
+        let ticks = (acc / WHEEL_TICK).trunc();
+        self.devices.panel.wheel = Some((device, index, acc - ticks * WHEEL_TICK));
+        if ticks != 0.0 {
+            self.devices.panel.wheel_run = true;
+            self.panel_step(device, index, ticks as i32, false);
+            self.devices.panel.wheel_run = false;
+            self.ui_dirty = true;
+        }
+        true
     }
 
     /// A choice (segment, menu row or latch state); `VIEW_SELECT` picks the

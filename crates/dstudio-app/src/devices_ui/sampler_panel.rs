@@ -1412,18 +1412,27 @@ impl Controller {
         self.load_into_sampler(device, audio);
     }
 
-    /// Load audio files into sampler `device`: the Sampler takes the first, a drum pad takes
-    /// them all as new layers of the pad it shows.
+    /// Load audio files into sampler `device`: the Sampler takes the first. A drum pad's
+    /// shown sound is replaced by the first file (an empty layer, picked with the layer
+    /// arrows, is filled instead), and further files become new layers of that pad.
     pub fn load_into_sampler(&mut self, device: DeviceId, audio: Vec<PathBuf>) {
         let Some((d, def)) = self.sampler_def(device) else { return };
-        let target = if def.id == "sampler-steam" {
-            ImportTarget::DeviceSample { device, slot: 0, next_free: false }
-        } else {
-            let slot = self.shown_slot(d, def);
-            ImportTarget::DeviceSample { device, slot: slot - slot % builtin::pad_sampler::LAYERS, next_free: true }
-        };
-        let n = if def.id == "sampler-steam" { 1 } else { audio.len() };
-        self.import_files(audio.into_iter().take(n).collect(), target, None);
+        if def.id == "sampler-steam" {
+            let target = ImportTarget::DeviceSample { device, slot: 0, next_free: false };
+            return self.import_files(audio.into_iter().take(1).collect(), target, None);
+        }
+        let slot = self.shown_slot(d, def);
+        let base = slot - slot % builtin::pad_sampler::LAYERS;
+        let mut audio = audio.into_iter();
+        if d.sample(slot).is_some()
+            && let Some(first) = audio.next()
+        {
+            self.import_files(vec![first], ImportTarget::DeviceSample { device, slot, next_free: false }, None);
+        }
+        let rest: Vec<PathBuf> = audio.collect();
+        if !rest.is_empty() {
+            self.import_files(rest, ImportTarget::DeviceSample { device, slot: base, next_free: true }, None);
+        }
     }
 
     /// The Devices panel's chain area, outlined while a file is dragged over a sampler.
