@@ -3,7 +3,8 @@
 
 struct Globals {
     target_size: vec2<f32>,
-    _pad: vec2<f32>,
+    light: f32,     // 1 = light theme (spec 034), 0 = dark
+    _pad: f32,
 };
 
 @group(0) @binding(0) var<uniform> g: Globals;
@@ -24,11 +25,48 @@ fn to_clip(p: vec2<f32>) -> vec4<f32> {
     return vec4(ndc, 0.0, 1.0);
 }
 
+// ---------------------------------------------------------------- theme
+// A dark-theme colour as the current theme shows it: the same mapping as `Tokens.ink()` in
+// ui/tokens.slint and `theme::ink` in src/theme.rs (spec 034). Neutral colours (OKLCH chroma under
+// 0.015) and dark tints have their lightness turned over; bright colourful ones and translucent
+// dark ones stay.
+fn srgb_to_lin(v: vec3<f32>) -> vec3<f32> {
+    return select(pow((v + 0.055) / 1.055, vec3(2.4)), v / 12.92, v <= vec3(0.04045));
+}
+fn lin_to_srgb(v: vec3<f32>) -> vec3<f32> {
+    let c = clamp(v, vec3(0.0), vec3(1.0));
+    return select(1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, c * 12.92, c <= vec3(0.0031308));
+}
+fn ink(c: vec4<f32>) -> vec4<f32> {
+    if (g.light < 0.5) { return c; }
+    let lin = srgb_to_lin(c.rgb);
+    let lms = pow(max(vec3(
+        0.4122214708 * lin.r + 0.5363325363 * lin.g + 0.0514459929 * lin.b,
+        0.2119034982 * lin.r + 0.6806995451 * lin.g + 0.1073969566 * lin.b,
+        0.0883024619 * lin.r + 0.2817188376 * lin.g + 0.6299787005 * lin.b), vec3(0.0)), vec3(1.0 / 3.0));
+    let L = 0.2104542553 * lms.x + 0.7936177850 * lms.y - 0.0040720468 * lms.z;
+    let A = 1.9779984951 * lms.x - 2.4285922050 * lms.y + 0.4505937099 * lms.z;
+    let B = 0.0259040371 * lms.x + 0.7827717662 * lms.y - 0.8086757660 * lms.z;
+    if ((length(vec2(A, B)) >= 0.015 && L >= 0.4) || (c.a < 0.9 && L < 0.12)) { return c; }
+    let L2 = clamp(0.97 - (L - 0.17), 0.0, 1.0);
+    let l = L2 + 0.3963377774 * A + 0.2158037573 * B;
+    let m = L2 - 0.1055613458 * A - 0.0638541728 * B;
+    let s = L2 - 0.0894841775 * A - 1.2914855480 * B;
+    let l3 = l * l * l;
+    let m3 = m * m * m;
+    let s3 = s * s * s;
+    let rgb = vec3(
+        4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3,
+        -1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3,
+        -0.0041960863 * l3 - 0.5118636345 * m3 + 1.5130102692 * s3);
+    return vec4(lin_to_srgb(rgb), c.a);
+}
+
 // ---------------------------------------------------------------- rects
 struct RectIn {
     @location(0) rect: vec4<f32>,   // x, y, w, h
     @location(1) color: vec4<f32>,  // straight alpha
-    @location(2) params: vec4<f32>, // x: corner radius (px)
+    @location(2) params: vec4<f32>, // x: corner radius (px), w: 1 = same colour in both themes
 };
 struct RectOut {
     @builtin(position) pos: vec4<f32>,
@@ -43,7 +81,7 @@ fn vs_rect(@builtin(vertex_index) vi: u32, inst: RectIn) -> RectOut {
     var o: RectOut;
     let c = quad_corner(vi);
     o.pos = to_clip(inst.rect.xy + c * inst.rect.zw);
-    o.color = inst.color;
+    o.color = select(ink(inst.color), inst.color, inst.params.w > 0.5);
     o.local = c * inst.rect.zw;
     o.size = inst.rect.zw;
     o.radius = inst.params.x;
@@ -81,7 +119,7 @@ struct WaveOut {
 fn vs_wave(@builtin(vertex_index) vi: u32, inst: WaveIn) -> WaveOut {
     var o: WaveOut;
     o.pos = to_clip(inst.rect.xy + quad_corner(vi) * inst.rect.zw);
-    o.color = inst.color;
+    o.color = ink(inst.color);
     o.rect = inst.rect;
     o.params = inst.params;
     o.src = inst.src;

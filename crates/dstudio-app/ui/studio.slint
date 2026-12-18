@@ -479,7 +479,7 @@ export global Studio {
     in property <image> timeline-image;
     in property <[RulerLabel]> ruler-labels;
     in property <[TempoMark]> tempo-marks;
-    in property <color> tempo-mark-color: #65c9b8;
+    in property <color> tempo-mark-color: Tokens.ink(#65c9b8);
     in property <[SectionLabel]> section-labels;
     in property <length> section-add-x: 8.5px;     // centre of the section lane's "+"
     in property <[ClipLabel]> clip-labels;
@@ -799,7 +799,7 @@ export global Studio {
     callback ac-edit-cancel();               // Escape
     in property <string> clip-name: "MIDI";
     in property <color> clip-color: Tokens.track-instrument;
-    in property <color> clip-ink: #1d2142;   // text and icons on clip-colour fills
+    in property <color> clip-ink: #1d2142;   // text and icons on clip-colour fills (not themed)
     callback pr-pointer(int, length, length, bool, bool, bool);   // kind 0 down 1 move 2 up, x, y, shift, alt, command (Cmd or Ctrl)
     callback pr-scroll(float, float, length, length, bool, bool, bool);   // dx, dy, pointer x, y, shift, alt, ctrl: pan, or zoom with Ctrl / Alt
     callback pr-pinch(float, length, length);                              // trackpad pinch: scale step, pointer x, y
@@ -1137,6 +1137,7 @@ export global Studio {
     in property <bool> general-stop-in-place;
     callback general-toggle(int);
     callback general-stop-mode(bool);                       // true = Stop in place
+    callback general-theme(bool);                           // true = Light (spec 034)
     in property <bool> updates-open;                        // Options › Check for Updates…
     in property <string> app-version;
     // Its message, release-note lines, "and N more changes", and whether an update is shown
@@ -1366,7 +1367,7 @@ export global Studio {
     // The master row's lane pill: "Master › Volume" or "Song › Tempo" (spec 015).
     in property <string> master-auto-cat: "Master";
     in property <string> master-auto-param: "Volume";
-    in property <color> master-auto-accent: #ebc542;
+    in property <color> master-auto-accent: Tokens.ink(#ebc542);
     in property <bool> master-vol-auto;
     in property <bool> sel-vol-auto;
     in property <bool> sel-pan-auto;

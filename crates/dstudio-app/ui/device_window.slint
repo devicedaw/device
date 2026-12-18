@@ -8,21 +8,22 @@
 
 import { Studio, DeviceCard, PanelKnob, WinPill, WinBox, WinMeter, PanelTick } from "studio.slint";
 import { PanelStyle, ParamDrag, ParamKeys, ValueEditor, DeviceCanvas, ZoneDrag } from "device_panel.slint";
+import { Tokens } from "tokens.slint";
 
 export global WinStyle {
-    out property <color> well: #0e0e11;        // window body
-    out property <color> deep: #121214;        // display, pill tracks
-    out property <color> bar: #232426;         // top bar
-    out property <color> raised: #212227;      // control cards
-    out property <color> hover: #292a2f;
-    out property <color> press: #303236;
-    out property <color> text: #e5e5e8;
-    out property <color> mute: #a6a8ad;
-    out property <color> dim: #63656d;
-    out property <color> hairline: #ffffff12;
-    out property <color> hairline-strong: #ffffff1f;
-    out property <color> title-bar: #262629;
-    out property <color> title-text: #a2a2a5;
+    out property <color> well: Tokens.ink(#0e0e11);        // window body
+    out property <color> deep: Tokens.ink(#121214);        // display, pill tracks
+    out property <color> bar: Tokens.ink(#232426);         // top bar
+    out property <color> raised: Tokens.ink(#212227);      // control cards
+    out property <color> hover: Tokens.ink(#292a2f);
+    out property <color> press: Tokens.ink(#303236);
+    out property <color> text: Tokens.ink(#e5e5e8);
+    out property <color> mute: Tokens.ink(#a6a8ad);
+    out property <color> dim: Tokens.ink(#63656d);
+    out property <color> hairline: Tokens.ink(#ffffff12);
+    out property <color> hairline-strong: Tokens.ink(#ffffff1f);
+    out property <color> title-bar: Tokens.ink(#262629);
+    out property <color> title-text: Tokens.ink(#a2a2a5);
 }
 
 // Knob of a device window: the ring sizes of the window kit (sm 40 pt, md 48 pt), the value
@@ -58,7 +59,7 @@ component WinKnob inherits Rectangle {
         Path {
             width: parent.width; height: parent.height;
             viewbox-width: parent.width / 1px; viewbox-height: parent.height / 1px;
-            stroke: #ffffff21; stroke-width: root.stroke * 1px; fill: transparent; stroke-line-cap: butt;
+            stroke: Tokens.ink(#ffffff21); stroke-width: root.stroke * 1px; fill: transparent; stroke-line-cap: butt;
             MoveTo { x: root.rc + root.r-arc * sin(-135deg); y: root.rc - root.r-arc * cos(-135deg); }
             ArcTo { x: root.rc + root.r-arc * sin(135deg); y: root.rc - root.r-arc * cos(135deg); radius-x: root.r-arc; radius-y: root.r-arc; large-arc: true; sweep: true; }
         }
@@ -76,14 +77,14 @@ component WinKnob inherits Rectangle {
         // Body: a flat disc with a soft drop shadow (10 % of the body down, 30 % blur) and a faint rim.
         Rectangle {
             x: (parent.width - root.body) / 2; y: (parent.height - root.body) / 2; width: root.body; height: root.body;
-            border-radius: self.width / 2; background: #232426; border-width: root.body * 0.0125; border-color: #ffffff0d;
-            drop-shadow-offset-y: root.body * 0.1; drop-shadow-blur: root.body * 0.3; drop-shadow-color: #00000080;
+            border-radius: self.width / 2; background: Tokens.ink(#232426); border-width: root.body * 0.0125; border-color: Tokens.ink(#ffffff0d);
+            drop-shadow-offset-y: root.body * 0.1; drop-shadow-blur: root.body * 0.3; drop-shadow-color: Tokens.ink(#00000080);
         }
         // Pointer: from 0.398 to 0.575 of the tick size out from the centre.
         Path {
             width: parent.width; height: parent.height;
             viewbox-width: parent.width / 1px; viewbox-height: parent.height / 1px;
-            stroke: #ffffff; stroke-width: root.tick * 0.075 * 1px; stroke-line-cap: round;
+            stroke: Tokens.ink(#ffffff); stroke-width: root.tick * 0.075 * 1px; stroke-line-cap: round;
             MoveTo { x: root.rc + root.tick * 0.39787 * sin(root.angle * 1deg); y: root.rc - root.tick * 0.39787 * cos(root.angle * 1deg); }
             LineTo { x: root.rc + root.tick * 0.57454 * sin(root.angle * 1deg); y: root.rc - root.tick * 0.57454 * cos(root.angle * 1deg); }
         }
@@ -108,7 +109,7 @@ component WinKnob inherits Rectangle {
             x: root.rc * 1px + root.r-arc * 1px * sin(root.now-a * 1deg) - 2px * zm;
             y: root.rc * 1px - root.r-arc * 1px * cos(root.now-a * 1deg) - 2px * zm;
             width: 4px * zm; height: 4px * zm; border-radius: 2px * zm;
-            background: #fffffff2; border-width: 0.75px * zm; border-color: #0000008c;
+            background: Tokens.ink(#fffffff2); border-width: 0.75px * zm; border-color: Tokens.ink(#0000008c);
         }
         ParamDrag {
             enabled: !root.k.inert; device: root.device; param: root.k.param;
@@ -155,10 +156,10 @@ component WinPillView inherits Rectangle {
     border-radius: self.height / 2;
     opacity: root.p.inert ? 0.4 : 1.0;
     border-width: root.ghost && (root.p.active || root.p.kind == 7) ? 1px : 0px;
-    border-color: root.p.active ? #ffffff38 : #ffffff1f;
-    background: root.ghost ? (root.p.active ? #ffffff14 : ta.pressed ? WinStyle.press : root.hot ? WinStyle.hover : transparent)
+    border-color: root.p.active ? Tokens.ink(#ffffff38) : Tokens.ink(#ffffff1f);
+    background: root.ghost ? (root.p.active ? Tokens.ink(#ffffff14) : ta.pressed ? WinStyle.press : root.hot ? WinStyle.hover : transparent)
         : root.picker ? (root.hot ? WinStyle.hover : transparent)
-        : root.p.active ? (ta.pressed ? root.accent.mix(#000000, 0.84) : root.hot ? root.accent.mix(#000000, 0.93) : root.accent)
+        : root.p.active ? (ta.pressed ? root.accent.mix(Tokens.ink(#000000), 0.84) : root.hot ? root.accent.mix(Tokens.ink(#000000), 0.93) : root.accent)
         : ta.pressed ? WinStyle.press : root.hot ? WinStyle.hover : transparent;
     accessible-role: button;
     accessible-label: root.p.name != "" ? root.p.name : root.p.label;
@@ -180,12 +181,12 @@ component WinPillView inherits Rectangle {
         }
         Text {
             text: root.p.label; font-size: 12px * zm; font-weight: 500; letter-spacing: -0.01 * 12px * zm;
-            color: root.hot ? root.accent.mix(#ffffff, 0.7) : root.accent; vertical-alignment: center;
+            color: root.hot ? root.accent.mix(Tokens.ink(#ffffff), 0.7) : root.accent; vertical-alignment: center;
         }
         Path {
             width: 10px * zm; height: 10px * zm; y: (24px * zm - 10px * zm) / 2;
             viewbox-width: 24; viewbox-height: 24; commands: "M6 9l6 6 6-6"; fill: transparent;
-            stroke: root.hot ? root.accent.mix(#ffffff, 0.7) : root.accent; stroke-width: 1.3px; stroke-line-cap: round; stroke-line-join: round;
+            stroke: root.hot ? root.accent.mix(Tokens.ink(#ffffff), 0.7) : root.accent; stroke-width: 1.3px; stroke-line-cap: round; stroke-line-join: round;
             opacity: root.hot ? 1 : 0.7;
         }
     }
@@ -236,26 +237,26 @@ component WinMeterView inherits Rectangle {
     }
     Rectangle {
         x: root.m.x; y: root.m.y; width: root.m.w; height: root.m.h;
-        border-radius: 2px * zm; background: #ffffff08; border-width: 0.5px; border-color: #ffffff0a;
+        border-radius: 2px * zm; background: Tokens.ink(#ffffff08); border-width: 0.5px; border-color: Tokens.ink(#ffffff0a);
     }
     for lv[i] in [root.m.l, root.m.r]: Rectangle {
         x: root.m.x + i * (root.bar-w + 1px); y: root.m.y + root.m.zero-h; width: root.bar-w; height: root.main-h;
-        border-radius: 2px * zm; background: #141416d9;
+        border-radius: 2px * zm; background: Tokens.ink(#141416d9);
         if lv > 0: Rectangle {
             y: parent.height * (1 - lv); height: parent.height * lv;
             border-radius: 1.5px * zm;
-            background: root.m.clip ? #e81d01 : @linear-gradient(0deg, #4ade80 0%, #a3e635 88%, #facc15 100%);
+            background: root.m.clip ? Tokens.ink(#e81d01) : @linear-gradient(0deg, Tokens.ink(#4ade80) 0%, Tokens.ink(#a3e635) 88%, Tokens.ink(#facc15) 100%);
         }
         if (i == 0 ? root.m.hold-l : root.m.hold-r) > 0: Rectangle {
-            y: parent.height * (1 - (i == 0 ? root.m.hold-l : root.m.hold-r)) - 0.5px; height: 1px; background: #fafafa;
+            y: parent.height * (1 - (i == 0 ? root.m.hold-l : root.m.hold-r)) - 0.5px; height: 1px; background: Tokens.ink(#fafafa);
         }
     }
     if root.m.clip: Rectangle {
         x: root.m.x; y: root.m.y; width: root.m.w; height: root.m.zero-h - 1px;
-        border-radius: 2px * zm; background: #e81d01b3;
+        border-radius: 2px * zm; background: Tokens.ink(#e81d01b3);
     }
     for t in root.ticks: Rectangle {
-        x: root.m.x + root.m.w - 3px * zm; y: root.m.y + t.y - 0.5px; width: 6px * zm; height: 1px; background: #ffffff24;
+        x: root.m.x + root.m.w - 3px * zm; y: root.m.y + t.y - 0.5px; width: 6px * zm; height: 1px; background: Tokens.ink(#ffffff24);
     }
     Text {
         x: root.m.label-x - 27px * zm; y: root.m.y + root.m.h + 6px * zm; width: 54px * zm; height: 16px * zm;
@@ -271,7 +272,7 @@ export component DeviceWindowFace inherits Rectangle {
     callback released();
     property <float> zm: PanelStyle.z;
     property <length> title-h: 32px * zm;
-    property <color> on-accent: root.card.accent.mix(#0c0e11, 0.2);
+    property <color> on-accent: root.card.accent.mix(Tokens.ink(#0c0e11), 0.2);
     width: root.card.win.w; height: root.card.win.h + root.title-h;
     border-radius: 12px * zm; background: WinStyle.well; clip: true;
     accessible-role: groupbox; accessible-label: root.card.win.title;
@@ -288,13 +289,13 @@ export component DeviceWindowFace inherits Rectangle {
         for b[i] in [0, 1, 2]: Rectangle {
             x: (16px + i * 23px - 7px) * zm; y: (root.title-h - 14px * zm) / 2; width: 14px * zm; height: 14px * zm;
             border-radius: self.width / 2;
-            background: i == 0 ? #e15f4f : i == 1 ? #f3be41 : #4b4b4d;
-            border-width: 0.5px; border-color: #00000033;
+            background: i == 0 ? Tokens.ink(#e15f4f) : i == 1 ? Tokens.ink(#f3be41) : Tokens.ink(#4b4b4d);
+            border-width: 0.5px; border-color: Tokens.ink(#00000033);
             accessible-role: button;
             accessible-label: i == 0 ? "Close device window" : "Minimise device window";
             if i < 2 && light-ta.has-hover: Path {
                 x: 3.5px * zm; y: 3.5px * zm; width: 7px * zm; height: 7px * zm; viewbox-width: 7; viewbox-height: 7;
-                commands: i == 0 ? "M1 1L6 6M6 1L1 6" : "M0.5 3.5L6.5 3.5"; stroke: #00000099; stroke-width: 1.1px; stroke-line-cap: round;
+                commands: i == 0 ? "M1 1L6 6M6 1L1 6" : "M0.5 3.5L6.5 3.5"; stroke: Tokens.ink(#00000099); stroke-width: 1.1px; stroke-line-cap: round;
             }
             light-ta := TouchArea { enabled: i < 2; clicked => { Studio.device-window(root.card.id); } }
         }
@@ -304,7 +305,7 @@ export component DeviceWindowFace inherits Rectangle {
             vertical-alignment: center;
         }
     }
-    Rectangle { x: 0; y: root.title-h - 1px; width: root.width; height: 1px; background: #000000; }
+    Rectangle { x: 0; y: root.title-h - 1px; width: root.width; height: 1px; background: Tokens.ink(#000000); }
 
     // ---- content ----
     Rectangle {
@@ -312,11 +313,11 @@ export component DeviceWindowFace inherits Rectangle {
         // Top bar: raised, lit along its top edge, shadow below.
         Rectangle {
             x: 0; y: 0; width: parent.width; height: 44px * zm; background: WinStyle.bar;
-            drop-shadow-offset-y: 3px * zm; drop-shadow-blur: 6px * zm; drop-shadow-color: #0000009e;
+            drop-shadow-offset-y: 3px * zm; drop-shadow-blur: 6px * zm; drop-shadow-color: Tokens.ink(#0000009e);
             Rectangle { x: 0; y: parent.height - 1px; width: parent.width; height: 1px; background: WinStyle.deep; }
             Rectangle {
                 x: 8px * zm; y: 0; width: parent.width - 16px * zm; height: 1px;
-                background: @linear-gradient(90deg, #ffffff05 0%, #ffffff29 20%, #ffffff29 80%, #ffffff05 100%);
+                background: @linear-gradient(90deg, Tokens.ink(#ffffff05) 0%, Tokens.ink(#ffffff29) 20%, Tokens.ink(#ffffff29) 80%, Tokens.ink(#ffffff05) 100%);
             }
             // Power ring and name: one button.
             power := Rectangle {
@@ -349,7 +350,7 @@ export component DeviceWindowFace inherits Rectangle {
                     spacing: 5px * zm;
                     Text {
                         text: root.card.preset != "" ? root.card.preset : "Presets"; font-size: 12px * zm; font-weight: 500; letter-spacing: -0.01 * 12px * zm;
-                        color: preset-ta.has-hover ? root.card.accent.mix(#ffffff, 0.7) : root.card.accent; vertical-alignment: center;
+                        color: preset-ta.has-hover ? root.card.accent.mix(Tokens.ink(#ffffff), 0.7) : root.card.accent; vertical-alignment: center;
                     }
                     Path {
                         width: 10px * zm; height: 10px * zm; y: (24px - 10px) * zm / 2;
@@ -365,13 +366,13 @@ export component DeviceWindowFace inherits Rectangle {
             x: b.x; y: b.y; width: b.w; height: b.h;
             border-radius: b.kind == 0 || b.kind == 4 ? 8px * zm : b.kind == 2 ? b.h / 2 : 0;
             background: b.kind == 0 ? WinStyle.raised : b.kind == 1 ? WinStyle.hairline : b.kind == 2 || b.kind == 4 ? WinStyle.deep : WinStyle.hairline-strong;
-            drop-shadow-offset-y: b.kind == 0 ? 1px : 0; drop-shadow-blur: b.kind == 0 ? 6px * zm : 0; drop-shadow-color: #00000059;
+            drop-shadow-offset-y: b.kind == 0 ? 1px : 0; drop-shadow-blur: b.kind == 0 ? 6px * zm : 0; drop-shadow-color: Tokens.ink(#00000059);
             opacity: (b.kind == 2 || b.kind == 3) && !root.card.enabled ? 0.45 : 1;
             if b.kind == 0: Rectangle {
                 x: 8px * zm; y: 0; width: parent.width - 16px * zm; height: 1px;
-                background: @linear-gradient(90deg, #ffffff05 0%, #ffffff29 20%, #ffffff29 80%, #ffffff05 100%);
+                background: @linear-gradient(90deg, Tokens.ink(#ffffff05) 0%, Tokens.ink(#ffffff29) 20%, Tokens.ink(#ffffff29) 80%, Tokens.ink(#ffffff05) 100%);
             }
-            if b.kind == 0: Rectangle { x: 0; y: parent.height - 1px; width: parent.width; height: 1px; background: #00000047; border-radius: 8px * zm; }
+            if b.kind == 0: Rectangle { x: 0; y: parent.height - 1px; width: parent.width; height: 1px; background: Tokens.ink(#00000047); border-radius: 8px * zm; }
         }
         if root.card.win.display.visible: DeviceCanvas {
             x: root.card.win.display.x; y: root.card.win.display.y; width: root.card.win.display.w; height: root.card.win.display.h;
@@ -384,12 +385,12 @@ export component DeviceWindowFace inherits Rectangle {
             opacity: root.card.enabled ? 1 : 0.45;
             for p in root.card.win.square.paths: Path {
                 viewbox-width: parent.width / 1px; viewbox-height: parent.height / 1px;
-                commands: p.commands; stroke: p.stroke; stroke-width: p.width; fill: p.fill;
+                commands: p.commands; stroke: Tokens.ink(p.stroke); stroke-width: p.width; fill: Tokens.ink(p.fill);
                 stroke-line-join: round; stroke-line-cap: butt;
             }
             for t in root.card.win.square.texts: Text {
                 x: t.x; y: t.y; width: t.w; height: t.h;
-                text: t.text; color: t.color; font-size: t.size; font-weight: t.weight; vertical-alignment: center;
+                text: t.text; color: Tokens.ink(t.color); font-size: t.size; font-weight: t.weight; vertical-alignment: center;
             }
             for z in root.card.win.square.zones: ZoneDrag { x: z.x; y: z.y; width: z.w; height: z.h; device: root.card.id; zone: z; }
         }
@@ -404,7 +405,7 @@ export component DeviceWindowFace inherits Rectangle {
         }
         for t in root.card.win.texts: Text {
             x: t.x; y: t.y; width: t.w; height: t.h;
-            text: t.text; color: t.color; font-size: t.size; font-weight: t.weight; letter-spacing: -0.04 * t.size;
+            text: t.text; color: Tokens.ink(t.color); font-size: t.size; font-weight: t.weight; letter-spacing: -0.04 * t.size;
             horizontal-alignment: t.align == 0 ? TextHorizontalAlignment.left : t.align == 1 ? TextHorizontalAlignment.center : TextHorizontalAlignment.right;
             vertical-alignment: center;
         }
@@ -415,5 +416,5 @@ export component DeviceWindowFace inherits Rectangle {
         }
     }
     // Hairline rim over everything.
-    Rectangle { border-radius: root.border-radius; border-width: 0.5px; border-color: #ffffff26; }
+    Rectangle { border-radius: root.border-radius; border-width: 0.5px; border-color: Tokens.ink(#ffffff26); }
 }

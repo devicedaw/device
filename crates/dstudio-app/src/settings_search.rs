@@ -48,6 +48,7 @@ pub const ENTRIES: &[Entry] = &[
         &["transport", "stop", "return to start", "stop in place"],
         "Whether stopping sends the playhead back to where playback began or leaves it where it stopped.",
     ),
+    e(0, "Theme", &["appearance", "light", "dark", "mode", "colours", "colors"], "Shows Device in its dark or its light colours."),
     e(
         0,
         "Sections move clips",
