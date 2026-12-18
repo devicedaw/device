@@ -2261,6 +2261,7 @@ mod tests {
     /// Built-in cards show the window button exactly when the device has an expanded window:
     /// effects (the LFO included) do, the Rack does not.
     #[test]
+    #[cfg(unix)] // Linux paths; Windows would join them with '\\'
     fn a_flatpak_searches_the_plugin_extensions_and_the_computers_folders() {
         let home = Path::new("/home/u");
         let s = |v: Vec<PathBuf>| v.iter().map(|p| p.display().to_string()).collect::<Vec<_>>();
