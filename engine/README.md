@@ -1311,6 +1311,36 @@ the child), timeouts (SIGKILL / TerminateProcess) and failures are recorded in t
 `failed`; they stay blocklisted until `--rescan` or a stamp change. The cache
 (`{"version":1,"entries":[…]}`) is written atomically.
 
+### Multi-output instruments (`se_session_publish_v13`, `se_plugin_outputs`)
+
+Instrument plugins with more than one output bus (specs/033-multi-output-plugins)
+keep playing their main bus on their own track. Every bus after the main one
+(at most `SE_MAX_PLUGIN_OUTPUTS` = 31) gets a preallocated buffer pair in the
+`PluginInstance` (2 × max block per bus, set up on the main thread while the
+format sets up its buses): CLAP `audio_outputs[1..]`, VST3 output buses 1..
+(each activated), AU output elements 1.. (rendered after the main element with
+the same timestamp). `run()` clears them before `process()`; afterwards a mono
+bus is copied to the right side, channels past two are dropped, and a block
+with a non-finite sample is zeroed.
+
+`se_plugin_outputs(engine, device_id, out, capacity, &count)` lists the extra
+buses of a live instrument plugin (`se_plugin_output_info {channels, name}`),
+main thread only.
+
+`se_session_desc_v13` = v12 + `plugin_inputs`: `se_plugin_input_desc
+{track_id, source_track_id, output}` makes an audio track play extra output
+`output` (from 1) of the source track's instrument plugin. The builder adds a
+fixed edge source → reader to the render order (the same Kahn's order as
+sidechains), so the reader reads the buffer the source just filled, in place,
+with no copy. The reader sums it in before its monitored input and insert
+chain. Publish fails (`SE_ERR_INVALID_ARG`) for a reader that is not an audio
+track, a duplicate reader, a reader reading itself or an output outside
+1..31; a missing source track, a source without an instrument plugin (or
+with it switched off) and an output the plugin does not have read silence.
+For delay compensation the source's instrument latency counts as the
+reader's source latency, so its clips are delayed to stay aligned. A v12
+publish is a v13 publish with no plugin inputs and renders exactly as before.
+
 ### Test plugins (`build/test_plugins/`, original code)
 
 macOS: bundles. Windows/Linux: each `.clap` is a single shared library and
@@ -1337,6 +1367,10 @@ each `.vst3` a bundle folder with the binary in `Contents/x86_64-win/` or
   received in the next `setActive(true)` (so: set parameter → render a block
   → `se_plugin_idle`). Used as an instrument plugin it is silent but still
   reports N.
+* `DStudioTestMultiOut.clap` (`studio.dstudio.test.multiout`): sine
+  instrument with three outputs: "Main" (stereo, notes 48..71), "Kick"
+  (stereo, notes below 48) and "Snare" (mono, notes from 72). Reports 64
+  frames of latency. Drives the multi-output tests.
 * `DStudioTestCrash.clap`: `clap_entry.init` raises SIGSEGV (Windows: writes
   through a null pointer, since `raise(SIGSEGV)` there is a clean exit).
 * `DStudioTestGui.clap` (`studio.dstudio.test.gui`, **Windows only**): stereo
@@ -1927,7 +1961,7 @@ land on the frames core computes for each beat.
   asset release / destroy. With the device running and no edits, the
   previously retired graph (and any released assets it holds) stays alive
   until the next such call.
-* Plugins: no sidechains, multi-out instruments,
+* Plugins: no sidechains, extra MIDI outputs of instruments,
   host-side generic parameter UI, or MIDI CC/pitch bend to instrument
   plugins. Of VST3 `restartComponent` flags only `kLatencyChanged` is handled
   (and CLAP `request_restart`): re-activation for latency changes; layout /

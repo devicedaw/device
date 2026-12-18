@@ -1257,3 +1257,216 @@ TEST_CASE(clap_multi_port_uses_scratch_buffers_and_stays_rt_safe) {
     }
     CHECK_EQ(rt_alloc_count() - before, 0L);
 }
+
+// ---------------------------------------------------------------- plugin outputs (spec 033)
+
+namespace {
+
+const std::string kClapMultiOut = kPluginDir + "/DStudioTestMultiOut.clap";
+
+se_device_desc clap_multiout(uint64_t id, bool enabled = true) {
+    return clap(id, kClapMultiOut, "studio.dstudio.test.multiout", enabled);
+}
+
+// A v13 session: v6 tracks plus plugin inputs.
+struct Session13 {
+    struct Track {
+        se_track_desc_v6 d{};
+        std::vector<se_clip_desc> clips;
+        std::vector<se_note_desc> notes;
+        se_device_desc instrument{};
+        bool has_instrument = false;
+    };
+    std::vector<Track> tracks;
+    std::vector<se_plugin_input_desc> pins;
+
+    Track& instrument(uint64_t id, std::vector<se_note_desc> notes, const se_device_desc& plugin) {
+        Track t;
+        t.d.track_id = id;
+        t.d.gain = 1.0f;
+        t.d.pan = -1.0f; // hard left: L = track signal
+        t.d.instrument = 1;
+        t.notes = std::move(notes);
+        t.instrument = plugin;
+        t.has_instrument = true;
+        tracks.push_back(std::move(t));
+        return tracks.back();
+    }
+    // An audio track playing extra output `output` of `source`'s instrument plugin.
+    Track& reader(uint64_t id, uint64_t source, uint32_t output, std::vector<se_clip_desc> clips = {}) {
+        Track t;
+        t.d.track_id = id;
+        t.d.gain = 1.0f;
+        t.d.pan = -1.0f;
+        t.clips = std::move(clips);
+        tracks.push_back(std::move(t));
+        if (source != 0) pins.push_back(se_plugin_input_desc{id, source, output, 0});
+        return tracks.back();
+    }
+    void mute_all_but(uint64_t id) {
+        for (Track& t : tracks) t.d.mute = t.d.track_id == id ? 0 : 1;
+    }
+    int32_t publish(se_engine* e) {
+        std::vector<se_track_desc_v6> v;
+        for (Track& t : tracks) {
+            se_track_desc_v6 d = t.d;
+            d.clips = t.clips.data();
+            d.clip_count = static_cast<uint32_t>(t.clips.size());
+            d.notes = t.notes.data();
+            d.note_count = static_cast<uint32_t>(t.notes.size());
+            d.instrument_plugin = t.has_instrument ? &t.instrument : nullptr;
+            d.track_name = "Track";
+            v.push_back(d);
+        }
+        se_session_desc_v13 s{};
+        se_session_desc_v6& s6 = s.v12.v11.v10.v9.v8.v7.v6;
+        s6.tracks = v.data();
+        s6.track_count = static_cast<uint32_t>(v.size());
+        s6.master_gain = 1.0f;
+        s.plugin_inputs = pins.empty() ? nullptr : pins.data();
+        s.plugin_input_count = static_cast<uint32_t>(pins.size());
+        return se_session_publish_v13(e, &s);
+    }
+};
+
+// The test instruments' cosine for `key` at velocity 100, from frame 0.
+float sine_at(uint8_t key, std::size_t i) {
+    const double f = 440.0 * std::pow(2.0, (key - 69) / 12.0);
+    return static_cast<float>(0.25 * (100.0 / 127.0) * std::cos(2.0 * 3.14159265358979323846 * f / 48000.0 * static_cast<double>(i)));
+}
+
+} // namespace
+
+TEST_CASE(plugin_outputs_report_names_and_play_on_the_tracks_that_read_them) {
+    EngineHandle e(48000, 256);
+    Session13 s;
+    // Readers before their source in the track list: the source still renders first.
+    s.reader(3, 1, 2); // Snare (mono)
+    s.instrument(1, {note(0, 4800, 36), note(0, 4800, 60), note(0, 4800, 84)}, clap_multiout(40));
+    s.reader(2, 1, 1);  // Kick
+    s.reader(4, 1, 3);  // no such output
+    s.reader(5, 99, 1); // no such track
+    REQUIRE(s.publish(e) == SE_OK);
+    CHECK_EQ(error_count(e), std::size_t{0});
+
+    se_plugin_output_info outs[4] = {};
+    std::size_t n = 0;
+    REQUIRE(se_plugin_outputs(e, 40, outs, 4, &n) == SE_OK);
+    REQUIRE(n == 2);
+    CHECK(std::string(outs[0].name) == "Kick");
+    CHECK_EQ(outs[0].channels, 2u);
+    CHECK(std::string(outs[1].name) == "Snare");
+    CHECK_EQ(outs[1].channels, 1u);
+    CHECK(se_plugin_outputs(e, 12345, outs, 4, &n) == SE_ERR_NOT_FOUND);
+
+    const auto track_out = [&](uint64_t id) {
+        s.mute_all_but(id);
+        REQUIRE(s.publish(e) == SE_OK);
+        return play_render(e, 1024);
+    };
+    // Each track hears only the notes of its output (hard left: L is the signal).
+    const struct {
+        uint64_t track;
+        uint8_t key;
+    } cases[] = {{1, 60}, {2, 36}, {3, 84}};
+    for (const auto& c : cases) {
+        const std::vector<float> out = track_out(c.track);
+        float worst = 0.0f;
+        for (std::size_t i = 0; i < 1024; ++i) worst = std::max(worst, std::fabs(out[2 * i] - sine_at(c.key, i)));
+        CHECK(worst < 1e-4f);
+    }
+    // A missing output or source track reads silence.
+    for (uint64_t id : {uint64_t{4}, uint64_t{5}}) {
+        const std::vector<float> out = track_out(id);
+        CHECK(rms(left(out)) == 0.0);
+    }
+    // The mono output plays on both sides.
+    s.mute_all_but(3);
+    s.tracks[0].d.pan = 0.0f;
+    REQUIRE(s.publish(e) == SE_OK);
+    const std::vector<float> out = play_render(e, 512);
+    for (std::size_t i = 0; i < 512; ++i) CHECK_NEAR(out[2 * i], out[2 * i + 1], 1e-6);
+    CHECK(rms(left(out)) > 0.05);
+}
+
+TEST_CASE(plugin_outputs_follow_the_instrument_switch_and_validate) {
+    EngineHandle e(48000, 256);
+    Session13 s;
+    s.instrument(1, {note(0, 4800, 36)}, clap_multiout(40, /*enabled=*/false));
+    s.reader(2, 1, 1);
+    s.mute_all_but(2);
+    REQUIRE(s.publish(e) == SE_OK);
+    CHECK(rms(left(play_render(e, 1024))) == 0.0); // bypassed instrument: its outputs are silent
+    s.tracks[0].instrument.enabled = 1;
+    REQUIRE(s.publish(e) == SE_OK);
+    CHECK(rms(left(play_render(e, 1024))) > 0.05);
+
+    // Validation: readers must be audio tracks, once each, not their own source, output >= 1.
+    const auto rejects = [&](se_plugin_input_desc pin) {
+        Session13 bad = s;
+        bad.pins = {pin};
+        return bad.publish(e) == SE_ERR_INVALID_ARG;
+    };
+    CHECK(rejects({1, 2, 1, 0}));  // instrument track as reader
+    CHECK(rejects({2, 2, 1, 0}));  // its own source
+    CHECK(rejects({2, 1, 0, 0}));  // output 0 is the main output
+    CHECK(rejects({2, 1, SE_MAX_PLUGIN_OUTPUTS + 1, 0}));
+    CHECK(rejects({77, 1, 1, 0})); // unknown reader
+    Session13 twice = s;
+    twice.pins = {{2, 1, 1, 0}, {2, 1, 1, 0}};
+    CHECK(twice.publish(e) == SE_ERR_INVALID_ARG);
+    se_session_desc_v13 null_pins{};
+    null_pins.plugin_input_count = 1;
+    CHECK(se_session_publish_v13(e, &null_pins) == SE_ERR_INVALID_ARG);
+}
+
+TEST_CASE(plugin_outputs_carry_the_source_latency_for_delay_compensation) {
+    EngineHandle e(48000, 256);
+    const uint64_t a = load_asset(e, {constant(4096, 1.0f)});
+    Session13 s;
+    s.instrument(1, {note(0, 4800, 36)}, clap_multiout(40));
+    s.reader(2, 1, 1, {clip(1, a, 0, 0, 4096)});
+    s.reader(3, 0, 0, {clip(2, a, 0, 0, 4096)}); // a plain audio track
+    REQUIRE(s.publish(e) == SE_OK);
+    se_pdc_report rep{};
+    se_pdc_track tr[3] = {};
+    std::size_t n = 0;
+    REQUIRE(se_pdc_report_get(e, &rep, tr, 3, &n) == SE_OK);
+    REQUIRE(n == 3);
+    CHECK_EQ(rep.total_frames, 64u);
+    CHECK_EQ(tr[0].latency_frames, 64u); // the instrument
+    CHECK_EQ(tr[1].latency_frames, 64u); // its reader counts the plugin's latency...
+    CHECK_EQ(tr[1].delay_frames, 0u);
+    CHECK_EQ(tr[2].latency_frames, 0u);  // ...a plain track is delayed to match
+    CHECK_EQ(tr[2].delay_frames, 64u);
+    // The reader's clip is delayed by the source latency, like the plain track's.
+    s.mute_all_but(2);
+    s.pins.clear(); // clip only: compare against the plain track
+    s.pins.push_back({2, 1, 3, 0}); // an output the plugin lacks: silence, latency still counted
+    REQUIRE(s.publish(e) == SE_OK);
+    const std::vector<float> reader = left(play_render(e, 512));
+    s.mute_all_but(3);
+    REQUIRE(s.publish(e) == SE_OK);
+    const std::vector<float> plain = left(play_render(e, 512));
+    CHECK_EQ(reader[63], 0.0f);
+    CHECK_EQ(reader[64], 1.0f);
+    for (std::size_t i = 0; i < 512; ++i) CHECK_EQ(reader[i], plain[i]);
+}
+
+TEST_CASE(plugin_outputs_render_without_allocating) {
+    EngineHandle e(48000, 256);
+    Session13 s;
+    s.instrument(1, {note(0, 4800, 36), note(0, 4800, 84)}, clap_multiout(40));
+    s.reader(2, 1, 1);
+    s.reader(3, 1, 2);
+    REQUIRE(s.publish(e) == SE_OK);
+    REQUIRE(se_transport_play(e) == SE_OK);
+    std::vector<float> buf(2 * 256);
+    REQUIRE(se_render_offline(e, buf.data(), 256) == SE_OK);
+    const long before = rt_alloc_count();
+    {
+        RtAllocGuard g;
+        for (int i = 0; i < 8; ++i) REQUIRE(se_render_offline(e, buf.data(), 256) == SE_OK);
+    }
+    CHECK_EQ(rt_alloc_count() - before, 0L);
+}

@@ -395,6 +395,27 @@ fn synth_and_input_menu(args: &Args, ctl: &Ctl) {
         instrument_and_audio_tracks(&mut c);
         c.open_input_menu();
     }
+    if args.plugin_outputs_review > 0 {
+        // review-plugin-outputs-*: the multi-output test CLAP (extra outputs "Kick" and "Snare") on
+        // the instrument track, renamed "Drums". -in: "Create Tracks for Outputs" added Kick and
+        // Snare; the Audio track is selected with its "In" popup open. -menu: the instrument menu
+        // before that, offering the two outputs.
+        let mut c = ctl.borrow_mut();
+        instrument_and_audio_tracks(&mut c);
+        let (inst, audio) = (c.project().tracks[0].id, c.project().tracks[1].id);
+        let plugin = crate::plugin_outputs::test_plugin();
+        c.trust_test_plugin(plugin.clone());
+        c.execute(dstudio_core::Command::RenameTrack { track: inst, name: "Drums".into() });
+        c.execute(dstudio_core::Command::SetInstrumentPlugin { track: inst, device: Some(dstudio_core::Device::new(plugin)) });
+        if args.plugin_outputs_review == 1 {
+            c.create_output_tracks(inst);
+            c.select_track(audio);
+            c.open_input_menu();
+        } else {
+            c.select_track(inst);
+            c.open_inst_menu(260.0, 220.0);
+        }
+    }
 }
 
 /// Clip menus, and the audio the fades and takes states import.

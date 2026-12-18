@@ -78,7 +78,7 @@ impl DeviceStore {
 
 impl Engine {
     /// Publish an immutable session snapshot to the audio thread
-    /// (`se_session_publish_v12`: the tempo map (spec 015); audio clip fades; channel-strip trim, width and mono (spec 005); return tracks, sends and outputs (spec 002); audio clips, warped ones with their map, looped ones with their loop, plus, on instrument tracks,
+    /// (`se_session_publish_v13`: plugin outputs played by audio tracks (spec 033); the tempo map (spec 015); audio clip fades; channel-strip trim, width and mono (spec 005); return tracks, sends and outputs (spec 002); audio clips, warped ones with their map, looped ones with their loop, plus, on instrument tracks,
     /// MIDI notes rendered by the engine's built-in synth with the track's
     /// [`SynthParams`](dstudio_core::instrument::SynthParams) (`synth: None` uses the engine defaults, which equal
     /// `SynthParams::default()`) or by the track's instrument plugin; each
@@ -337,15 +337,29 @@ impl Engine {
                 end_bpm: g.end_bpm,
             })
             .collect();
-        let desc = ffi::se_session_desc_v12 {
+        let v12 = ffi::se_session_desc_v12 {
             v11,
             tempo: tempo.as_ptr(),
             tempo_count: tempo.len() as u32,
             _pad: 0,
             click_quarters: if s.click_quarters.is_finite() && s.click_quarters > 0.0 { s.click_quarters } else { 1.0 },
         };
+        // Plugin outputs played by audio tracks (spec 033).
+        let pins: Vec<ffi::se_plugin_input_desc> = s
+            .tracks
+            .iter()
+            .filter_map(|t| {
+                t.plugin_input.map(|(source, output)| ffi::se_plugin_input_desc {
+                    track_id: t.track_id,
+                    source_track_id: source,
+                    output: output as u32,
+                    _pad: 0,
+                })
+            })
+            .collect();
+        let desc = ffi::se_session_desc_v13 { v12, plugin_inputs: pins.as_ptr(), plugin_input_count: pins.len() as u32, _pad: 0 };
         // SAFETY: all pointers stay valid for the duration of the call; the engine copies.
-        check(unsafe { ffi::se_session_publish_v12(self.raw, &desc) })?;
+        check(unsafe { ffi::se_session_publish_v13(self.raw, &desc) })?;
         *self.catalog_errors.lock().unwrap_or_else(|e| e.into_inner()) = new_catalog_errors;
         Ok(())
     }

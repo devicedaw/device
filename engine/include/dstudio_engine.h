@@ -1633,6 +1633,61 @@ typedef struct se_session_desc_v12 {
 /* MAIN THREAD (like se_session_publish_v5). */
 int32_t se_session_publish_v12(se_engine* engine, const se_session_desc_v12* session);
 
+/* ---- plugin outputs (ABI v1 addition, specs/033-multi-output-plugins) -----
+ * An instrument plugin (AU, VST3 or CLAP in a track's instrument slot) may
+ * have output buses after its main one ("extra outputs", numbered from 1, at
+ * most SE_MAX_PLUGIN_OUTPUTS). The main output plays on the instrument's own
+ * track as before; every extra output is active while the plugin is loaded
+ * and is heard only through the audio tracks that read it.
+ *
+ * se_session_publish_v13 is se_session_publish_v12 plus `plugin_inputs`: each
+ * entry makes audio track `track_id` play extra output `output` (>= 1) of the
+ * instrument plugin of track `source_track_id` as a source, summed with its
+ * clips and monitored input before its insert chain (so through its devices,
+ * strip, fader, sends and output), in live playback, se_render_offline and
+ * se_export_wav. A mono output plays on both sides; channels beyond two are
+ * dropped. The source track is rendered before the reader in every block;
+ * an unknown source track, a source without a live, enabled instrument
+ * plugin, or an output the plugin does not have reads silence. Delay
+ * compensation counts the source's instrument plugin latency as the reader's
+ * source latency (its clips are delayed to match). With plugin_count == 0
+ * everything is exactly as with se_session_publish_v12.
+ *
+ * Validation (else SE_ERR_INVALID_ARG): plugin_inputs non-NULL when counted;
+ * track_id names an audio track of the session (no instrument, not a return
+ * or group bus) listed at most once; source_track_id != track_id; output in
+ * 1..SE_MAX_PLUGIN_OUTPUTS. */
+#define SE_MAX_PLUGIN_OUTPUTS 31u
+typedef struct se_plugin_input_desc {
+    uint64_t track_id;        /* the audio track that plays the output */
+    uint64_t source_track_id; /* the track whose instrument plugin it comes from */
+    uint32_t output;          /* extra output, 1-based (1 = the bus after the main one) */
+    uint32_t _pad;
+} se_plugin_input_desc; /* 24 bytes, align 8 */
+
+typedef struct se_session_desc_v13 {
+    se_session_desc_v12 v12;
+    const se_plugin_input_desc* plugin_inputs;
+    uint32_t plugin_input_count;
+    uint32_t _pad;
+} se_session_desc_v13; /* 160 bytes, align 8 */
+
+/* MAIN THREAD (like se_session_publish_v5). */
+int32_t se_session_publish_v13(se_engine* engine, const se_session_desc_v13* session);
+
+/* Extra outputs of a live instrument plugin (MAIN THREAD), in bus order:
+ * entry i is output i + 1. Writes up to `capacity`; *out_count = total (0
+ * for a plugin with one output, an insert, or a built-in device). Unknown
+ * device or a device that failed to load -> SE_ERR_NOT_FOUND. */
+typedef struct se_plugin_output_info {
+    uint32_t channels; /* 1 or 2 as played (0: the host could not set the bus up; always silent) */
+    uint32_t _pad;
+    char name[SE_PARAM_STRING_MAX]; /* UTF-8 as the plugin names it, truncated; may be "" */
+} se_plugin_output_info; /* 136 bytes, align 4 */
+
+int32_t se_plugin_outputs(se_engine* engine, uint64_t device_id, se_plugin_output_info* out, size_t capacity,
+                          size_t* out_count);
+
 /* ---- MIDI input (specs/003-midi-input-and-recording) ----------------------
  * The engine reads MIDI input ports (Core MIDI on macOS, the Windows
  * multimedia MIDI API, the ALSA sequencer on Linux; none elsewhere) and

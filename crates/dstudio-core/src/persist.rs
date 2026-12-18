@@ -378,7 +378,7 @@ impl IdAlloc {
 
 /// Gives a fresh valid id (`1..MAX_ID`) to every track, clip, device, asset and section whose
 /// id is invalid (`0`, `>= MAX_ID`) or already in use by an earlier entity of its kind, updating
-/// all internal references (`output`, `sends`, `sidechain`, `chain`, `links`, `samples`,
+/// all internal references (`output`, `plugin_input`, `sends`, `sidechain`, `chain`, `links`, `samples`,
 /// `Clip::asset`, track automation device targets) and pulling `project.next_id` into `1..MAX_ID`.
 fn sanitize_ids(project: &mut Project) -> bool {
     use crate::automation::AutomationTarget;
@@ -482,6 +482,11 @@ fn sanitize_ids(project: &mut Project) -> bool {
                 && let Some(&n) = track_map.get(out)
             {
                 *out = n;
+            }
+            if let Some(i) = t.plugin_input.as_mut()
+                && let Some(&n) = track_map.get(&i.track)
+            {
+                i.track = n;
             }
             for s in &mut t.sends {
                 if let Some(&n) = track_map.get(&s.target) {

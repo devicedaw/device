@@ -114,6 +114,7 @@ public:
     int32_t publish(const se_session_desc_v10& desc, std::string& err);
     int32_t publish(const se_session_desc_v11& desc, std::string& err);
     int32_t publish(const se_session_desc_v12& desc, std::string& err);
+    int32_t publish(const se_session_desc_v13& desc, std::string& err);
 
     // ---- plugins (see dstudio_engine.h; main thread where documented)
     bool plugin_is_live(uint64_t device_id);
@@ -132,6 +133,8 @@ public:
 
     // ---- plugin parameters (main thread; see dstudio_engine.h)
     int32_t plugin_params(uint64_t device_id, std::vector<ParamInfo>& out, std::string& err);
+    // Extra outputs of a live instrument plugin: (channels, name) per output (spec 033).
+    int32_t plugin_outputs(uint64_t device_id, std::vector<std::pair<uint32_t, std::string>>& out, std::string& err);
     int32_t plugin_param_value(uint64_t device_id, uint32_t param_id, float& out, std::string& err);
     int32_t plugin_param_text(uint64_t device_id, uint32_t param_id, float normalized, std::string& out,
                               std::string& err);

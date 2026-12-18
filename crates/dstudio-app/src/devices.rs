@@ -350,6 +350,8 @@ pub enum MenuPick {
     Add(Item),
     /// Built-in device panel: sidechain source (None = off).
     Sidechain(DeviceId, Option<TrackId>),
+    /// Instrument menu: an audio track for each extra output of the track's plugin (spec 033).
+    OutputTracks(TrackId),
     /// Chains: the folder list (Some = replace that chain head instead of adding).
     ChainFolders(Option<DeviceId>),
     /// Chains: one folder's chains.
@@ -1834,7 +1836,14 @@ impl Controller {
         if self.devices.catalog.state == ScanState::Scanning {
             rows.push(("Scanning plugins…".to_string(), String::new(), None, true));
         }
-        self.devices.menu = Some(DevMenu { pos: (x, y), w: 200.0, rows });
+        // A plugin with extra outputs (spec 033): an audio track for each one not played yet.
+        let track = t.id;
+        if cur.is_some() && !self.plugin_output_names(track).is_empty() {
+            let left = self.unrouted_outputs(track).len();
+            let pick = (left > 0).then_some(MenuPick::OutputTracks(track));
+            rows.push(("Create Tracks for Outputs".to_string(), left.to_string(), pick, true));
+        }
+        self.devices.menu = Some(DevMenu { pos: (x, y), w: 220.0, rows });
         self.ui_dirty = true;
     }
 
@@ -1844,6 +1853,10 @@ impl Controller {
         let item = match m.rows.get(i).and_then(|r| r.2.clone()) {
             Some(MenuPick::Add(item)) => item,
             Some(MenuPick::Sidechain(device, source)) => return self.panel_set_sidechain(device, source),
+            Some(MenuPick::OutputTracks(track)) => {
+                self.create_output_tracks(track);
+                return;
+            }
             Some(MenuPick::Preset(device, n)) => return self.panel_load_preset(device, n),
             Some(MenuPick::Choice(device, index, choice)) => return self.panel_choice(device, index, choice),
             Some(MenuPick::View(device, code)) => return self.editor_pick(device, code),
