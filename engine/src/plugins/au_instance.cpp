@@ -129,6 +129,31 @@ public:
             err = "Audio Unit output bus accepts neither stereo nor mono float32";
             return false;
         }
+        // Instruments: the output elements after the main one are extra
+        // outputs (spec 032), each set to stereo, else mono.
+        if (is_instrument_ && spec_.instrument) {
+            UInt32 out_buses = 0;
+            UInt32 osize = sizeof out_buses;
+            AudioUnitGetProperty(unit_, kAudioUnitProperty_ElementCount, kAudioUnitScope_Output, 0, &out_buses,
+                                 &osize);
+            if (out_buses > 1) {
+                const uint32_t n_aux = std::min<uint32_t>(out_buses - 1, kMaxAuxOutputs);
+                std::vector<std::string> names(n_aux);
+                aux_channels_.assign(n_aux, 0);
+                for (uint32_t k = 0; k < n_aux; ++k) {
+                    aux_channels_[k] = set_format(kAudioUnitScope_Output, k + 1);
+                    CFStringRef name = nullptr;
+                    UInt32 nsize = sizeof name;
+                    if (AudioUnitGetProperty(unit_, kAudioUnitProperty_ElementName, kAudioUnitScope_Output, k + 1,
+                                             &name, &nsize) == noErr &&
+                        name != nullptr) {
+                        names[k] = cf_to_string(name);
+                        CFRelease(name);
+                    }
+                }
+                init_aux(std::move(names), aux_channels_, max_block_);
+            }
+        }
         UInt32 in_buses = 0;
         UInt32 size = sizeof in_buses;
         AudioUnitGetProperty(unit_, kAudioUnitProperty_ElementCount, kAudioUnitScope_Input, 0, &in_buses, &size);
@@ -217,6 +242,22 @@ public:
         abl.mBuffers[1] = AudioBuffer{1, frames * 4, out_r_.data()};
         AudioUnitRenderActionFlags flags = 0;
         const OSStatus st = AudioUnitRender(unit_, &flags, &ts_, 0, frames, abl.get());
+        // Extra outputs: pulled at the same time stamp, after the main one.
+        if (st == noErr)
+            for (uint32_t k = 0; k < aux_count(); ++k) {
+                if (aux_channels_[k] == 0) continue;
+                StereoBufferList aux;
+                aux.mNumberBuffers = aux_channels_[k];
+                aux.mBuffers[0] = AudioBuffer{1, frames * 4, aux_out_l(k)};
+                aux.mBuffers[1] = AudioBuffer{1, frames * 4, aux_out_r(k)};
+                AudioUnitRenderActionFlags aflags = 0;
+                if (AudioUnitRender(unit_, &aflags, &ts_, k + 1, frames, aux.get()) != noErr) continue;
+                // A unit may hand back its own buffers instead of filling ours.
+                if (aux.mBuffers[0].mData != aux_out_l(k))
+                    std::memcpy(aux_out_l(k), aux.mBuffers[0].mData, sizeof(float) * frames);
+                if (aux_channels_[k] > 1 && aux.mBuffers[1].mData != aux_out_r(k))
+                    std::memcpy(aux_out_r(k), aux.mBuffers[1].mData, sizeof(float) * frames);
+            }
         ts_.mSampleTime += frames;
         if (st != noErr) {
             if (is_instrument_) {
@@ -493,10 +534,10 @@ private:
     }
 
     // Tries stereo, then mono, on bus 0 of `scope`; returns the channel count or 0.
-    uint32_t set_format(AudioUnitScope scope) {
+    uint32_t set_format(AudioUnitScope scope, AudioUnitElement element = 0) {
         for (uint32_t ch : {2u, 1u}) {
             const AudioStreamBasicDescription f = float_format(rate_, ch);
-            if (AudioUnitSetProperty(unit_, kAudioUnitProperty_StreamFormat, scope, 0, &f, sizeof f) == noErr)
+            if (AudioUnitSetProperty(unit_, kAudioUnitProperty_StreamFormat, scope, element, &f, sizeof f) == noErr)
                 return ch;
         }
         return 0;
@@ -579,6 +620,7 @@ private:
     std::vector<float> in_l_, in_r_, out_l_, out_r_;
     // RT-owned
     AudioTimeStamp ts_{};
+    std::vector<uint32_t> aux_channels_; // per extra output: 0 (no format accepted), 1 or 2
     const float* cur_l_ = nullptr;
     const float* cur_r_ = nullptr;
     uint32_t cur_frames_ = 0;

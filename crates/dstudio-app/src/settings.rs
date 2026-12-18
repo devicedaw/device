@@ -445,7 +445,10 @@ impl Controller {
         let dev = devs.iter().find(|d| a.input.as_ref() == Some(&d.id)).or_else(|| devs.iter().find(|d| d.is_default_input));
         let mut v: Vec<(String, Choice)> = crate::recording::input_choices(dev)
             .into_iter()
-            .filter_map(|(label, src)| src.map(|s| (label, Choice::VoiceInput(s))))
+            .filter_map(|(label, src)| match src {
+                crate::recording::InputChoice::Device(Some(s)) => Some((label, Choice::VoiceInput(s))),
+                _ => None,
+            })
             .collect();
         if v.is_empty() {
             let one = dstudio_core::model::InputSource { channel: 0, stereo: false };
@@ -708,6 +711,7 @@ impl Controller {
                 arm: false,
                 monitor: false,
                 input: None,
+                plugin_input: None,
                 synth: None,
                 devices: vec![],
                 instrument_plugin: None,

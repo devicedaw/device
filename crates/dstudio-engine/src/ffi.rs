@@ -659,6 +659,43 @@ pub struct se_session_desc_v12 {
     pub click_quarters: f64,
 }
 
+// ---- plugin outputs (se_session_publish_v13, spec 032)
+
+pub const SE_MAX_PLUGIN_OUTPUTS: u32 = 31;
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct se_plugin_input_desc {
+    pub track_id: u64,
+    pub source_track_id: u64,
+    /// Extra output, 1-based.
+    pub output: u32,
+    pub _pad: u32,
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct se_session_desc_v13 {
+    pub v12: se_session_desc_v12,
+    pub plugin_inputs: *const se_plugin_input_desc,
+    pub plugin_input_count: u32,
+    pub _pad: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct se_plugin_output_info {
+    pub channels: u32,
+    pub _pad: u32,
+    pub name: [std::ffi::c_char; SE_PARAM_STRING_MAX],
+}
+
+impl Default for se_plugin_output_info {
+    fn default() -> Self {
+        se_plugin_output_info { channels: 0, _pad: 0, name: [0; SE_PARAM_STRING_MAX] }
+    }
+}
+
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct se_onset {
@@ -998,6 +1035,14 @@ unsafe extern "C" {
     pub fn se_session_publish_v10(engine: *mut se_engine, session: *const se_session_desc_v10) -> i32;
     pub fn se_session_publish_v11(engine: *mut se_engine, session: *const se_session_desc_v11) -> i32;
     pub fn se_session_publish_v12(engine: *mut se_engine, session: *const se_session_desc_v12) -> i32;
+    pub fn se_session_publish_v13(engine: *mut se_engine, session: *const se_session_desc_v13) -> i32;
+    pub fn se_plugin_outputs(
+        engine: *mut se_engine,
+        device_id: u64,
+        out: *mut se_plugin_output_info,
+        capacity: usize,
+        out_count: *mut usize,
+    ) -> i32;
     pub fn se_warp_renders_pending(engine: *const se_engine, out_count: *mut usize) -> i32;
     pub fn se_asset_detect_onsets(engine: *mut se_engine, asset_id: u64, out: *mut se_onset, capacity: usize, out_count: *mut usize)
     -> i32;
@@ -1485,6 +1530,12 @@ mod abi_layout {
             ],
             [120, 128, 136]
         );
+        assert_eq!((size_of::<se_plugin_input_desc>(), align_of::<se_plugin_input_desc>()), (24, 8));
+        assert_eq!([offset_of!(se_plugin_input_desc, source_track_id), offset_of!(se_plugin_input_desc, output)], [8, 16]);
+        assert_eq!((size_of::<se_session_desc_v13>(), align_of::<se_session_desc_v13>()), (160, 8));
+        assert_eq!([offset_of!(se_session_desc_v13, plugin_inputs), offset_of!(se_session_desc_v13, plugin_input_count)], [144, 152]);
+        assert_eq!((size_of::<se_plugin_output_info>(), align_of::<se_plugin_output_info>()), (136, 4));
+        assert_eq!(offset_of!(se_plugin_output_info, name), 8);
         assert_eq!([offset_of!(se_onset, strength), offset_of!(se_onset, percussive)], [8, 12]);
         assert_eq!((size_of::<se_plugin_param_info>(), align_of::<se_plugin_param_info>()), (272, 4));
         assert_eq!(

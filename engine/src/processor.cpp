@@ -483,6 +483,15 @@ BlockPeaks render_block(const RenderGraph* graph, int64_t position, bool playing
     const int64_t block_start = position;
     const int64_t block_end = position + frames;
 
+    // The instrument plugin a track runs in this block: null without one, while
+    // it is switched off (statically or by its lane), or without plugin processing.
+    const auto running_iplug = [&](const TrackNode& tn) -> PluginInstance* {
+        if (!plugins_on || tn.instrument_plugin == nullptr) return nullptr;
+        bool on = tn.instrument_plugin_enabled;
+        if (tn.switch_lanes && tn.iplug_on_lane >= 0) [[unlikely]]
+            on = block_value(graph->lanes[static_cast<uint32_t>(tn.iplug_on_lane)], 0) >= 0.5f;
+        return on ? tn.instrument_plugin : nullptr;
+    };
     const std::size_t track_count = graph->tracks.size();
     const bool ordered = graph->order.size() == track_count;
     for (uint32_t k = 0; k < graph->sc_taps; ++k) {
@@ -505,12 +514,20 @@ BlockPeaks render_block(const RenderGraph* graph, int64_t position, bool playing
         Synth* const synth = track.instrument && !track.has_instrument_plugin && inst.synths != nullptr
                                  ? inst.synths[t]
                                  : nullptr;
-        bool iplug_on = track.instrument_plugin_enabled;
-        if (track.switch_lanes && track.iplug_on_lane >= 0) [[unlikely]]
-            iplug_on = block_value(graph->lanes[static_cast<uint32_t>(track.iplug_on_lane)], 0) >= 0.5f;
-        PluginInstance* const iplug = plugins_on && iplug_on ? track.instrument_plugin : nullptr;
+        PluginInstance* const iplug = running_iplug(track);
         const bool track_plugins = plugins_on && (track.fx_count > 0 || iplug != nullptr);
         const bool routed = live_input && track.input_mode != SE_INPUT_NONE && (track.monitor || track.arm);
+        // Plugin input (spec 032): the source ran earlier in this block (order), so its
+        // extra output holds this block; a source that did not run reads as silence.
+        const float* pin_l = nullptr;
+        const float* pin_r = nullptr;
+        if (track.pin_src >= 0) [[unlikely]] {
+            const PluginInstance* const src = running_iplug(graph->tracks[static_cast<std::size_t>(track.pin_src)]);
+            if (src != nullptr && track.pin_output < src->aux_count()) {
+                pin_l = src->aux_l(track.pin_output);
+                pin_r = src->aux_r(track.pin_output);
+            }
+        }
         // MIDI input (live path): this block's events when the track receives
         // input, else note-offs for keys it still holds (routing changed).
         TrackMidi* const tmidi = inst.midi != nullptr && t < graph->midi_tracks.size() ? graph->midi_tracks[t] : nullptr;
@@ -538,7 +555,7 @@ BlockPeaks render_block(const RenderGraph* graph, int64_t position, bool playing
                       (src_line != nullptr && !src_line->idle(track.pdc_src_delay, gen));
         }
         if (synth == nullptr && !routed && !track_plugins && (!track.audible || !playing) && !pending &&
-            !bus_in && !edge_pending) {
+            !bus_in && !edge_pending && (pin_l == nullptr || !track.audible)) {
             if (main_line != nullptr) main_line->discard(frames, gen);
             if (src_line != nullptr) src_line->discard(frames, gen);
             if (!plain) router.discard_edges(track, t);
@@ -725,6 +742,16 @@ BlockPeaks render_block(const RenderGraph* graph, int64_t position, bool playing
                     std::memcpy(tr, pr, sizeof(float) * frames);
                     any = true;
                 }
+            }
+        }
+        if (pin_l != nullptr && track.audible) {
+            if (any) {
+                kernel_add_scaled(tl, pin_l, 1.0f, frames);
+                kernel_add_scaled(tr, pin_r, 1.0f, frames);
+            } else {
+                std::memcpy(tl, pin_l, sizeof(float) * frames);
+                std::memcpy(tr, pin_r, sizeof(float) * frames);
+                any = true;
             }
         }
         // Monitoring input: only the playback source is compensated.

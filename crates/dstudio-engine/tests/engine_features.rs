@@ -40,6 +40,7 @@ fn publish_ramp_faded(e: &Engine, dir: &Path, frames: u32, fades: (i64, i64)) ->
             arm: false,
             monitor: false,
             input: None,
+            plugin_input: None,
             clips: vec![ClipSnapshot {
                 clip_id: 1,
                 engine_asset: info.asset_id,
@@ -204,6 +205,7 @@ fn export_excludes_loop_and_metronome() {
             arm: false,
             monitor: false,
             input: None,
+            plugin_input: None,
             clips: vec![ClipSnapshot {
                 clip_id: 1,
                 engine_asset: info.asset_id,

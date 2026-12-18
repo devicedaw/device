@@ -104,6 +104,12 @@ static_assert(sizeof(se_tempo_segment) == 32 && alignof(se_tempo_segment) == 8 &
 static_assert(sizeof(se_session_desc_v12) == 144 && offsetof(se_session_desc_v12, tempo) == 120 &&
                   offsetof(se_session_desc_v12, tempo_count) == 128 && offsetof(se_session_desc_v12, click_quarters) == 136,
               "se_session_desc_v12 layout");
+static_assert(sizeof(se_plugin_input_desc) == 24 && alignof(se_plugin_input_desc) == 8 &&
+                  offsetof(se_plugin_input_desc, source_track_id) == 8 && offsetof(se_plugin_input_desc, output) == 16,
+              "se_plugin_input_desc layout");
+static_assert(sizeof(se_session_desc_v13) == 160 && offsetof(se_session_desc_v13, plugin_inputs) == 144 &&
+                  offsetof(se_session_desc_v13, plugin_input_count) == 152,
+              "se_session_desc_v13 layout");
 #endif
 static_assert(sizeof(se_warp_point) == 16 && alignof(se_warp_point) == 8 && offsetof(se_warp_point, source) == 8);
 static_assert(sizeof(se_warp_slice) == 16 && offsetof(se_warp_slice, percussive) == 8);
@@ -525,6 +531,15 @@ int32_t se_session_publish_v12(se_engine* engine, const se_session_desc_v12* ses
     });
 }
 
+int32_t se_session_publish_v13(se_engine* engine, const se_session_desc_v13* session) {
+    SE_REQUIRE_ENGINE(engine);
+    if (session == nullptr) return fail(SE_ERR_INVALID_ARG, "session is NULL");
+    return guarded([&] {
+        std::string err;
+        return check(engine->impl->publish(*session, err), err);
+    });
+}
+
 int32_t se_warp_renders_pending(const se_engine* engine, size_t* out_count) {
     SE_REQUIRE_ENGINE(engine);
     if (out_count == nullptr) return fail(SE_ERR_INVALID_ARG, "out_count is NULL");
@@ -714,6 +729,25 @@ int32_t se_plugin_params(se_engine* engine, uint64_t device_id, se_plugin_param_
             o.automatable = list[i].automatable ? 1 : 0;
             copy_cstr(o.name, sizeof o.name, list[i].name);
             copy_cstr(o.group, sizeof o.group, list[i].group);
+        }
+        if (out_count != nullptr) *out_count = list.size();
+        return SE_OK;
+    });
+}
+
+int32_t se_plugin_outputs(se_engine* engine, uint64_t device_id, se_plugin_output_info* out, size_t capacity,
+                          size_t* out_count) {
+    SE_REQUIRE_ENGINE(engine);
+    if (capacity > 0 && out == nullptr) return fail(SE_ERR_INVALID_ARG, "out is NULL");
+    return guarded([&]() -> int32_t {
+        std::vector<std::pair<uint32_t, std::string>> list;
+        std::string err;
+        if (const int32_t rc = engine->impl->plugin_outputs(device_id, list, err); rc != SE_OK) return check(rc, err);
+        for (std::size_t i = 0; i < list.size() && i < capacity; ++i) {
+            se_plugin_output_info& o = out[i];
+            o = se_plugin_output_info{};
+            o.channels = list[i].first;
+            copy_cstr(o.name, sizeof o.name, list[i].second);
         }
         if (out_count != nullptr) *out_count = list.size();
         return SE_OK;

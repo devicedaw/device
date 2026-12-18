@@ -72,6 +72,7 @@ fn loopback(pdc_latency: Option<u32>) {
         arm: true,
         monitor: false,
         input: Some(InputSource { channel: 0, stereo: false }),
+        plugin_input: None,
     };
     let mut tracks = vec![track];
     if let Some(n) = pdc_latency {

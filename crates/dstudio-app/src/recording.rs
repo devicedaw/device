@@ -19,7 +19,7 @@ use crate::controller::{Controller, JobResult, load_and_analyse, sync_model};
 use crate::peaks::Pyramid;
 use crate::timeline::ClipVis;
 use crate::{ChoiceItem, Studio};
-use dstudio_core::{Asset, AssetId, Clip, ClipId, Command, InputSource, PPQ, TrackId, TrackKind};
+use dstudio_core::{Asset, AssetId, Clip, ClipId, Command, InputSource, PPQ, PluginInput, TrackId, TrackKind};
 use dstudio_engine::{AssetInfo, AudioDeviceInfo, RecordedTake};
 use std::path::PathBuf;
 
@@ -41,7 +41,7 @@ pub struct RecState {
     /// Overrides `recording_dir()` (self-test scratch directory).
     pub dir_override: Option<PathBuf>,
     /// The "In" popup, while open: its entries (label, source).
-    pub input_menu: Option<Vec<(String, Option<InputSource>)>>,
+    pub input_menu: Option<Vec<(String, InputChoice)>>,
     /// Hint row under "None" when no device inputs can be listed.
     pub input_hint: String,
     /// Live takes drawn on the timeline (rebuilt every frame while recording).
@@ -81,15 +81,25 @@ pub fn cut_short_note(n: u64) -> String {
 
 /// Rows of the "In" selector: "None", then "Input k (Mono)" per device input
 /// channel, then "Input k/k+1 (Stereo)" pairs when the device has ≥ 2 inputs.
-pub fn input_choices(dev: Option<&AudioDeviceInfo>) -> Vec<(String, Option<InputSource>)> {
-    let mut v = vec![("None".to_string(), None)];
+/// An entry of the "In" popup: a device input (None = "None"), or an extra output of an
+/// instrument plugin (spec 032).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InputChoice {
+    Device(Option<InputSource>),
+    Plugin(PluginInput),
+}
+
+pub fn input_choices(dev: Option<&AudioDeviceInfo>) -> Vec<(String, InputChoice)> {
+    let mut v = vec![("None".to_string(), InputChoice::Device(None))];
     if let Some(d) = dev {
         let n = d.input_channels.min(u16::MAX as u32) as u16;
         for c in 0..n {
-            v.push((input_label(Some(InputSource { channel: c, stereo: false })), Some(InputSource { channel: c, stereo: false })));
+            let src = Some(InputSource { channel: c, stereo: false });
+            v.push((input_label(src), InputChoice::Device(src)));
         }
         for c in (0..n.saturating_sub(1)).step_by(2) {
-            v.push((input_label(Some(InputSource { channel: c, stereo: true })), Some(InputSource { channel: c, stereo: true })));
+            let src = Some(InputSource { channel: c, stereo: true });
+            v.push((input_label(src), InputChoice::Device(src)));
         }
     }
     v
@@ -196,8 +206,15 @@ impl Controller {
     }
 
     pub fn set_track_input(&mut self, id: TrackId, input: Option<InputSource>) {
-        if self.audio_track(id).is_some_and(|t| t.input != input) {
-            self.execute(Command::SetTrackInput { track: id, input });
+        let Some(t) = self.audio_track(id) else { return };
+        if t.input != input || (input.is_none() && t.plugin_input.is_some()) {
+            // "None" also stops a plugin output; picking a device input replaces one (spec 032).
+            if t.plugin_input.is_some() {
+                let commands = vec![Command::SetTrackPluginInput { track: id, input: None }, Command::SetTrackInput { track: id, input }];
+                self.execute(Command::Batch { label: "Input Change".into(), commands });
+            } else {
+                self.execute(Command::SetTrackInput { track: id, input });
+            }
             if input.is_some() {
                 self.assistant.highlights.retain(|h| h.target != "inspector.input" && h.target != "header.settings");
             }
@@ -207,13 +224,14 @@ impl Controller {
     /// Open the inspector "In" popup for the selected audio track.
     pub fn open_input_menu(&mut self) {
         let Some(t) = self.selected_track.and_then(|t| self.audio_track(t)).map(|t| t.id) else { return };
-        let _ = t;
         let (dev, hint) = match self.current_input_device() {
             Ok(Some(d)) => (Some(d), String::new()),
             Ok(None) => (None, "No input device. Open Settings › Audio…".to_string()),
             Err(e) => (None, format!("Inputs unavailable: {e}")),
         };
-        self.rec.input_menu = Some(input_choices(dev.as_ref()));
+        let mut items = input_choices(dev.as_ref());
+        items.extend(self.plugin_input_choices(t).into_iter().map(|(label, i)| (label, InputChoice::Plugin(i))));
+        self.rec.input_menu = Some(items);
         self.rec.input_hint = hint;
         self.ui_dirty = true;
     }
@@ -232,8 +250,10 @@ impl Controller {
             return;
         }
         let item_idx = if has_hint && i > 1 { i - 1 } else { i };
-        if let (Some((_, src)), Some(t)) = (items.get(item_idx), self.selected_track) {
-            self.set_track_input(t, *src);
+        match (items.get(item_idx), self.selected_track) {
+            (Some((_, InputChoice::Device(src))), Some(t)) => self.set_track_input(t, *src),
+            (Some((_, InputChoice::Plugin(i))), Some(t)) => self.set_track_plugin_input(t, Some(*i)),
+            _ => {}
         }
         self.ui_dirty = true;
     }
@@ -770,10 +790,18 @@ impl Controller {
         let sel = self.selected_track.and_then(|t| self.project().track(t));
         s.set_sel_arm(sel.is_some_and(|t| t.arm));
         s.set_sel_monitor(sel.is_some_and(|t| t.monitor));
-        s.set_sel_input_text(input_label(sel.and_then(|t| t.input)).into());
+        let plugin_in = sel.and_then(|t| t.plugin_input);
+        let text = match plugin_in {
+            Some(i) => self.plugin_input_label(i),
+            None => input_label(sel.and_then(|t| t.input)),
+        };
+        s.set_sel_input_text(text.into());
         match &self.rec.input_menu {
             Some(items) => {
-                let cur = sel.and_then(|t| t.input);
+                let cur = match plugin_in {
+                    Some(i) => InputChoice::Plugin(i),
+                    None => InputChoice::Device(sel.and_then(|t| t.input)),
+                };
                 let mut y = IN_PAD;
                 let mut rows = Vec::new();
                 for (i, (label, src)) in items.iter().enumerate() {
@@ -785,7 +813,10 @@ impl Controller {
                     }
                 }
                 s.set_input_menu_h(y + IN_PAD);
-                s.set_input_menu_w(if self.rec.input_hint.is_empty() { 136.0 } else { 200.0 });
+                // Plugin outputs ("Drums › Kick") can be longer than the device inputs.
+                let longest = items.iter().map(|(l, _)| l.chars().count()).max().unwrap_or(0) as f32;
+                let base = if self.rec.input_hint.is_empty() { 136.0 } else { 200.0 };
+                s.set_input_menu_w((longest * 7.0 + 40.0).clamp(base, 320.0));
                 sync_model(&self.input_menu_model, rows);
                 s.set_input_menu_open(true);
             }
@@ -858,7 +889,7 @@ mod tests {
         assert_eq!(labels(Some(&dev(2))), ["None", "Input 1 (Mono)", "Input 2 (Mono)", "Input 1/2 (Stereo)"]);
         assert_eq!(labels(Some(&dev(5))).len(), 1 + 5 + 2);
         let c = input_choices(Some(&dev(4)));
-        assert_eq!(c.last().unwrap().1, Some(InputSource { channel: 2, stereo: true }));
+        assert_eq!(c.last().unwrap().1, InputChoice::Device(Some(InputSource { channel: 2, stereo: true })));
         assert_eq!(input_label(None), "Select audio input");
     }
 }

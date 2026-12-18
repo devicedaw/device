@@ -28,6 +28,9 @@
 // (se_midi_inject) to none, the focus track, or every track.
 // A note preview table renders 32 CLAP instrument tracks with piano-roll
 // preview notes (se_preview_note) queued between blocks, against none.
+// A plugin outputs table renders multi-output CLAP instruments with audio
+// tracks that play their extra outputs (se_session_publish_v13), against the
+// same tracks playing nothing.
 // A tempo map table renders the 32 tracks with the CLAP + VST3 gain inserts
 // (the plugin host asks for the song position every block) and the
 // metronome, with one tempo against a 64-point map (se_session_publish_v12;
@@ -409,6 +412,91 @@ Result run_preview_notes(uint32_t tracks, uint32_t blocks, int mode) {
     r.us_per_block_avg = wall_us / blocks;
     r.us_per_block_p99 = sorted[static_cast<std::size_t>(0.99 * (blocks - 1))];
     r.us_per_block_max = sorted.empty() ? 0.0 : sorted.back();
+    r.rt_ratio = static_cast<double>(blocks) * kBlock / kRate * 1e6 / wall_us;
+    return r;
+}
+
+// Plugin outputs (spec 032): `instruments` DStudioTestMultiOut CLAP tracks,
+// each holding 4 notes on every one of its 3 outputs, and 2 audio tracks per
+// instrument. mode 0: the audio tracks play nothing (baseline, same tracks);
+// mode 1: they play the instrument's 2 extra outputs (se_session_publish_v13).
+Result run_plugin_outputs(uint32_t instruments, uint32_t blocks, int mode) {
+    se_engine* e = create_engine();
+    const int64_t total = static_cast<int64_t>(blocks) * kBlock;
+    const std::string multi = std::string(DSTUDIO_TEST_PLUGIN_DIR) + "/DStudioTestMultiOut.clap";
+    const uint32_t tracks = 3 * instruments;
+    std::vector<std::vector<se_note_desc>> notes(instruments);
+    std::vector<se_device_desc> insts(instruments);
+    std::vector<se_track_desc_v6> tds(tracks);
+    std::vector<se_plugin_input_desc> pins;
+    for (uint32_t i = 0; i < instruments; ++i) {
+        for (uint32_t v = 0; v < 12; ++v) { // 4 notes per output: below 48, 48..71, 72 and up
+            se_note_desc n{};
+            n.start = static_cast<int64_t>(v) * 5;
+            n.end = total + 48000;
+            n.pitch = static_cast<uint8_t>(36 + (v / 4) * 24 + (v % 4) * 3 + i % 3);
+            n.velocity = 90;
+            notes[i].push_back(n);
+        }
+        se_device_desc& d = insts[i];
+        d = se_device_desc{};
+        d.device_id = 1000 + i;
+        d.format = SE_PLUGIN_CLAP;
+        d.path = multi.c_str();
+        d.plugin_id = "studio.dstudio.test.multiout";
+        d.enabled = 1;
+        for (uint32_t k = 0; k < 3; ++k) {
+            se_track_desc_v6& td = tds[3 * i + k];
+            td = se_track_desc_v6{};
+            td.track_id = 3 * i + k + 1;
+            td.gain = 0.25f;
+            td.pan = std::sin(static_cast<float>(3 * i + k));
+            td.track_name = "Track";
+            if (k == 0) {
+                td.instrument = 1;
+                td.notes = notes[i].data();
+                td.note_count = static_cast<uint32_t>(notes[i].size());
+                td.instrument_plugin = &insts[i];
+            } else if (mode == 1) {
+                pins.push_back(se_plugin_input_desc{td.track_id, 3 * i + 1, k, 0});
+            }
+        }
+    }
+    se_session_desc_v13 sd{};
+    se_session_desc_v6& s6 = sd.v12.v11.v10.v9.v8.v7.v6;
+    s6.tracks = tds.data();
+    s6.track_count = tracks;
+    s6.master_gain = 0.5f;
+    sd.plugin_inputs = pins.empty() ? nullptr : pins.data();
+    sd.plugin_input_count = static_cast<uint32_t>(pins.size());
+    if (se_session_publish_v13(e, &sd) != SE_OK) {
+        std::fprintf(stderr, "publish failed: %s\n", se_last_error());
+        std::exit(1);
+    }
+    std::size_t errors = 0;
+    se_plugin_load_errors(e, nullptr, 0, &errors);
+    if (errors != 0) {
+        std::fprintf(stderr, "test plugins failed to load (built? %s)\n", DSTUDIO_TEST_PLUGIN_DIR);
+        std::exit(1);
+    }
+    std::vector<float> buf(2 * kBlock);
+    se_transport_play(e);
+    std::vector<double> times(blocks);
+    const auto t_all = std::chrono::steady_clock::now();
+    for (uint32_t b = 0; b < blocks; ++b) {
+        const auto t0 = std::chrono::steady_clock::now();
+        se_render_offline(e, buf.data(), kBlock);
+        times[b] = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count();
+    }
+    const double wall_us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t_all).count();
+    se_engine_destroy(e);
+    if (times.empty()) return Result{};
+    std::vector<double> sorted = times;
+    std::sort(sorted.begin(), sorted.end());
+    Result r{};
+    r.us_per_block_avg = wall_us / blocks;
+    r.us_per_block_p99 = sorted[static_cast<std::size_t>(0.99 * (blocks - 1))];
+    r.us_per_block_max = sorted.back();
     r.rt_ratio = static_cast<double>(blocks) * kBlock / kRate * 1e6 / wall_us;
     return r;
 }
@@ -803,6 +891,17 @@ int main(int argc, char** argv) {
         std::printf("%22s %14.2f %14.2f %14.2f %15.1fx\n", name, r.us_per_block_avg, r.us_per_block_p99,
                     r.us_per_block_max, r.rt_ratio);
     }
+    std::printf("\nPlugin outputs: DStudioTestMultiOut CLAP instruments (3 outputs, 4 held notes on each) "
+                "+ 2 audio tracks per instrument\n");
+    std::printf("%8s %22s %14s %14s %14s %16s\n", "insts", "audio tracks play", "avg us/block", "p99 us/block",
+                "max us/block", "realtime ratio");
+    for (uint32_t instruments : {4u, 16u})
+        for (const int mode : {0, 1}) {
+            const Result r = run_plugin_outputs(instruments, blocks, mode);
+            std::printf("%8u %22s %14.2f %14.2f %14.2f %15.1fx\n", instruments,
+                        mode == 0 ? "nothing (baseline)" : "the extra outputs", r.us_per_block_avg,
+                        r.us_per_block_p99, r.us_per_block_max, r.rt_ratio);
+        }
     for (const auto& f : files) std::filesystem::remove(f);
 
     // Expensive patch: 4-voice unison, cross FM, sub + noise, resonant

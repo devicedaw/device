@@ -121,6 +121,29 @@ impl Engine {
         }
     }
 
+    /// Names of the extra outputs of a live instrument plugin (spec 032): entry `i` is output
+    /// `i + 1`. Empty for a plugin with one output, an insert, a built-in device or a device that
+    /// is not loaded. MAIN THREAD.
+    pub fn plugin_outputs(&self, device: dstudio_core::DeviceId) -> Vec<String> {
+        loop {
+            let mut total = 0usize;
+            // SAFETY: capacity 0 only queries the count.
+            if unsafe { ffi::se_plugin_outputs(self.raw, device.0, std::ptr::null_mut(), 0, &mut total) } != ffi::SE_OK {
+                return Vec::new();
+            }
+            let mut raw = vec![ffi::se_plugin_output_info::default(); total];
+            let mut n = 0usize;
+            // SAFETY: `raw` has `total` elements.
+            if unsafe { ffi::se_plugin_outputs(self.raw, device.0, raw.as_mut_ptr(), raw.len(), &mut n) } != ffi::SE_OK {
+                return Vec::new();
+            }
+            if n > raw.len() {
+                continue; // changed in between
+            }
+            return raw[..n].iter().map(|o| c_chars_to_string(&o.name)).collect();
+        }
+    }
+
     /// Current normalized value of a plugin parameter. MAIN THREAD.
     pub fn plugin_param_value(&self, device: dstudio_core::DeviceId, param: u32) -> Option<f32> {
         let mut v = 0f32;

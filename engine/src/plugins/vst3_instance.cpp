@@ -740,6 +740,21 @@ private:
         }
         if (n_in > 0) component_->activateBus(kAudio, kInput, 0, true);
         component_->activateBus(kAudio, kOutput, 0, true);
+        // Instruments: the buses after the main one are extra outputs (spec 032), all active.
+        if (spec_.instrument && n_out > 1) {
+            const int32 n_aux = std::min<int32>(n_out - 1, static_cast<int32>(kMaxAuxOutputs));
+            std::vector<std::string> names(static_cast<std::size_t>(n_aux));
+            std::vector<uint32_t> channels(static_cast<std::size_t>(n_aux), 0);
+            for (int32 k = 0; k < n_aux; ++k) {
+                BusInfo bi{};
+                if (component_->getBusInfo(kAudio, kOutput, k + 1, bi) == kResultOk)
+                    names[static_cast<std::size_t>(k)] = utf16_to_utf8(bi.name);
+                channels[static_cast<std::size_t>(k)] =
+                    static_cast<uint32_t>(SpeakerArr::getChannelCount(outs[static_cast<std::size_t>(k + 1)]));
+                component_->activateBus(kAudio, kOutput, k + 1, true);
+            }
+            init_aux(std::move(names), channels, max_block_);
+        }
         has_event_bus_ = component_->getBusCount(kEvent, kInput) > 0;
         if (has_event_bus_) component_->activateBus(kEvent, kInput, 0, true);
 
@@ -762,6 +777,9 @@ private:
             if (i == 0) {
                 v[0] = out_l_.data();
                 if (ch > 1) v[1] = out_r_.data();
+            } else if (static_cast<uint32_t>(i - 1) < aux_count() && ch > 0) {
+                v[0] = aux_out_l(static_cast<uint32_t>(i - 1));
+                if (ch > 1) v[1] = aux_out_r(static_cast<uint32_t>(i - 1));
             }
         }
         in_bufs_.assign(static_cast<std::size_t>(n_in), AudioBusBuffers{});

@@ -197,6 +197,12 @@ struct TrackNode {
     uint64_t instrument_device_id = 0;           // its device id (0 = none)
     bool instrument_plugin_enabled = true;       // false: bypassed (silent)
     PluginInstance* instrument_plugin = nullptr; // null: not loaded (silent)
+    // Plugin input (se_session_publish_v13, spec 032): this audio track plays
+    // extra output `pin_output` (0-based) of the instrument plugin of track
+    // `pin_src` (index into RenderGraph::tracks; -1 = none, or a source that
+    // has no instrument plugin). The source comes first in `order`.
+    int32_t pin_src = -1;
+    uint32_t pin_output = 0;
     // Plugin delay compensation (RenderGraph::pdc; all 0 when inactive).
     uint32_t pdc_delay = 0;     // L - lat_i, applied post-chain (or pre-chain, see pdc_pre)
     uint32_t pdc_src_delay = 0; // instrument plugin latency, applied to the clips of that track
@@ -407,6 +413,8 @@ void strip_matrix(float trim, float width, bool mono, float& a, float& b) noexce
 // Synth states are not assigned here (see RenderGraph::synth_refs); `synths`
 // is sized and null. Plugin slots are created with null instances (the
 // engine resolves them in the same track/device order).
+int32_t build_render_graph(const se_session_desc_v13& desc, const AssetLookup& lookup,
+                           std::unique_ptr<RenderGraph>& out, std::string& err);
 int32_t build_render_graph(const se_session_desc_v12& desc, const AssetLookup& lookup,
                            std::unique_ptr<RenderGraph>& out, std::string& err);
 int32_t build_render_graph(const se_session_desc_v11& desc, const AssetLookup& lookup,

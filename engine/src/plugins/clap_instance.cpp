@@ -460,6 +460,7 @@ private:
             return false;
         }
         std::vector<uint32_t> in_ch(n_in, 0), out_ch(n_out, 0);
+        std::vector<std::string> out_names(n_out);
         for (uint32_t i = 0; i < n_in; ++i) {
             clap_audio_port_info_t info{};
             if (!audio_ports_->get(plugin_, i, true, &info)) {
@@ -483,6 +484,7 @@ private:
                 return false;
             }
             out_ch[i] = info.channel_count;
+            out_names[i].assign(info.name, strnlen(info.name, sizeof info.name));
         }
         out_channels_ = out_ch[0];
         if (out_channels_ == 0 || out_channels_ > 2) {
@@ -495,6 +497,12 @@ private:
             return false;
         }
         in_channels_ = main_in <= 2 ? main_in : 0;
+        // Instruments: the ports after the main one are extra outputs (spec 032).
+        if (spec_.instrument && n_out > 1) {
+            std::vector<std::string> names(out_names.begin() + 1, out_names.end());
+            std::vector<uint32_t> channels(out_ch.begin() + 1, out_ch.end());
+            init_aux(std::move(names), channels, max_block_);
+        }
 
         // Wire port 0 to track audio and every auxiliary port/channel to scratch
         // buffers, so multi-port plugins never index past single-buffer storage.
@@ -520,6 +528,9 @@ private:
             if (i == 0) {
                 out_ptrs_[i][0] = out_l_.data();
                 if (out_channels_ > 1) out_ptrs_[i][1] = out_r_.data();
+            } else if (i - 1 < aux_count() && ch > 0) {
+                out_ptrs_[i][0] = aux_out_l(i - 1);
+                if (ch > 1) out_ptrs_[i][1] = aux_out_r(i - 1);
             }
             out_bufs_[i] = clap_audio_buffer_t{out_ptrs_[i].empty() ? nullptr : out_ptrs_[i].data(), nullptr, ch, 0, 0};
         }

@@ -299,3 +299,42 @@ fn scanner_searches_custom_folders() {
     let again = dstudio_engine::scan_plugins_in(&cache, false, &[], &mut |_| {}).unwrap();
     assert!(!found(&again));
 }
+
+/// Spec 032: an audio track playing an extra output of a multi-output instrument hears the notes
+/// the plugin sends there, from the model through the snapshot and the engine.
+#[test]
+fn audio_track_plays_an_extra_output_of_a_multi_output_instrument() {
+    let mut rig = Rig::new(Project::default());
+    let multi = PluginRef {
+        kind: PluginKind::Instrument,
+        format: PluginFormat::Clap,
+        id: "studio.dstudio.test.multiout".into(),
+        path: Some(dstudio_engine::test_plugin_dir().join("DStudioTestMultiOut.clap").to_string_lossy().into_owned()),
+        name: "DStudio Test MultiOut".into(),
+        vendor: "DStudio".into(),
+        version: "1.0.0".into(),
+    };
+    rig.engine.set_plugin_catalog(&[info(multi.clone())]);
+    let (audio, inst) = (rig.doc.project().tracks[0].id, rig.doc.project().tracks[1].id);
+    rig.doc.execute(Command::SetInstrumentPlugin { track: inst, device: Some(Device::new(multi)) }, Origin::User).unwrap();
+    let id = rig.doc.project().tracks[1].instrument_plugin.as_ref().unwrap().id;
+    let mut clip = MidiClip::empty(0, 4 * PPQ);
+    clip.notes = vec![Note { id: 1, pitch: 36, start: 0, length: PPQ, velocity: 127 }]; // the "Kick" output
+    rig.doc.execute(Command::AddMidiClip { track: inst, clip }, Origin::User).unwrap();
+    rig.doc.execute(Command::SetTrackMute { track: inst, mute: true }, Origin::User).unwrap();
+    rig.publish();
+    assert!(rig.engine.plugin_load_errors().is_empty(), "{:?}", rig.engine.plugin_load_errors());
+    assert_eq!(rig.engine.plugin_outputs(id), vec!["Kick".to_string(), "Snare".to_string()]);
+    assert!(rig.render_left(2400).iter().all(|&s| s == 0.0), "the audio track plays nothing yet");
+
+    let input = Some(dstudio_core::PluginInput { track: inst, output: 1 });
+    rig.doc.execute(Command::SetTrackPluginInput { track: audio, input }, Origin::User).unwrap();
+    rig.publish();
+    let out = rig.render_left(2400);
+    assert!(out.iter().any(|&s| s.abs() > 0.05), "the audio track plays the kick output");
+    // The snare output carries nothing for this note.
+    let input = Some(dstudio_core::PluginInput { track: inst, output: 2 });
+    rig.doc.execute(Command::SetTrackPluginInput { track: audio, input }, Origin::User).unwrap();
+    rig.publish();
+    assert!(rig.render_left(2400).iter().all(|&s| s == 0.0));
+}

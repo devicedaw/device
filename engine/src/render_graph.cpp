@@ -248,8 +248,9 @@ void plan_sidechains(RenderGraph& g) {
     const std::size_t n = g.tracks.size();
     g.order.resize(n);
     for (std::size_t t = 0; t < n; ++t) g.order[t] = static_cast<uint32_t>(t);
-    // No sidechains and no returns: no edges, the track order stands.
-    if (g.bus_count == 0 && std::none_of(g.fx.begin(), g.fx.end(), [](const FxSlot& f) { return f.sc_source != 0; }))
+    // No sidechains, returns or plugin inputs: no edges, the track order stands.
+    if (g.bus_count == 0 && std::none_of(g.fx.begin(), g.fx.end(), [](const FxSlot& f) { return f.sc_source != 0; }) &&
+        std::none_of(g.tracks.begin(), g.tracks.end(), [](const TrackNode& t) { return t.pin_src >= 0; }))
         return;
     std::unordered_map<uint64_t, uint32_t> index;
     for (std::size_t t = 0; t < n; ++t) index.emplace(g.tracks[t].track_id, static_cast<uint32_t>(t));
@@ -271,6 +272,13 @@ void plan_sidechains(RenderGraph& g) {
         const TrackNode& node = g.tracks[t];
         if (node.out_bus >= 0) route(t, node.out_bus);
         for (uint32_t s = node.send_begin; s < node.send_begin + node.send_count; ++s) route(t, g.sends[s].bus);
+        // Plugin inputs (spec 032) are fixed edges like routing: an audio track
+        // reader feeds no instrument track, so only a sidechain can close a cycle.
+        if (node.pin_src >= 0) {
+            readers[static_cast<std::size_t>(node.pin_src)].push_back(static_cast<uint32_t>(t));
+            ++indegree[t];
+            any = true;
+        }
     }
     for (std::size_t t = 0; t < n; ++t) {
         const TrackNode& node = g.tracks[t];
@@ -645,6 +653,10 @@ int32_t build_render_graph(const se_session_desc_v10& desc, const AssetLookup& l
     return build_render_graph(d11, lookup, out, err);
 }
 
+static int32_t build_graph(const se_session_desc_v11& desc11, const AssetLookup& lookup,
+                           std::unique_ptr<RenderGraph>& out, std::string& err, const se_plugin_input_desc* pins,
+                           uint32_t pin_count);
+
 // Validates a tempo map (se_session_publish_v12); nullptr when it is valid.
 static const char* validate_tempo(const se_session_desc_v12& d) noexcept {
     if (d.tempo_count == 0) return nullptr;
@@ -668,11 +680,19 @@ static const char* validate_tempo(const se_session_desc_v12& d) noexcept {
 
 int32_t build_render_graph(const se_session_desc_v12& desc12, const AssetLookup& lookup,
                            std::unique_ptr<RenderGraph>& out, std::string& err) {
+    se_session_desc_v13 d13{};
+    d13.v12 = desc12;
+    return build_render_graph(d13, lookup, out, err);
+}
+
+int32_t build_render_graph(const se_session_desc_v13& desc13, const AssetLookup& lookup,
+                           std::unique_ptr<RenderGraph>& out, std::string& err) {
+    const se_session_desc_v12& desc12 = desc13.v12;
     if (const char* why = validate_tempo(desc12)) {
         err = std::string("tempo map: ") + why;
         return SE_ERR_INVALID_ARG;
     }
-    const int32_t rc = build_render_graph(desc12.v11, lookup, out, err);
+    const int32_t rc = build_graph(desc12.v11, lookup, out, err, desc13.plugin_inputs, desc13.plugin_input_count);
     if (rc != SE_OK) return rc;
     if (desc12.tempo_count > 0) {
         out->tempo.assign(desc12.tempo, desc12.tempo + desc12.tempo_count);
@@ -681,8 +701,60 @@ int32_t build_render_graph(const se_session_desc_v12& desc12, const AssetLookup&
     return SE_OK;
 }
 
+// Plugin inputs (se_session_publish_v13): validates them and points each
+// reader at its source, before the processing order is planned.
+static int32_t apply_plugin_inputs(RenderGraph& g, const se_plugin_input_desc* pins, uint32_t count, std::string& err) {
+    if (count == 0) return SE_OK;
+    if (pins == nullptr) {
+        err = "session has plugin_input_count > 0 but plugin_inputs == NULL";
+        return SE_ERR_INVALID_ARG;
+    }
+    std::unordered_map<uint64_t, uint32_t> index;
+    for (std::size_t t = 0; t < g.tracks.size(); ++t) index.emplace(g.tracks[t].track_id, static_cast<uint32_t>(t));
+    std::vector<bool> seen(g.tracks.size(), false);
+    for (uint32_t i = 0; i < count; ++i) {
+        const se_plugin_input_desc& d = pins[i];
+        const auto it = index.find(d.track_id);
+        if (it == index.end()) {
+            err = "plugin input names unknown track " + std::to_string(d.track_id);
+            return SE_ERR_INVALID_ARG;
+        }
+        TrackNode& node = g.tracks[it->second];
+        if (node.instrument || node.bus >= 0) {
+            err = "plugin input on track " + std::to_string(d.track_id) + ", which is not an audio track";
+            return SE_ERR_INVALID_ARG;
+        }
+        if (seen[it->second]) {
+            err = "track " + std::to_string(d.track_id) + " has more than one plugin input";
+            return SE_ERR_INVALID_ARG;
+        }
+        seen[it->second] = true;
+        if (d.source_track_id == d.track_id) {
+            err = "track " + std::to_string(d.track_id) + " cannot play its own plugin output";
+            return SE_ERR_INVALID_ARG;
+        }
+        if (d.output < 1 || d.output > SE_MAX_PLUGIN_OUTPUTS) {
+            err = "plugin input output " + std::to_string(d.output) + " outside 1.." +
+                  std::to_string(SE_MAX_PLUGIN_OUTPUTS);
+            return SE_ERR_INVALID_ARG;
+        }
+        // A source that is missing or has no instrument plugin reads silence.
+        const auto src = index.find(d.source_track_id);
+        if (src == index.end() || !g.tracks[src->second].has_instrument_plugin) continue;
+        node.pin_src = static_cast<int32_t>(src->second);
+        node.pin_output = d.output - 1;
+    }
+    return SE_OK;
+}
+
 int32_t build_render_graph(const se_session_desc_v11& desc11, const AssetLookup& lookup,
                            std::unique_ptr<RenderGraph>& out, std::string& err) {
+    return build_graph(desc11, lookup, out, err, nullptr, 0);
+}
+
+static int32_t build_graph(const se_session_desc_v11& desc11, const AssetLookup& lookup,
+                           std::unique_ptr<RenderGraph>& out, std::string& err, const se_plugin_input_desc* pins,
+                           uint32_t pin_count) {
     const se_session_desc_v10& desc10 = desc11.v10;
     const se_session_desc_v9& desc9 = desc10.v9;
     const se_session_desc_v8& desc8 = desc9.v8;
@@ -1185,6 +1257,7 @@ int32_t build_render_graph(const se_session_desc_v11& desc11, const AssetLookup&
                                    [](const TrackNode& t) { return t.instrument && (t.arm || t.monitor); });
     if (const int32_t rc = apply_routing(*g, desc9, err); rc != SE_OK) return rc;
     if (const int32_t rc = apply_strips(*g, desc10, err); rc != SE_OK) return rc;
+    if (const int32_t rc = apply_plugin_inputs(*g, pins, pin_count, err); rc != SE_OK) return rc;
     plan_sidechains(*g);
 
     g->meter_count = g->tracks.size();

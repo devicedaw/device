@@ -96,6 +96,9 @@ pub struct TrackSnapshot {
     pub arm: bool,
     pub monitor: bool,
     pub input: Option<crate::model::InputSource>,
+    /// Audio tracks: an extra output of another track's instrument plugin, as (source track id,
+    /// 1-based output) (spec 032).
+    pub plugin_input: Option<(u64, u16)>,
     /// Insert effects in processing order.
     pub devices: Vec<crate::device::Device>,
     /// Instrument plugin (replaces the built-in synth when present).
@@ -306,6 +309,7 @@ pub fn build_full(
             arm: t.arm,
             monitor: t.monitor,
             input: t.input,
+            plugin_input: t.plugin_input.filter(|_| t.kind == crate::model::TrackKind::Audio).map(|p| (p.track.0, p.output)),
             is_return: t.is_bus(),
             output: t.output.map(|o| o.0),
             sends: t.sends.iter().map(|s| SendSnapshot { target: s.target.0, gain: s.level, pre_fader: s.pre_fader }).collect(),

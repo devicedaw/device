@@ -365,6 +365,12 @@ pub enum Command {
         track: TrackId,
         input: Option<InputSource>,
     },
+    /// Make an audio track play an extra output of another track's instrument plugin, or stop
+    /// (`None`) (spec 032). A track takes either a device input or a plugin output.
+    SetTrackPluginInput {
+        track: TrackId,
+        input: Option<PluginInput>,
+    },
     /// Insert an effect plugin into a track's chain (id 0 → allocate).
     AddDevice {
         track: TrackId,
@@ -563,6 +569,7 @@ impl Command {
             Command::SetTrackArm { arm, .. } => (if *arm { "Arm Track" } else { "Disarm Track" }).into(),
             Command::SetTrackMonitor { .. } => "Input Monitoring Change".into(),
             Command::SetTrackInput { .. } => "Input Change".into(),
+            Command::SetTrackPluginInput { .. } => "Input Change".into(),
             Command::AddDevice { device, .. } => format!("Add {}", device.plugin.name),
             Command::RemoveDevice { .. } => "Remove Device".into(),
             Command::MoveDevice { .. } => "Move Device".into(),
@@ -678,6 +685,7 @@ impl Command {
             Command::SetTrackArm { track, arm } => set_track_arm(p, track, arm),
             Command::SetTrackMonitor { track, monitor } => set_track_monitor(p, track, monitor),
             Command::SetTrackInput { track, input } => set_track_input(p, track, input),
+            Command::SetTrackPluginInput { track, input } => set_track_plugin_input(p, track, input),
             Command::AddDevice { track, index, device } => add_device(p, track, index, device),
             Command::RemoveDevice { device } => remove_device(p, device),
             Command::MoveDevice { device, track, index } => move_device(p, device, track, index),
@@ -718,6 +726,10 @@ fn remove_track(p: &mut Project, track: TrackId) -> Result<Command, EditError> {
         }
         if t.output == Some(track) {
             restore.push(Command::SetTrackOutput { track: t.id, output: t.output.take() });
+        }
+        // Tracks playing one of its plugin's outputs go back to no input.
+        if t.plugin_input.is_some_and(|i| i.track == track) {
+            restore.push(Command::SetTrackPluginInput { track: t.id, input: t.plugin_input.take() });
         }
     }
     let t = p.tracks.remove(idx);
@@ -844,8 +856,42 @@ fn set_track_input(p: &mut Project, track: TrackId, input: Option<InputSource>) 
     if input.is_some() && t.kind != TrackKind::Audio {
         return Err(invalid("track", "only audio tracks take an audio input"));
     }
+    if input.is_some() && t.plugin_input.is_some() {
+        return Err(invalid("input", "the track already plays a plugin output"));
+    }
     let old = std::mem::replace(&mut t.input, input);
     Ok(Command::SetTrackInput { track, input: old })
+}
+
+/// A plugin output `track` may play: an output in range of another track that is an
+/// instrument track.
+fn validate_plugin_input(p: &Project, track: TrackId, input: PluginInput) -> Result<(), EditError> {
+    if input.output == 0 || input.output > PluginInput::MAX_OUTPUT {
+        return Err(invalid("plugin_input", format!("output {} outside 1..={}", input.output, PluginInput::MAX_OUTPUT)));
+    }
+    if input.track == track {
+        return Err(invalid("plugin_input", "a track cannot play its own output"));
+    }
+    match p.track(input.track) {
+        Some(s) if s.kind == TrackKind::Instrument => Ok(()),
+        Some(_) => Err(invalid("plugin_input", "the source must be an instrument track")),
+        None => Err(EditError::TrackNotFound(input.track)),
+    }
+}
+
+fn set_track_plugin_input(p: &mut Project, track: TrackId, input: Option<PluginInput>) -> Result<Command, EditError> {
+    if let Some(i) = input {
+        validate_plugin_input(p, track, i)?;
+    }
+    let t = p.track_mut(track).ok_or(EditError::TrackNotFound(track))?;
+    if input.is_some() && t.kind != TrackKind::Audio {
+        return Err(invalid("track", "only audio tracks play a plugin output"));
+    }
+    if input.is_some() && t.input.is_some() {
+        return Err(invalid("plugin_input", "the track already takes a device input"));
+    }
+    let old = std::mem::replace(&mut t.plugin_input, input);
+    Ok(Command::SetTrackPluginInput { track, input: old })
 }
 
 fn set_sends(p: &mut Project, track: TrackId, sends: Vec<TrackSend>) -> Result<Command, EditError> {
@@ -2088,6 +2134,15 @@ fn validate_track_fields(p: &Project, track: &mut Track) -> Result<(), EditError
         if i.stereo && i.channel == u16::MAX {
             return Err(invalid("input", "stereo pair exceeds channel range"));
         }
+    }
+    if let Some(i) = track.plugin_input {
+        if track.kind != TrackKind::Audio {
+            return Err(invalid("plugin_input", "only audio tracks play a plugin output"));
+        }
+        if track.input.is_some() {
+            return Err(invalid("plugin_input", "the track already takes a device input"));
+        }
+        validate_plugin_input(p, track.id, i)?;
     }
     track.synth.validate().map_err(|r| invalid("synth", r))?;
     for d in &mut track.devices {

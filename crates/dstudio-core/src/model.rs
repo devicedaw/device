@@ -103,6 +103,21 @@ pub struct InputSource {
     pub stereo: bool,
 }
 
+/// An extra output of another track's instrument plugin, played by an audio track (spec 032).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginInput {
+    /// The instrument track whose plugin it comes from.
+    pub track: TrackId,
+    /// The plugin's extra output, from 1 (the bus after the main one) to
+    /// [PluginInput::MAX_OUTPUT].
+    pub output: u16,
+}
+
+impl PluginInput {
+    /// The most extra outputs the engine gives a plugin.
+    pub const MAX_OUTPUT: u16 = 31;
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Track {
     pub id: TrackId,
@@ -135,6 +150,10 @@ pub struct Track {
     /// Input routing; None = "None".
     #[serde(default)]
     pub input: Option<InputSource>,
+    /// Audio tracks: play an extra output of another track's instrument plugin (spec 032).
+    /// A track takes either this or a device [Track::input].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugin_input: Option<PluginInput>,
     pub clips: Vec<Clip>,
     /// MIDI clips (instrument tracks only). Defaulted so schema-v1 files
     /// without the field still load.
@@ -427,6 +446,7 @@ impl Track {
             arm: false,
             monitor: false,
             input: None,
+            plugin_input: None,
             clips: Vec::new(),
             midi_clips: Vec::new(),
             synth: SynthParams::default(),

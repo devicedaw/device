@@ -17,6 +17,7 @@
 #include "../tempo_map.hpp"
 #include "param_bus.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <cstring>
@@ -159,6 +160,9 @@ public:
     void run(float* l, float* r, uint32_t frames, const MidiEvent* events, uint32_t event_count,
              const RtTransport& transport, const ParamEvent* params = nullptr, uint32_t param_count = 0) noexcept {
         in_process_.store(true, std::memory_order_seq_cst);
+        // Extra outputs start silent: a format that fails, passes or skips
+        // a bus leaves silence there, never the previous block.
+        if (aux_count_ > 0) clear_aux(frames);
         if (!suspended_.load(std::memory_order_seq_cst)) {
             process(l, r, frames, events, event_count, transport, params, param_count);
             if (has_non_finite_stereo(l, r, frames)) [[unlikely]] {
@@ -166,6 +170,7 @@ public:
                 std::memset(r, 0, sizeof(float) * frames);
                 on_non_finite_output();
             }
+            if (aux_count_ > 0) finish_aux(frames);
         } else if (spec_.instrument) {
             std::memset(l, 0, sizeof(float) * frames);
             std::memset(r, 0, sizeof(float) * frames);
@@ -312,6 +317,21 @@ public:
         out[0] = out_peak_[0].exchange(0.0f, std::memory_order_relaxed);
         out[1] = out_peak_[1].exchange(0.0f, std::memory_order_relaxed);
     }
+    // ---- extra outputs (spec 032): an instrument plugin's output buses
+    // after the main one, each a mono or stereo pair (a mono bus is copied
+    // to both sides, channels beyond two are dropped). Declared by the
+    // format at creation (init_aux), fixed for the instance's lifetime.
+    static constexpr uint32_t kMaxAuxOutputs = 31;
+    uint32_t aux_count() const noexcept { return aux_count_; }
+    // Main thread: the bus's name as the plugin reports it ("" if none).
+    const std::string& aux_name(uint32_t k) const noexcept { return aux_names_[k]; }
+    // 1 or 2 as played (0: a bus the host could not set up, always silent).
+    uint32_t aux_channels(uint32_t k) const noexcept { return aux_channels_[k]; }
+    // RT owner: output k (< aux_count()) of the last run(), `frames` long;
+    // silence where the plugin did not write it.
+    const float* aux_l(uint32_t k) const noexcept { return aux_.data() + (2 * std::size_t{k}) * aux_block_; }
+    const float* aux_r(uint32_t k) const noexcept { return aux_.data() + (2 * std::size_t{k} + 1) * aux_block_; }
+
     // RT: moves queued live notes to `out` (at most `cap`); returns the count.
     uint32_t take_live(MidiEvent* out, uint32_t cap) noexcept {
         uint32_t n = 0;
@@ -345,6 +365,25 @@ protected:
     }
     ParamBus* bus() const noexcept { return bus_.load(std::memory_order_acquire); }
 
+    // Creation (main thread, before any processing): declares the extra
+    // outputs, one per entry of `channels` (the bus's channel count; 0 = a
+    // bus the host could not set up, always silent), at most kMaxAuxOutputs.
+    void init_aux(std::vector<std::string> names, const std::vector<uint32_t>& channels, uint32_t max_block) {
+        const std::size_t n = std::min<std::size_t>(channels.size(), kMaxAuxOutputs);
+        names.resize(n);
+        aux_names_ = std::move(names);
+        aux_block_ = max_block;
+        aux_.assign(2 * n * std::size_t{max_block}, 0.0f);
+        for (std::size_t k = 0; k < n; ++k) {
+            aux_mono_[k] = channels[k] == 1;
+            aux_channels_[k] = std::min<uint32_t>(channels[k], 2);
+        }
+        aux_count_ = static_cast<uint32_t>(n);
+    }
+    // Where the format writes bus k's left / right channel.
+    float* aux_out_l(uint32_t k) noexcept { return aux_.data() + (2 * std::size_t{k}) * aux_block_; }
+    float* aux_out_r(uint32_t k) noexcept { return aux_.data() + (2 * std::size_t{k} + 1) * aux_block_; }
+
     PluginSpec spec_;
 
 private:
@@ -353,6 +392,30 @@ private:
 protected:
 
 private:
+    void clear_aux(uint32_t frames) noexcept {
+        for (uint32_t k = 0; k < aux_count_; ++k) {
+            std::memset(aux_out_l(k), 0, sizeof(float) * frames);
+            std::memset(aux_out_r(k), 0, sizeof(float) * frames);
+        }
+    }
+    void finish_aux(uint32_t frames) noexcept {
+        for (uint32_t k = 0; k < aux_count_; ++k) {
+            float* const al = aux_out_l(k);
+            float* const ar = aux_out_r(k);
+            if (aux_mono_[k]) std::memcpy(ar, al, sizeof(float) * frames);
+            if (has_non_finite_stereo(al, ar, frames)) [[unlikely]] {
+                std::memset(al, 0, sizeof(float) * frames);
+                std::memset(ar, 0, sizeof(float) * frames);
+            }
+        }
+    }
+
+    std::vector<float> aux_;
+    std::vector<std::string> aux_names_;
+    uint32_t aux_block_ = 0;
+    uint32_t aux_count_ = 0;
+    bool aux_mono_[kMaxAuxOutputs] = {};
+    uint32_t aux_channels_[kMaxAuxOutputs] = {};
     std::atomic<bool> in_process_{false};
     std::atomic<bool> suspended_{false};
     std::atomic<bool> restart_requested_{false};
