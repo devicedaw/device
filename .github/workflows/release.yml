@@ -34,6 +34,12 @@ name: Release
 # APPLE_API_KEY_ID and APPLE_API_ISSUER. Without them a tagged release fails, unless the
 # repository variable ALLOW_UNSIGNED_MACOS is true (then it is signed ad hoc). Pull requests
 # and manual runs, even from a tag, never reach them. The Windows packages are not signed yet.
+#
+# Mac mini: when the repository variable MAC_MINI_RELEASES is true, the three macOS jobs of a
+# release (a pushed v* tag) run on the self-hosted Mac mini (runner labels self-hosted, macOS,
+# ARM64, mac-mini) instead of GitHub's hosted macOS runners, which have failed to start for lack
+# of capacity. Pull requests and manual runs always use the hosted runners, so a stranger's code
+# never runs on the Mac mini. Setting it up: docs/building.md > The Mac mini build machine.
 
 on:
   push:
@@ -114,7 +120,7 @@ jobs:
           - arch: x86_64
             triple: x86_64-apple-darwin
             cmake_arch: x86_64
-    runs-on: macos-15
+    runs-on: ${{ (github.event_name == 'push' && github.ref_type == 'tag' && vars.MAC_MINI_RELEASES == 'true') && fromJSON('["self-hosted", "macOS", "ARM64", "mac-mini"]') || 'macos-15' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -158,7 +164,7 @@ jobs:
   macos:
     name: Package macOS (universal)
     needs: [version, macos-build]
-    runs-on: macos-15
+    runs-on: ${{ (github.event_name == 'push' && github.ref_type == 'tag' && vars.MAC_MINI_RELEASES == 'true') && fromJSON('["self-hosted", "macOS", "ARM64", "mac-mini"]') || 'macos-15' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -209,7 +215,7 @@ jobs:
     name: Sign and notarise macOS
     needs: [version, macos]
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    runs-on: macos-15
+    runs-on: ${{ (github.event_name == 'push' && github.ref_type == 'tag' && vars.MAC_MINI_RELEASES == 'true') && fromJSON('["self-hosted", "macOS", "ARM64", "mac-mini"]') || 'macos-15' }}
     timeout-minutes: 60
     environment: release
     env:

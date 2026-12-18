@@ -370,8 +370,8 @@ A release also carries each package without the version in its name (`Device-mac
 `https://github.com/devicedaw/device/releases/latest/download/<name>` always downloads the newest release. The
 website's download buttons use these links.
 
-The macOS app's two architectures build side by side on separate runners and
-are joined with `lipo` in a third job. Each package carries the plugin scanner next to the app, where the app looks
+The macOS app's two architectures build side by side on separate runners (or one after the other on the Mac mini,
+see [The Mac mini build machine](#the-mac-mini-build-machine)) and are joined with `lipo` in a third job. Each package carries the plugin scanner next to the app, where the app looks
 for it first, and is smoke-tested on its runner (installed, then started to
 render a screenshot). Pushing a tag `vX.Y.Z` builds them from `main` and
 creates a **draft** GitHub release (see [Versions and releases](#versions-and-releases)), a `SHA256SUMS.txt` and
@@ -395,6 +395,43 @@ Every other build is signed ad hoc, and macOS asks the user to allow it on
 first launch. The Windows packages are not signed yet,
 so SmartScreen warns on first run. The packaging scripts are in
 [`tools/release/`](../tools/release/).
+
+### The Mac mini build machine
+
+GitHub's hosted macOS runners sometimes never start a job for lack of capacity; the 0.5.1 and 0.5.2 release runs
+failed that way. A release can build its macOS packages on the maintainer's Mac mini instead: when the repository
+variable `MAC_MINI_RELEASES` is `true`, the three macOS jobs of a tagged release (build, universal package, sign and
+notarise) run on a self-hosted runner with the labels `self-hosted`, `macOS`, `ARM64` and `mac-mini`. Without the
+variable they run on `macos-15` as before. Pull requests and manual runs always use the hosted runners, so code from a
+fork never runs on the Mac mini, and CI never uses it.
+
+Setting it up, once:
+
+1. On the Mac mini (Apple silicon), install the Xcode command line tools (`xcode-select --install`),
+   [Homebrew](https://brew.sh) and [rustup](https://rustup.rs). The jobs install Ninja and the Rust targets themselves.
+2. In the repository, open Settings › Actions › Runners › New self-hosted runner, pick macOS and ARM64, and run the
+   download commands it shows in a new folder (for example `~/actions-runner`).
+3. Register it with the token that page shows, in place of `<TOKEN>`:
+
+   ```
+   ./config.sh --url https://github.com/devicedaw/device --token <TOKEN> --name mac-mini --labels mac-mini --unattended
+   ```
+
+4. Run it as a service that starts when you log in, so the smoke test can open the app:
+
+   ```
+   ./svc.sh install
+   ./svc.sh start
+   ```
+
+   The runner shows as **Idle** under Settings › Actions › Runners. It runs only while the Mac mini is awake and
+   logged in, so turn off sleep (System Settings › Energy › Prevent automatic sleeping) and turn on automatic login.
+5. Settings › Actions › General › Fork pull request workflows: choose **Require approval for all external
+   contributors**, so no one else's workflow change reaches the runner without a look.
+6. Settings › Secrets and variables › Actions › Variables: add `MAC_MINI_RELEASES` with the value `true`.
+
+To go back to the hosted runners, for example while the Mac mini is away, set the variable to `false`. A release
+whose macOS jobs wait for an offline Mac mini can be cancelled and its tag's run re-run after changing it.
 
 ### Versions and releases
 
