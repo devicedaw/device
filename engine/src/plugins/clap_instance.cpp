@@ -497,7 +497,7 @@ private:
             return false;
         }
         in_channels_ = main_in <= 2 ? main_in : 0;
-        // Instruments: the ports after the main one are extra outputs (spec 032).
+        // Instruments: the ports after the main one are extra outputs (spec 033).
         if (spec_.instrument && n_out > 1) {
             std::vector<std::string> names(out_names.begin() + 1, out_names.end());
             std::vector<uint32_t> channels(out_ch.begin() + 1, out_ch.end());

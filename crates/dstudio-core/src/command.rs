@@ -366,7 +366,7 @@ pub enum Command {
         input: Option<InputSource>,
     },
     /// Make an audio track play an extra output of another track's instrument plugin, or stop
-    /// (`None`) (spec 032). A track takes either a device input or a plugin output.
+    /// (`None`) (spec 033). A track takes either a device input or a plugin output.
     SetTrackPluginInput {
         track: TrackId,
         input: Option<PluginInput>,

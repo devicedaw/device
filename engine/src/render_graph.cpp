@@ -272,7 +272,7 @@ void plan_sidechains(RenderGraph& g) {
         const TrackNode& node = g.tracks[t];
         if (node.out_bus >= 0) route(t, node.out_bus);
         for (uint32_t s = node.send_begin; s < node.send_begin + node.send_count; ++s) route(t, g.sends[s].bus);
-        // Plugin inputs (spec 032) are fixed edges like routing: an audio track
+        // Plugin inputs (spec 033) are fixed edges like routing: an audio track
         // reader feeds no instrument track, so only a sidechain can close a cycle.
         if (node.pin_src >= 0) {
             readers[static_cast<std::size_t>(node.pin_src)].push_back(static_cast<uint32_t>(t));

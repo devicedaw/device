@@ -1,4 +1,4 @@
-//! Extra outputs of instrument plugins (specs/032-multi-output-plugins).
+//! Extra outputs of instrument plugins (specs/033-multi-output-plugins).
 //!
 //! An instrument plugin with more than one output bus plays its main output on its own track;
 //! each extra output is heard through an audio track that takes it as its input

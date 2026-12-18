@@ -740,7 +740,7 @@ private:
         }
         if (n_in > 0) component_->activateBus(kAudio, kInput, 0, true);
         component_->activateBus(kAudio, kOutput, 0, true);
-        // Instruments: the buses after the main one are extra outputs (spec 032), all active.
+        // Instruments: the buses after the main one are extra outputs (spec 033), all active.
         if (spec_.instrument && n_out > 1) {
             const int32 n_aux = std::min<int32>(n_out - 1, static_cast<int32>(kMaxAuxOutputs));
             std::vector<std::string> names(static_cast<std::size_t>(n_aux));

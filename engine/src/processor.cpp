@@ -517,7 +517,7 @@ BlockPeaks render_block(const RenderGraph* graph, int64_t position, bool playing
         PluginInstance* const iplug = running_iplug(track);
         const bool track_plugins = plugins_on && (track.fx_count > 0 || iplug != nullptr);
         const bool routed = live_input && track.input_mode != SE_INPUT_NONE && (track.monitor || track.arm);
-        // Plugin input (spec 032): the source ran earlier in this block (order), so its
+        // Plugin input (spec 033): the source ran earlier in this block (order), so its
         // extra output holds this block; a source that did not run reads as silence.
         const float* pin_l = nullptr;
         const float* pin_r = nullptr;

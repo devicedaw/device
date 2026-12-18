@@ -1819,7 +1819,7 @@ void Engine::plan_pdc(RenderGraph& g) const {
         return inst != nullptr ? inst->cached_latency() : 0;
     };
     // The latency of a track's source: its instrument plugin, or for a track
-    // that plays another track's plugin output (spec 032) that plugin.
+    // that plays another track's plugin output (spec 033) that plugin.
     const auto source_lat = [&](const TrackNode& node) -> uint64_t {
         if (node.has_instrument_plugin) return lat_of(node.instrument_plugin);
         if (node.pin_src >= 0) return lat_of(g.tracks[static_cast<std::size_t>(node.pin_src)].instrument_plugin);

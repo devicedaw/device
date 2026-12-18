@@ -32,7 +32,7 @@ SDKs are fetched at a pinned tag at configure time (CMake FetchContent) and neve
   tested with Apple's AULowpass/AUDelay and DLSMusicDevice.
 - **Not in v1:** plugin delay compensation (latency is reported only), sidechains, multi-out instruments,
   parameter automation and a host-side generic parameter UI. (Delay compensation was added later: ADR 0004;
-  multi-out instruments in specs/032-multi-output-plugins: extra outputs play on audio tracks that take them as input.)
+  multi-out instruments in specs/033-multi-output-plugins: extra outputs play on audio tracks that take them as input.)
 
 ## Implementation notes (engine, 2026-11-08)
 Details in engine/README.md "Plugins". Where the implementation refines or deviates from the decision above:

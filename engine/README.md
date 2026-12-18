@@ -1313,7 +1313,7 @@ the child), timeouts (SIGKILL / TerminateProcess) and failures are recorded in t
 
 ### Multi-output instruments (`se_session_publish_v13`, `se_plugin_outputs`)
 
-Instrument plugins with more than one output bus (specs/032-multi-output-plugins)
+Instrument plugins with more than one output bus (specs/033-multi-output-plugins)
 keep playing their main bus on their own track. Every bus after the main one
 (at most `SE_MAX_PLUGIN_OUTPUTS` = 31) gets a preallocated buffer pair in the
 `PluginInstance` (2 × max block per bus, set up on the main thread while the

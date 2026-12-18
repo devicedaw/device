@@ -1633,7 +1633,7 @@ typedef struct se_session_desc_v12 {
 /* MAIN THREAD (like se_session_publish_v5). */
 int32_t se_session_publish_v12(se_engine* engine, const se_session_desc_v12* session);
 
-/* ---- plugin outputs (ABI v1 addition, specs/032-multi-output-plugins) -----
+/* ---- plugin outputs (ABI v1 addition, specs/033-multi-output-plugins) -----
  * An instrument plugin (AU, VST3 or CLAP in a track's instrument slot) may
  * have output buses after its main one ("extra outputs", numbered from 1, at
  * most SE_MAX_PLUGIN_OUTPUTS). The main output plays on the instrument's own

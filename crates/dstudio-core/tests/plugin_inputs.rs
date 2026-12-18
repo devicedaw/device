@@ -1,4 +1,4 @@
-//! Audio tracks playing an extra output of an instrument plugin (spec 032).
+//! Audio tracks playing an extra output of an instrument plugin (spec 033).
 use dstudio_core::*;
 use std::collections::HashMap;
 

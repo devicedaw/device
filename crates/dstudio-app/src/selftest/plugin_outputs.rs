@@ -1,4 +1,4 @@
-//! Self-test section: instrument plugins with extra outputs (specs/032-multi-output-plugins).
+//! Self-test section: instrument plugins with extra outputs (specs/033-multi-output-plugins).
 
 use super::harness::*;
 use crate::Studio;

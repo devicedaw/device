@@ -121,7 +121,7 @@ impl Engine {
         }
     }
 
-    /// Names of the extra outputs of a live instrument plugin (spec 032): entry `i` is output
+    /// Names of the extra outputs of a live instrument plugin (spec 033): entry `i` is output
     /// `i + 1`. Empty for a plugin with one output, an insert, a built-in device or a device that
     /// is not loaded. MAIN THREAD.
     pub fn plugin_outputs(&self, device: dstudio_core::DeviceId) -> Vec<String> {

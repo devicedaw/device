@@ -1,6 +1,6 @@
 # Multi-output instrument plugins
 
-Status: Building · Spec: 032 · Issue: [#190](https://github.com/devicedaw/device/issues/190)
+Status: Building · Spec: 033 · Issue: [#190](https://github.com/devicedaw/device/issues/190)
 
 ## Problem
 

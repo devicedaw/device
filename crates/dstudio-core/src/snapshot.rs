@@ -97,7 +97,7 @@ pub struct TrackSnapshot {
     pub monitor: bool,
     pub input: Option<crate::model::InputSource>,
     /// Audio tracks: an extra output of another track's instrument plugin, as (source track id,
-    /// 1-based output) (spec 032).
+    /// 1-based output) (spec 033).
     pub plugin_input: Option<(u64, u16)>,
     /// Insert effects in processing order.
     pub devices: Vec<crate::device::Device>,

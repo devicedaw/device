@@ -997,7 +997,7 @@ had left the note sounding; the preview steps press and slide in one step so a p
 end the hold, and a new step checks the cancelled press.
 
 
-### 2026-12-18: multi-output instrument plugins (spec 032, issue #190)
+### 2026-12-18: multi-output instrument plugins (spec 033, issue #190)
 
 Extra output buses of AU, VST3 and CLAP instruments (up to 31) get buffers in `PluginInstance` and play on audio tracks
 that take them as input (`Track.plugin_input`, command `SetTrackPluginInput`, ABI `se_session_desc_v13` and

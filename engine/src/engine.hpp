@@ -133,7 +133,7 @@ public:
 
     // ---- plugin parameters (main thread; see dstudio_engine.h)
     int32_t plugin_params(uint64_t device_id, std::vector<ParamInfo>& out, std::string& err);
-    // Extra outputs of a live instrument plugin: (channels, name) per output (spec 032).
+    // Extra outputs of a live instrument plugin: (channels, name) per output (spec 033).
     int32_t plugin_outputs(uint64_t device_id, std::vector<std::pair<uint32_t, std::string>>& out, std::string& err);
     int32_t plugin_param_value(uint64_t device_id, uint32_t param_id, float& out, std::string& err);
     int32_t plugin_param_text(uint64_t device_id, uint32_t param_id, float normalized, std::string& out,

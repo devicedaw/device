@@ -103,7 +103,7 @@ pub struct InputSource {
     pub stereo: bool,
 }
 
-/// An extra output of another track's instrument plugin, played by an audio track (spec 032).
+/// An extra output of another track's instrument plugin, played by an audio track (spec 033).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PluginInput {
     /// The instrument track whose plugin it comes from.
@@ -150,7 +150,7 @@ pub struct Track {
     /// Input routing; None = "None".
     #[serde(default)]
     pub input: Option<InputSource>,
-    /// Audio tracks: play an extra output of another track's instrument plugin (spec 032).
+    /// Audio tracks: play an extra output of another track's instrument plugin (spec 033).
     /// A track takes either this or a device [Track::input].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plugin_input: Option<PluginInput>,

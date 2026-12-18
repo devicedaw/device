@@ -317,7 +317,7 @@ public:
         out[0] = out_peak_[0].exchange(0.0f, std::memory_order_relaxed);
         out[1] = out_peak_[1].exchange(0.0f, std::memory_order_relaxed);
     }
-    // ---- extra outputs (spec 032): an instrument plugin's output buses
+    // ---- extra outputs (spec 033): an instrument plugin's output buses
     // after the main one, each a mono or stereo pair (a mono bus is copied
     // to both sides, channels beyond two are dropped). Declared by the
     // format at creation (init_aux), fixed for the instance's lifetime.

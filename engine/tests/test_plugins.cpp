@@ -1258,7 +1258,7 @@ TEST_CASE(clap_multi_port_uses_scratch_buffers_and_stays_rt_safe) {
     CHECK_EQ(rt_alloc_count() - before, 0L);
 }
 
-// ---------------------------------------------------------------- plugin outputs (spec 032)
+// ---------------------------------------------------------------- plugin outputs (spec 033)
 
 namespace {
 

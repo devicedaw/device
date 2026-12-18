@@ -197,7 +197,7 @@ struct TrackNode {
     uint64_t instrument_device_id = 0;           // its device id (0 = none)
     bool instrument_plugin_enabled = true;       // false: bypassed (silent)
     PluginInstance* instrument_plugin = nullptr; // null: not loaded (silent)
-    // Plugin input (se_session_publish_v13, spec 032): this audio track plays
+    // Plugin input (se_session_publish_v13, spec 033): this audio track plays
     // extra output `pin_output` (0-based) of the instrument plugin of track
     // `pin_src` (index into RenderGraph::tracks; -1 = none, or a source that
     // has no instrument plugin). The source comes first in `order`.

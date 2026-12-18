@@ -300,7 +300,7 @@ fn scanner_searches_custom_folders() {
     assert!(!found(&again));
 }
 
-/// Spec 032: an audio track playing an extra output of a multi-output instrument hears the notes
+/// Spec 033: an audio track playing an extra output of a multi-output instrument hears the notes
 /// the plugin sends there, from the model through the snapshot and the engine.
 #[test]
 fn audio_track_plays_an_extra_output_of_a_multi_output_instrument() {

@@ -130,7 +130,7 @@ public:
             return false;
         }
         // Instruments: the output elements after the main one are extra
-        // outputs (spec 032), each set to stereo, else mono.
+        // outputs (spec 033), each set to stereo, else mono.
         if (is_instrument_ && spec_.instrument) {
             UInt32 out_buses = 0;
             UInt32 osize = sizeof out_buses;

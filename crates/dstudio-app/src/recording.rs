@@ -82,7 +82,7 @@ pub fn cut_short_note(n: u64) -> String {
 /// Rows of the "In" selector: "None", then "Input k (Mono)" per device input
 /// channel, then "Input k/k+1 (Stereo)" pairs when the device has ≥ 2 inputs.
 /// An entry of the "In" popup: a device input (None = "None"), or an extra output of an
-/// instrument plugin (spec 032).
+/// instrument plugin (spec 033).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InputChoice {
     Device(Option<InputSource>),
@@ -208,7 +208,7 @@ impl Controller {
     pub fn set_track_input(&mut self, id: TrackId, input: Option<InputSource>) {
         let Some(t) = self.audio_track(id) else { return };
         if t.input != input || (input.is_none() && t.plugin_input.is_some()) {
-            // "None" also stops a plugin output; picking a device input replaces one (spec 032).
+            // "None" also stops a plugin output; picking a device input replaces one (spec 033).
             if t.plugin_input.is_some() {
                 let commands = vec![Command::SetTrackPluginInput { track: id, input: None }, Command::SetTrackInput { track: id, input }];
                 self.execute(Command::Batch { label: "Input Change".into(), commands });

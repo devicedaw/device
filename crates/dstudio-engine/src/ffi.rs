@@ -659,7 +659,7 @@ pub struct se_session_desc_v12 {
     pub click_quarters: f64,
 }
 
-// ---- plugin outputs (se_session_publish_v13, spec 032)
+// ---- plugin outputs (se_session_publish_v13, spec 033)
 
 pub const SE_MAX_PLUGIN_OUTPUTS: u32 = 31;
 

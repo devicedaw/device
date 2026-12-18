@@ -78,7 +78,7 @@ impl DeviceStore {
 
 impl Engine {
     /// Publish an immutable session snapshot to the audio thread
-    /// (`se_session_publish_v13`: plugin outputs played by audio tracks (spec 032); the tempo map (spec 015); audio clip fades; channel-strip trim, width and mono (spec 005); return tracks, sends and outputs (spec 002); audio clips, warped ones with their map, looped ones with their loop, plus, on instrument tracks,
+    /// (`se_session_publish_v13`: plugin outputs played by audio tracks (spec 033); the tempo map (spec 015); audio clip fades; channel-strip trim, width and mono (spec 005); return tracks, sends and outputs (spec 002); audio clips, warped ones with their map, looped ones with their loop, plus, on instrument tracks,
     /// MIDI notes rendered by the engine's built-in synth with the track's
     /// [`SynthParams`](dstudio_core::instrument::SynthParams) (`synth: None` uses the engine defaults, which equal
     /// `SynthParams::default()`) or by the track's instrument plugin; each
@@ -344,7 +344,7 @@ impl Engine {
             _pad: 0,
             click_quarters: if s.click_quarters.is_finite() && s.click_quarters > 0.0 { s.click_quarters } else { 1.0 },
         };
-        // Plugin outputs played by audio tracks (spec 032).
+        // Plugin outputs played by audio tracks (spec 033).
         let pins: Vec<ffi::se_plugin_input_desc> = s
             .tracks
             .iter()

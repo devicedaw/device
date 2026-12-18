@@ -416,7 +416,7 @@ Result run_preview_notes(uint32_t tracks, uint32_t blocks, int mode) {
     return r;
 }
 
-// Plugin outputs (spec 032): `instruments` DStudioTestMultiOut CLAP tracks,
+// Plugin outputs (spec 033): `instruments` DStudioTestMultiOut CLAP tracks,
 // each holding 4 notes on every one of its 3 outputs, and 2 audio tracks per
 // instrument. mode 0: the audio tracks play nothing (baseline, same tracks);
 // mode 1: they play the instrument's 2 extra outputs (se_session_publish_v13).
