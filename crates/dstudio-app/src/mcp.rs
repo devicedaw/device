@@ -119,9 +119,20 @@ pub fn tools() -> Value {
 }
 
 /// The Claude Desktop (and Cursor, Claude Code...) config entry that starts the relay.
+/// In a Flatpak the app's own path exists only inside the sandbox, so the AI app starts the relay
+/// through `flatpak run` (spec 032).
 pub fn setup_snippet() -> String {
-    let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "device-studio".into());
-    serde_json::to_string_pretty(&json!({"mcpServers": {"device": {"command": exe, "args": ["mcp"]}}})).unwrap_or_default()
+    snippet_for(crate::flatpak::app_id().as_deref(), || {
+        std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "device-studio".into())
+    })
+}
+
+fn snippet_for(flatpak_id: Option<&str>, exe: impl FnOnce() -> String) -> String {
+    let server = match flatpak_id {
+        Some(id) => json!({"command": "flatpak", "args": ["run", "--command=device-studio", id, "mcp"]}),
+        None => json!({"command": exe(), "args": ["mcp"]}),
+    };
+    serde_json::to_string_pretty(&json!({"mcpServers": {"device": server}})).unwrap_or_default()
 }
 
 // ---------------------------------------------------------------- relay (device-studio mcp)
@@ -732,8 +743,14 @@ mod tests {
 
     #[test]
     fn the_setup_snippet_starts_the_relay() {
-        let v: Value = serde_json::from_str(&setup_snippet()).unwrap();
-        assert_eq!(v["mcpServers"]["device"]["args"], json!(["mcp"]));
+        let v: Value = serde_json::from_str(&snippet_for(None, || "/opt/device/device-studio".into())).unwrap();
+        assert_eq!(v["mcpServers"]["device"], json!({"command": "/opt/device/device-studio", "args": ["mcp"]}));
+        // In a Flatpak the path inside the sandbox means nothing to the AI app: it goes through flatpak run.
+        let v: Value = serde_json::from_str(&snippet_for(Some("io.github.devicedaw.Device"), || unreachable!())).unwrap();
+        assert_eq!(
+            v["mcpServers"]["device"],
+            json!({"command": "flatpak", "args": ["run", "--command=device-studio", "io.github.devicedaw.Device", "mcp"]})
+        );
     }
 
     #[test]

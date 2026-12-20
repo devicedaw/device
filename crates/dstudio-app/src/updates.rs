@@ -29,10 +29,17 @@ pub const LAUNCH_INTERVAL_SECS: u64 = 12 * 60 * 60;
 const NOTE_LINES: usize = 3;
 const NOTE_CHARS: usize = 110;
 
+/// In a Flatpak (spec 032) the software centre updates the app, so there is no check unless
+/// `DSTUDIO_UPDATE_URL` asks for one.
 pub fn latest_url() -> Option<String> {
-    match std::env::var("DSTUDIO_UPDATE_URL") {
-        Ok(u) if u.trim() == "off" => None,
-        Ok(u) if !u.trim().is_empty() => Some(u.trim().to_string()),
+    url_for(std::env::var("DSTUDIO_UPDATE_URL").ok().as_deref(), crate::flatpak::app_id().is_some())
+}
+
+fn url_for(env: Option<&str>, flatpak: bool) -> Option<String> {
+    match env.map(str::trim) {
+        Some("off") => None,
+        Some(u) if !u.is_empty() => Some(u.to_string()),
+        _ if flatpak => None,
         _ => Some(LATEST_URL.to_string()),
     }
 }
@@ -386,7 +393,11 @@ impl Controller {
         }
         let Some(url) = latest_url() else {
             if manual {
-                self.updates.state = State::Failed("Update checks are turned off on this computer (DSTUDIO_UPDATE_URL=off).".into());
+                self.updates.state = State::Failed(if crate::flatpak::app_id().is_some() {
+                    crate::flatpak::UPDATES_NOTE.into()
+                } else {
+                    "Update checks are turned off on this computer (DSTUDIO_UPDATE_URL=off).".into()
+                });
             }
             return;
         };
@@ -481,6 +492,15 @@ mod tests {
     use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn a_flatpak_leaves_updates_to_the_software_centre() {
+        assert_eq!(url_for(None, false).as_deref(), Some(LATEST_URL));
+        assert_eq!(url_for(None, true), None);
+        assert_eq!(url_for(Some("off"), false), None);
+        // An explicit test server still works inside the sandbox.
+        assert_eq!(url_for(Some(" http://127.0.0.1:9/x "), true).as_deref(), Some("http://127.0.0.1:9/x"));
+    }
 
     #[test]
     fn versions_compare_like_semver() {
