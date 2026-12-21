@@ -304,6 +304,10 @@ To update a pin:
    and the licence text if upstream changed it.
 4. Build and run the engine tests (`ctest`); for a decoder also run the
    decode benchmark (`dstudio_decode_bench`) and compare with main.
+5. Change the same commit in the Flatpak manifest
+   (`tools/flatpak/io.github.devicedaw.Device.yml`; for the VST 3 SDK also the
+   `pluginterfaces` and `public.sdk` submodule commits it records).
+   `tools/flatpak/build.sh` refuses to build while they differ.
 
 ### Performance checks
 
@@ -364,6 +368,7 @@ installable packages:
 | macOS 13+ | `Device-<version>-macos-universal.dmg` (Apple silicon + Intel) |
 | Windows x64 | `Device-<version>-windows-x64-setup.exe` (installer) and a portable `.zip` |
 | Linux x86_64, aarch64 | `Device-<version>-linux-<arch>.tar.gz` (run `install.sh`) |
+| Linux x86_64 | `Device-<version>-linux-x86_64.flatpak` (see [Flatpak](#flatpak)) |
 
 A release also carries each package without the version in its name (`Device-macos-universal.dmg`,
 `Device-windows-x64-setup.exe` and so on), so
@@ -432,6 +437,34 @@ Setting it up, once:
 
 To go back to the hosted runners, for example while the Mac mini is away, set the variable to `false`. A release
 whose macOS jobs wait for an offline Mac mini can be cancelled and its tag's run re-run after changing it.
+
+### Flatpak
+
+[`tools/flatpak/`](../tools/flatpak/) builds Device as a Flatpak (spec 032), app id
+`io.github.devicedaw.Device`, on the Freedesktop runtime with its Rust extension:
+
+```sh
+sudo apt install flatpak flatpak-builder elfutils python3-venv   # or your distribution's packages
+tools/flatpak/build.sh dist                             # dist/Device-<version>-linux-<arch>.flatpak
+flatpak install --user dist/Device-*.flatpak && flatpak run io.github.devicedaw.Device
+```
+
+The build is offline, as Flathub requires. `build.sh` first lists every crate in `Cargo.lock` as a Flatpak source
+(`tools/flatpak/generated/cargo-sources.json`, made by flatpak-builder-tools' generator, pinned by commit and hash),
+and checks that the engine's third-party code in the manifest is at the commits `engine/CMakeLists.txt` pins; the
+engine build is pointed at those checkouts with `FETCHCONTENT_SOURCE_DIR_DSTUDIO_*`. The AppStream metadata's release
+list is filled from `CHANGELOG.md` during the build (`tools/flatpak/metainfo.sh`), so releasing needs no extra step.
+
+The sandbox gets PipeWire, PulseAudio and ALSA (with MIDI devices), Wayland and X11 (plugin editors are X11
+windows), the GPU, the home folder and removable drives, the network, and the computer's system folders read-only
+(`host-os:ro`). In the Flatpak (`FLATPAK_ID` is set) the app and the plugin scanner search `~/.vst3` and `~/.clap`,
+the Flathub plugin extensions under `/app/extensions/Plugins`, and the computer's `/usr/lib` and `/usr/local/lib`
+plugin folders under `/run/host`; the update check is off; and the AI apps snippet starts the relay with
+`flatpak run`.
+
+The **Flatpak** workflow builds the bundle, validates the metadata, installs it and renders a screenshot with it,
+on pull requests that change these files, `Cargo.lock` or the engine pins, and for every release. Publishing on
+Flathub is a separate submission to `flathub/flathub` with a copy of the manifest that builds a release tag.
 
 ### Versions and releases
 

@@ -7,6 +7,7 @@ name: Release
 #            Device-<version>-windows-x64.zip          (portable)
 #   Linux    Device-<version>-linux-x86_64.tar.gz
 #            Device-<version>-linux-aarch64.tar.gz
+#            Device-<version>-linux-x86_64.flatpak     (built by flatpak.yml, spec 032)
 # A release also carries each package without the version in its name (Device-macos-universal.dmg
 # and so on), so https://github.com/devicedaw/device/releases/latest/download/<name> always
 # downloads the newest release.
@@ -456,9 +457,14 @@ jobs:
           path: dist/*.tar.gz
           if-no-files-found: error
 
+  flatpak:
+    name: Flatpak
+    needs: version
+    uses: ./.github/workflows/flatpak.yml
+
   release:
     name: Draft release
-    needs: [version, macos-sign, windows, windows-self-test, linux]
+    needs: [version, macos-sign, windows, windows-self-test, linux, flatpak]
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 15
