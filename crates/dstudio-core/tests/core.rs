@@ -564,7 +564,7 @@ fn import_track_gives_fresh_ids_and_keeps_references() {
     src.tracks[0].clips.push(c);
     let lfo = Device {
         id: DeviceId(502),
-        links: vec![ModLink { slot: 0, target: DeviceId(503), param: ModParam::Builtin("gain".into()), min: 0.0, max: 1.0 }],
+        links: vec![ModLink { slot: 0, target: DeviceId(503), param: ModParam::Builtin("threshold".into()), min: 0.0, max: 1.0 }],
         ..Device::new(PluginRef {
             format: PluginFormat::Builtin,
             id: "lfo".into(),
@@ -768,6 +768,90 @@ fn a_file_with_two_copies_of_a_track_loads_with_unique_ids() {
     assert_eq!(d.project().tracks[1].midi_clips.len(), 1);
     d.undo().unwrap();
     assert_eq!(d.project().tracks[n - 1].id, copy);
+}
+
+#[test]
+fn a_duplicate_track_or_asset_id_leaves_references_with_the_first_holder() {
+    let mut p = Project::default();
+    let mut add = |kind, name: &str| {
+        let id = TrackId(p.alloc_id());
+        p.tracks.push(Track::new(id, kind, name, ColorIndex(0)));
+        id
+    };
+    let (audio, group) = (TrackId(1), add(TrackKind::Group, "Group"));
+    let (member, bus) = (add(TrackKind::Audio, "Member"), add(TrackKind::Return, "Return"));
+    let media = AssetId(p.alloc_id());
+    p.assets.push(Asset { id: media, ..asset(48_000, 48_000.0) });
+    p.assets.push(Asset { id: media, absolute_path: "/nonexistent/other.wav".into(), ..asset(48_000, 48_000.0) });
+    let take = Clip { id: ClipId(p.alloc_id()), ..clip(media, 0, 48_000) };
+    p.tracks[0].clips.push(take);
+    p.tracks[0].sends.push(TrackSend::new(bus));
+    let mut comp = builtin::find("compressor").unwrap().instantiate();
+    comp.id = DeviceId(p.alloc_id());
+    comp.sidechain = Some(member);
+    p.tracks[0].devices.push(comp);
+    p.track_mut(member).unwrap().output = Some(group);
+    // The group with its track, and the return, are in the file twice.
+    let copies: Vec<Track> = [group, member, bus].iter().map(|id| p.track(*id).unwrap().clone()).collect();
+    p.tracks.extend(copies);
+
+    persist::repair_project(&mut p);
+
+    assert_eq!(p.assets[0].id, media);
+    assert_ne!(p.assets[1].id, media);
+    let t = p.track(audio).unwrap();
+    assert_eq!((t.clips[0].asset, t.sends[0].target, t.devices[0].sidechain), (media, bus, Some(member)));
+    assert_eq!(p.track(member).unwrap().output, Some(group), "the original stays in its group");
+    let copy = |name: &str, id| p.tracks.iter().find(|t| t.name == name && t.id != id).unwrap();
+    assert_eq!(copy("Member", member).output, Some(copy("Group", group).id), "the copied group keeps its copied track");
+}
+
+#[test]
+fn a_chain_twice_on_a_track_loads_as_two_chains_that_each_keep_their_own_links() {
+    let mut p = Project::default();
+    let (head, comp) = (DeviceId(p.alloc_id()), DeviceId(p.alloc_id()));
+    let mut rack = builtin::find(modulation::RACK_ID).unwrap().instantiate();
+    rack.id = head;
+    rack.links.push(ModLink { slot: 0, target: comp, param: ModParam::Builtin("threshold".into()), min: 0.0, max: 1.0 });
+    let mut member = builtin::find("compressor").unwrap().instantiate();
+    member.id = comp;
+    member.chain = Some(head);
+    let lane = AutomationTarget::DeviceOn { device: comp, name: "Compressor".into() };
+    let t = &mut p.tracks[0];
+    t.devices = vec![rack.clone(), member.clone(), rack, member];
+    t.automation.push(AutomationLane::new(lane.clone()));
+
+    persist::repair_project(&mut p);
+
+    let t = &p.tracks[0];
+    let d = &t.devices;
+    assert_eq!((d[0].id, d[1].id), (head, comp));
+    assert!(d[2].id != head && d[3].id != comp);
+    assert_eq!((d[1].chain, d[0].links[0].target), (Some(d[0].id), d[1].id));
+    assert_eq!((d[3].chain, d[2].links[0].target), (Some(d[2].id), d[3].id));
+    assert_eq!(t.automation[0].target, lane, "automation stays with the first");
+}
+
+#[test]
+fn deleting_a_damaged_section_can_be_undone() {
+    let mut p = Project::default();
+    let bad = |id, name: &str, color, length| Section { id: SectionId(id), name: name.into(), color, length };
+    p.sections = vec![
+        bad(10, "Intro", 0x68a8c0, 0),
+        bad(11, "Verse", 0xff68_a8c0, 4 * PPQ),
+        bad(12, "  ", 0x68a8c0, i64::MAX),
+        bad(13, &"é".repeat(200), 0x68a8c0, 4 * PPQ),
+        bad(14, "Outro", 0x68a8c0, 4 * PPQ),
+    ];
+    persist::repair_project(&mut p);
+    assert_eq!(p.sections[4], bad(14, "Outro", 0x68a8c0, 4 * PPQ), "a valid section is unchanged");
+    let mut d = Document::new(p);
+    let before = d.project().sections.clone();
+    for s in &before {
+        d.execute(Command::RemoveSection { section: s.id }, Origin::User).unwrap();
+        assert_eq!(d.undo(), Ok(true), "undo deleting {s:?}");
+        assert_eq!(d.project().sections, before);
+    }
 }
 
 #[test]
