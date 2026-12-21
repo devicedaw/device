@@ -1,7 +1,7 @@
 //! The shared setup every run starts with: the window checks and the project the sections work on.
 
 use super::harness::*;
-use super::run_dir;
+use super::{STEP_PERIOD, run_dir};
 use crate::Studio;
 use crate::assistant::panel::EntryKind;
 use crate::controller::{BottomTab, Controller};
@@ -119,7 +119,15 @@ pub(super) fn steps() -> Vec<Step> {
                 ))
             }),
         ),
-        Do("Cmd+Z (Edit › Undo shortcut, replayed by the menu)", Box::new(|a| key(a, "z", true, false))),
+        // Slower than the step timer's period, as on a busy CI machine: the runner still has to let
+        // the replayed key land before the next check.
+        Do(
+            "Cmd+Z in a slow step (Edit › Undo shortcut, replayed by the menu)",
+            Box::new(|a| {
+                std::thread::sleep(STEP_PERIOD + std::time::Duration::from_millis(30));
+                key(a, "z", true, false);
+            }),
+        ),
         Check("undo restored mute=false", Box::new(|c, _| (!c.project().tracks[0].mute).then_some(()).ok_or("still muted".into()))),
         Check(
             "Edit menu: Redo Mute change enabled",

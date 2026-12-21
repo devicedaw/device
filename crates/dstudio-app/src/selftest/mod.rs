@@ -187,6 +187,9 @@ const SECTIONS: &[(usize, &str, fn() -> Vec<Step>)] = &[
     (3, "effect_select_steps", effect_select_steps),
 ];
 
+/// How often the step timer fires: one step per tick.
+const STEP_PERIOD: std::time::Duration = std::time::Duration::from_millis(120);
+
 /// The number of parts `--self-test-part` takes (1..=PARTS).
 pub const PARTS: usize = 3;
 
@@ -261,11 +264,20 @@ pub fn start(app: &AppWindow, ctl: Ctl, part: Option<usize>) {
     let idx = Rc::new(std::cell::Cell::new(0usize));
     let fails = Rc::new(std::cell::Cell::new(0usize));
     let skips = Rc::new(std::cell::Cell::new(0usize));
+    // A menu shortcut's key (⌘Z) acts from a zero-delay timer (callbacks.rs, on_menu_key). When a
+    // step outlasts this timer's period, the next tick is due before that replay and would run
+    // first, so a check would see the state before the key. Each step queues a zero-delay timer of
+    // its own after its events, and the next step waits until it has fired: it is due no earlier
+    // than the replays, and Slint runs all due timers in one go before this one comes round again.
+    let settled = Rc::new(std::cell::Cell::new(true));
     let timer = Rc::new(slint::Timer::default());
     let aw = app.as_weak();
     let t2 = timer.clone();
-    timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(120), move || {
+    timer.start(slint::TimerMode::Repeated, STEP_PERIOD, move || {
         let Some(app) = aw.upgrade() else { return };
+        if !settled.get() {
+            return;
+        }
         {
             let Ok(mut c) = ctl.try_borrow_mut() else { return };
             if c.pending_jobs > 0 {
@@ -329,6 +341,11 @@ pub fn start(app: &AppWindow, ctl: Ctl, part: Option<usize>) {
                     }
                 }
             }
+        }
+        if !matches!(steps[i], Step::Check(..)) {
+            settled.set(false);
+            let settled = settled.clone();
+            slint::Timer::single_shot(std::time::Duration::ZERO, move || settled.set(true));
         }
         idx.set(i + 1);
     });
