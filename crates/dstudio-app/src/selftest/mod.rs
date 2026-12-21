@@ -47,7 +47,7 @@ use piano_roll::{key_change_steps, midi_steps, note_redraw_steps, velocity_lane_
 use recording::{header_monitor_steps, recording_offset_steps, recording_steps};
 use settings::{downloads_steps, general_settings_steps, privacy_steps, settings_help_steps, settings_search_steps};
 use setup::steps;
-use shortcuts::{default_key_steps, gesture_steps, more_key_steps, shortcut_page_steps, shortcut_steps};
+use shortcuts::{default_key_steps, gesture_steps, held_modifier_steps, more_key_steps, shortcut_page_steps, shortcut_steps};
 use slint::ComponentHandle;
 use std::rc::Rc;
 use timeline::{
@@ -158,6 +158,7 @@ const SECTIONS: &[(usize, &str, fn() -> Vec<Step>)] = &[
     (3, "shortcut_page_steps", shortcut_page_steps),
     (3, "default_key_steps", default_key_steps),
     (3, "more_key_steps", more_key_steps),
+    (3, "held_modifier_steps", held_modifier_steps),
     (3, "gesture_steps", gesture_steps),
     (3, "menu_bar_steps", menu_bar_steps),
     (3, "updates_steps", updates_steps),

@@ -30,6 +30,7 @@ pub(super) fn menu_bar_h() -> f32 {
     })
 }
 /// Sends an event to the window, moving pointer positions from content to window coordinates.
+/// Modifier keys are noted as held, as the window's real key events are (keys::track_modifiers).
 pub(super) fn dispatch(w: &slint::Window, e: WindowEvent) {
     let dy = menu_bar_h();
     let at = |p: LogicalPosition| LogicalPosition::new(p.x, p.y + dy);
@@ -39,6 +40,14 @@ pub(super) fn dispatch(w: &slint::Window, e: WindowEvent) {
         WindowEvent::PointerMoved { position } => WindowEvent::PointerMoved { position: at(position) },
         WindowEvent::PointerScrolled { position, delta_x, delta_y } => {
             WindowEvent::PointerScrolled { position: at(position), delta_x, delta_y }
+        }
+        WindowEvent::KeyPressed { text } => {
+            crate::keys::note_modifier(&text, true);
+            WindowEvent::KeyPressed { text }
+        }
+        WindowEvent::KeyReleased { text } => {
+            crate::keys::note_modifier(&text, false);
+            WindowEvent::KeyReleased { text }
         }
         e => e,
     };
