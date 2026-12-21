@@ -323,15 +323,14 @@ fn repair_midi_clips(clips: &mut [crate::midi::MidiClip]) {
         // The engine refuses a whole session over one note it can't play, so notes the
         // commands would refuse are fixed where that keeps the note, and dropped otherwise.
         if crate::midi::validate_notes(&c.notes).is_err() {
+            let used: std::collections::HashSet<u32> = c.notes.iter().map(|n| n.id).collect();
+            let mut free = (1..).filter(|id| !used.contains(id));
             let mut ids = std::collections::HashSet::new();
-            let mut next = c.notes.iter().map(|n| n.id).max().map_or(1, |m| m.saturating_add(1));
             c.notes.retain_mut(|n| {
                 n.velocity = n.velocity.clamp(1, 127);
                 n.length = n.length.min(MAX_TICKS);
-                if !ids.insert(n.id) {
-                    n.id = next;
-                    next = next.saturating_add(1);
-                    ids.insert(n.id);
+                if n.id > crate::midi::MAX_NOTE_ID || !ids.insert(n.id) {
+                    n.id = free.next().unwrap_or(0);
                 }
                 n.pitch <= 127 && (0..=MAX_TICKS).contains(&n.start) && n.length > 0
             });

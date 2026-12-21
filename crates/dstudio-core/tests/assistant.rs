@@ -179,3 +179,65 @@ fn notes_sent_with_id_zero_get_their_own_ids() {
     let p = plan(&d, Mode::Assist, &turn).unwrap();
     assert!(p.batch.is_some());
 }
+
+/// Every action and edit command in the tool schema, as the model reads it, is accepted.
+#[test]
+fn every_documented_action_and_command_is_accepted() {
+    // The project the examples are about (see `EDIT_EXAMPLES`).
+    let mut d = doc();
+    let mut run = |cmd| d.execute(cmd, Origin::User).unwrap();
+    run(Command::AddTrack { index: None, track: Track::new(TrackId(4), TrackKind::Return, "Return", ColorIndex::FIRST) });
+    let asset = Asset {
+        id: AssetId(5),
+        relative_path: None,
+        absolute_path: "/take.wav".into(),
+        sample_rate: 48_000.0,
+        channels: 2,
+        frames: 96_000,
+    };
+    run(Command::AddAsset { asset });
+    let clip =
+        r#"{"op":"add_clip","track":1,"clip":{"id":6,"asset":5,"name":"","start":0,"source_offset":0,"source_length":96000,"gain":1}}"#;
+    run(serde_json::from_str(clip).unwrap());
+    run(Command::AddMidiClip { track: TrackId(2), clip: MidiClip { id: ClipId(7), ..MidiClip::empty(0, 4 * PPQ) } });
+    let compressor = Device { id: DeviceId(8), ..builtin::find("compressor").unwrap().instantiate() };
+    run(Command::AddDevice { track: TrackId(1), index: None, device: compressor });
+
+    let schema = tool_schema();
+    let mut edits = 0;
+    for action in schema["properties"]["actions"]["items"]["oneOf"].as_array().unwrap() {
+        let props = action["properties"].as_object().unwrap();
+        if props["type"]["const"] == "edit" {
+            for line in props["command"]["description"].as_str().unwrap().lines().filter(|l| l.starts_with('{')) {
+                let command = serde_json::Deserializer::from_str(line).into_iter::<serde_json::Value>().next().unwrap().unwrap();
+                let turn = serde_json::json!({"actions": [{"type": "edit", "command": command}]});
+                let turn = parse_turn(&turn.to_string()).unwrap_or_else(|e| panic!("{e}: {line}"));
+                plan(&d, Mode::Assist, &turn).unwrap_or_else(|e| panic!("{e}: {line}"));
+                edits += 1;
+            }
+            continue;
+        }
+        // The other actions are described field by field: a value of each documented type must parse.
+        let value = |p: &serde_json::Value| match p["type"].as_str() {
+            None => p["const"].clone(),
+            Some("string") => "x".into(),
+            Some("object") => serde_json::json!({}),
+            Some(_) => 1.into(),
+        };
+        let action: serde_json::Map<_, _> = props.iter().map(|(k, p)| (k.clone(), value(p))).collect();
+        parse_turn(&serde_json::json!({"actions": [action]}).to_string()).unwrap_or_else(|e| panic!("{e}: {action:?}"));
+    }
+    assert!(edits > 25, "only {edits} edit examples found in the schema");
+}
+
+#[test]
+fn a_huge_note_id_is_refused() {
+    // Numbering the new note after it overflowed.
+    for id in [u64::MAX, u32::MAX as u64] {
+        let raw = format!(
+            r#"{{"actions":[{{"type":"edit","command":{{"op":"add_midi_clip","track":2,"clip":{{"id":0,"name":"","start":0,"length":3840,"notes":[
+                {{"id":{id},"pitch":60,"start":0,"length":480,"velocity":100}},{{"id":0,"pitch":62,"start":0,"length":480,"velocity":100}}]}}}}}}]}}"#
+        );
+        assert!(parse_turn(&raw).and_then(|t| plan(&doc(), Mode::Assist, &t)).is_err(), "{id}");
+    }
+}
