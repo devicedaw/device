@@ -406,7 +406,8 @@ mod relocate_tests {
 
     #[test]
     fn relinked_media_follow_a_renamed_project_folder_through_undo_and_redo() {
-        let path = |doc: &Document| doc.project().assets[0].absolute_path.clone();
+        // Compared as paths: a moved path gets the platform's own separator.
+        let path = |doc: &Document| std::path::PathBuf::from(&doc.project().assets[0].absolute_path);
         let mut doc = Document::new(Project::default());
         doc.execute(Command::AddAsset { asset: asset("/songs/a.dsproj/media/take.wav") }, Origin::User).unwrap();
         let id = doc.project().assets[0].id;
@@ -416,11 +417,11 @@ mod relocate_tests {
         doc.undo().unwrap();
         doc.relocate_media("/songs/a.dsproj".as_ref(), "/songs/b.dsproj".as_ref());
         doc.redo().unwrap();
-        assert_eq!(path(&doc), "/songs/b.dsproj/found/take.wav", "redo finds the file in the renamed folder");
+        assert_eq!(path(&doc), std::path::Path::new("/songs/b.dsproj/found/take.wav"), "redo finds the file in the renamed folder");
         // Done when it is renamed: the undo step holds the path from before the relink.
         doc.relocate_media("/songs/b.dsproj".as_ref(), "/songs/c.dsproj".as_ref());
         doc.undo().unwrap();
-        assert_eq!(path(&doc), "/songs/c.dsproj/media/take.wav", "and so does undo");
+        assert_eq!(path(&doc), std::path::Path::new("/songs/c.dsproj/media/take.wav"), "and so does undo");
     }
 }
 
