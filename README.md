@@ -237,7 +237,8 @@ keeps the name for its first save.
 
 While a project has unsaved changes, Device writes a backup of it every 2 minutes to an `Autosave` folder beside its
 preferences (never into the project folder). If Device or a plugin crashes, the next launch opens the backup as unsaved
-changes to the same project: Save keeps them, closing without saving throws them away. A take that was being recorded
+changes to the same project: Save keeps them, closing without saving throws them away. A backup that can't be opened
+stays in that folder. A take that was being recorded
 when it crashed keeps everything that reached the disk, and the status line says where it is.
 
 ## Under the hood

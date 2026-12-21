@@ -11,10 +11,12 @@ does), clones the project and hands the clone to a short-lived thread that runs 
 One write runs at a time; the next tick collects its result. Cloning costs about 1 ms for a 7 MB project, against 30
 ms or more for the write (`benches/save.rs`).
 
-Backups are named by process id, so a backup still on disk at launch from a process that is not running belongs to a
-session that crashed. On Unix, `kill(pid, 0)` tells whether the process runs. Recovery renames the backup to this
-process's id, opens it, removes it from Open Recent, points the project back at the original folder and marks it
-edited (`Document::mark_edited`, added for plugin-window edits in S0.1).
+Every launch names its files after a new session name and holds a lock (`File::try_lock`) on `<session>.lock`. The
+system drops the lock when the process ends, however it ends, so a backup on disk at launch whose lock is free belongs
+to a session that crashed. Process ids, used up to 0.5.3, can't tell: in a Flatpak every launch has about the same one,
+and after a restart another program may have it. Recovery opens the backup, renames it to this session's name, removes
+it from Open Recent, points the project back at the original folder and marks it edited (`Document::mark_edited`, added
+for plugin-window edits in S0.1). It is renamed only once it opened, so a normal quit never removes one that did not.
 
 Takes: the engine's take writer puts a fixed 58-byte header first and fills in its sizes at the end of the pass.
 `repair_take` checks for exactly that header and rewrites the RIFF, `fact` and `data` sizes from the file's length.
@@ -28,11 +30,12 @@ project has no folder; a restore dialog adds a choice the unsaved state already 
 - One mutation path: recovery opens a project like Open does; nothing edits the model outside commands except the
   existing plugin-state sync.
 - Projects keep loading: the backup is an ordinary project written by `persist::save`.
-- Cross-platform: process checks are Unix only, with a safe fallback on Windows.
+- Cross-platform: the standard library's file locks work on macOS, Windows and Linux; where a disk has none, backups are
+  offered rather than skipped. Process checks remain only for backups of versions up to 0.5.3.
 
 ## Tests and evidence
 
-- Tests: the five unit tests in `autosave.rs`.
+- Tests: the unit tests in `autosave.rs`.
 - Benchmarks: `benches/save.rs` (dstudio-core).
 - Screenshots: the only visible change is a status line message.
 
