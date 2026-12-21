@@ -8,7 +8,7 @@ use crate::Studio;
 use crate::controller::{Controller, sync_model};
 use crate::resample::Resampler;
 use crate::wavgen;
-use dstudio_core::{Project, Ticks, TrackId};
+use dstudio_core::{AutomationTarget, Project, Ticks, TrackId};
 use dstudio_engine::offline::{self, OfflineError};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -232,22 +232,49 @@ pub fn range_bars_text(p: &Project, range: ExportRange) -> String {
     format!("Bars {first}–{}", last.max(first))
 }
 
+/// The ordinary tracks heard in the mix, by the engine's rule for mute and solo (`apply_routing`
+/// in engine/src/render_graph.cpp): a soloed ordinary track silences the ones that are not, a
+/// soloed group everything that doesn't play into it, and a muted group or return the tracks
+/// that go to it. Soloed returns are left out: they don't silence the tracks' stems, which are dry.
+fn heard_tracks(p: &Project) -> impl Iterator<Item = &dstudio_core::Track> {
+    // A mute lane replaces the switch, so such a track can play even when it is muted.
+    let muted = |t: &dstudio_core::Track| {
+        t.mute && !t.automation.iter().any(|l| l.target == AutomationTarget::Mute && l.enabled && !l.points.is_empty())
+    };
+    let track_solo = p.tracks.iter().any(|t| t.solo && !t.is_bus());
+    let group_solo = p.tracks.iter().any(|t| t.solo && t.is_group());
+    p.tracks.iter().filter(move |t| {
+        !t.is_bus()
+            && !muted(t)
+            && (!track_solo || t.solo)
+            && match t.output.and_then(|o| p.track(o)) {
+                Some(bus) => !muted(bus) && (!group_solo || bus.solo),
+                None => !group_solo || t.solo,
+            }
+    })
+}
+
 /// Tracks the stems export renders, in track order. All tracks: every track that is heard
-/// (not muted, soloed when any track is) and has clips. Selected or one track: that track when
-/// it has clips.
+/// ([heard_tracks]) and has a clip that plays. Selected or one track: that track when it has
+/// clips.
 pub fn stem_tracks(p: &Project, pick: StemsPick, selected: Option<TrackId>) -> Vec<TrackId> {
-    // A soloed return doesn't silence the ordinary tracks' stems (stems are dry).
-    let any_solo = p.tracks.iter().any(|t| t.solo && !t.is_return());
-    p.tracks
-        .iter()
-        .filter(|t| !t.is_return() && (!t.clips.is_empty() || !t.midi_clips.is_empty()))
-        .filter(|t| match pick {
-            StemsPick::AllTracks => !t.mute && (!any_solo || t.solo),
-            StemsPick::Selected => selected == Some(t.id),
-            StemsPick::Track(id) => t.id == id,
-        })
-        .map(|t| t.id)
-        .collect()
+    let one = match pick {
+        StemsPick::AllTracks => {
+            let plays = |t: &&dstudio_core::Track| t.clips.iter().any(|c| !c.disabled) || t.midi_clips.iter().any(|c| !c.disabled);
+            return heard_tracks(p).filter(plays).map(|t| t.id).collect();
+        }
+        StemsPick::Selected => selected,
+        StemsPick::Track(id) => Some(id),
+    };
+    let has_clips = |t: &&dstudio_core::Track| !t.clips.is_empty() || !t.midi_clips.is_empty();
+    one.and_then(|id| p.track(id)).filter(|t| !t.is_return()).filter(has_clips).map(|t| t.id).into_iter().collect()
+}
+
+/// Silences a track of a stem snapshot. Its mute lane goes too: the lane replaces the mute, so
+/// it would bring the track back.
+fn silence(t: &mut dstudio_core::snapshot::TrackSnapshot) {
+    t.mute = true;
+    t.automation.retain(|l| l.target != AutomationTarget::Mute);
 }
 
 /// The mix with only track `id` sounding, dry: every other track muted and no track routed
@@ -276,15 +303,21 @@ pub(crate) fn stem_snapshot(mix: &dstudio_core::snapshot::SessionSnapshot, id: T
         }
         for t in &mut snap.tracks {
             t.solo = t.track_id == id.0;
-            if t.is_return {
-                t.mute = !t.solo && (t.mute || !feeds.contains(&t.track_id));
+            if t.solo {
+                t.mute = false;
+            } else if t.is_return && !feeds.contains(&t.track_id) {
+                silence(t);
             }
         }
         return snap;
     }
     for t in &mut snap.tracks {
         t.solo = false;
-        t.mute = t.track_id != id.0;
+        if t.track_id == id.0 {
+            t.mute = false;
+        } else {
+            silence(t);
+        }
         t.output = None;
         t.sends.clear();
     }
@@ -440,7 +473,19 @@ impl Controller {
         stem_tracks(self.project(), self.export.stems, self.selected_track)
     }
 
+    /// Whether a recording pass is running, with a status that says to stop it: a render plays
+    /// the live engine from another position with the audio device stopped, which would ruin it.
+    fn export_blocked(&mut self) -> bool {
+        if self.rec.recording {
+            self.set_status("Stop recording before exporting", 4);
+        }
+        self.rec.recording
+    }
+
     pub fn export_open(&mut self) {
+        if self.export_blocked() {
+            return;
+        }
         let stem = self.project_dir.as_ref().and_then(|d| d.file_stem()).map(|s| s.to_string_lossy().into_owned());
         let base = stem.unwrap_or_else(|| "Untitled".into());
         self.export.default_name = base.clone();
@@ -606,8 +651,17 @@ impl Controller {
 
     /// Render and write the picked recipe: the mixdown as one file, stems as one file per track
     /// (in a "<name> Stems" folder unless one track is picked), or a Live set.
+    /// Not while recording; takes of a stopped pass that are still loading join the project first.
     pub fn export_run(&mut self) {
         self.ui_dirty = true;
+        if self.export_blocked() {
+            return;
+        }
+        self.land_takes();
+        if self.takes_in_flight() {
+            self.set_status("The last recording is still loading: export again in a moment", 5);
+            return;
+        }
         let base = self.export.base_name();
         let base = if base.is_empty() { "Untitled".to_string() } else { base };
         let result = match self.export.recipe {
@@ -1527,6 +1581,143 @@ mod tests {
         p.tracks.push(ret);
         assert_eq!(stem_tracks(&p, StemsPick::AllTracks, None), vec![b]);
         assert!(stem_tracks(&p, StemsPick::Track(r), None).is_empty());
+    }
+
+    /// The tracks of a project with one note each, a group with two members, a loose track, one
+    /// whose only clip is disabled and a return, in that order (ids 1 to 6; the group is 1).
+    fn grouped_project() -> Project {
+        use dstudio_core::{MidiClip, Note, PPQ, Track, TrackKind};
+        let mut p = Project::default();
+        let track = |id: u64, kind: TrackKind, output: Option<u64>| {
+            let mut t = Track::new(TrackId(id), kind, &format!("Track {id}"), dstudio_core::ColorIndex(0));
+            t.output = output.map(TrackId);
+            if kind == TrackKind::Instrument {
+                let mut c = MidiClip::empty(0, 4 * PPQ);
+                c.id = dstudio_core::ClipId(100 + id);
+                c.notes.push(Note { id: 1, pitch: 60, start: 0, length: PPQ, velocity: 110 });
+                t.midi_clips.push(c);
+            }
+            t
+        };
+        p.tracks = vec![
+            track(1, TrackKind::Group, None),
+            track(2, TrackKind::Instrument, Some(1)),
+            track(3, TrackKind::Instrument, Some(1)),
+            track(4, TrackKind::Instrument, None),
+            track(5, TrackKind::Instrument, None),
+            track(6, TrackKind::Return, None),
+        ];
+        p.tracks[4].midi_clips[0].disabled = true;
+        p
+    }
+
+    /// Whether a new engine plays anything of `snap` in its first tenth of a second.
+    fn sounds(snap: &dstudio_core::snapshot::SessionSnapshot) -> bool {
+        let e = dstudio_engine::Engine::new(dstudio_engine::Config::default()).unwrap();
+        e.publish(snap).unwrap();
+        let out = offline::render_aligned(&e, 0, 4_800, |_| Ok(())).map_err(|_| "render").unwrap();
+        out.iter().any(|s| s.abs() > 1e-3)
+    }
+
+    fn mute_lane() -> dstudio_core::automation::AutomationLane {
+        dstudio_core::automation::AutomationLane {
+            target: dstudio_core::AutomationTarget::Mute,
+            enabled: true,
+            points: vec![dstudio_core::automation::AutoPoint { time: 0, value: 0.0, curve: 0.0 }],
+        }
+    }
+
+    /// All tracks: exactly the tracks the engine lets through in the mix, group solos and mutes
+    /// included.
+    #[test]
+    fn all_tracks_stems_are_the_tracks_the_engine_plays() {
+        type Setup = fn(&mut Project);
+        let cases: [(&str, Setup, &[u64]); 9] = [
+            ("nothing soloed", |_| {}, &[2, 3, 4]),
+            ("group soloed", |p| p.tracks[0].solo = true, &[2, 3]),
+            ("group muted", |p| p.tracks[0].mute = true, &[4]),
+            ("group soloed and muted", |p| (p.tracks[0].solo, p.tracks[0].mute) = (true, true), &[]),
+            ("member soloed", |p| p.tracks[1].solo = true, &[2]),
+            ("group and member soloed", |p| (p.tracks[0].solo, p.tracks[1].solo) = (true, true), &[2]),
+            ("group and loose track soloed", |p| (p.tracks[0].solo, p.tracks[3].solo) = (true, true), &[4]),
+            ("group soloed, member muted", |p| (p.tracks[0].solo, p.tracks[2].mute) = (true, true), &[2]),
+            (
+                "muted, but a mute lane plays it",
+                |p| {
+                    p.tracks[3].mute = true;
+                    p.tracks[3].automation.push(mute_lane());
+                },
+                &[2, 3, 4],
+            ),
+        ];
+        for (what, setup, expect) in cases {
+            let mut p = grouped_project();
+            setup(&mut p);
+            let ids = |v: Vec<TrackId>| v.into_iter().map(|t| t.0).collect::<Vec<_>>();
+            let played = p.tracks.iter().map(|t| t.id).filter(|id| {
+                let mut one = p.clone();
+                one.tracks.iter_mut().filter(|t| t.id != *id).for_each(|t| t.midi_clips.clear());
+                sounds(&dstudio_core::snapshot::build(&one, 48_000.0, &Default::default()).0)
+            });
+            assert_eq!(ids(played.collect()), expect, "{what}: the engine");
+            assert_eq!(ids(stem_tracks(&p, StemsPick::AllTracks, None)), expect, "{what}: the stems");
+        }
+    }
+
+    /// A mute lane replaces the mute switch in the engine, so it could bring a track back into
+    /// another track's stem.
+    #[test]
+    fn a_mute_lane_does_not_play_a_track_into_another_stem() {
+        let mut p = grouped_project();
+        p.tracks[1].midi_clips.clear();
+        p.tracks[2].midi_clips.clear();
+        p.tracks[3].automation.push(mute_lane());
+        let mix = dstudio_core::snapshot::build(&p, 48_000.0, &Default::default()).0;
+        assert!(sounds(&stem_snapshot(&mix, TrackId(4))), "its own stem");
+        assert!(!sounds(&stem_snapshot(&mix, TrackId(2))), "an empty track's stem");
+    }
+
+    /// Exporting renders on the live engine: it must not run into a pass, and a take that is
+    /// still loading belongs in the file.
+    #[test]
+    fn an_export_leaves_a_recording_pass_alone_and_waits_for_its_takes() {
+        let engine = std::sync::Arc::new(dstudio_engine::Engine::new(dstudio_engine::Config::default()).unwrap());
+        let mut c = Controller::new(engine, Project::default());
+        let dir = std::env::temp_dir().join(format!("dstudio-export-recording-{}", std::process::id()));
+        c.rec.policy = crate::recording::InputPolicy::InjectedOnly;
+        let track = c.project().tracks[1].id;
+        c.toggle_arm(track);
+        c.export_open();
+        c.export_set_dir(dir.clone());
+        let half = c.engine.sample_rate() as usize / 2;
+        let play = |c: &Controller| c.engine.render_offline(&mut vec![0f32; half * 2]).unwrap();
+        c.start_recording();
+        assert!(c.rec.recording, "{:?}", c.status_message());
+        c.engine.midi_inject(0x90, 60, 100).unwrap();
+        play(&c);
+        c.export_run();
+        let status = c.status_message().map(str::to_string);
+        play(&c);
+        c.engine.midi_inject(0x80, 60, 0).unwrap();
+        play(&c);
+        c.stop_recording();
+        let notes: Vec<(i64, i64)> = c.project().tracks[1].midi_clips.iter().flat_map(|c| &c.notes).map(|n| (n.start, n.length)).collect();
+        // Half a second is one beat at 120 BPM.
+        assert_eq!(notes, [(0, 2 * dstudio_core::PPQ)], "the held note is recorded whole");
+        assert!(!dir.exists(), "nothing was exported");
+        assert_eq!(status.as_deref(), Some("Stop recording before exporting"));
+        assert!(c.export.open, "the dialog stays for another try");
+
+        // A stopped pass whose take is still loading (it sets the tempo when it lands).
+        c.rec.loading_takes += 1;
+        c.pending_jobs += 1;
+        let midi = vec![dstudio_core::Command::SetTempo { bpm: 97.0, at: None }];
+        let done = crate::controller::JobResult::Recorded { doc_epoch: c.doc_epoch, takes: Vec::new(), midi, punch: None, rec_loop: None };
+        c.jobs_tx.send(done).unwrap();
+        c.export_run();
+        let exported = dir.join("Untitled.wav").exists();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!((c.project().transport.bpm, exported), (97.0, true), "{:?}", c.status_message());
     }
 
     #[test]
