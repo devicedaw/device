@@ -168,7 +168,7 @@ pub(super) fn shortcut_page_steps() -> Vec<Step> {
         ),
         Do("shortcuts: open the Preset menu", Box::new(|a| a.global::<Studio>().invoke_settings_dropdown(4))),
         Check(
-            "shortcuts: the menu lists the nine presets, Device Studio checked",
+            "shortcuts: the menu lists the nine presets, Device checked",
             Box::new(|_, a| {
                 let s = a.global::<Studio>();
                 let items = s.get_settings_menu_items();
@@ -176,7 +176,7 @@ pub(super) fn shortcut_page_steps() -> Vec<Step> {
                     .filter_map(|i| slint::Model::row_data(&items, i))
                     .map(|it| format!("{}{}", it.label, if it.checked { " ✓" } else { "" }))
                     .collect();
-                (s.get_settings_menu_open() && labels.len() == 9 && labels[0] == "Device Studio ✓" && labels[2] == "Logic Pro")
+                (s.get_settings_menu_open() && labels.len() == 9 && labels[0] == "Device ✓" && labels[2] == "Logic Pro")
                     .then_some(())
                     .ok_or(format!("{labels:?}"))
             }),
@@ -201,7 +201,7 @@ pub(super) fn shortcut_page_steps() -> Vec<Step> {
             }),
         ),
         Do(
-            "shortcuts: back to the Device Studio preset",
+            "shortcuts: back to the Device preset",
             Box::new(|a| {
                 let s = a.global::<Studio>();
                 s.invoke_settings_dropdown(4);
@@ -213,7 +213,7 @@ pub(super) fn shortcut_page_steps() -> Vec<Step> {
             Box::new(|c, a| {
                 (c.settings.keys.map == crate::app_keymap()
                     && c.settings.prefs.shortcut_preset.is_empty()
-                    && a.global::<Studio>().get_shortcut_preset() == "Device Studio")
+                    && a.global::<Studio>().get_shortcut_preset() == "Device")
                     .then_some(())
                     .ok_or(format!("preset {:?}", c.settings.prefs.shortcut_preset))
             }),

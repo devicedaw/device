@@ -280,7 +280,7 @@ impl Controller {
     /// The projects folder for display, with ~ for the home folder.
     pub fn projects_folder_text(&self) -> String {
         let Some(d) = self.files.projects_dir.as_deref() else { return "Not set".into() };
-        let home = std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_default();
+        let home = crate::prefs::home_dir().map(|h| h.display().to_string()).unwrap_or_default();
         let s = d.display().to_string();
         match s.strip_prefix(&home) {
             Some(rest) if !home.is_empty() && (rest.is_empty() || rest.starts_with(std::path::MAIN_SEPARATOR)) => format!("~{rest}"),

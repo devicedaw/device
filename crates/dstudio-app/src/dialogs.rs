@@ -90,9 +90,16 @@ pub struct ExportUi {
     default_name: String,
 }
 
+/// "Device Exports" in the Music folder, or the "DStudio Exports" older versions made there while
+/// it exists, so exports stay together.
+fn default_export_dir(home: &Path) -> PathBuf {
+    let music = home.join("Music");
+    let old = music.join("DStudio Exports");
+    if old.is_dir() { old } else { music.join("Device Exports") }
+}
+
 impl Default for ExportUi {
     fn default() -> Self {
-        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
         ExportUi {
             open: false,
             recipe: Recipe::Mixdown,
@@ -107,7 +114,7 @@ impl Default for ExportUi {
             kbps: crate::mp3::BITRATES[1],
             rate: None,
             name: "Untitled.wav".into(),
-            dir: home.join("Music").join("DStudio Exports"),
+            dir: default_export_dir(&crate::prefs::home_dir().unwrap_or_else(std::env::temp_dir)),
             auto_name: "Untitled".into(),
             default_name: "Untitled".into(),
         }
@@ -650,8 +657,8 @@ impl Controller {
     }
 
     /// Export › Project: a "<name> Project" folder holding "<name>.als", every track with clips
-    /// rendered after its devices into Samples/Processed/DStudio (Live can't load DStudio's devices,
-    /// so the set sounds like the project), and "DStudio Export Notes.txt". Instrument tracks keep
+    /// rendered after its devices into Samples/Processed/Device (Live can't load Device's devices,
+    /// so the set sounds like the project), and "Device Export Notes.txt". Instrument tracks keep
     /// their MIDI clips on a second track next to the audio, turned off. The set is checked
     /// against Live's structure before it is written. Returns the set's path.
     /// A failed export removes its folder (it was new or empty), so no half-written project stays.
@@ -669,7 +676,7 @@ impl Controller {
             self,
             set::{LiveSet, SetAudioClip, SetContent, SetMidiClip, SetNote, SetTrack},
         };
-        const RENDERS: &str = "Samples/Processed/DStudio";
+        const RENDERS: &str = "Samples/Processed/Device";
         let has_clips = |t: &dstudio_core::Track| !t.clips.is_empty() || !t.midi_clips.is_empty();
         // A return with devices is rendered too (its wet sound, since Live can't load the
         // devices), when a track that plays feeds it, directly or through earlier returns (spec
@@ -896,7 +903,7 @@ impl Controller {
         } else {
             let _ = writeln!(
                 notes,
-                "Live can't load DStudio's instruments and effects, so {} rendered as audio after {} devices, into {RENDERS}. The set sounds like the DStudio project.",
+                "Live can't load Device's instruments and effects, so {} rendered as audio after {} devices, into {RENDERS}. The set sounds like the Device project.",
                 if rendered.len() == 1 { "1 track was".to_string() } else { format!("{} tracks were", rendered.len()) },
                 if rendered.len() == 1 { "its" } else { "their" }
             );
@@ -931,7 +938,7 @@ impl Controller {
             }
         }
         if !off.is_empty() {
-            let _ = writeln!(notes, "\nMuted in DStudio, so turned off in the set: {}.", off.join(", "));
+            let _ = writeln!(notes, "\nMuted in Device, so turned off in the set: {}.", off.join(", "));
         }
         let not_carried =
             if live.is_empty() { "automation and device settings" } else { "automation, and the settings of rendered devices" };
@@ -971,7 +978,7 @@ impl Controller {
                 let _ = writeln!(notes, "Sends above 0 dB were set to 0 dB, Live's maximum: {}.", clamped.join(", "));
             }
         }
-        std::fs::write(folder.join("DStudio Export Notes.txt"), notes).map_err(|e| e.to_string())?;
+        std::fs::write(folder.join("Device Export Notes.txt"), notes).map_err(|e| e.to_string())?;
         Ok((vec![als], restart))
     }
 
@@ -1350,6 +1357,16 @@ impl Controller {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exports_stay_in_the_folder_an_older_version_made() {
+        let home = std::env::temp_dir().join(format!("dstudio-export-home-{}", std::process::id()));
+        assert_eq!(default_export_dir(&home), home.join("Music").join("Device Exports"));
+        let old = home.join("Music").join("DStudio Exports");
+        std::fs::create_dir_all(&old).unwrap();
+        assert_eq!(default_export_dir(&home), old);
+        std::fs::remove_dir_all(&home).unwrap();
+    }
 
     #[test]
     fn stem_snapshot_is_dry_and_solo() {

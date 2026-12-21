@@ -214,7 +214,7 @@ pub fn load_fixture(path: &Path) -> Result<ScanReport, String> {
 /// platform. macOS: Apple's system Audio Units are found through the Audio
 /// Component registry; the Components folders are listed for reference.
 pub fn scan_dirs() -> Vec<PathBuf> {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let home = crate::prefs::home_dir();
     let mut v: Vec<PathBuf> = Vec::new();
     if cfg!(target_os = "macos") {
         v.extend(["Components", "VST3", "CLAP"].iter().map(|d| PathBuf::from("/Library/Audio/Plug-Ins").join(d)));
@@ -2201,7 +2201,7 @@ impl Controller {
         };
         s.set_plugins_status(status.into());
         s.set_plugins_scanning(cat.state == ScanState::Scanning);
-        let home = std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_default();
+        let home = crate::prefs::home_dir().map(|h| h.display().to_string()).unwrap_or_default();
         let tilde = |d: &Path| {
             let s = d.display().to_string();
             match s.strip_prefix(&home) {

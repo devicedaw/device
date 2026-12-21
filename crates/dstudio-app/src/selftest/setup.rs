@@ -492,9 +492,9 @@ pub(super) fn steps() -> Vec<Step> {
                 let p = c.project();
                 let with_clips = p.tracks.iter().filter(|t| !t.clips.is_empty() || !t.midi_clips.is_empty()).count();
                 let midi: usize = p.tracks.iter().map(|t| t.midi_clips.len()).sum();
-                let notes = std::fs::read_to_string(folder.join("DStudio Export Notes.txt")).unwrap_or_default();
+                let notes = std::fs::read_to_string(folder.join("Device Export Notes.txt")).unwrap_or_default();
                 // Return B has a device and is fed, so it is rendered as one more audio clip.
-                let wet = std::fs::read_dir(folder.join("Samples/Processed/DStudio"))
+                let wet = std::fs::read_dir(folder.join("Samples/Processed/Device"))
                     .map_or(0, |d| d.filter_map(|e| e.ok()).filter(|e| e.file_name().to_string_lossy().contains("Return B")).count());
                 // Plus the rendered Return B's send into Return C.
                 let sends = if with_clips > 1 { 4 } else { 3 };
