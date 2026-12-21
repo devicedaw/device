@@ -1383,7 +1383,7 @@ mod tests {
         let clip = &mut s.tracks[1].midi_clips[0];
         clip.notes = vec![(60, 0.005, 0.001, 100); 2_000];
         clip.span = Span { start: 0.0, end: 1e4, loop_on: true, loop_start: 0.0, loop_end: 0.01, start_relative: 0.001 };
-        let (p, report) = (|(p, _, r)| (p, r))(build(&s, "Set", &sample, &|_| None));
+        let (p, _, report) = build(&s, "Set", &sample, &|_| None);
         assert!(p.tracks[1].midi_clips[0].notes.len() <= MAX_ITEMS);
         assert!(report.summary("Set").contains("1 clip over the size limit"));
     }
