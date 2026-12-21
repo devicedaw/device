@@ -955,7 +955,7 @@ mod tests {
         c.settings.prefs.ai_apps = true;
         c.mcp.server = Some(start(c.jobs_tx.clone(), None).unwrap());
         let (tx, rx) = mpsc::channel();
-        c.mcp_call(McpCall::new("Test app".into(), "get_project".into(), json!({}), tx));
+        c.mcp_call(McpCall::new("Claude Desktop".into(), "get_project".into(), json!({}), tx));
         assert_eq!(c.mcp.asking.as_ref().map(|(name, _)| name.as_str()), Some("Claude Desktop"));
         c.mcp_answer(false);
         assert!(rx.recv().unwrap().is_err());
