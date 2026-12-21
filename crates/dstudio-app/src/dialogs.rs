@@ -790,6 +790,7 @@ impl Controller {
         let mut tracks = Vec::new();
         let mut notes = String::new();
         let mut off = Vec::new();
+        let mut in_muted_group = Vec::new();
         let returns: Vec<&dstudio_core::Track> = p.returns().collect();
         let (mut clamped, mut pre_sends, mut to_return) = (Vec::new(), Vec::new(), Vec::new());
         // Sends as Live levels, one per return. A rendered track already carries its volume, so
@@ -882,7 +883,13 @@ impl Controller {
             let devices = live.iter().find(|(id, _)| *id == t.id).map(|(_, d)| d.clone()).unwrap_or_default();
             let baked = render.is_some() && devices.is_empty();
             let (volume, pan) = if baked { (1.0, 0.0) } else { (t.gain, t.pan) };
-            let (sends, sends_only) = sends_of(t, baked);
+            let (sends, to_a_return) = sends_of(t, baked);
+            // A muted group silences what its tracks play into it, not their sends.
+            let group_muted = t.output.and_then(|o| p.track(o)).is_some_and(|g| g.is_group() && g.mute);
+            if group_muted {
+                in_muted_group.push(t.name.clone());
+            }
+            let sends_only = to_a_return || group_muted;
             tracks.push(SetTrack { name: t.name.clone(), color, on: !t.mute, volume, pan, sends, sends_only, content, devices });
             if render.is_some() && !t.midi_clips.is_empty() {
                 for (k, lane) in midi_lanes(&t.midi_clips).iter().enumerate() {
@@ -935,12 +942,12 @@ impl Controller {
                 .map(|r| live::set::SetReturn {
                     name: r.name.clone(),
                     color: r.color.0 as u32 % 70,
-                    on: !r.mute && !rendered_returns.contains(&r.name),
+                    on: !r.mute && !rendered.iter().any(|(id, _)| *id == r.id),
                     volume: r.gain,
                     pan: r.pan,
                     pre: false,
                     // A rendered return's sends are on its "(rendered)" track.
-                    sends: if rendered_returns.contains(&r.name) { Vec::new() } else { sends_of(r, false).0 },
+                    sends: if rendered.iter().any(|(id, _)| *id == r.id) { Vec::new() } else { sends_of(r, false).0 },
                 })
                 .collect(),
         };
@@ -951,15 +958,17 @@ impl Controller {
         let bytes = live::set::gzip(&xml).map_err(|e| e.to_string())?;
         std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
         std::fs::write(&als, bytes).map_err(|e| e.to_string())?;
+        let group_losses = live::set::group_losses(p);
         let _ = writeln!(notes, "Exported from Device for Ableton Live 11 or later.\n");
         if rendered.is_empty() {
             let _ = writeln!(notes, "No track has clips, so the set has empty tracks only.");
         } else {
             let _ = writeln!(
                 notes,
-                "Live can't load Device's instruments and effects, so {} rendered as audio after {} devices, into {RENDERS}. The set sounds like the Device project.",
+                "Live can't load Device's instruments and effects, so {} rendered as audio after {} devices, into {RENDERS}.{}",
                 if rendered.len() == 1 { "1 track was".to_string() } else { format!("{} tracks were", rendered.len()) },
-                if rendered.len() == 1 { "its" } else { "their" }
+                if rendered.len() == 1 { "its" } else { "their" },
+                if group_losses.is_empty() { " The set sounds like the Device project." } else { "" }
             );
             let _ = writeln!(notes, "Instrument tracks keep their MIDI clips on a second track next to the audio, turned off.");
         }
@@ -993,6 +1002,24 @@ impl Controller {
         }
         if !off.is_empty() {
             let _ = writeln!(notes, "\nMuted in Device, so turned off in the set: {}.", off.join(", "));
+        }
+        let groups: Vec<&str> = p.tracks.iter().filter(|t| t.is_group()).map(|t| t.name.as_str()).collect();
+        if !groups.is_empty() {
+            let _ = writeln!(
+                notes,
+                "\nGroup tracks ({}) are empty audio tracks in the set, and their tracks play straight into the main track.",
+                groups.join(", ")
+            );
+            if !group_losses.is_empty() {
+                let _ = writeln!(
+                    notes,
+                    "What these groups did to their tracks is missing, so the set sounds different: {}.",
+                    group_losses.join("; ")
+                );
+            }
+            if !in_muted_group.is_empty() {
+                let _ = writeln!(notes, "In a muted group, so set to Sends Only: {}.", in_muted_group.join(", "));
+            }
         }
         let not_carried =
             if live.is_empty() { "automation and device settings" } else { "automation, and the settings of rendered devices" };

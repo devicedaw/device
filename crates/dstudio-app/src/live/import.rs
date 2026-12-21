@@ -21,6 +21,8 @@ pub struct ParsedSet {
     pub return_tracks: usize,
     pub session_clips: usize,
     pub devices: usize,
+    /// The tempo envelope holds more than one tempo.
+    pub tempo_changes: bool,
 }
 
 pub struct ParsedTrack {
@@ -182,6 +184,11 @@ fn num(n: roxmltree::Node, p: &str) -> Option<f64> {
     number(n, p).ok().filter(|v| v.is_finite())
 }
 
+/// The same for a number in an attribute.
+fn attr(n: roxmltree::Node, name: &str) -> Option<f64> {
+    n.attribute(name)?.parse().ok().filter(|v: &f64| v.is_finite())
+}
+
 /// A Drum Rack's pads. Live stores a pad's note as 128 − note (BranchInfo/ReceivingNote).
 fn drums(rack: roxmltree::Node) -> ParsedDrums {
     let mut out = ParsedDrums::default();
@@ -239,6 +246,19 @@ fn drums(rack: roxmltree::Node) -> ParsedDrums {
     out
 }
 
+/// Whether the main track's tempo envelope holds more than one tempo.
+fn tempo_changes(main: roxmltree::Node) -> bool {
+    let Some(target) = path(main, "DeviceChain/Mixer/Tempo/AutomationTarget").and_then(|t| t.attribute("Id")) else { return false };
+    let mut tempos = path(main, "AutomationEnvelopes/Envelopes")
+        .into_iter()
+        .flat_map(elements)
+        .filter(|e| value(*e, "EnvelopeTarget/PointeeId") == Ok(target))
+        .filter_map(|e| path(e, "Automation/Events"))
+        .flat_map(elements)
+        .filter_map(|e| attr(e, "Value"));
+    tempos.next().is_some_and(|first| tempos.any(|t| (t - first).abs() > 1e-6))
+}
+
 fn span(c: roxmltree::Node) -> Result<Span, String> {
     let s = Span {
         start: number(c, "CurrentStart")?,
@@ -255,21 +275,48 @@ fn span(c: roxmltree::Node) -> Result<Span, String> {
     Ok(s)
 }
 
+/// The most a set may unpack to, in MB, and the most XML nodes it may hold. Real sets stay far
+/// below; a damaged or hostile file must not take all the memory.
+const MAX_XML_MB: u64 = 512;
+const MAX_XML_NODES: u32 = 32_000_000;
+/// The most notes, warp markers and clips (each counted as [CLIP_COST]) an import makes. Only a set whose loops
+/// repeat out of all proportion reaches it.
+const MAX_ITEMS: usize = 4_000_000;
+const CLIP_COST: usize = 16;
+
 /// Read a .als file (gzipped or plain XML).
 pub fn read_file(file: &Path) -> Result<ParsedSet, String> {
-    let bytes = std::fs::read(file).map_err(|e| e.to_string())?;
-    let xml = if bytes.starts_with(&[0x1f, 0x8b]) {
-        let mut s = String::new();
-        std::io::Read::read_to_string(&mut flate2::read::GzDecoder::new(&bytes[..]), &mut s).map_err(|e| format!("not a Live set: {e}"))?;
-        s
+    parse(&unpack(std::fs::File::open(file).map_err(|e| e.to_string())?, MAX_XML_MB << 20)?)
+}
+
+/// The set's XML, refused when it is longer than `limit` bytes.
+fn unpack(file: impl std::io::Read, limit: u64) -> Result<String, String> {
+    use std::io::{BufRead, Read};
+    let mut file = std::io::BufReader::new(file);
+    let gzipped = file.fill_buf().map_err(|e| e.to_string())?.starts_with(&[0x1f, 0x8b]);
+    let mut bytes = Vec::new();
+    if gzipped {
+        flate2::bufread::GzDecoder::new(file).take(limit + 1).read_to_end(&mut bytes)
     } else {
-        String::from_utf8(bytes).map_err(|_| "not a Live set".to_string())?
-    };
-    parse(&xml)
+        file.take(limit + 1).read_to_end(&mut bytes)
+    }
+    .map_err(|e| format!("not a Live set: {e}"))?;
+    if bytes.len() as u64 > limit {
+        return Err(too_large());
+    }
+    String::from_utf8(bytes).map_err(|_| "not a Live set".to_string())
+}
+
+fn too_large() -> String {
+    format!("the set is too large (over {MAX_XML_MB} MB unpacked)")
 }
 
 pub fn parse(xml: &str) -> Result<ParsedSet, String> {
-    let doc = roxmltree::Document::parse(xml).map_err(|e| format!("not a Live set: {e}"))?;
+    let options = roxmltree::ParsingOptions { nodes_limit: MAX_XML_NODES, ..Default::default() };
+    let doc = roxmltree::Document::parse_with_options(xml, options).map_err(|e| match e {
+        roxmltree::Error::NodesLimitReached => too_large(),
+        e => format!("not a Live set: {e}"),
+    })?;
     let root = doc.root_element();
     if !root.has_tag_name("Ableton") {
         return Err("not an Ableton Live set".into());
@@ -289,6 +336,7 @@ pub fn parse(xml: &str) -> Result<ParsedSet, String> {
         return_tracks: 0,
         session_clips: 0,
         devices: 0,
+        tempo_changes: tempo_changes(main),
     };
     for t in elements(path(set, "Tracks").ok_or("the set has no Tracks")?) {
         let midi = match t.tag_name().name() {
@@ -336,7 +384,7 @@ pub fn parse(xml: &str) -> Result<ParsedSet, String> {
                     let mut markers: Vec<(f64, f64)> = path(c, "WarpMarkers")
                         .into_iter()
                         .flat_map(elements)
-                        .filter_map(|m| Some((m.attribute("SecTime")?.parse().ok()?, m.attribute("BeatTime")?.parse().ok()?)))
+                        .filter_map(|m| Some((attr(m, "SecTime")?, attr(m, "BeatTime")?)))
                         .collect();
                     markers.sort_by(|a, b| a.0.total_cmp(&b.0));
                     track.audio.push(ParsedAudioClip {
@@ -355,11 +403,12 @@ pub fn parse(xml: &str) -> Result<ParsedSet, String> {
                     for k in path(c, "Notes/KeyTracks").into_iter().flat_map(elements) {
                         let Ok(key) = number(k, "MidiKey") else { continue };
                         for n in child(k, "Notes").into_iter().flat_map(elements) {
-                            let attr = |a: &str| n.attribute(a).and_then(|v| v.parse::<f64>().ok());
                             if n.attribute("IsEnabled") == Some("false") {
                                 continue;
                             }
-                            if let (Some(time), Some(duration), Some(velocity)) = (attr("Time"), attr("Duration"), attr("Velocity")) {
+                            if let (Some(time), Some(duration), Some(velocity)) =
+                                (attr(n, "Time"), attr(n, "Duration"), attr(n, "Velocity"))
+                            {
                                 notes.push((key.clamp(0.0, 127.0) as u8, time, duration, velocity.round().clamp(1.0, 127.0) as u8));
                             }
                         }
@@ -391,6 +440,44 @@ fn pieces(s: &Span, scale: f64) -> Vec<(f64, f64, f64)> {
         out.push((from, to, at));
         at += (to - from) * scale;
         from = s.loop_start;
+    }
+    out
+}
+
+/// A clip's warp markers in whole frames of its file. A marker outside the file moves to the
+/// file's edge, along the line to its neighbour, so the tempo inside the file stays. Live carries
+/// the tempo after the last marker with one more 1/32 beat later, and rounding two so close to
+/// frames would bend everything after them: the last one then moves to the file's end too.
+fn warp_markers(markers: &[(f64, f64)], rate: f64, frames: u64) -> Vec<WarpMarker> {
+    let mut m: Vec<(f64, f64)> = Vec::with_capacity(markers.len());
+    for &(sec, beat) in markers {
+        if m.last().is_none_or(|l| sec > l.0 && beat > l.1) {
+            m.push((sec, beat));
+        }
+    }
+    let end = frames as f64 / rate;
+    // Of the markers outside, only the nearest on each side says anything about the file.
+    let before = m.iter().filter(|x| x.0 <= 0.0).count().saturating_sub(1).min(m.len().saturating_sub(2));
+    m.drain(..before);
+    let after = m.iter().filter(|x| x.0 >= end).count().saturating_sub(1).min(m.len().saturating_sub(2));
+    m.truncate(m.len() - after);
+    if let (&[a, b, ..], &[.., y, z]) = (&m[..], &m[..]) {
+        let line = |a: (f64, f64), b: (f64, f64), sec: f64| a.1 + (sec - a.0) * (b.1 - a.1) / (b.0 - a.0);
+        let frame = |p: (f64, f64)| ((p.0 * rate).round() / rate, p.1);
+        let drift = (line(frame(y), frame(z), end) - line(y, z, end)) * (z.0 - y.0) / (z.1 - y.1) * rate;
+        if a.0 < 0.0 || a.0 >= end {
+            m[0] = (0.0, line(a, b, 0.0));
+        }
+        if z.0 <= 0.0 || z.0 > end || drift.abs() > 1.0 {
+            *m.last_mut().unwrap() = (end, line(y, z, end));
+        }
+    }
+    let mut out: Vec<WarpMarker> = Vec::with_capacity(m.len());
+    for (sec, beat) in m {
+        let source = (sec * rate).round().clamp(0.0, frames as f64) as u64;
+        if out.last().is_none_or(|l| source > l.source && beat > l.beat) {
+            out.push(WarpMarker { source, beat });
+        }
     }
     out
 }
@@ -430,6 +517,9 @@ pub struct Report {
     pub plugins: usize,
     /// Of those, the ones not installed here (placeholders).
     pub missing_plugins: Vec<String>,
+    /// Clips left out, whole or in part, because the set has more than [MAX_ITEMS].
+    pub over_limit: usize,
+    pub tempo_changes: bool,
 }
 
 impl Report {
@@ -463,13 +553,22 @@ impl Report {
         if self.plugins > 0 {
             left.push(format!("the settings of {}", plural(self.plugins, "plugin")));
         }
+        if self.over_limit > 0 {
+            left.push(format!("{} over the size limit", plural(self.over_limit, "clip")));
+        }
+        if self.tempo_changes {
+            left.push("tempo changes".into());
+        }
         let head = format!("Imported {name}: {}, {}", plural(self.tracks, "track"), plural(self.clips, "clip"));
         if left.is_empty() { head } else { format!("{head}. Left out: {}", left.join(", ")) }
     }
 }
 
+/// Ticks of a time in beats. Times far beyond what a project holds stop where sums of them still
+/// fit; [dstudio_core::persist::repair_project] brings them into range.
 fn ticks(beats: f64) -> i64 {
-    (beats * PPQ as f64).round() as i64
+    const FAR: f64 = 4.0 * dstudio_core::command::MAX_TICKS as f64;
+    (beats * PPQ as f64).round().clamp(-FAR, FAR) as i64
 }
 
 /// Live's warp modes as DStudio's: Beats → Drums, Tones → Melody, Texture and Complex → Auto,
@@ -593,16 +692,18 @@ pub fn build(
     p.transport.time_signature.denominator = set.denominator.max(1);
     p.transport.loop_enabled = set.loop_on;
     p.transport.loop_start = ticks(set.loop_start.max(0.0));
-    p.transport.loop_end = p.transport.loop_start + ticks(set.loop_length.max(1.0));
+    p.transport.loop_end = p.transport.loop_start + ticks(if set.loop_length > 0.0 { set.loop_length } else { 1.0 }).max(1);
     let mut report = Report {
         group_tracks: set.group_tracks,
         return_tracks: set.return_tracks,
         session_clips: set.session_clips,
         devices: set.devices,
+        tempo_changes: set.tempo_changes,
         ..Default::default()
     };
     let mut assets: Vec<(SampleRef, Option<(AssetId, f64, u64)>)> = Vec::new();
     let mut files = Vec::new();
+    let mut room = MAX_ITEMS;
     for t in &set.tracks {
         let id = TrackId(p.alloc_id());
         let kind = if t.midi { TrackKind::Instrument } else { TrackKind::Audio };
@@ -614,14 +715,7 @@ pub fn build(
             let Some((asset, rate, frames)) = asset_for(&mut p, &mut assets, &mut files, &mut report, sample, &c.sample) else { continue };
             let mut warp = ClipWarp::default();
             let scale = if c.warped {
-                let mut last = (-1.0f64, f64::NEG_INFINITY);
-                for &(sec, beat) in &c.markers {
-                    let source = (sec * rate).round();
-                    if source > last.0 && beat > last.1 && source >= 0.0 && source <= frames as f64 {
-                        warp.markers.push(WarpMarker { source: source as u64, beat });
-                        last = (source, beat);
-                    }
-                }
+                warp.markers = warp_markers(&c.markers, rate, frames);
                 if let [a, .., b] = warp.markers.as_slice() {
                     warp.original_bpm = ((b.beat - a.beat) / ((b.source - a.source) as f64 / rate) * 60.0)
                         .clamp(dstudio_core::warp::MIN_ORIGINAL_BPM, dstudio_core::warp::MAX_ORIGINAL_BPM);
@@ -630,12 +724,18 @@ pub fn build(
                 warp.mode = warp_mode(c.warp_mode);
                 1.0
             } else {
-                set.bpm / 60.0
+                p.transport.bpm / 60.0
             };
+            // Where the file starts in the clip's content; before that a clip is silent.
+            let file_start = if c.warped { warp.beat_at(0.0, rate) } else { 0.0 };
             // A loop from the clip's start becomes the clip's own loop; one that starts later
-            // (StartRelative) plays its first pass partly, so it comes in as repeated clips.
+            // (StartRelative) plays its first pass partly, and one that starts before the file
+            // has silence in every pass, so those come in as repeated clips.
             let s = &c.span;
-            let clip_loop = (s.loop_on && s.start_relative.abs() < 1e-9 && (s.end - s.start) > (s.loop_end - s.loop_start) * scale + 1e-9)
+            let clip_loop = (s.loop_on
+                && s.start_relative.abs() < 1e-9
+                && s.loop_start >= file_start - 1e-9
+                && (s.end - s.start) > (s.loop_end - s.loop_start) * scale + 1e-9)
                 .then(|| dstudio_core::AudioLoop {
                     on: true,
                     start: 0,
@@ -645,11 +745,19 @@ pub fn build(
                 .filter(|l| l.validate().is_ok());
             let parts = if clip_loop.is_some() { vec![(s.loop_start, s.loop_end, 0.0)] } else { pieces(s, scale) };
             for (from, to, at) in parts {
+                let silent = (file_start - from).max(0.0);
+                let (from, at) = (from + silent, at + silent * scale);
                 let (s0, s1) = if c.warped { (warp.source_at(from, rate), warp.source_at(to, rate)) } else { (from * rate, to * rate) };
                 let (s0, s1) = (s0.round().clamp(0.0, frames as f64) as u64, s1.round().clamp(0.0, frames as f64) as u64);
-                if s1 <= s0 {
+                if to <= from || s1 <= s0 {
                     continue;
                 }
+                let cost = CLIP_COST + warp.markers.len();
+                if room < cost {
+                    report.over_limit += 1;
+                    break;
+                }
+                room -= cost;
                 let id = ClipId(p.alloc_id());
                 track.clips.push(Clip {
                     id,
@@ -674,8 +782,15 @@ pub fn build(
             let looped = s.loop_on && s.start_relative.abs() < 1e-9;
             let mut notes = Vec::new();
             let parts = if looped { vec![(s.loop_start, s.loop_end, 0.0)] } else { pieces(s, 1.0) };
-            for (from, to, at) in parts {
-                for &(pitch, time, duration, velocity) in c.notes.iter().filter(|n| n.1 >= from - 1e-9 && n.1 < to - 1e-9) {
+            'parts: for (from, to, at) in parts {
+                // The notes are in time order ([parse]).
+                let first = c.notes.partition_point(|n| n.1 < from - 1e-9);
+                for &(pitch, time, duration, velocity) in c.notes[first..].iter().take_while(|n| n.1 < to - 1e-9) {
+                    if room == 0 {
+                        report.over_limit += 1;
+                        break 'parts;
+                    }
+                    room -= 1;
                     let start = ticks(at + time - from);
                     let end = ticks(at + (time + duration).min(to) - from);
                     if start < length && end > start {
@@ -1180,5 +1295,96 @@ mod tests {
         assert_eq!(p.transport.bpm, 999.0);
         assert_eq!(p.tracks[0].pan, -1.0);
         assert_eq!(p.tracks[0].gain, dstudio_core::command::MAX_GAIN);
+    }
+
+    #[test]
+    fn damaged_numbers_neither_overflow_nor_multiply_clips() {
+        let xml = to_xml(&set())
+            .replace(r#"<LoopStart Value="8" />"#, r#"<LoopStart Value="1e300" />"#)
+            .replace(r#"SecTime="1" BeatTime="2""#, r#"SecTime="1" BeatTime="inf""#);
+        let mut s = parse(&xml).unwrap();
+        let (p, _, _) = build(&s, "Set", &sample, &|_| None);
+        assert!(p.transport.loop_end > p.transport.loop_start);
+        assert_eq!(p.tracks[0].clips[0].warp.markers.iter().map(|m| (m.source, m.beat)).collect::<Vec<_>>(), [(0, 0.0), (144_000, 4.0)]);
+        // An unwarped loop at 0 BPM: the project plays at its lowest tempo, and so does the loop.
+        s.bpm = 0.0;
+        let clip = &mut s.tracks[0].audio[0];
+        clip.warped = false;
+        clip.span = Span { start: 0.0, end: 4.0, loop_on: true, loop_start: 0.0, loop_end: 3.0, start_relative: 1.0 };
+        let (p, _, _) = build(&s, "Set", &sample, &|_| None);
+        assert!(p.tracks[0].clips.len() < 10, "{} clips", p.tracks[0].clips.len());
+    }
+
+    #[test]
+    fn a_long_clip_stays_in_time() {
+        // Live pins an unedited clip's tempo with two markers 1/32 beat apart: whole frames there
+        // are too coarse to carry the tempo over minutes. 615 beats at 123 BPM are 300 s.
+        let mut s = set();
+        s.bpm = 123.0;
+        if let SetContent::Audio(clips) = &mut s.tracks[0].content {
+            clips[0].markers.clear();
+            clips[0].length = 615.0;
+        }
+        let long = |_: &SampleRef| Some(Sample { path: "/s/break.wav".into(), sample_rate: 44_100.0, channels: 2, frames: 300 * 44_100 });
+        let (p, _, _) = build(&parse(&to_xml(&s)).unwrap(), "Set", &long, &|_| None);
+        let c = &p.tracks[0].clips[0];
+        assert!((c.warp.source_at(600.0, 44_100.0) - 600.0 * 60.0 / 123.0 * 44_100.0).abs() < 1.0);
+        assert!(p.clip_length_ticks(c).abs_diff(615 * PPQ) <= 1, "{} ticks", p.clip_length_ticks(c));
+    }
+
+    #[test]
+    fn markers_outside_the_file_still_set_the_tempo_inside_it() {
+        // Frames 0 to 192000 are 0 to 4 s; the outer markers are 1 s and 2 s outside.
+        let mut s = parse(&to_xml(&set())).unwrap();
+        s.tracks[0].audio[0].markers = vec![(-1.0, -1.0), (1.0, 3.0), (6.0, 8.0)];
+        let (p, _, _) = build(&s, "Set", &sample, &|_| None);
+        let markers = &p.tracks[0].clips[0].warp.markers;
+        assert_eq!(markers.iter().map(|m| (m.source, m.beat)).collect::<Vec<_>>(), [(0, 1.0), (48_000, 3.0), (192_000, 6.0)]);
+    }
+
+    #[test]
+    fn a_clip_that_starts_before_its_sample_keeps_the_silence() {
+        let mut s = parse(&to_xml(&set())).unwrap();
+        let clip = &mut s.tracks[0].audio[0];
+        // Arrangement beats 4 to 12, playing content beats -2 to 2 twice; the file starts at 0.
+        clip.span = Span { start: 4.0, end: 12.0, loop_on: true, loop_start: -2.0, loop_end: 2.0, start_relative: 0.0 };
+        let starts = |p: &Project| p.tracks[0].clips.iter().map(|c| (c.start, c.source_offset, c.source_length)).collect::<Vec<_>>();
+        let (p, _, _) = build(&s, "Set", &sample, &|_| None);
+        assert_eq!(starts(&p), [(6 * PPQ, 0, 48_000), (10 * PPQ, 0, 48_000)]);
+        // Unwarped, in seconds: 1.2 s before the file is 2 beats at 100 BPM.
+        let clip = &mut s.tracks[0].audio[0];
+        clip.warped = false;
+        clip.span = Span { start: 4.0, end: 8.0, loop_on: false, loop_start: -1.2, loop_end: 1.2, start_relative: 0.0 };
+        let (p, _, _) = build(&s, "Set", &sample, &|_| None);
+        assert_eq!(starts(&p), [(6 * PPQ, 0, 57_600)]);
+    }
+
+    #[test]
+    fn a_short_arrangement_loop_comes_back_and_tempo_changes_are_reported() {
+        let mut s = set();
+        s.loop_length = 0.5;
+        let (p, report) = import(&to_xml(&s));
+        assert_eq!(p.transport.loop_end - p.transport.loop_start, PPQ / 2);
+        assert!(!report.summary("Set").contains("tempo"));
+        s.tempo = vec![(0.0, 100.0), (8.0, 100.0), (8.0, 140.0)];
+        assert_eq!(import(&to_xml(&s)).1.summary("Set"), "Imported Set: 2 tracks, 2 clips. Left out: tempo changes");
+    }
+
+    #[test]
+    fn a_set_that_unpacks_without_end_is_refused() {
+        let xml = to_xml(&set());
+        let limit = xml.len() as u64;
+        for file in [crate::live::set::gzip(&xml).unwrap(), xml.clone().into_bytes()] {
+            assert_eq!(unpack(&file[..], limit).as_ref(), Ok(&xml));
+            assert!(unpack(&file[..], limit - 1).unwrap_err().contains("too large"));
+        }
+        // Loops can blow up a small set as well: thousands of passes over two thousand notes.
+        let mut s = parse(&xml).unwrap();
+        let clip = &mut s.tracks[1].midi_clips[0];
+        clip.notes = vec![(60, 0.005, 0.001, 100); 2_000];
+        clip.span = Span { start: 0.0, end: 1e4, loop_on: true, loop_start: 0.0, loop_end: 0.01, start_relative: 0.001 };
+        let (p, report) = (|(p, _, r)| (p, r))(build(&s, "Set", &sample, &|_| None));
+        assert!(p.tracks[1].midi_clips[0].notes.len() <= MAX_ITEMS);
+        assert!(report.summary("Set").contains("1 clip over the size limit"));
     }
 }
