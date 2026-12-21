@@ -232,36 +232,15 @@ pub fn range_bars_text(p: &Project, range: ExportRange) -> String {
     format!("Bars {first}–{}", last.max(first))
 }
 
-/// The ordinary tracks heard in the mix, by the engine's rule for mute and solo (`apply_routing`
-/// in engine/src/render_graph.cpp): a soloed ordinary track silences the ones that are not, a
-/// soloed group everything that doesn't play into it, and a muted group or return the tracks
-/// that go to it. Soloed returns are left out: they don't silence the tracks' stems, which are dry.
-fn heard_tracks(p: &Project) -> impl Iterator<Item = &dstudio_core::Track> {
-    // A mute lane replaces the switch, so such a track can play even when it is muted.
-    let muted = |t: &dstudio_core::Track| {
-        t.mute && !t.automation.iter().any(|l| l.target == AutomationTarget::Mute && l.enabled && !l.points.is_empty())
-    };
-    let track_solo = p.tracks.iter().any(|t| t.solo && !t.is_bus());
-    let group_solo = p.tracks.iter().any(|t| t.solo && t.is_group());
-    p.tracks.iter().filter(move |t| {
-        !t.is_bus()
-            && !muted(t)
-            && (!track_solo || t.solo)
-            && match t.output.and_then(|o| p.track(o)) {
-                Some(bus) => !muted(bus) && (!group_solo || bus.solo),
-                None => !group_solo || t.solo,
-            }
-    })
-}
-
 /// Tracks the stems export renders, in track order. All tracks: every track that is heard
-/// ([heard_tracks]) and has a clip that plays. Selected or one track: that track when it has
-/// clips.
+/// ([Project::heard]) and has a clip that plays; soloed returns don't count, since they don't
+/// silence the tracks' stems, which are dry. Selected or one track: that track when it has clips.
 pub fn stem_tracks(p: &Project, pick: StemsPick, selected: Option<TrackId>) -> Vec<TrackId> {
     let one = match pick {
         StemsPick::AllTracks => {
             let plays = |t: &&dstudio_core::Track| t.clips.iter().any(|c| !c.disabled) || t.midi_clips.iter().any(|c| !c.disabled);
-            return heard_tracks(p).filter(plays).map(|t| t.id).collect();
+            let heard = p.heard(false);
+            return p.tracks.iter().filter(|t| heard(t)).filter(plays).map(|t| t.id).collect();
         }
         StemsPick::Selected => selected,
         StemsPick::Track(id) => Some(id),
