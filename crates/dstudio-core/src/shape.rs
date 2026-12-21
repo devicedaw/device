@@ -536,12 +536,11 @@ fn shift_octaves(v: &mut [Note], by: impl Fn(Ticks) -> i32) {
     }
 }
 
-fn onsets(v: &[Note]) -> BTreeMap<Ticks, Vec<usize>> {
-    let mut m: BTreeMap<Ticks, Vec<usize>> = BTreeMap::new();
-    for (i, n) in v.iter().enumerate() {
-        m.entry(n.start).or_default().push(i);
-    }
-    m
+/// The notes of each onset (as indices into `v`, in its order), by start.
+fn onsets(v: &[Note]) -> Vec<(Ticks, Vec<usize>)> {
+    let mut order: Vec<usize> = (0..v.len()).collect();
+    order.sort_by_key(|&i| v[i].start);
+    order.chunk_by(|&a, &b| v[a].start == v[b].start).map(|g| (v[g[0]].start, g.to_vec())).collect()
 }
 
 /// Density and Vary. Single notes (and, outside chords, whole onsets) stay while
@@ -549,7 +548,7 @@ fn onsets(v: &[Note]) -> BTreeMap<Ticks, Vec<usize>> {
 /// noise. A chord keeps its lowest and highest notes first, then the inner ones from
 /// the top. Something always stays.
 fn thin(v: &[Note], shape: &Shape, chords: bool) -> Vec<Note> {
-    let groups: Vec<(Ticks, Vec<usize>)> = onsets(v).into_iter().collect();
+    let groups = onsets(v);
     let mut keep = vec![false; v.len()];
     let mut fallback: Option<(f64, usize)> = None;
     let mut order: Vec<usize> = (0..groups.len()).collect();
@@ -718,7 +717,7 @@ fn harmonise(v: &[Note], shape: &Shape, scale: Scale) -> Vec<Note> {
 /// octave range, until the next chord. Steps sit on the clip's step grid, so the
 /// pattern keeps its place across chord changes.
 fn arpeggiate(v: &[Note], shape: &Shape) -> Vec<Note> {
-    let groups: Vec<(Ticks, Vec<usize>)> = onsets(v).into_iter().collect();
+    let groups = onsets(v);
     let mut out = Vec::new();
     for (g, (start, idx)) in groups.iter().enumerate() {
         let b = beat(*start);
@@ -794,7 +793,9 @@ fn arpeggiate(v: &[Note], shape: &Shape) -> Vec<Note> {
 /// the clip end), and joins notes of one pitch that then touch. Notes that repeat
 /// keep their span: Length sets their retriggers' gate instead.
 fn set_lengths(v: &mut Vec<Note>, shape: &Shape, clip: Ticks) {
-    let starts: Vec<Ticks> = onsets(v).into_keys().collect();
+    let mut starts: Vec<Ticks> = v.iter().map(|n| n.start).collect();
+    starts.sort_unstable();
+    starts.dedup();
     let snapshot = v.clone();
     for n in v.iter_mut() {
         let b = beat(n.start);

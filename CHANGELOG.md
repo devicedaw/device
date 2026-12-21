@@ -13,6 +13,7 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 
 ### Changed
 
+- Saving is more than twice as fast on large projects, and so are the backups Device makes while you work.
 - Exports say "Device" instead of the old name "DStudio": the default folder is now "Device Exports" in your Music
   folder. If you already have a "DStudio Exports" folder there, new exports keep going into it.
 

@@ -43,12 +43,21 @@ fn io(path: &Path) -> impl FnOnce(std::io::Error) -> PersistError + '_ {
     move |source| PersistError::Io { path: path.to_path_buf(), source }
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Deserialize)]
 struct Envelope {
     format: String,
     schema_version: u32,
-    saved_with: String,
     project: serde_json::Value,
+}
+
+/// [Envelope] for writing: the project goes straight to JSON, not through a tree of values.
+#[derive(Serialize)]
+struct SavedEnvelope<'a> {
+    format: &'a str,
+    schema_version: u32,
+    /// For people reading the file; the loader ignores it.
+    saved_with: &'a str,
+    project: &'a Project,
 }
 
 /// Result of loading: the project plus media that couldn't be found.
@@ -72,11 +81,11 @@ pub fn save(project: &Project, dir: &Path) -> Result<(), PersistError> {
         let target = Path::new(&a.absolute_path);
         a.relative_path = relative_to(&abs_dir, &fs::canonicalize(target).unwrap_or_else(|_| normalize(target)));
     }
-    let env = Envelope {
-        format: FORMAT.into(),
+    let env = SavedEnvelope {
+        format: FORMAT,
         schema_version: schema_version_for(&p),
-        saved_with: concat!("dstudio-core ", env!("CARGO_PKG_VERSION")).into(),
-        project: serde_json::to_value(&p)?,
+        saved_with: concat!("dstudio-core ", env!("CARGO_PKG_VERSION")),
+        project: &p,
     };
     let json = serde_json::to_vec_pretty(&env)?;
     let target = dir.join(PROJECT_FILE);
