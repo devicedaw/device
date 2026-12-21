@@ -197,7 +197,7 @@ impl Document {
     fn rewrite_asset_paths(&mut self, f: &mut dyn FnMut(&mut String)) {
         fn walk(cmd: &mut Command, f: &mut dyn FnMut(&mut String)) {
             match cmd {
-                Command::AddAsset { asset } => f(&mut asset.absolute_path),
+                Command::AddAsset { asset } | Command::RestoreAsset { asset, .. } => f(&mut asset.absolute_path),
                 Command::Batch { commands, .. } => commands.iter_mut().for_each(|c| walk(c, f)),
                 _ => {}
             }
@@ -394,6 +394,12 @@ mod relocate_tests {
         assert!(doc.project().assets.is_empty());
         doc.redo().unwrap();
         assert_eq!(doc.project().assets[0].absolute_path, "/songs/a.dsproj/media/take.wav", "redo must not bring back the temp path");
+
+        let asset = doc.project().assets[0].id;
+        doc.execute(Command::RemoveAsset { asset }, Origin::User).unwrap();
+        doc.relocate_asset_file("/songs/a.dsproj/media/take.wav", "/songs/b.dsproj/media/take.wav");
+        doc.undo().unwrap();
+        assert_eq!(doc.project().assets[0].absolute_path, "/songs/b.dsproj/media/take.wav", "nor may undoing its removal");
     }
 }
 
