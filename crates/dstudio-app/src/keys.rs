@@ -3,7 +3,12 @@
 use crate::controller::ImportTarget;
 use crate::{AppWindow, Ctl, Studio, tools, window_buttons, zoom};
 use dstudio_core::keymap::{Chord, Context, Keymap};
-use slint::ComponentHandle;
+use slint::platform::Key;
+use slint::winit_030::winit::{
+    event::{ElementState, WindowEvent},
+    keyboard::{Key as WinitKey, KeyLocation, NamedKey},
+};
+use slint::{ComponentHandle, SharedString};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -495,6 +500,89 @@ pub(crate) fn run_action(ctl: &Ctl, action: &str) -> bool {
     true
 }
 
+/// The primary (Ctrl, ⌘ on macOS) and Shift keys, left then right. Slint keeps one flag for each
+/// key, so a second press of a key it knows is down changes nothing and one release lifts it.
+const PRIMARY_KEYS: [Key; 2] = [Key::Control, Key::ControlR];
+const SHIFT_KEYS: [Key; 2] = [Key::Shift, Key::ShiftR];
+
+thread_local! {
+    /// Which of those keys the user holds down. Slint doesn't tell, and [replay_shortcut] has to
+    /// leave the window with exactly these.
+    static HELD: RefCell<Vec<Key>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The keyboard pressed or released `text`; anything but a primary or Shift key is ignored.
+pub(crate) fn note_modifier(text: &str, down: bool) {
+    let Some(k) = PRIMARY_KEYS.into_iter().chain(SHIFT_KEYS).find(|k| SharedString::from(*k) == text) else { return };
+    HELD.with_borrow_mut(|h| {
+        h.retain(|o| *o != k);
+        if down {
+            h.push(k);
+        }
+    });
+}
+
+fn is_held(k: Key) -> bool {
+    HELD.with_borrow(|h| h.contains(&k))
+}
+
+/// The Slint key a real modifier key arrives as: Slint swaps ⌘ and ⌃ on macOS.
+fn modifier_key(key: &WinitKey, location: KeyLocation) -> Option<Key> {
+    let primary = if cfg!(target_os = "macos") { NamedKey::Super } else { NamedKey::Control };
+    let [left, right] = match key {
+        WinitKey::Named(k) if *k == primary => PRIMARY_KEYS,
+        WinitKey::Named(NamedKey::Shift) => SHIFT_KEYS,
+        _ => return None,
+    };
+    Some(if location == KeyLocation::Right { right } else { left })
+}
+
+/// Follow the held modifiers in the window's own events. A native menu takes a shortcut's key,
+/// but its modifiers still arrive here, before Slint sees them.
+pub(crate) fn track_modifiers(window: &slint::Window, ev: &WindowEvent) {
+    match ev {
+        WindowEvent::KeyboardInput { event, .. } => {
+            if let Some(k) = modifier_key(&event.logical_key, event.location) {
+                note_modifier(&SharedString::from(k), event.state == ElementState::Pressed);
+            }
+        }
+        // Slint forgets its modifiers when the window loses the focus; on macOS it asks the
+        // window, because winit's flag can be wrong (winit issue 4371).
+        WindowEvent::Focused(focused) => {
+            use slint::winit_030::WinitWindowAccessor;
+            let asked = if cfg!(target_os = "macos") { window.with_winit_window(|w| w.has_focus()) } else { None };
+            if !asked.unwrap_or(*focused) {
+                HELD.with_borrow_mut(Vec::clear);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Press and release `text` with exactly the given modifiers down, through `send` (key, pressed),
+/// then put back the modifiers the user holds. The user may still hold the shortcut's modifiers,
+/// and the next key needs them, or may have let go of them before this replay ran.
+pub(crate) fn replay_shortcut(text: &SharedString, primary: bool, shift: bool, mut send: impl FnMut(SharedString, bool)) {
+    let mut changed = Vec::new();
+    for (keys, want) in [(PRIMARY_KEYS, primary), (SHIFT_KEYS, shift)] {
+        if want && !keys.into_iter().any(is_held) {
+            changed.push(keys[0]);
+            send(keys[0].into(), true);
+        } else if !want {
+            for k in keys.into_iter().filter(|k| is_held(*k)) {
+                changed.push(k);
+                send(k.into(), false);
+            }
+        }
+    }
+    send(text.clone(), true);
+    send(text.clone(), false);
+    // Asked again: the key may have run a file dialog, and the user pressed or released keys in it.
+    for k in changed.into_iter().rev() {
+        send(k.into(), is_held(k));
+    }
+}
+
 /// Handle the window's key presses.
 pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>) {
     let ctl = ctl.clone();
@@ -640,6 +728,50 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
 
 #[cfg(test)]
 mod tests {
+    /// The modifiers the window sees with a replayed Z, and those it is left with, when the
+    /// user holds `held`.
+    fn replay(held: &[super::Key], primary: bool, shift: bool) -> (Vec<super::Key>, Vec<super::Key>) {
+        let all = || super::PRIMARY_KEYS.into_iter().chain(super::SHIFT_KEYS);
+        for k in all() {
+            super::note_modifier(&super::SharedString::from(k), held.contains(&k));
+        }
+        let mut window = held.to_vec();
+        let mut with_z = Vec::new();
+        super::replay_shortcut(&"z".into(), primary, shift, |text, down| match all().find(|k| text == super::SharedString::from(*k)) {
+            Some(k) => {
+                window.retain(|w| *w != k);
+                if down {
+                    window.push(k);
+                }
+            }
+            None if down => with_z = window.clone(),
+            None => {}
+        });
+        (with_z, window)
+    }
+
+    #[test]
+    fn a_replayed_shortcut_leaves_the_modifiers_the_user_holds() {
+        use super::Key::{Control, ControlR, Shift};
+        // Still held (either Ctrl key), and let go before the replay.
+        assert_eq!(replay(&[Control], true, false), (vec![Control], vec![Control]));
+        assert_eq!(replay(&[ControlR], true, false), (vec![ControlR], vec![ControlR]));
+        assert_eq!(replay(&[], true, true), (vec![Control, Shift], vec![]));
+        // Shift pressed since, for the next shortcut: undo stays undo.
+        assert_eq!(replay(&[Control, Shift], true, false), (vec![Control], vec![Control, Shift]));
+    }
+
+    #[test]
+    fn real_modifier_keys_are_told_apart_by_side() {
+        use super::{KeyLocation, NamedKey, WinitKey, modifier_key};
+        let (primary, other) =
+            if cfg!(target_os = "macos") { (NamedKey::Super, NamedKey::Control) } else { (NamedKey::Control, NamedKey::Super) };
+        assert_eq!(modifier_key(&WinitKey::Named(primary), KeyLocation::Left), Some(super::Key::Control));
+        assert_eq!(modifier_key(&WinitKey::Named(primary), KeyLocation::Right), Some(super::Key::ControlR));
+        assert_eq!(modifier_key(&WinitKey::Named(NamedKey::Shift), KeyLocation::Right), Some(super::Key::ShiftR));
+        assert_eq!(modifier_key(&WinitKey::Named(other), KeyLocation::Left), None);
+    }
+
     #[test]
     fn option_characters_map_back_to_their_keys() {
         assert_eq!(super::option_base("µ"), Some("M"));

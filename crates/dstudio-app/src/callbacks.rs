@@ -3,7 +3,7 @@
 use crate::controller::{BottomTab, gain_from_slider};
 use crate::keys::{app_text_focused, pick_project_dir};
 use crate::{
-    AppWindow, Ctl, Studio, clip_editor, controller, devices, feedback, midi_export, settings_search, tools, transport_fields,
+    AppWindow, Ctl, Studio, clip_editor, controller, devices, feedback, keys, midi_export, settings_search, tools, transport_fields,
     window_buttons, zoom,
 };
 use dstudio_core::{TrackId, db_to_gain};
@@ -271,21 +271,13 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
         studio.on_menu_key(move |text, primary, shift| {
             let aw = aw.clone();
             slint::Timer::single_shot(std::time::Duration::ZERO, move || {
-                use slint::platform::{Key, WindowEvent};
+                use slint::platform::WindowEvent;
                 let Some(a) = aw.upgrade() else { return };
                 let s = a.global::<Studio>();
                 s.set_menu_replay(true);
-                let w = a.window();
-                let mods: Vec<slint::SharedString> =
-                    [(primary, Key::Control), (shift, Key::Shift)].into_iter().filter(|m| m.0).map(|m| m.1.into()).collect();
-                for m in &mods {
-                    w.dispatch_event(WindowEvent::KeyPressed { text: m.clone() });
-                }
-                w.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
-                w.dispatch_event(WindowEvent::KeyReleased { text: text.clone() });
-                for m in mods.iter().rev() {
-                    w.dispatch_event(WindowEvent::KeyReleased { text: m.clone() });
-                }
+                keys::replay_shortcut(&text, primary, shift, |text, down| {
+                    a.window().dispatch_event(if down { WindowEvent::KeyPressed { text } } else { WindowEvent::KeyReleased { text } });
+                });
                 s.set_menu_replay(false);
             });
         });
@@ -826,6 +818,8 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
         let ctl = ctl.clone();
         let zm = zoom.clone();
         app.window().on_winit_window_event(move |window, ev| {
+            // For the menu shortcut replay (on_menu_key).
+            keys::track_modifiers(window, ev);
             match ev {
                 WindowEvent::DroppedFile(path) => {
                     if let Ok(mut c) = ctl.try_borrow_mut() {

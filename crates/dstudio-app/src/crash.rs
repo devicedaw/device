@@ -170,7 +170,7 @@ pub fn payload(record: &CrashRecord, os: &str, home: Option<&str>, user: Option<
 }
 
 fn home_and_user() -> (Option<String>, Option<String>) {
-    let home = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).ok();
+    let home = crate::prefs::home_dir().and_then(|h| h.into_os_string().into_string().ok());
     let user = std::env::var("USER").or_else(|_| std::env::var("USERNAME")).ok();
     (home, user)
 }

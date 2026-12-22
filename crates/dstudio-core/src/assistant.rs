@@ -186,7 +186,8 @@ fn number_new_notes(v: &mut Value) {
                     && let Value::Array(notes) = child
                 {
                     let id_of = |n: &Value| n.get("id").and_then(Value::as_u64).unwrap_or(0);
-                    let mut next = notes.iter().map(id_of).max().unwrap_or(0) + 1;
+                    // Ids past the limit don't count: validation refuses them.
+                    let mut next = notes.iter().map(id_of).filter(|&id| id <= crate::midi::MAX_NOTE_ID.into()).max().unwrap_or(0) + 1;
                     for n in notes.iter_mut() {
                         if let Value::Object(note) = n
                             && note.get("id").and_then(Value::as_u64).unwrap_or(0) == 0
@@ -384,6 +385,87 @@ fn round1(v: f32) -> Value {
     if v.is_finite() { json!((v * 10.0).round() / 10.0) } else { json!("-inf") }
 }
 
+/// The edit commands the model is told about: an example of each, and what to know about it. The
+/// examples are real commands on a project with an audio track (1), an instrument track (2), a
+/// return (4), an audio file (5), an audio clip (6), a MIDI clip (7) and a compressor (8);
+/// `tests/assistant.rs` runs every one, so what is documented here is what is accepted.
+const EDIT_EXAMPLES: &[(&str, &str)] = &[
+    (
+        r#"{"op":"add_track","index":0,"track":{"id":0,"kind":"audio","name":"Drums","color":5,"gain":1,"pan":0,"mute":false,"solo":false,"clips":[]}}"#,
+        "id 0 = new; index may be left out (last); kind audio|instrument; color is an integer 0..12: 0 sky, 1 periwinkle, 2 violet, \
+         3 purple, 4 pink, 5 orange, 6 teal, 7 coral, 8 amber, 9 lime, 10 green, 11 mint, 12 aqua",
+    ),
+    (r#"{"op":"remove_track","track":1}"#, ""),
+    (r#"{"op":"rename_track","track":1,"name":"Vocals"}"#, ""),
+    (r#"{"op":"set_track_gain","track":1,"gain":0.5}"#, "linear 0..3.98"),
+    (r#"{"op":"set_track_pan","track":1,"pan":-0.25}"#, "-1..1"),
+    (r#"{"op":"set_track_mute","track":1,"mute":true}"#, ""),
+    (r#"{"op":"set_track_solo","track":1,"solo":true}"#, ""),
+    (r#"{"op":"set_master_gain","gain":0.8}"#, "linear 0..3.98"),
+    (r#"{"op":"set_tempo","bpm":128}"#, "20..999"),
+    (r#"{"op":"set_time_signature","numerator":3,"denominator":4}"#, ""),
+    (r#"{"op":"set_loop","enabled":true,"start":0,"end":15360}"#, ""),
+    (
+        r#"{"op":"add_clip","track":1,"clip":{"id":0,"asset":5,"name":"Take","start":0,"source_offset":0,"source_length":48000,"gain":1}}"#,
+        "audio track; asset is an assets[].id; source_offset and source_length are frames of that file",
+    ),
+    (r#"{"op":"move_clip","clip":6,"track":1,"start":3840}"#, "audio clips"),
+    (r#"{"op":"trim_clip","clip":6,"start":0,"source_offset":0,"source_length":24000}"#, "audio clips; frames as in add_clip"),
+    (r#"{"op":"set_clip_gain","clip":6,"gain":0.5}"#, "audio clips; linear 0..3.98"),
+    (r#"{"op":"remove_clip","clip":6}"#, "audio clips"),
+    (
+        r#"{"op":"add_midi_clip","track":2,"clip":{"id":0,"name":"Bass","start":0,"length":3840,"notes":[{"id":0,"pitch":36,"start":0,"length":480,"velocity":100}]}}"#,
+        "instrument track; notes as in set_midi_notes",
+    ),
+    (r#"{"op":"move_midi_clip","clip":7,"track":2,"start":3840}"#, ""),
+    (r#"{"op":"resize_midi_clip","clip":7,"start":0,"length":7680}"#, ""),
+    (r#"{"op":"remove_midi_clip","clip":7}"#, ""),
+    (
+        r#"{"op":"set_midi_notes","clip":7,"notes":[{"id":0,"pitch":60,"start":0,"length":480,"velocity":100}]}"#,
+        "replaces all notes; id 0 = new note; pitch 0..127 (60 = C4); start is relative to the clip; velocity 1..127",
+    ),
+    (
+        r#"{"op":"set_device_param","device":8,"param":"threshold","value":-18}"#,
+        "device ids are in tracks[].devices and instrument; value in the param's unit",
+    ),
+    (r#"{"op":"set_device_params","device":8,"params":{"threshold":-18,"ratio":4}}"#, "several at once; may also name a \"preset\""),
+    (r#"{"op":"set_device_enabled","device":8,"enabled":false}"#, ""),
+    (r#"{"op":"move_device","device":8,"track":2,"index":0}"#, ""),
+    (r#"{"op":"remove_device","device":8}"#, ""),
+    (
+        r#"{"op":"set_synth_params","track":2,"params":{"osc":[{"wave":"saw","shape":0,"octave":0,"semitones":0,"fine_cents":-5,"level":0.6},{"wave":"square","shape":0,"octave":0,"semitones":0,"fine_cents":5,"level":0.5}],"cross_fm":0,"sub_level":0,"noise_level":0,"filter":{"mode":"low_pass","cutoff_hz":2093,"resonance":0.1,"key_track":1,"env_amount":0},"amp_env":{"attack":0.005,"decay":0.2,"sustain":0.6,"release":0.25},"filter_env":{"attack":0.005,"decay":0.3,"sustain":0,"release":0.3},"lfo":{"wave":"sine","rate_hz":5,"to_pitch_cents":0,"to_cutoff_oct":0,"to_amp":0},"voice":{"polyphony":16,"glide":0,"unison":1,"unison_detune_cents":12},"output":1,"preset":"Init"}}"#,
+        "only heard on a track whose instrument is null (else use set_device_params on its instrument); send the track's whole synth object \
+         with your changes",
+    ),
+    (r#"{"op":"set_sends","track":1,"sends":[{"target":4,"level":0.5}]}"#, "replaces all; target is a return track; level 0..1"),
+    (r#"{"op":"set_track_output","track":1,"output":4}"#, "a return or group track, or null for the master"),
+    (
+        r#"{"op":"set_automation_lane","track":1,"target":{"kind":"volume"},"lane":{"target":{"kind":"volume"},"enabled":true,"points":[{"time":0,"value":-60,"curve":0},{"time":3840,"value":0,"curve":0}]}}"#,
+        "replaces the lane; both targets must be the same; volume is in dB -60..6; track null = the master (volume only)",
+    ),
+    (
+        r#"{"op":"set_automation_lane","track":1,"target":{"kind":"builtin","device":8,"device_type":"compressor","param":"threshold"},"lane":{"target":{"kind":"builtin","device":8,"device_type":"compressor","param":"threshold"},"enabled":true,"points":[{"time":0,"value":-18,"curve":0}]}}"#,
+        "a built-in device's parameter, in its unit; device_type is the device's builtin id",
+    ),
+    (r#"{"op":"set_automation_lane","track":1,"target":{"kind":"pan"},"lane":null}"#, "lane null deletes it; pan is -1..1"),
+];
+
+/// The `command` description in [`tool_schema`]: one example a line, each followed by its note.
+fn edit_help() -> String {
+    let mut s = String::from(
+        "Edit command, one of these ops. The ids and values are examples: use ids from the project state. Positions and lengths are ticks (960 per quarter note).",
+    );
+    for (example, note) in EDIT_EXAMPLES {
+        s.push('\n');
+        s.push_str(example);
+        if !note.is_empty() {
+            s.push_str(" - ");
+            s.push_str(note);
+        }
+    }
+    s
+}
+
 /// JSON Schema for one assistant turn, given to the model as its tool/output schema.
 pub fn tool_schema() -> Value {
     let id = json!({"type": "integer", "minimum": 1});
@@ -393,26 +475,7 @@ pub fn tool_schema() -> Value {
         "properties": { "actions": { "type": "array", "items": { "oneOf": [
             {"type": "object", "required": ["type", "command"], "properties": {
                 "type": {"const": "edit"},
-                "command": {"type": "object", "required": ["op"], "description":
-                    "Edit command. ops: add_track{index?, track{id:0,kind:audio|instrument,name,color(palette index, an integer 0..12: 0 sky, 1 periwinkle, \
-                     2 violet, 3 purple, 4 pink, 5 orange, 6 teal, 7 coral, 8 amber, 9 lime, 10 green, 11 mint, 12 aqua),gain,pan,mute,solo,clips:[]}}, \
-                     remove_track{track}, rename_track{track,name}, set_track_gain{track,gain(linear 0..3.98)}, \
-                     set_track_pan{track,pan(-1..1)}, set_track_mute{track,mute}, set_track_solo{track,solo}, \
-                     set_master_gain{gain}, move_clip{clip,track,start(ticks)}, trim_clip{clip,start,source_offset,source_length}, \
-                     set_clip_gain{clip,gain}, remove_clip{clip}, set_tempo{bpm 20..999}, \
-                     set_time_signature{numerator,denominator}, set_loop{enabled,start,end}, \
-                     add_midi_clip{track(instrument),clip{id:0,name,start,length,notes:[]}}, remove_midi_clip{clip}, \
-                     move_midi_clip{clip,track,start}, resize_midi_clip{clip,start,length}, \
-                     set_midi_notes{clip,notes:[{id (0 = new note),pitch 0..127 (60=C4),start(ticks, clip-relative),length,velocity 1..127}]} (replaces all notes). \
-                     set_synth_params{track(instrument),params(full SynthParams object; start from describe_state's synth and change fields)}. \
-                     Devices (ids from tracks[].devices / instrument): set_device_param{device,param,value(plain value in the param's unit)}, \
-                     set_device_params{device,params{param:value},preset?}, set_device_enabled{device,enabled}, remove_device{device}, \
-                     move_device{device,track,index}. Sends and routing: set_sends{track,sends:[{target(return track id),level 0..1}]} \
-                     (replaces all), set_track_output{track,output(return/group track id or null)}. \
-                     Automation: set_automation_lane{track(or null for master),target,lane{target,enabled,points:[{time(ticks),value,curve(0)}]} or null}; \
-                     targets: \"volume\" (dB -60..6), \"pan\", {\"builtin\":{device,device_type,param}} (plain value). \
-                     Audio clips: add_clip{track(audio),clip{id:0,asset(assets[].id),name,start(ticks),source_offset(frames),source_length(frames),gain:1}}. \
-                     Positions are ticks (PPQ 960)."}
+                "command": {"type": "object", "required": ["op"], "description": edit_help()}
             }},
             {"type": "object", "required": ["type", "track", "db"], "properties": {
                 "type": {"const": "set_track_volume_db"}, "track": id, "db": {"type": "number", "maximum": 12}}},

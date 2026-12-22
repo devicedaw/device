@@ -172,6 +172,32 @@ pub fn render_markers(map: &dstudio_core::TempoMap, seconds: f64) -> Vec<(f64, f
     beats.into_iter().map(|q| (map.seconds_at(q * ppq), q)).collect()
 }
 
+/// The project's group tracks whose own settings a set loses, for the export notes: "Drums
+/// (effects, volume)". Sets don't carry groups, so the tracks in one play straight into the main track.
+pub fn group_losses(p: &dstudio_core::Project) -> Vec<String> {
+    let lost = |g: &dstudio_core::Track| {
+        [
+            ("effects", g.devices.iter().any(|d| d.enabled)),
+            ("volume", g.gain != 1.0),
+            ("pan", g.pan != 0.0),
+            ("trim, width or mono", !g.strip_is_neutral()),
+            ("automation", !g.automation.is_empty()),
+            ("sends", g.sends.iter().any(|s| s.level > 0.0)),
+        ]
+        .iter()
+        .filter_map(|(what, lost)| lost.then_some(*what))
+        .collect::<Vec<_>>()
+        .join(", ")
+    };
+    p.tracks
+        .iter()
+        .filter(|t| t.is_group())
+        .map(|g| (g, lost(g)))
+        .filter(|(_, lost)| !lost.is_empty())
+        .map(|(g, lost)| format!("{} ({lost})", g.name))
+        .collect()
+}
+
 /// Live's time signature value: numerator − 1 plus 99 × log2(denominator) (4/4 = 201).
 pub fn time_signature_value(numerator: u32, denominator: u32) -> u32 {
     numerator.clamp(1, 99) - 1 + 99 * denominator.max(1).ilog2()
@@ -191,7 +217,8 @@ fn esc(v: &str) -> String {
             '<' => o.push_str("&lt;"),
             '>' => o.push_str("&gt;"),
             '"' => o.push_str("&quot;"),
-            c if (c as u32) < 0x20 && c != '\t' => o.push(' '),
+            // XML has no way to write these.
+            c if ((c as u32) < 0x20 && c != '\t') || matches!(c, '\u{fffe}' | '\u{ffff}') => o.push(' '),
             c => o.push(c),
         }
     }
@@ -941,7 +968,7 @@ pub fn to_xml(set: &LiveSet) -> String {
     x.v("PhaseNudgeTempo", 10);
     x.v("LoopOn", set.loop_on);
     x.v("LoopStart", num(set.loop_start));
-    x.v("LoopLength", num(set.loop_length.max(1.0)));
+    x.v("LoopLength", num(if set.loop_length > 0.0 { set.loop_length } else { 1.0 }));
     x.v("LoopIsSongStart", false);
     x.v("CurrentTime", 0);
     x.v("PunchIn", false);
@@ -1663,6 +1690,16 @@ mod tests {
         s.returns[1].sends = vec![0.5];
         let err = validate(&to_xml(&s), None).unwrap_err();
         assert!(err.contains("not after it"), "{err}");
+    }
+
+    #[test]
+    fn any_name_survives_the_document() {
+        let mut s = sample_set();
+        s.tracks[0].name = "<A> & \"B\" 'é' &amp; ]]> \u{ffff}\u{1}".into();
+        let xml = to_xml(&s);
+        validate(&xml, None).unwrap();
+        let name = &crate::live::import::parse(&xml).unwrap().tracks[0].name;
+        assert_eq!(name, "<A> & \"B\" 'é' &amp; ]]>", "characters XML can't hold become spaces");
     }
 
     #[test]

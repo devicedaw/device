@@ -708,14 +708,16 @@ fn loop_take_steps() -> Vec<Step> {
         ),
         Check(
             "takes: one Record step; the clip covers the loop, plays the third pass and has three takes",
-            Box::new(|c, a| {
+            Box::new(|c, _| {
                 if !offline(c) {
                     return Ok(());
                 }
                 let cl = take_clip(c).ok_or(format!("no clip with takes; undo {:?}", c.doc.undo_label()))?;
                 let len = c.project().clip_length_ticks(cl);
                 let rms = played_rms(c, cl)?;
-                let status = a.global::<Studio>().get_status_text().to_string();
+                // The last message, not what the status line shows now: it shows this one for 3 s,
+                // and a frame can take longer than that on a slow machine.
+                let status = c.feedback.recent.back().cloned().unwrap_or_default();
                 (c.doc.undo_label() == Some("Record")
                     && (cl.start - 4 * PPQ).abs() <= 2
                     && (len - 4 * PPQ).abs() <= 2

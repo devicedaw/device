@@ -3,3 +3,6 @@
 pub(crate) mod devices;
 pub(crate) mod import;
 pub(crate) mod set;
+
+#[cfg(test)]
+mod export_tests;

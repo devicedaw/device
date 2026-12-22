@@ -1,6 +1,6 @@
 # Built-in devices
 
-DStudio's own effects (Compressor; the dynamics family: Limiter, Gate, Glue
+Device's own effects (Compressor; the dynamics family: Limiter, Gate, Glue
 Compressor, Transient Shaper, Mastering Limiter; the modulation family:
 Tremolo, Auto-Panner, Chorus, Flanger, Phaser, Ring Mod, Character Mod; more
 follow) are
