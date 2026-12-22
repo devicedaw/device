@@ -39,7 +39,7 @@ export component ChoiceList inherits Rectangle {
         if interactive-row: Rectangle { border-radius: 4px; background: ta.has-hover || i == root.active ? Tokens.accent : transparent; }
         Text {
             x: root.text-x - 3px; width: parent.width - root.text-x - root.check-x;
-            text: it.label; color: it.hint ? (interactive-row && ta.has-hover ? Tokens.ink(#ffffff) : Tokens.text-secondary) : Tokens.ink(#ffffff);
+            text: it.label; color: it.hint ? (interactive-row && ta.has-hover ? #ffffff : Tokens.text-secondary) : (interactive-row && (ta.has-hover || i == root.active) ? #ffffff : Tokens.ink(#ffffff));
             font-size: it.hint ? 8.5px : root.font-size; font-weight: it.hint ? 400 : 500;
             vertical-alignment: center; wrap: it.hint ? word-wrap : no-wrap; overflow: elide;
         }
@@ -214,7 +214,7 @@ component GeneralPage inherits Rectangle {
             x: i == 0 ? 2px : 87px; y: 1.5px; width: i == 0 ? 85px : parent.width - 87px - 2px; height: parent.height - 3px; border-radius: 7.1px;
             background: self.active ? Tokens.ink(#2752f5) : transparent;
             accessible-role: tab; accessible-label: t; accessible-checked: self.active;
-            Text { text: t; color: parent.active ? Tokens.ink(#ffffff) : Tokens.ink(#a6a8ac); font-size: 10px; font-weight: parent.active ? 600 : 500; horizontal-alignment: center; vertical-alignment: center; }
+            Text { text: t; color: parent.active ? #ffffff : Tokens.ink(#a6a8ac); font-size: 10px; font-weight: parent.active ? 600 : 500; horizontal-alignment: center; vertical-alignment: center; }
             TouchArea { clicked => { Studio.general-stop-mode(i == 1); } }
         }
     }
@@ -709,7 +709,7 @@ component DownloadsPage inherits Rectangle {
         x: root.width - 20.5px - 76px; y: 72px; width: 76px; height: 17.25px; border-radius: 8.6px;
         background: Studio.dl-speech-state == 0 ? (dl-ta.has-hover ? Tokens.ink(#4167f6) : Tokens.ink(#2752f5)) : (dl-ta.has-hover ? Tokens.ink(#34353b) : Tokens.ink(#292a2f));
         accessible-role: button; accessible-label: Studio.dl-speech-button + " speech recognition";
-        Text { text: Studio.dl-speech-button; color: Tokens.ink(#ffffff); font-size: 10px; font-weight: 500; horizontal-alignment: center; vertical-alignment: center; }
+        Text { text: Studio.dl-speech-button; color: Studio.dl-speech-state == 0 ? #ffffff : Tokens.ink(#ffffff); font-size: 10px; font-weight: 500; horizontal-alignment: center; vertical-alignment: center; }
         dl-ta := TouchArea { mouse-cursor: pointer; clicked => { Studio.dl-speech-action(); } }
     }
     Rectangle { x: 20.5px; y: 133px; width: root.width - 41px; height: 0.75px; background: Tokens.ink(#2c2d30); }
@@ -807,7 +807,12 @@ export component SettingsPanel inherits Rectangle {
     // ---- content ----
     if Studio.settings-page == 1: AudioPage { x: 187px; y: 0; width: root.width - 187px; height: root.height; focus-main => { root.focus-main(); } }
     if Studio.settings-page == 3: PluginsPage { x: 187px; y: 0; width: root.width - 187px; height: root.height; }
-    if Studio.settings-page == 0: GeneralPage { x: 187px; y: 0; width: root.width - 187px; height: root.height; }
+    // General scrolls when the window is too short for all its rows (they end near y 685).
+    if Studio.settings-page == 0: Flickable {
+        x: 187px; y: 0; width: root.width - 187px; height: root.height;
+        content-height: max(self.height, 700px);
+        GeneralPage { width: parent.width; height: max(parent.height, 700px); }
+    }
     if Studio.settings-page == 2: MidiPage { x: 187px; y: 0; width: root.width - 187px; height: root.height; }
     if Studio.settings-page == 4: ShortcutsPage { x: 187px; y: 0; width: root.width - 187px; height: root.height; }
     if Studio.settings-page == 6: PrivacyPage { x: 187px; y: 0; width: root.width - 187px; height: root.height; }

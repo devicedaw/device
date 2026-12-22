@@ -153,7 +153,7 @@ component Latch inherits Rectangle {
     if !root.on && latch-ta.has-hover: Rectangle { border-radius: parent.border-radius; background: Tokens.ink(#ffffff09); }
     latch-text := Text {
         text: root.label; font-size: 10px * zm; font-weight: 600; letter-spacing: -0.04 * 10px * zm;
-        color: root.on ? Tokens.ink(#17181b) : latch-ta.has-hover ? Tokens.ink(#ffffffb3) : Tokens.ink(#ffffff8c);
+        color: root.on ? #17181b : latch-ta.has-hover ? Tokens.ink(#ffffffb3) : Tokens.ink(#ffffff8c);
         horizontal-alignment: center; vertical-alignment: center;
     }
     latch-ta := TouchArea {
@@ -211,7 +211,7 @@ export component KnobCell inherits Rectangle {
         border-width: 0.5px; border-color: root.k.on ? root.accent.brighter(0.14) : Tokens.ink(#ffffff0f);
         latch-text := Text {
             text: root.k.value; font-size: 11px * zm; font-weight: 600; letter-spacing: -0.04 * 11px * zm;
-            color: root.k.on ? Tokens.ink(#17181b) : latch-ta.has-hover ? Tokens.ink(#ffffffb3) : Tokens.ink(#ffffff8c);
+            color: root.k.on ? #17181b : latch-ta.has-hover ? Tokens.ink(#ffffffb3) : Tokens.ink(#ffffff8c);
             horizontal-alignment: center; vertical-alignment: center;
         }
         latch-ta := TouchArea {
@@ -592,7 +592,7 @@ component PickItem inherits HorizontalLayout {
                 accessible-role: tab; accessible-label: c; accessible-item-selected: i == root.p.selected;
                 seg-text := Text {
                     text: c; font-size: 10px * zm; font-weight: 600; letter-spacing: -0.04 * 10px * zm;
-                    color: i == root.p.selected ? Tokens.ink(#17181b) : seg-ta.has-hover ? Tokens.ink(#ffffffd9) : Tokens.ink(#ffffffb3);
+                    color: i == root.p.selected ? #17181b : seg-ta.has-hover ? Tokens.ink(#ffffffd9) : Tokens.ink(#ffffffb3);
                     horizontal-alignment: center; vertical-alignment: center;
                 }
                 seg-ta := TouchArea {
@@ -1010,7 +1010,7 @@ component SamplerBody inherits Rectangle {
         x: root.s.play-x; y: root.s.row-y; width: 38px * zm; height: 20px * zm; border-radius: self.height / 2;
         background: play-ta.pressed ? root.accent : play-ta.has-hover ? PanelStyle.pill-hot : PanelStyle.seg;
         accessible-role: button; accessible-label: "Play preview";
-        Text { text: "Play"; color: play-ta.pressed ? Tokens.ink(#17181b) : Tokens.ink(#ffffffb3); font-size: 11px * zm; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+        Text { text: "Play"; color: play-ta.pressed ? #17181b : Tokens.ink(#ffffffb3); font-size: 11px * zm; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
         play-ta := TouchArea {
             pointer-event(e) => {
                 if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { Studio.sampler-play(root.device, true); }
@@ -1251,7 +1251,7 @@ component EqChrome inherits Rectangle {
             accessible-role: tab; accessible-label: t.on ? "Band " + t.label : "Band " + t.label + " (off)"; accessible-item-selected: i == root.e.selected;
             Text {
                 text: t.label; font-size: 11.5px * zm; font-weight: 600; letter-spacing: -0.04 * 11.5px * zm;
-                color: i == root.e.selected ? Tokens.ink(#17181b) : Tokens.ink(#ffffffb3);
+                color: i == root.e.selected ? #17181b : Tokens.ink(#ffffffb3);
                 opacity: t.on || i == root.e.selected ? 1 : 0.45;
                 horizontal-alignment: center; vertical-alignment: center;
             }
@@ -1266,7 +1266,7 @@ component EqChrome inherits Rectangle {
         accessible-role: checkbox; accessible-checked: root.e.on; accessible-label: "Band " + (root.e.selected + 1) + " On";
         Text {
             text: root.e.on ? "On" : "Off"; font-size: 11px * zm; font-weight: 600; letter-spacing: -0.04 * 11px * zm;
-            color: root.e.on ? Tokens.ink(#17181b) : latch-ta.has-hover ? Tokens.ink(#ffffffb3) : Tokens.ink(#ffffff8c);
+            color: root.e.on ? #17181b : latch-ta.has-hover ? Tokens.ink(#ffffffb3) : Tokens.ink(#ffffff8c);
             horizontal-alignment: center; vertical-alignment: center;
         }
         latch-ta := TouchArea { clicked => { Studio.panel-eq(root.device, 1, 0); } }
@@ -1457,7 +1457,7 @@ component TargetList inherits Rectangle {
         x: root.width - 66px * zm; y: 1px * zm; width: 40px * zm; height: 18px * zm; border-radius: self.height / 2;
         background: root.m.map-armed ? root.accent : map-ta.has-hover ? PanelStyle.pill-hot : PanelStyle.seg;
         accessible-role: button; accessible-label: "Map"; accessible-checked: root.m.map-armed;
-        Text { text: "Map"; color: root.m.map-armed ? Tokens.ink(#17181b) : Tokens.ink(#ffffffcc); font-size: 10.5px * zm; font-weight: 650; horizontal-alignment: center; vertical-alignment: center; }
+        Text { text: "Map"; color: root.m.map-armed ? #17181b : Tokens.ink(#ffffffcc); font-size: 10.5px * zm; font-weight: 650; horizontal-alignment: center; vertical-alignment: center; }
         map-ta := TouchArea { clicked => { Studio.mod-map(root.device, root.m.slot); } }
     }
     HeaderButton {

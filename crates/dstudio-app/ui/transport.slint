@@ -64,7 +64,7 @@ export component KeyPicker inherits Rectangle {
         border-radius: 4px; background: none-ta.has-hover ? Tokens.accent : transparent;
         accessible-role: button; accessible-label: "No key"; accessible-checked: Studio.key-root < 0;
         accessible-action-default => { Studio.key-clear(); }
-        Text { x: 7.2px; text: "No key"; color: Tokens.ink(#ffffff); font-size: 9.35px; font-weight: 500; vertical-alignment: center; }
+        Text { x: 7.2px; text: "No key"; color: none-ta.has-hover ? #ffffff : Tokens.ink(#ffffff); font-size: 9.35px; font-weight: 500; vertical-alignment: center; }
         none-ta := TouchArea { clicked => { Studio.key-clear(); } }
     }
 }

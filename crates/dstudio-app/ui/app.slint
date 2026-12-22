@@ -497,7 +497,7 @@ component Browser inherits Panel {
         }
         Rectangle { x: 168.5px; y: 11px; width: 11px; height: 11px; border-radius: 2px; background: Studio.preview-solo ? Tokens.ink(#f5950a) : Tokens.ink(#2f3032);
             accessible-role: button; accessible-label: "Solo preview"; accessible-checked: Studio.preview-solo;
-            Text { text: "S"; font-size: 5.5px; font-weight: 700; color: Studio.preview-solo ? Tokens.ink(#1a1a1a) : Tokens.ink(#acacad); horizontal-alignment: center; vertical-alignment: center; }
+            Text { text: "S"; font-size: 5.5px; font-weight: 700; color: Studio.preview-solo ? #1a1a1a : Tokens.ink(#acacad); horizontal-alignment: center; vertical-alignment: center; }
             TouchArea { clicked => { Studio.preview-solo-toggle(); } } }
         Icon { x: 227px; y: 9.5px; width: 16px; height: 15px; d: Icons.link; ink: Tokens.text-tertiary; }
     }
@@ -748,7 +748,7 @@ component Timeline inherits Panel {
         }
         for c in Studio.clip-labels: Text {
             x: c.x + 5px; y: c.y; width: max(0px, c.w - 8px); height: 17px;
-            text: c.text; color: Studio.auto-shown ? Tokens.ink(#191b24) : Tokens.ink(#15161a); font-size: 7.75px; font-weight: 500; vertical-alignment: center; overflow: elide;
+            text: c.text; color: Studio.auto-shown ? #191b24 : #15161a; font-size: 7.75px; font-weight: 500; vertical-alignment: center; overflow: elide;
         }
         // Automation value labels in the parameter's hue (dim while the lane has no points, grey while off).
         for l in Studio.auto-labels: Text {
@@ -1354,8 +1354,8 @@ component SmartFillBox inherits Rectangle {
             accessible-role: button; accessible-label: "Record";
             HorizontalLayout {
                 alignment: center; spacing: 4px;
-                Rectangle { width: 6px; Rectangle { y: 5.5px; width: 6px; height: 6px; border-radius: 3px; background: Tokens.ink(#ffffff); } }
-                Text { text: "Record"; font-size: 9.35px; font-weight: 600; color: Tokens.ink(#ffffff); vertical-alignment: center; }
+                Rectangle { width: 6px; Rectangle { y: 5.5px; width: 6px; height: 6px; border-radius: 3px; background: #ffffff; } }
+                Text { text: "Record"; font-size: 9.35px; font-weight: 600; color: #ffffff; vertical-alignment: center; }
             }
             rec-ta := TouchArea { clicked => { Studio.smart-record(); } }
         }
@@ -1853,7 +1853,7 @@ export component AppWindow inherits Window {
         if Studio.dnd-active && !Studio.dnd-clip-visible: Rectangle {
             x: Studio.dnd-x + 10px; y: Studio.dnd-y + 6px; height: 20px; width: ghost.preferred-width + 18px; border-radius: 10px;
             background: Studio.dnd-ok ? Tokens.accent : Tokens.ink(#3a3b40);
-            ghost := Text { text: Studio.dnd-label; color: Tokens.ink(#ffffff); font-size: 9px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+            ghost := Text { text: Studio.dnd-label; color: Studio.dnd-ok ? #ffffff : Tokens.ink(#ffffff); font-size: 9px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
         }
         // Automation parameter picker (188 pt wide, search field, 21 pt rows).
         if Studio.picker-open: Rectangle {

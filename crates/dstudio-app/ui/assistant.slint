@@ -319,7 +319,7 @@ component TourCard inherits Rectangle {
         x: 10.2px; y: parent.height - 10.2px - 23.8px; width: parent.width - 20.4px; height: 23.8px; border-radius: 5.1px;
         background: continue-ta.has-hover ? Tokens.ink(#3a6cff) : Tokens.accent;
         accessible-role: button; accessible-label: "Continue";
-        Text { text: "Continue"; color: Tokens.ink(#ffffff); font-size: 9.35px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+        Text { text: "Continue"; color: #ffffff; font-size: 9.35px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
         continue-ta := TouchArea { clicked => { Studio.tour-action("continue"); } }
     }
 }
@@ -409,7 +409,7 @@ export component AssistantPanel inherits Panel {
             x: parent.width - 10.2px - 47.6px; y: 57.8px; width: 47.6px; height: 23.8px; border-radius: 5.1px;
             background: key-input.text == "" ? Tokens.ink(#ffffff14) : save-ta.has-hover ? Tokens.ink(#3a6cff) : Tokens.accent;
             accessible-role: button; accessible-label: "Save API key";
-            Text { text: "Save"; color: key-input.text == "" ? Chat.text : Tokens.ink(#ffffff); font-size: 9.35px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+            Text { text: "Save"; color: key-input.text == "" ? Chat.text : #ffffff; font-size: 9.35px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
             save-ta := TouchArea { enabled: key-input.text != ""; clicked => { Studio.chat-save-key(key-input.text); key-input.text = ""; root.focus-main(); } }
         }
         Text {
@@ -531,7 +531,7 @@ export component AssistantPanel inherits Panel {
             }
             Icon {
                 width: 11.9px; height: 11.9px; d: Icons.mic; stroke-width: 1.275px;
-                ink: Studio.voice-state == 1 ? Tokens.ink(#ffffff) : Studio.voice-state == 2 ? Chat.text : Chat.menu-text;
+                ink: Studio.voice-state == 1 ? #ffffff : Studio.voice-state == 2 ? Chat.text : Chat.menu-text;
             }
         }
         // Send (accent when there is text), or a bare stop square while busy.

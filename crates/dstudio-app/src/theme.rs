@@ -20,13 +20,15 @@ use slint::{Color, ComponentHandle};
 impl Controller {
     /// The light theme is on (Settings › General › Appearance, or `--theme` for this run).
     pub fn light_theme(&self) -> bool {
-        self.settings.prefs.general.light_theme
+        self.settings.theme_override.unwrap_or(self.settings.prefs.general.light_theme)
     }
 
     /// Settings › General › Theme: Dark (false) or Light (true), saved at once. The timeline and
     /// piano roll pick it up on their next frame (main.rs passes it to `Renderer::set_light`).
     pub fn set_light_theme(&mut self, light: bool) {
+        self.settings.theme_override = None;
         if self.settings.prefs.general.light_theme == light {
+            self.ui_dirty = true;
             return;
         }
         self.settings.prefs.general.light_theme = light;

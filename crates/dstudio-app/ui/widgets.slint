@@ -230,7 +230,8 @@ export component SmallButton inherits Rectangle {
     background: on ? on-color : root.soft ? Tokens.ink(#2f3032) : Tokens.small-button;
     drop-shadow-blur: root.soft ? 1.5px : 0px;
     drop-shadow-color: root.soft ? Tokens.ink(#00000066) : transparent;
-    Text { text: root.text; color: root.on ? Tokens.ink(#18191c) : Tokens.ink(#afafb1); font-size: root.font-size; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+    // Dark text on a colourful on-fill stays dark; on a neutral one (text-bright) it follows the theme.
+    Text { text: root.text; color: root.on ? (root.on-color.to-oklch().chroma >= 0.015 ? #18191c : Tokens.ink(#18191c)) : Tokens.ink(#afafb1); font-size: root.font-size; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
     TouchArea { clicked => { root.clicked(); } }
 }
 

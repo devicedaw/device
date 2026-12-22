@@ -329,9 +329,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         c.provider = Arc::new(provider);
         c.assistant.key_saved = from_keychain;
         c.settings.prefs = saved_prefs;
-        if let Some(light) = args.theme_light {
-            c.settings.prefs.general.light_theme = light;
-        }
+        c.settings.theme_override = args.theme_light;
         if let Some(dir) = prefs_path.as_ref().and_then(|p| p.parent()) {
             c.devices.chains.open(dir.join("Chains"));
         }

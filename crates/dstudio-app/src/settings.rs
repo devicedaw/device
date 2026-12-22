@@ -87,6 +87,9 @@ pub struct SettingsState {
     pub open: bool,
     pub page: usize,
     pub prefs: Preferences,
+    /// `--theme dark|light`: the theme for this run only, over `prefs.general.light_theme`, so
+    /// it never reaches the saved preferences (spec 034). Picking a theme in Settings clears it.
+    pub theme_override: Option<bool>,
     /// None = never persist (self-test, screenshot states).
     pub prefs_path: Option<PathBuf>,
     /// Self-test and screenshot runs: never open native plugin windows on their own.

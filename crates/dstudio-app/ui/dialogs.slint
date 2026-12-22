@@ -26,7 +26,7 @@ component PillButton inherits Rectangle {
     drop-shadow-blur: 2.5px; drop-shadow-offset-y: 0.65px; drop-shadow-color: Tokens.ink(#00000040);
     accessible-role: button; accessible-label: root.text;
     accessible-action-default => { root.clicked(); }
-    label := Text { text: root.text; color: root.primary ? Tokens.ink(#ffffff) : DialogTokens.pill-text; font-size: root.font-size; font-weight: 600; letter-spacing: -0.2px; horizontal-alignment: center; vertical-alignment: center; }
+    label := Text { text: root.text; color: root.primary ? #ffffff : DialogTokens.pill-text; font-size: root.font-size; font-weight: 600; letter-spacing: -0.2px; horizontal-alignment: center; vertical-alignment: center; }
     ta := TouchArea { clicked => { root.clicked(); } }
 }
 
@@ -42,7 +42,7 @@ component Segments inherits Rectangle {
         x: i == 0 ? 1.7px : 1.7px + root.a-w; y: 1.7px; width: i == 0 ? root.a-w : root.width - 3.4px - root.a-w; height: parent.height - 3.4px;
         border-radius: self.height / 2; background: root.index == i ? DialogTokens.accent : transparent;
         accessible-role: tab; accessible-label: t; accessible-checked: root.index == i;
-        Text { text: t; color: root.index == i ? Tokens.ink(#ffffff) : Tokens.ink(#a6a8ac); font-size: 10.2px; font-weight: 600; letter-spacing: -0.2px; horizontal-alignment: center; vertical-alignment: center; }
+        Text { text: t; color: root.index == i ? #ffffff : Tokens.ink(#a6a8ac); font-size: 10.2px; font-weight: 600; letter-spacing: -0.2px; horizontal-alignment: center; vertical-alignment: center; }
         TouchArea { clicked => { root.picked(i); } }
     }
 }
@@ -85,7 +85,7 @@ export component ExportModal inherits Rectangle {
         x: 17px + i * (131.47px + 6.8px); y: 44.2px; width: 131.47px; height: 44.2px; border-radius: 8.5px;
         background: i == Studio.export-recipe ? DialogTokens.accent : (rta.has-hover ? Tokens.ink(#2e2f34) : DialogTokens.pill);
         accessible-role: tab; accessible-label: r.name; accessible-checked: i == Studio.export-recipe;
-        Text { x: 10.2px; y: 7.9px; height: 13.6px; text: r.name; color: i == Studio.export-recipe ? Tokens.ink(#ffffff) : DialogTokens.pill-text; font-size: 10.2px; font-weight: 600; letter-spacing: -0.4px; vertical-alignment: center; }
+        Text { x: 10.2px; y: 7.9px; height: 13.6px; text: r.name; color: i == Studio.export-recipe ? #ffffff : DialogTokens.pill-text; font-size: 10.2px; font-weight: 600; letter-spacing: -0.4px; vertical-alignment: center; }
         Text { x: 10.2px; y: 23.4px; height: 11.9px; text: r.value; color: i == Studio.export-recipe ? Tokens.ink(#ffffffb8) : Tokens.ink(#d0d0d1b8); font-size: 9.35px; font-weight: 500; letter-spacing: -0.19px; vertical-alignment: center; }
         rta := TouchArea { clicked => { Studio.export-pick-recipe(i); } }
     }

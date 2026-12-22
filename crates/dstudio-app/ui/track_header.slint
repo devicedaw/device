@@ -81,7 +81,7 @@ export component TrackButton inherits Rectangle {
     in property <string> label;
     in property <bool> on;
     in property <color> on-color;
-    in property <color> on-text: Tokens.ink(#ffffff);
+    in property <color> on-text: #ffffff;   // on the coloured on-fill: not themed
     callback pressed();
     // Right press: the control menu (window coordinates).
     callback context(length, length);
@@ -441,7 +441,7 @@ export component TrackHeaderRow inherits Rectangle {
         }
         if !root.minimal: TrackButton {
             x: 41.65px; y: root.bottom-y + 1.7px; text: "S"; label: root.t.solo ? "Unsolo track" : "Solo track";
-            on: root.t.solo; on-color: Tokens.track-solo-on; on-text: Tokens.ink(#1a1a1a); pressed => { Studio.track-solo(root.t.id); }
+            on: root.t.solo; on-color: Tokens.track-solo-on; on-text: #1a1a1a; pressed => { Studio.track-solo(root.t.id); }
         }
         // Return and group tracks record nothing: no R.
         if !root.minimal && !root.t.is-return && !root.t.is-group: TrackButton {
@@ -451,7 +451,7 @@ export component TrackHeaderRow inherits Rectangle {
         // Every recordable track has input monitoring, audio and instrument alike.
         if !root.minimal && !root.t.is-return && !root.t.is-group: TrackButton {
             x: 68.85px; y: root.bottom-y + 1.7px; text: "I"; label: root.t.monitor ? "Disable input monitoring" : "Enable input monitoring";
-            on: root.t.monitor; on-color: Tokens.track-monitor-on; on-text: Tokens.ink(#1a1a1a); pressed => { Studio.track-monitor(root.t.id); }
+            on: root.t.monitor; on-color: Tokens.track-monitor-on; on-text: #1a1a1a; pressed => { Studio.track-monitor(root.t.id); }
         }
         if !root.minimal: ChannelControls {
             edit-done => { root.edit-done(); }

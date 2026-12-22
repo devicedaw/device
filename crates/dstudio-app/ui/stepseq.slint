@@ -39,7 +39,7 @@ component PageTab inherits Rectangle {
     background: root.active && root.group-enabled ? Tokens.ink(#2651f5) : (ta.has-hover && root.enabled ? Tokens.ink(#ffffff0d) : transparent);
     Text {
         text: root.text; font-size: 10.2px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center;
-        color: !root.group-enabled ? Tokens.ink(#303236) : root.active ? Tokens.ink(#ffffff) : root.enabled ? (ta.has-hover ? Tokens.ink(#ffffff) : Tokens.ink(#a6a8ad)) : Tokens.ink(#4a4b50);
+        color: !root.group-enabled ? Tokens.ink(#303236) : root.active ? #ffffff : root.enabled ? (ta.has-hover ? Tokens.ink(#ffffff) : Tokens.ink(#a6a8ad)) : Tokens.ink(#4a4b50);
     }
     ta := TouchArea { clicked => { if (root.enabled) { root.clicked(); } } }
 }
