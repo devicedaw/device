@@ -11,6 +11,12 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 
 ## [Unreleased]
 
+### Added
+
+- Multi-output instrument plugins (drum kits, samplers): play each extra output on its own audio track. Pick the output
+  in an audio track's **In** menu, or choose **Create Tracks for Outputs** in the instrument menu to add a track for
+  every output at once.
+
 ### Changed
 
 - Saving is more than twice as fast on large projects, and so are the backups Device makes while you work.

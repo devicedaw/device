@@ -17,6 +17,7 @@ mod mixer;
 mod modulation;
 mod patterns;
 mod piano_roll;
+mod plugin_outputs;
 mod recording;
 mod settings;
 mod setup;
@@ -44,6 +45,7 @@ use mixer::{return_send_steps, returns_steps, strip_steps};
 use modulation::modulation_steps;
 use patterns::{pattern_library_steps, step_sequencer_steps};
 use piano_roll::{key_change_steps, midi_steps, note_redraw_steps, velocity_lane_steps};
+use plugin_outputs::plugin_output_steps;
 use recording::{header_monitor_steps, recording_offset_steps, recording_steps};
 use settings::{downloads_steps, general_settings_steps, privacy_steps, settings_help_steps, settings_search_steps};
 use setup::steps;
@@ -142,6 +144,7 @@ const SECTIONS: &[(usize, &str, fn() -> Vec<Step>)] = &[
     (2, "clip_render_steps", clip_render_steps),
     (2, "bounce_in_place_steps", bounce_in_place_steps),
     (2, "clip_render_plugin_steps", clip_render_plugin_steps),
+    (2, "plugin_output_steps", plugin_output_steps),
     (2, "ruler_zoom_steps", ruler_zoom_steps),
     // Part 3: timeline tools, tracks, keys, menus, settings and the assistant.
     (3, "snap_steps", snap_steps),

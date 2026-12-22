@@ -33,6 +33,7 @@ fn track(id: u64) -> TrackSnapshot {
         arm: false,
         monitor: false,
         input: None,
+        plugin_input: None,
         clips: vec![],
     }
 }

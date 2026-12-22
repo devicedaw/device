@@ -411,7 +411,7 @@ impl Holders {
 
 /// Gives a fresh valid id (`1..MAX_ID`) to every track, clip, device, asset and section whose
 /// id is invalid (`0`, `>= MAX_ID`) or already in use by an earlier entity of its kind, updating
-/// all internal references (`output`, `sends`, `sidechain`, `chain`, `links`, `samples`,
+/// all internal references (`output`, `plugin_input`, `sends`, `sidechain`, `chain`, `links`, `samples`,
 /// `Clip::asset`, track automation device targets) and pulling `project.next_id` into `1..MAX_ID`.
 /// A reference to an id with several holders stays with the first, except inside a copy: a copied
 /// track or device refers to the copies made with it (a group's copied tracks play into its copy).
@@ -516,6 +516,9 @@ fn sanitize_ids(project: &mut Project) -> bool {
     for (t, &owner) in project.tracks.iter_mut().zip(&track_owners) {
         for target in t.output.iter_mut().chain(t.sends.iter_mut().map(|s| &mut s.target)) {
             target.0 = tracks.resolve(owner, target.0);
+        }
+        if let Some(i) = t.plugin_input.as_mut() {
+            i.track.0 = tracks.resolve(owner, i.track.0);
         }
         for c in &mut t.clips {
             c.asset.0 = assets.resolve((0, 0), c.asset.0);

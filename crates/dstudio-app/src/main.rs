@@ -45,6 +45,7 @@ mod minimap;
 mod mixer;
 mod mp3;
 mod peaks;
+mod plugin_outputs;
 mod pointer;
 mod prefs;
 mod recording;

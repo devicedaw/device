@@ -16,6 +16,10 @@
 //      a cosine at the note's equal-tempered pitch (A4 = 440 Hz), amplitude
 //      0.25 * velocity, starting at full amplitude on the note-on sample and
 //      stopping at the note-off sample. State = 1 placeholder byte.
+//  DSTUDIO_TEST_CLAP_MULTIOUT: "studio.dstudio.test.multiout"  the sine
+//      instrument with three output ports: "Main" (stereo, notes 48..71),
+//      "Kick" (stereo, notes below 48) and "Snare" (mono, notes 72 and up);
+//      reports 64 frames of latency.
 //
 // Neither allocates in process() (the engine's RT test relies on it).
 #include <clap/clap.h>
@@ -48,9 +52,24 @@ constexpr const char* kName = "DStudio Test MultiPort";
 const char* const kFeatures[] = {CLAP_PLUGIN_FEATURE_AUDIO_EFFECT, CLAP_PLUGIN_FEATURE_UTILITY, nullptr};
 constexpr bool kInstrument = false;
 constexpr bool kMultiPort = true;
+#elif defined(DSTUDIO_TEST_CLAP_MULTIOUT)
+constexpr const char* kId = "studio.dstudio.test.multiout";
+constexpr const char* kName = "DStudio Test MultiOut";
+const char* const kFeatures[] = {CLAP_PLUGIN_FEATURE_INSTRUMENT, CLAP_PLUGIN_FEATURE_DRUM_MACHINE, nullptr};
+constexpr bool kInstrument = true;
+constexpr bool kMultiPort = false;
+#define DSTUDIO_TEST_MULTIOUT 1
 #else
-#error define DSTUDIO_TEST_CLAP_GAIN, DSTUDIO_TEST_CLAP_SINE or DSTUDIO_TEST_CLAP_MULTIPORT
+#error define DSTUDIO_TEST_CLAP_GAIN, DSTUDIO_TEST_CLAP_SINE, DSTUDIO_TEST_CLAP_MULTIPORT or DSTUDIO_TEST_CLAP_MULTIOUT
 #endif
+
+#if defined(DSTUDIO_TEST_MULTIOUT)
+constexpr bool kMultiOut = true;
+#else
+constexpr bool kMultiOut = false;
+#endif
+// Multi-out: the port a note plays on (0 main, 1 kick, 2 snare).
+int note_port(int16_t key) { return !kMultiOut ? 0 : key < 48 ? 1 : key >= 72 ? 2 : 0; }
 
 const clap_plugin_descriptor_t kDescriptor = {
     CLAP_VERSION_INIT, kId, kName, "DStudio", "", "", "", "1.0.0", "Device test plugin", kFeatures};
@@ -188,6 +207,7 @@ const clap_plugin_state_t kState = {state_save, state_load};
 // ---- ports
 uint32_t audio_ports_count(const clap_plugin_t*, bool is_input) {
     if (kMultiPort) return 2;
+    if (kMultiOut) return is_input ? 0 : 3;
     return is_input && kInstrument ? 0 : 1;
 }
 bool audio_ports_get(const clap_plugin_t*, uint32_t index, bool is_input, clap_audio_port_info_t* info) {
@@ -200,6 +220,17 @@ bool audio_ports_get(const clap_plugin_t*, uint32_t index, bool is_input, clap_a
         info->flags = index == 0 ? CLAP_AUDIO_PORT_IS_MAIN : 0u;
         info->channel_count = 2;
         info->port_type = CLAP_PORT_STEREO;
+        info->in_place_pair = CLAP_INVALID_ID;
+        return true;
+    }
+    if (kMultiOut) {
+        if (is_input || index >= 3) return false;
+        std::memset(info, 0, sizeof *info);
+        info->id = index;
+        std::strncpy(info->name, index == 0 ? "Main" : index == 1 ? "Kick" : "Snare", sizeof info->name - 1);
+        info->flags = index == 0 ? CLAP_AUDIO_PORT_IS_MAIN : 0u;
+        info->channel_count = index == 2 ? 1 : 2;
+        info->port_type = index == 2 ? CLAP_PORT_MONO : CLAP_PORT_STEREO;
         info->in_place_pair = CLAP_INVALID_ID;
         return true;
     }
@@ -260,13 +291,22 @@ void note_off(Plugin* s, int16_t key) {
         if (v.on && (key < 0 || v.key == key)) v.on = false;
 }
 
-void render_voices(Plugin* s, float* l, float* r, uint32_t from, uint32_t to) {
+// Ports' left / right channels (right == left for a mono port).
+struct Outs {
+    float* l[3] = {};
+    float* r[3] = {};
+};
+
+void render_voices(Plugin* s, const Outs& o, uint32_t from, uint32_t to) {
     for (Voice& v : s->voices) {
         if (!v.on) continue;
+        const int port = note_port(v.key);
+        float* const l = o.l[port];
+        float* const r = o.r[port];
         for (uint32_t i = from; i < to; ++i) {
             const float x = v.amp * static_cast<float>(std::cos(v.phase));
             l[i] += x;
-            r[i] += x;
+            if (r != l) r[i] += x;
             v.phase += v.inc;
         }
     }
@@ -315,15 +355,25 @@ clap_process_status process(const clap_plugin_t* p, const clap_process_t* pr) {
         }
         return CLAP_PROCESS_CONTINUE;
     }
-    std::memset(ol, 0, sizeof(float) * n);
-    std::memset(orr, 0, sizeof(float) * n);
+    Outs o;
+    const uint32_t ports = kMultiOut ? 3 : 1;
+    if (pr->audio_outputs_count < ports) return CLAP_PROCESS_ERROR;
+    for (uint32_t k = 0; k < ports; ++k) {
+        const clap_audio_buffer_t& b = pr->audio_outputs[k];
+        if (b.channel_count < 1) return CLAP_PROCESS_ERROR;
+        o.l[k] = b.data32[0];
+        o.r[k] = b.channel_count > 1 ? b.data32[1] : b.data32[0];
+        std::memset(o.l[k], 0, sizeof(float) * n);
+        if (o.r[k] != o.l[k]) std::memset(o.r[k], 0, sizeof(float) * n);
+    }
+    for (uint32_t k = ports; k < 3; ++k) o.l[k] = o.r[k] = o.l[0]; // unused
     const clap_input_events_t* in = pr->in_events;
     const uint32_t ne = in->size(in);
     uint32_t pos = 0;
     for (uint32_t e = 0; e < ne; ++e) {
         const clap_event_header_t* h = in->get(in, e);
         const uint32_t t = h->time < n ? h->time : n;
-        render_voices(s, ol, orr, pos, t);
+        render_voices(s, o, pos, t);
         pos = t;
         if (h->space_id != CLAP_CORE_EVENT_SPACE_ID) continue;
         if (h->type == CLAP_EVENT_NOTE_ON) {
@@ -339,12 +389,18 @@ clap_process_status process(const clap_plugin_t* p, const clap_process_t* pr) {
             else if (st == 0xB0 && ev->data[1] == 123) note_off(s, -1);
         }
     }
-    render_voices(s, ol, orr, pos, n);
+    render_voices(s, o, pos, n);
     return CLAP_PROCESS_CONTINUE;
 }
 
+// Multi-out: reports 64 frames of latency (it does not delay its output), so
+// delay compensation has a source latency to plan around.
+uint32_t latency_get(const clap_plugin_t*) { return 64; }
+const clap_plugin_latency_t kLatency = {latency_get};
+
 const void* get_extension(const clap_plugin_t*, const char* id) {
     if (std::strcmp(id, CLAP_EXT_AUDIO_PORTS) == 0) return &kAudioPorts;
+    if (kMultiOut && std::strcmp(id, CLAP_EXT_LATENCY) == 0) return &kLatency;
     if (std::strcmp(id, CLAP_EXT_STATE) == 0) return &kState;
     if (!kInstrument && std::strcmp(id, CLAP_EXT_PARAMS) == 0) return &kParams;
     if (kInstrument && std::strcmp(id, CLAP_EXT_NOTE_PORTS) == 0) return &kNotePorts;
