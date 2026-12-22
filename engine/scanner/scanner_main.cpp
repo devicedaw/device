@@ -9,6 +9,7 @@
 //                  %LOCALAPPDATA%\Programs\Common\{VST3,CLAP}, %CLAP_PATH%
 //         Linux:   ~/.vst3, /usr/lib/vst3, /usr/local/lib/vst3,
 //                  ~/.clap, /usr/lib/clap, /usr/local/lib/clap, $CLAP_PATH
+//                  (in a Flatpak: /app/extensions/Plugins/<format> and /run/host/usr/...)
 //       and every entry of $DSTUDIO_PLUGIN_PATH (':'-separated, ';' on
 //       Windows; a directory is searched, a .vst3/.clap path is taken as a
 //       bundle). Each AU / bundle not in the
@@ -225,13 +226,18 @@ std::vector<Item> enumerate_items() {
     }
     if (os::get_env("CLAP_PATH", v)) split(v);
 #else
+    // The same list as linux_scan_dirs in crates/dstudio-app/src/devices.rs. In a Flatpak
+    // (FLATPAK_ID set, spec 032) the system folders are the computer's, seen read-only under
+    // /run/host, and the Flathub plugin extensions come before them.
     os::get_env("HOME", home);
-    if (!home.empty()) dirs.push_back(home + "/.vst3");
-    dirs.push_back("/usr/lib/vst3");
-    dirs.push_back("/usr/local/lib/vst3");
-    if (!home.empty()) dirs.push_back(home + "/.clap");
-    dirs.push_back("/usr/lib/clap");
-    dirs.push_back("/usr/local/lib/clap");
+    const bool flatpak = os::get_env("FLATPAK_ID", v) && !v.empty();
+    const std::string system = flatpak ? "/run/host/usr" : "/usr";
+    for (const char* format : {"vst3", "clap"}) {
+        if (!home.empty()) dirs.push_back(home + "/." + format);
+        if (flatpak) dirs.push_back(std::string("/app/extensions/Plugins/") + format);
+        dirs.push_back(system + "/lib/" + format);
+        dirs.push_back(system + "/local/lib/" + format);
+    }
     if (os::get_env("CLAP_PATH", v)) split(v);
 #endif
     if (os::get_env("DSTUDIO_PLUGIN_PATH", v)) split(v);

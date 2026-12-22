@@ -43,6 +43,28 @@ fn note_edits_are_single_undo_steps() {
 }
 
 #[test]
+fn notes_past_the_limits_are_refused_and_repaired_on_load() {
+    let (mut d, _, c) = doc_with_midi_clip();
+    let last = note(midi::MAX_NOTE_ID, 60, command::MAX_TICKS, command::MAX_TICKS);
+    let long = Note { id: 2, start: 0, length: Ticks::MAX, ..last };
+    let late = Note { id: 3, start: Ticks::MAX, ..last };
+    let high = Note { id: u32::MAX, ..last };
+    for bad in [long, late, high] {
+        assert!(d.execute(Command::SetMidiNotes { clip: c, notes: vec![bad] }, Origin::User).is_err(), "{bad:?}");
+    }
+    d.execute(Command::SetMidiNotes { clip: c, notes: vec![last] }, Origin::User).unwrap();
+
+    // A damaged file: the far note is dropped; the others are kept, in range and with ids of their own.
+    let mut p = d.project().clone();
+    p.tracks[1].midi_clips[0].notes = vec![long, late, high, high, last];
+    persist::repair_project(&mut p);
+    let notes = &p.tracks[1].midi_clips[0].notes;
+    midi::validate_notes(notes).unwrap();
+    assert_eq!(notes.len(), 4);
+    assert_eq!((notes[0], notes[3]), (Note { length: command::MAX_TICKS, ..long }, last));
+}
+
+#[test]
 fn clip_move_resize_delete_undo_and_ids() {
     let (mut d, inst, c) = doc_with_midi_clip();
     d.execute(Command::MoveMidiClip { clip: c, track: inst, start: 8 * PPQ }, Origin::User).unwrap();

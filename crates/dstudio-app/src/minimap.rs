@@ -13,6 +13,7 @@
 use crate::controller::{Controller, track_color};
 use crate::timeline::{ClipVis, MAX_PX_PER_BEAT, MIN_PX_PER_BEAT};
 use crate::{AppWindow, MiniBar, Studio};
+use dstudio_core::Project;
 use slint::{ComponentHandle, VecModel};
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -27,7 +28,7 @@ const PAD: f32 = 2.0;
 /// A band is at most 3 px thick and at most 78 % of its row; at least 1 px.
 const BAND_MAX: f32 = 3.0;
 const BAND_FILL: f32 = 0.78;
-/// Muted and not-soloed tracks are drawn at 30 %, the rest at 95 %.
+/// Tracks that are not heard (muted or soloed out) are drawn at 30 %, the rest at 95 %.
 const ALPHA: f32 = 0.95;
 const ALPHA_DIM: f32 = 0.3;
 /// The whole-song map is at least this many beats long.
@@ -108,6 +109,12 @@ pub fn content_end(clips: &[ClipVis]) -> f64 {
 /// while a drag is running so the strip does not rescale under the pointer.
 pub fn metrics(content_end: f64, start: f64, span: f64, frozen: Option<f64>) -> Metrics {
     Metrics { map_end: frozen.unwrap_or_else(|| content_end.max(start + span).max(MIN_MAP_BEATS)), start, span }
+}
+
+/// The map's tracks: every row above the returns, dimmed when it isn't heard in the mix.
+fn track_infos(p: &Project) -> Vec<TrackInfo> {
+    let heard = p.heard(true);
+    p.tracks.iter().take(p.ordinary_track_count()).map(|t| TrackInfo { color: track_color(t.color), dim: !heard(t) }).collect()
 }
 
 /// Bars for every clip: each track gets a band of (20 - 4) / tracks px; the bar is centred in it.
@@ -430,13 +437,7 @@ impl Controller {
         let s = app.global::<Studio>();
         let m = self.minimap_metrics();
         let p = self.doc.project();
-        let any_solo = p.tracks.iter().any(|t| t.solo);
-        let tracks: Vec<TrackInfo> = p
-            .tracks
-            .iter()
-            .take(p.ordinary_track_count())
-            .map(|t| TrackInfo { color: track_color(t.color), dim: t.mute || (any_solo && !t.solo) })
-            .collect();
+        let tracks = track_infos(p);
         let mut h = DefaultHasher::new();
         (self.mm.content_key, m.map_end.to_bits()).hash(&mut h);
         for t in &tracks {
@@ -529,6 +530,34 @@ mod tests {
         let t = [TrackInfo { color: [0.0; 3], dim: true }];
         assert_eq!(bars(&t, &[clip(0, 0.0, 4.0)], 16.0)[0].alpha, ALPHA_DIM);
         assert_eq!(bars(&tracks(1), &[clip(0, 0.0, 4.0)], 16.0)[0].alpha, ALPHA);
+    }
+
+    /// Muting or soloing a group reaches its tracks, as in the engine; a soloed return leaves no
+    /// other track heard directly.
+    #[test]
+    fn tracks_that_are_not_heard_are_dim() {
+        use dstudio_core::{ColorIndex, Track, TrackId, TrackKind};
+        type Setup = fn(&mut Project);
+        // Rows: a group (0) with the tracks 1 and 2, a loose track (3), then a return (4).
+        let cases: [(&str, Setup, &[usize]); 6] = [
+            ("nothing", |_| {}, &[]),
+            ("group soloed", |p| p.tracks[0].solo = true, &[3]),
+            ("group muted", |p| p.tracks[0].mute = true, &[1, 2]),
+            ("member soloed", |p| p.tracks[1].solo = true, &[2, 3]),
+            ("loose track soloed", |p| p.tracks[3].solo = true, &[1, 2]),
+            ("return soloed", |p| p.tracks[4].solo = true, &[1, 2, 3]),
+        ];
+        for (what, setup, expect) in cases {
+            let mut p = Project::empty("t");
+            let kinds = [TrackKind::Group, TrackKind::Audio, TrackKind::Audio, TrackKind::Audio, TrackKind::Return];
+            p.tracks = (1..).zip(kinds).map(|(id, kind)| Track::new(TrackId(id), kind, "T", ColorIndex(0))).collect();
+            p.tracks[1].output = Some(TrackId(1));
+            p.tracks[2].output = Some(TrackId(1));
+            setup(&mut p);
+            // The group's own row has no clips, so no bars.
+            let dim: Vec<usize> = track_infos(&p).iter().enumerate().skip(1).filter(|(_, t)| t.dim).map(|(i, _)| i).collect();
+            assert_eq!(dim, expect, "{what}");
+        }
     }
 
     #[test]

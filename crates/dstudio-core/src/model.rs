@@ -1,7 +1,7 @@
 //! Authoritative project model. Lives on the application thread only; the
 //! audio engine receives derived, immutable snapshots (see `snapshot`).
 
-use crate::automation::AutomationLane;
+use crate::automation::{AutomationLane, AutomationTarget};
 use crate::device::{Device, DeviceId};
 use crate::instrument::SynthParams;
 use crate::midi::MidiClip;
@@ -513,7 +513,6 @@ impl Project {
     /// copy is not armed or soloed, and links, chains and automation lanes that name one of the
     /// original's devices name the copy's device instead. None when there is no such track.
     pub fn track_copy(&self, id: TrackId, with_clips: bool) -> Option<Track> {
-        use crate::automation::AutomationTarget;
         let src = self.track(id)?;
         let mut next = self.next_id;
         let mut fresh = || {
@@ -597,6 +596,28 @@ impl Project {
     /// Tracks of group `group`, in order (the tracks that play into it).
     pub fn group_members(&self, group: TrackId) -> impl Iterator<Item = &Track> {
         self.tracks.iter().filter(move |t| t.output == Some(group))
+    }
+
+    /// Tells whether an ordinary track is heard in the mix through its own output, by the engine's
+    /// rule for mute and solo (`apply_routing` in engine/src/render_graph.cpp): a soloed ordinary
+    /// track silences the ones that are not, a soloed group everything that doesn't play into it,
+    /// and a muted group or return the tracks that go to it. A soloed return does as a soloed
+    /// group when `solo_returns` is set, and is ignored otherwise. What a track sends doesn't count.
+    pub fn heard(&self, solo_returns: bool) -> impl Fn(&Track) -> bool {
+        // A mute lane replaces the switch, so such a track can play even when it is muted.
+        let muted =
+            |t: &Track| t.mute && !t.automation.iter().any(|l| l.target == AutomationTarget::Mute && l.enabled && !l.points.is_empty());
+        let track_solo = self.tracks.iter().any(|t| t.solo && !t.is_bus());
+        let bus_solo = self.tracks.iter().any(|t| t.solo && (t.is_group() || (solo_returns && t.is_return())));
+        move |t| {
+            !t.is_bus()
+                && !muted(t)
+                && (!track_solo || t.solo)
+                && match t.output.and_then(|o| self.track(o)) {
+                    Some(bus) => !muted(bus) && (!bus_solo || bus.solo),
+                    None => !bus_solo || t.solo,
+                }
+        }
     }
 
     /// Name for a new group track: "Group", then "Group 2", "Group 3", ..., the first not in use.

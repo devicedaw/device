@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AppStream metadata for the Flatpak (spec 032). tools/flatpak/metainfo.sh fills in
+     <releases> from CHANGELOG.md when the Flatpak is built. -->
+<component type="desktop-application">
+  <id>io.github.devicedaw.Device</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-or-later</project_license>
+  <name>Device</name>
+  <summary>Record, write, arrange and mix whole songs</summary>
+  <developer id="io.github.devicedaw">
+    <name>Device</name>
+  </developer>
+  <description>
+    <p>
+      Device is a free, open-source digital audio workstation. Record or import audio, write
+      MIDI with the piano roll and step sequencer, arrange clips on the timeline, play the
+      built-in instruments and effects or your own VST3 and CLAP plugins, automate anything and
+      mix it all in the mixer.
+    </p>
+    <ul>
+      <li>Audio and MIDI recording, with takes and a count-in</li>
+      <li>Built-in instruments (Synth, Sampler, Drum Rack) and effects</li>
+      <li>VST3 and CLAP plugins, with their own editor windows</li>
+      <li>Return tracks and sends, groups, automation and tempo changes</li>
+      <li>Export to WAV, MP3 and MIDI, and open or save Ableton Live sets</li>
+    </ul>
+    <p>
+      Plugins installed for the whole computer (/usr/lib/vst3, /usr/lib/clap) or in your home
+      folder (~/.vst3, ~/.clap) are found, as are plugins packaged for Flathub.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.devicedaw.Device.desktop</launchable>
+  <provides>
+    <binary>device-studio</binary>
+  </provides>
+  <url type="homepage">https://devicedaw.github.io/</url>
+  <url type="bugtracker">https://github.com/devicedaw/device/issues</url>
+  <url type="vcs-browser">https://github.com/devicedaw/device</url>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Audio</category>
+  </categories>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Arranging a song</caption>
+      <image>https://raw.githubusercontent.com/devicedaw/device/main/docs/art/shots/arrange.png</image>
+    </screenshot>
+  </screenshots>
+  <branding>
+    <color type="primary" scheme_preference="light">#8fb4ef</color>
+    <color type="primary" scheme_preference="dark">#1f3d6b</color>
+  </branding>
+  <requires>
+    <display_length compare="ge">768</display_length>
+  </requires>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <!-- releases -->
+  </releases>
+</component>

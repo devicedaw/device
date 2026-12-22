@@ -19,7 +19,7 @@ use dstudio_core::assistant::{self, Mode};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Sender};
@@ -41,6 +41,11 @@ const MAX_CALL_BYTES: usize = 1024 * 1024;
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 const NOT_RUNNING: &str =
     "Device isn't reachable. Open Device and turn on Settings › General › Let AI apps control Device, then try again.";
+/// The connection closed (or went quiet) after a call was sent, so nobody knows whether it ran.
+const NO_ANSWER: &str = "Device closed the connection before answering. If this call was a change it may or may not have been made: \
+    check with get_project before trying again.";
+/// How often a running server checks that the discovery file still names a running Device.
+const DISCOVERY_CHECK: Duration = Duration::from_secs(1);
 
 /// The discovery file: where the running app writes its port and secret.
 /// `DSTUDIO_MCP_FILE` overrides it (tests).
@@ -119,15 +124,30 @@ pub fn tools() -> Value {
 }
 
 /// The Claude Desktop (and Cursor, Claude Code...) config entry that starts the relay.
+/// In a Flatpak the app's own path exists only inside the sandbox, so the AI app starts the relay
+/// through `flatpak run` (spec 032).
 pub fn setup_snippet() -> String {
-    let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "device-studio".into());
-    serde_json::to_string_pretty(&json!({"mcpServers": {"device": {"command": exe, "args": ["mcp"]}}})).unwrap_or_default()
+    snippet_for(crate::flatpak::app_id().as_deref(), || {
+        std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "device-studio".into())
+    })
+}
+
+fn snippet_for(flatpak_id: Option<&str>, exe: impl FnOnce() -> String) -> String {
+    let server = match flatpak_id {
+        Some(id) => json!({"command": "flatpak", "args": ["run", "--command=device-studio", id, "mcp"]}),
+        None => json!({"command": exe(), "args": ["mcp"]}),
+    };
+    serde_json::to_string_pretty(&json!({"mcpServers": {"device": server}})).unwrap_or_default()
 }
 
 // ---------------------------------------------------------------- relay (device-studio mcp)
 
 /// One MCP message in, at most one out. `call` forwards a `tools/call` to the app.
 pub fn relay_message(msg: &Value, client: &mut String, call: &mut dyn FnMut(&str, &str, &Value) -> Result<Value, String>) -> Option<Value> {
+    if !msg.is_object() {
+        // Batches (arrays) left MCP in 2025-06-18; without an answer the AI app would wait for ever.
+        return Some(json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32600, "message": "expected one JSON-RPC message per line"}}));
+    }
     let id = msg.get("id").cloned()?; // notifications get no answer
     let method = msg.get("method").and_then(Value::as_str).unwrap_or("");
     let result = match method {
@@ -157,59 +177,84 @@ pub fn relay_message(msg: &Value, client: &mut String, call: &mut dyn FnMut(&str
     Some(json!({"jsonrpc": "2.0", "id": id, "result": result}))
 }
 
-/// A connection to the running app, opened on the first call and again after a failure.
-struct AppLink(Option<(TcpStream, BufReader<TcpStream>)>);
+/// The connection to the running app, opened on the first call and again once it has closed.
+struct AppLink {
+    file: Option<PathBuf>,
+    conn: Option<BufReader<TcpStream>>,
+}
 
 impl AppLink {
+    fn new(file: Option<PathBuf>) -> Self {
+        Self { file, conn: None }
+    }
+
+    /// A call is sent once at most: after that a failure can't tell whether it ran, and running
+    /// an edit twice is worse than an error. So a connection that Device closed since the last
+    /// call (it restarted) is noticed before sending, not by failing.
     fn call(&mut self, client: &str, name: &str, args: &Value) -> Result<Value, String> {
-        if self.0.is_none() {
-            self.0 = Some(connect(client).map_err(|_| NOT_RUNNING.to_string())?);
+        let mut text = json!({"name": name, "arguments": args}).to_string();
+        text.push('\n');
+        if text.len() > MAX_CALL_BYTES {
+            return Err("That call is too large for Device (over 1 MB). Split it into several smaller ones.".into());
         }
-        let result = (|| {
-            let (w, r) = self.0.as_mut().ok_or(NOT_RUNNING)?;
-            writeln!(w, "{}", json!({"name": name, "arguments": args})).map_err(|_| NOT_RUNNING)?;
-            let mut line = String::new();
-            if r.read_line(&mut line).map_err(|_| NOT_RUNNING)? == 0 {
-                return Err(NOT_RUNNING.to_string());
-            }
-            let v: Value = serde_json::from_str(&line).map_err(|e| e.to_string())?;
-            match v.get("error").and_then(Value::as_str) {
-                Some(e) => Err(e.to_string()),
-                None => Ok(v.get("ok").cloned().unwrap_or(Value::Null)),
-            }
-        })();
-        if result.as_ref().is_err_and(|e| e == NOT_RUNNING) {
-            self.0 = None;
+        let mut conn = match self.conn.take().and_then(still_open) {
+            Some(c) => c,
+            None => self.file.as_deref().and_then(|f| connect(f, client)).ok_or(NOT_RUNNING)?,
+        };
+        conn.get_mut().write_all(text.as_bytes()).map_err(|_| NOT_RUNNING)?;
+        let mut line = String::new();
+        if conn.read_line(&mut line).is_err() || !line.ends_with('\n') {
+            return Err(NO_ANSWER.into());
         }
-        result
+        self.conn = Some(conn);
+        let v: Value = serde_json::from_str(&line).map_err(|e| e.to_string())?;
+        match v.get("error").and_then(Value::as_str) {
+            Some(e) => Err(e.to_string()),
+            None => Ok(v.get("ok").cloned().unwrap_or(Value::Null)),
+        }
     }
 }
 
-fn connect(client: &str) -> Result<(TcpStream, BufReader<TcpStream>), String> {
-    let path = discovery_path().ok_or("no discovery file")?;
-    let d: Value = serde_json::from_str(&std::fs::read_to_string(path).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    let port = d.get("port").and_then(Value::as_u64).ok_or("no port")? as u16;
-    let secret = d.get("secret").and_then(Value::as_str).ok_or("no secret")?;
-    let mut s = TcpStream::connect(("127.0.0.1", port)).map_err(|e| e.to_string())?;
+/// `conn` if Device still has it open. Between calls nothing is sent, so anything to read now is
+/// the end of the connection.
+fn still_open(mut conn: BufReader<TcpStream>) -> Option<BufReader<TcpStream>> {
+    conn.get_ref().set_nonblocking(true).ok()?;
+    let quiet = conn.fill_buf().is_err_and(|e| e.kind() == std::io::ErrorKind::WouldBlock);
+    conn.get_ref().set_nonblocking(false).ok()?;
+    quiet.then_some(conn)
+}
+
+/// The port and secret in a discovery file's text.
+fn parse_discovery(text: &str) -> Option<(u16, String)> {
+    let d: Value = serde_json::from_str(text).ok()?;
+    Some((d.get("port")?.as_u64()?.try_into().ok()?, d.get("secret")?.as_str()?.to_string()))
+}
+
+fn connect(file: &Path, client: &str) -> Option<BufReader<TcpStream>> {
+    let (port, secret) = parse_discovery(&std::fs::read_to_string(file).ok()?)?;
+    let mut s = TcpStream::connect(("127.0.0.1", port)).ok()?;
     s.set_read_timeout(Some(CALL_TIMEOUT + Duration::from_secs(5))).ok();
-    writeln!(s, "{}", json!({"secret": secret, "client": client})).map_err(|e| e.to_string())?;
-    let r = BufReader::new(s.try_clone().map_err(|e| e.to_string())?);
-    Ok((s, r))
+    writeln!(s, "{}", json!({"secret": secret, "client": client})).ok()?;
+    Some(BufReader::new(s))
 }
 
 /// `device-studio mcp`: relay MCP on stdin/stdout until stdin closes. Returns the exit code.
 pub fn run_relay() -> i32 {
-    let stdin = std::io::stdin();
-    let mut out = std::io::stdout().lock();
+    let mut link = AppLink::new(discovery_path());
+    relay(std::io::stdin().lock(), std::io::stdout().lock(), &mut |c, n, a| link.call(c, n, a));
+    0
+}
+
+/// Answer each line of `input` until it ends. A line that isn't valid gets an error, not the end.
+fn relay(input: impl BufRead, mut out: impl Write, call: &mut dyn FnMut(&str, &str, &Value) -> Result<Value, String>) {
     let mut client = String::from("AI app");
-    let mut link = AppLink(None);
-    for line in stdin.lock().lines() {
+    for line in input.split(b'\n') {
         let Ok(line) = line else { break };
-        if line.trim().is_empty() {
+        if line.trim_ascii().is_empty() {
             continue;
         }
-        let reply = match serde_json::from_str::<Value>(&line) {
-            Ok(msg) => relay_message(&msg, &mut client, &mut |c, n, a| link.call(c, n, a)),
+        let reply = match serde_json::from_slice::<Value>(&line) {
+            Ok(msg) => relay_message(&msg, &mut client, call),
             Err(e) => Some(json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": e.to_string()}})),
         };
         if let Some(reply) = reply
@@ -218,7 +263,6 @@ pub fn run_relay() -> i32 {
             break;
         }
     }
-    0
 }
 
 // ---------------------------------------------------------------- server (inside the app)
@@ -229,6 +273,22 @@ pub struct McpCall {
     pub name: String,
     pub args: Value,
     pub reply: Sender<Result<Value, String>>,
+    /// Set by whichever comes first: the UI thread starting the call, or its connection giving up.
+    taken: Arc<AtomicBool>,
+}
+
+impl McpCall {
+    pub fn new(client: String, name: String, args: Value, reply: Sender<Result<Value, String>>) -> Self {
+        Self { client, name, args, reply, taken: Arc::default() }
+    }
+
+    /// Run the call and answer it, unless the AI app has already been told it failed: it may have
+    /// sent the same edit again since.
+    fn run(self, c: &mut Controller) {
+        if !self.taken.swap(true, Ordering::AcqRel) {
+            let _ = self.reply.send(c.mcp_handle(&self.name, &self.args));
+        }
+    }
 }
 
 impl std::fmt::Debug for McpCall {
@@ -237,10 +297,12 @@ impl std::fmt::Debug for McpCall {
     }
 }
 
-/// The running listener; dropping it stops listening and removes the discovery file.
+/// The running listener; dropping it stops listening and removes the discovery file, unless the
+/// file names another running Device by now.
 pub struct McpServer {
     stop: Arc<AtomicBool>,
-    file: Option<PathBuf>,
+    thread: Option<std::thread::JoinHandle<()>>,
+    discovery: Option<Discovery>,
     #[cfg_attr(not(test), allow(dead_code))]
     pub port: u16,
 }
@@ -248,8 +310,36 @@ pub struct McpServer {
 impl Drop for McpServer {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
-        if let Some(f) = &self.file {
-            let _ = std::fs::remove_file(f);
+        // The listener writes the file too: once it has ended, nothing puts the file back.
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+        if let Some(d) = self.discovery.as_ref().filter(|d| d.is_ours()) {
+            let _ = std::fs::remove_file(&d.file);
+        }
+    }
+}
+
+/// This server's entry in the discovery file. All running Devices share the one file and the last
+/// to start is the one in it; when that one quits or crashes, another takes its place.
+#[derive(Clone)]
+struct Discovery {
+    file: PathBuf,
+    text: String,
+}
+
+impl Discovery {
+    fn is_ours(&self) -> bool {
+        std::fs::read_to_string(&self.file).is_ok_and(|t| t == self.text)
+    }
+
+    /// Write our entry if the file is gone or names a Device that no longer answers.
+    fn restore(&self) {
+        let named = std::fs::read_to_string(&self.file).ok();
+        let answers = |port: u16| TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(250)).is_ok();
+        let running = named.is_some_and(|t| t == self.text || parse_discovery(&t).is_some_and(|(port, _)| answers(port)));
+        if !running {
+            let _ = write_private(&self.file, &self.text);
         }
     }
 }
@@ -272,6 +362,7 @@ struct ServerLimits {
     max_hello_bytes: usize,
     max_call_bytes: usize,
     hello_timeout: Duration,
+    call_timeout: Duration,
 }
 
 impl Default for ServerLimits {
@@ -281,6 +372,7 @@ impl Default for ServerLimits {
             max_hello_bytes: MAX_HELLO_BYTES,
             max_call_bytes: MAX_CALL_BYTES,
             hello_timeout: HELLO_TIMEOUT,
+            call_timeout: CALL_TIMEOUT,
         }
     }
 }
@@ -321,15 +413,19 @@ fn start_with_limits(jobs: Sender<JobResult>, file: Option<PathBuf>, limits: Ser
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let secret = new_secret();
-    if let Some(f) = &file {
-        write_private(f, &json!({"port": port, "secret": secret, "pid": std::process::id()}).to_string())?;
+    let discovery =
+        file.map(|file| Discovery { file, text: json!({"port": port, "secret": secret, "pid": std::process::id()}).to_string() });
+    if let Some(d) = &discovery {
+        write_private(&d.file, &d.text)?;
     }
+    let ours = discovery.clone();
     let stop = Arc::new(AtomicBool::new(false));
     let stop2 = stop.clone();
     let active = Arc::new(AtomicUsize::new(0));
-    std::thread::Builder::new()
+    let thread = std::thread::Builder::new()
         .name("mcp-listen".into())
         .spawn(move || {
+            let mut checked = Instant::now();
             while !stop2.load(Ordering::Relaxed) {
                 match listener.accept() {
                     Ok((s, _)) => {
@@ -349,13 +445,20 @@ fn start_with_limits(jobs: Sender<JobResult>, file: Option<PathBuf>, limits: Ser
                     }
                     Err(_) => std::thread::sleep(Duration::from_millis(50)),
                 }
+                if let Some(d) = &ours
+                    && checked.elapsed() >= DISCOVERY_CHECK
+                {
+                    d.restore();
+                    checked = Instant::now();
+                }
             }
         })
         .map_err(|e| e.to_string())?;
-    Ok(McpServer { stop, file, port })
+    Ok(McpServer { stop, thread: Some(thread), discovery, port })
 }
 
-fn write_private(path: &std::path::Path, text: &str) -> Result<(), String> {
+/// Write a file only this user can read. It appears whole: a relay may be reading it.
+fn write_private(path: &Path, text: &str) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
@@ -366,8 +469,12 @@ fn write_private(path: &std::path::Path, text: &str) -> Result<(), String> {
         use std::os::unix::fs::OpenOptionsExt;
         o.mode(0o600);
     }
-    let mut f = o.open(path).map_err(|e| e.to_string())?;
-    f.write_all(text.as_bytes()).map_err(|e| e.to_string())
+    let part = path.with_extension(format!("{}.part", std::process::id()));
+    let written = o.open(&part).and_then(|mut f| f.write_all(text.as_bytes())).and_then(|()| std::fs::rename(&part, path));
+    written.map_err(|e| {
+        let _ = std::fs::remove_file(&part);
+        e.to_string()
+    })
 }
 
 enum LineRead {
@@ -452,16 +559,24 @@ fn serve(s: TcpStream, jobs: &Sender<JobResult>, secret: &str, stop: &AtomicBool
         };
         let msg: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
         let (tx, rx) = mpsc::channel();
-        let call = McpCall {
-            client: client.clone(),
-            name: msg.get("name").and_then(Value::as_str).unwrap_or("").to_string(),
-            args: msg.get("arguments").cloned().unwrap_or(json!({})),
-            reply: tx,
-        };
+        let call = McpCall::new(
+            client.clone(),
+            msg.get("name").and_then(Value::as_str).unwrap_or("").to_string(),
+            msg.get("arguments").cloned().unwrap_or(json!({})),
+            tx,
+        );
+        let taken = call.taken.clone();
         let answer = if jobs.send(JobResult::Mcp(call)).is_err() {
             Err(NOT_RUNNING.to_string())
         } else {
-            rx.recv_timeout(CALL_TIMEOUT).unwrap_or_else(|_| Err("Device didn't answer in time. Is a dialog open in Device?".into()))
+            match rx.recv_timeout(limits.call_timeout) {
+                Ok(answer) => answer,
+                Err(_) if !taken.swap(true, Ordering::AcqRel) => {
+                    Err("Device didn't answer in time, so nothing was done. Is a dialog open in Device?".into())
+                }
+                // It is running right now: its answer is on the way.
+                Err(_) => rx.recv().unwrap_or_else(|_| Err(NO_ANSWER.into())),
+            }
         };
         let out = match answer {
             Ok(v) => json!({"ok": v}),
@@ -549,8 +664,7 @@ impl Controller {
         } else if self.mcp.denied.contains(&call.client) {
             let _ = call.reply.send(Err(format!("You chose not to let {} change projects in Device this session.", call.client)));
         } else if self.settings.prefs.ai_apps_allowed.contains(&call.client) {
-            let r = self.mcp_handle(&call.name, &call.args);
-            let _ = call.reply.send(r);
+            call.run(self);
         } else {
             match &mut self.mcp.asking {
                 Some((client, calls)) if *client == call.client => calls.push(call),
@@ -569,8 +683,7 @@ impl Controller {
             self.settings.prefs.ai_apps_allowed.push(client);
             self.save_prefs();
             for c in calls {
-                let r = self.mcp_handle(&c.name, &c.args);
-                let _ = c.reply.send(r);
+                c.run(self);
             }
         } else {
             for c in &calls {
@@ -594,7 +707,9 @@ impl Controller {
                 if self.midi_in.pass.is_some() || self.rec.recording {
                     return Err("Device is recording; try again when it stops.".into());
                 }
-                let actions = args.get("actions").cloned().unwrap_or(json!([]));
+                let Some(actions) = args.get("actions").filter(|a| a.is_array()) else {
+                    return Err("Nothing was changed: apply_actions needs `actions`, a list of actions.".into());
+                };
                 let turn = assistant::parse_turn(&json!({"actions": actions}).to_string()).map_err(|e| match e {
                     assistant::AssistantError::Malformed(m) => {
                         format!("Nothing was changed: those actions don't match the apply_actions schema ({m})")
@@ -635,11 +750,19 @@ impl Controller {
                 )
             }
             "transport" => {
-                let play = args.get("action").and_then(Value::as_str) == Some("play");
+                let play = match args.get("action").and_then(Value::as_str) {
+                    Some("play") => true,
+                    Some("stop") => false,
+                    _ => return Err("transport needs `action`: \"play\" or \"stop\".".into()),
+                };
+                if play && !self.engine.device_running() {
+                    return Err("Device has no audio device to play on. Choose one in Settings › Audio.".into());
+                }
                 if play != self.engine.transport().playing {
                     if play { self.play_toggle() } else { self.stop_return() }
                 }
-                Ok(json!({"playing": self.engine.transport().playing}))
+                // Not read back: the audio thread only takes the command at its next block.
+                Ok(json!({"playing": play}))
             }
             other => Err(format!("Device has no tool {other:?}")),
         }
@@ -732,8 +855,14 @@ mod tests {
 
     #[test]
     fn the_setup_snippet_starts_the_relay() {
-        let v: Value = serde_json::from_str(&setup_snippet()).unwrap();
-        assert_eq!(v["mcpServers"]["device"]["args"], json!(["mcp"]));
+        let v: Value = serde_json::from_str(&snippet_for(None, || "/opt/device/device-studio".into())).unwrap();
+        assert_eq!(v["mcpServers"]["device"], json!({"command": "/opt/device/device-studio", "args": ["mcp"]}));
+        // In a Flatpak the path inside the sandbox means nothing to the AI app: it goes through flatpak run.
+        let v: Value = serde_json::from_str(&snippet_for(Some("io.github.devicedaw.Device"), || unreachable!())).unwrap();
+        assert_eq!(
+            v["mcpServers"]["device"],
+            json!({"command": "flatpak", "args": ["run", "--command=device-studio", "io.github.devicedaw.Device", "mcp"]})
+        );
     }
 
     #[test]
@@ -751,8 +880,13 @@ mod tests {
     fn server_enforces_hello_timeout_line_limit_and_connection_cap() {
         let file = std::env::temp_dir().join(format!("dstudio-mcp-bounds-{}.json", std::process::id()));
         let (tx, rx) = mpsc::channel();
-        let limits =
-            ServerLimits { max_connections: 2, max_hello_bytes: 256, max_call_bytes: 512, hello_timeout: Duration::from_millis(200) };
+        let limits = ServerLimits {
+            max_connections: 2,
+            max_hello_bytes: 256,
+            max_call_bytes: 512,
+            hello_timeout: Duration::from_millis(200),
+            ..Default::default()
+        };
         let server = start_with_limits(tx, Some(file.clone()), limits).unwrap();
         let d: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
         let secret = d["secret"].as_str().unwrap().to_string();
@@ -821,7 +955,7 @@ mod tests {
         c.settings.prefs.ai_apps = true;
         c.mcp.server = Some(start(c.jobs_tx.clone(), None).unwrap());
         let (tx, rx) = mpsc::channel();
-        c.mcp_call(McpCall { client: "Claude Desktop".into(), name: "get_project".into(), args: json!({}), reply: tx });
+        c.mcp_call(McpCall::new("Claude Desktop".into(), "get_project".into(), json!({}), tx));
         assert_eq!(c.mcp.asking.as_ref().map(|(name, _)| name.as_str()), Some("Claude Desktop"));
         c.mcp_answer(false);
         assert!(rx.recv().unwrap().is_err());
@@ -859,5 +993,127 @@ mod tests {
         let mut c2 = Controller::new(engine2, bad_proj);
         c2.execute(dstudio_core::Command::SetTrackGain { track: bad_track, gain: 1.0 });
         assert!(c2.mcp_handle("undo", &json!({})).is_err());
+    }
+
+    fn scratch_file(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("dstudio-mcp-{name}-{}.json", std::process::id()))
+    }
+
+    fn test_controller() -> Controller {
+        let engine = Arc::new(dstudio_engine::Engine::new(dstudio_engine::Config::default()).unwrap());
+        Controller::new(engine, dstudio_core::Project::default())
+    }
+
+    /// A Device whose UI thread only answers with `name`, counting the calls it gets.
+    fn stand_in(file: &Path, name: &'static str) -> (McpServer, Arc<AtomicUsize>) {
+        let (tx, rx) = mpsc::channel();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counted = calls.clone();
+        std::thread::spawn(move || {
+            while let Ok(JobResult::Mcp(c)) = rx.recv() {
+                counted.fetch_add(1, Ordering::SeqCst);
+                let _ = c.reply.send(Ok(json!(name)));
+            }
+        });
+        (start(tx, Some(file.to_path_buf())).unwrap(), calls)
+    }
+
+    #[test]
+    fn the_relay_reaches_a_restarted_device_on_the_first_call_and_never_sends_an_edit_twice() {
+        let file = scratch_file("restart");
+        let (first, _) = stand_in(&file, "first");
+        let mut link = AppLink::new(Some(file.clone()));
+        assert_eq!(link.call("x", "undo", &json!({})), Ok(json!("first")));
+        drop(first);
+        std::thread::sleep(Duration::from_millis(300)); // its connections close within a poll
+        let (second, calls) = stand_in(&file, "second");
+        assert_eq!(link.call("x", "undo", &json!({})), Ok(json!("second")));
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        drop(second);
+
+        // A Device that takes the call and quits before answering: it may have made the edit.
+        let quitting = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        write_private(&file, &json!({"port": quitting.local_addr().unwrap().port(), "secret": "s"}).to_string()).unwrap();
+        let took = std::thread::spawn(move || {
+            let mut lines = BufReader::new(quitting.accept().unwrap().0).lines();
+            lines.nth(1).unwrap().unwrap();
+            drop(lines);
+            std::thread::sleep(Duration::from_millis(300));
+            quitting.set_nonblocking(true).unwrap();
+            quitting.accept().is_err()
+        });
+        let e = AppLink::new(Some(file.clone())).call("x", "undo", &json!({})).unwrap_err();
+        assert!(e.contains("may or may not"), "{e}");
+        assert!(took.join().unwrap(), "the edit was sent again");
+        let _ = std::fs::remove_file(&file);
+    }
+
+    #[test]
+    fn a_second_device_quitting_leaves_the_first_reachable() {
+        let file = scratch_file("two");
+        let (first, _) = stand_in(&file, "first");
+        let (second, _) = stand_in(&file, "second");
+        assert_eq!(AppLink::new(Some(file.clone())).call("x", "undo", &json!({})), Ok(json!("second")), "the newest one is used");
+        drop(second);
+        let until = Instant::now() + Duration::from_secs(5);
+        while !file.exists() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(AppLink::new(Some(file.clone())).call("x", "undo", &json!({})), Ok(json!("first")));
+
+        // One that ends without tidying up leaves its file behind.
+        let gone = TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();
+        write_private(&file, &json!({"port": gone, "secret": "s"}).to_string()).unwrap();
+        let until = Instant::now() + Duration::from_secs(5);
+        while AppLink::new(Some(file.clone())).call("x", "undo", &json!({})).is_err() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(AppLink::new(Some(file.clone())).call("x", "undo", &json!({})), Ok(json!("first")));
+        drop(first);
+        assert!(!file.exists());
+    }
+
+    #[test]
+    fn tools_refuse_missing_arguments_instead_of_acting_or_claiming_success() {
+        let mut c = test_controller();
+        c.engine.play().unwrap();
+        for args in [json!({}), json!(null), json!({"action": "pause"}), json!({"action": 1})] {
+            assert!(c.mcp_handle("transport", &args).is_err(), "{args}");
+            assert!(c.engine.transport().playing, "{args} stopped playback");
+        }
+        assert_eq!(c.mcp_handle("transport", &json!({"action": "stop"})), Ok(json!({"playing": false})));
+        assert!(c.mcp_handle("transport", &json!({"action": "play"})).is_err(), "there is no audio device to play on");
+        for args in [json!({}), json!([]), json!({"action": []}), json!({"actions": "[]"})] {
+            assert!(c.mcp_handle("apply_actions", &args).is_err(), "{args}");
+        }
+    }
+
+    #[test]
+    fn a_call_reported_as_timed_out_is_not_run_later() {
+        let mut c = test_controller();
+        let track = c.project().tracks[0].id;
+        let file = scratch_file("late");
+        let limits = ServerLimits { call_timeout: Duration::from_millis(100), ..Default::default() };
+        c.mcp.server = Some(start_with_limits(c.jobs_tx.clone(), Some(file.clone()), limits).unwrap());
+        let mute = json!({"actions": [{"type": "edit", "command": {"op": "set_track_mute", "track": track, "mute": true}}]});
+        let e = AppLink::new(Some(file)).call("Late", "apply_actions", &mute).unwrap_err();
+        assert!(e.contains("in time"), "{e}");
+        c.poll_jobs();
+        c.mcp_answer(true);
+        assert!(!c.project().track(track).unwrap().mute, "the AI app was told this failed and may send it again");
+        c.mcp_handle("apply_actions", &mute).unwrap();
+        assert!(c.project().track(track).unwrap().mute);
+    }
+
+    #[test]
+    fn the_relay_answers_every_malformed_line_and_carries_on() {
+        let input =
+            b"\xff\xfe\n[{\"id\":1,\"method\":\"ping\"}]\n{oops\n\r\n{\"method\":\"tools/call\"}\n{\"id\":2,\"method\":\"ping\"}\r\n";
+        let mut out = Vec::new();
+        relay(&input[..], &mut out, &mut |_, _, _| panic!("no call expected"));
+        let got: Vec<Value> = String::from_utf8(out).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        let codes: Vec<_> = got.iter().map(|m| m["error"]["code"].as_i64()).collect();
+        assert_eq!(codes, [Some(-32700), Some(-32600), Some(-32700), None]);
+        assert_eq!(got[3]["id"], 2);
     }
 }

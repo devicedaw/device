@@ -173,8 +173,9 @@ impl Document {
     }
 
     /// The project folder moved from `from` to `to` (renamed from the title bar): media inside
-    /// it follows. Not an undo step and not a change to save: the saved relative paths are
-    /// unchanged; only the absolute paths the open project uses move with the folder.
+    /// it follows, in the undo history too. Not an undo step and not a change to save: the saved
+    /// relative paths are unchanged; only the absolute paths the open project uses move with the
+    /// folder.
     pub fn relocate_media(&mut self, from: &std::path::Path, to: &std::path::Path) {
         self.rewrite_asset_paths(&mut |path: &mut String| {
             if let Ok(rest) = std::path::Path::new(path.as_str()).strip_prefix(from) {
@@ -184,8 +185,8 @@ impl Document {
     }
 
     /// One media file moved from `from` to `to` (Save moving unsaved recordings into the
-    /// project). Not an undo step: the project's assets and every Import Audio step in the
-    /// undo history follow, so undoing and redoing a recording finds the file where it is now.
+    /// project). Not an undo step: the project's assets and every Import Audio and Relink
+    /// Media step in the undo history follow, so undo and redo find the file where it is now.
     pub fn relocate_asset_file(&mut self, from: &str, to: &str) {
         self.rewrite_asset_paths(&mut |path: &mut String| {
             if path == from {
@@ -197,7 +198,8 @@ impl Document {
     fn rewrite_asset_paths(&mut self, f: &mut dyn FnMut(&mut String)) {
         fn walk(cmd: &mut Command, f: &mut dyn FnMut(&mut String)) {
             match cmd {
-                Command::AddAsset { asset } => f(&mut asset.absolute_path),
+                Command::AddAsset { asset } | Command::RestoreAsset { asset, .. } => f(&mut asset.absolute_path),
+                Command::RelinkAssets { paths } => paths.iter_mut().for_each(|(_, path)| f(path)),
                 Command::Batch { commands, .. } => commands.iter_mut().for_each(|c| walk(c, f)),
                 _ => {}
             }
@@ -394,6 +396,32 @@ mod relocate_tests {
         assert!(doc.project().assets.is_empty());
         doc.redo().unwrap();
         assert_eq!(doc.project().assets[0].absolute_path, "/songs/a.dsproj/media/take.wav", "redo must not bring back the temp path");
+
+        let asset = doc.project().assets[0].id;
+        doc.execute(Command::RemoveAsset { asset }, Origin::User).unwrap();
+        doc.relocate_asset_file("/songs/a.dsproj/media/take.wav", "/songs/b.dsproj/media/take.wav");
+        doc.undo().unwrap();
+        assert_eq!(doc.project().assets[0].absolute_path, "/songs/b.dsproj/media/take.wav", "nor may undoing its removal");
+    }
+
+    #[test]
+    fn relinked_media_follow_a_renamed_project_folder_through_undo_and_redo() {
+        // Compared as paths: a moved path gets the platform's own separator.
+        let path = |doc: &Document| std::path::PathBuf::from(&doc.project().assets[0].absolute_path);
+        let mut doc = Document::new(Project::default());
+        doc.execute(Command::AddAsset { asset: asset("/songs/a.dsproj/media/take.wav") }, Origin::User).unwrap();
+        let id = doc.project().assets[0].id;
+        let relink = Command::RelinkAssets { paths: vec![(id, "/songs/a.dsproj/found/take.wav".into())] };
+        doc.execute(Command::Batch { label: "Relink".into(), commands: vec![relink] }, Origin::User).unwrap();
+        // Undone when the folder is renamed: the redo step holds the relinked path.
+        doc.undo().unwrap();
+        doc.relocate_media("/songs/a.dsproj".as_ref(), "/songs/b.dsproj".as_ref());
+        doc.redo().unwrap();
+        assert_eq!(path(&doc), std::path::Path::new("/songs/b.dsproj/found/take.wav"), "redo finds the file in the renamed folder");
+        // Done when it is renamed: the undo step holds the path from before the relink.
+        doc.relocate_media("/songs/b.dsproj".as_ref(), "/songs/c.dsproj".as_ref());
+        doc.undo().unwrap();
+        assert_eq!(path(&doc), std::path::Path::new("/songs/c.dsproj/media/take.wav"), "and so does undo");
     }
 }
 

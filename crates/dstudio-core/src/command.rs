@@ -187,6 +187,13 @@ pub enum Command {
     RemoveAsset {
         asset: AssetId,
     },
+    /// The undo of `RemoveAsset`: puts the asset back at its place in the list. Not accepted
+    /// from outside.
+    #[serde(skip_deserializing)]
+    RestoreAsset {
+        index: usize,
+        asset: Asset,
+    },
     /// Point media assets at files somewhere else (Relink Media): (asset, new absolute path).
     RelinkAssets {
         paths: Vec<(AssetId, String)>,
@@ -380,6 +387,15 @@ pub enum Command {
     RemoveDevice {
         device: DeviceId,
     },
+    /// The undo of `RemoveDevice` on an insert: puts it back exactly as it was, even where
+    /// `AddDevice` would refuse it (its chain head has been removed or moved away since). Not
+    /// accepted from outside.
+    #[serde(skip_deserializing)]
+    RestoreDevice {
+        track: TrackId,
+        index: usize,
+        device: Device,
+    },
     /// Reorder an insert, possibly onto another track.
     MoveDevice {
         device: DeviceId,
@@ -423,6 +439,14 @@ pub enum Command {
         device: DeviceId,
         source: Option<TrackId>,
     },
+    /// The undo of `SetDeviceSidechain`: puts the previous source back even when a pick would
+    /// refuse it (a track deleted since, which the device keeps, or its own track after a move).
+    /// Not accepted from outside.
+    #[serde(skip_deserializing)]
+    RestoreDeviceSidechain {
+        device: DeviceId,
+        source: Option<TrackId>,
+    },
     /// Add a modulation link to a source device (LFO, chain head) at `index`
     /// (None = the end). Refused past three sources per parameter.
     AddModLink {
@@ -456,6 +480,13 @@ pub enum Command {
         device: DeviceId,
         chain: Option<DeviceId>,
     },
+    /// The undo of `SetDeviceChain`: puts the previous head back even when the device no longer
+    /// follows it. Not accepted from outside.
+    #[serde(skip_deserializing)]
+    RestoreDeviceChain {
+        device: DeviceId,
+        chain: Option<DeviceId>,
+    },
     /// Rename a device's card (None = the plugin name).
     SetDeviceLabel {
         device: DeviceId,
@@ -479,7 +510,7 @@ pub enum Command {
         params: Vec<u32>,
     },
     /// Swap an insert for another device in the same slot (and chain). The
-    /// new device's id 0 allocates one.
+    /// new device's id 0 allocates one. Neither of the two may be a chain head.
     ReplaceDevice {
         device: DeviceId,
         with: Device,
@@ -490,6 +521,14 @@ pub enum Command {
         track: Option<TrackId>,
         target: AutomationTarget,
         lane: Option<AutomationLane>,
+    },
+    /// The undo of deleting a lane: puts it back at its place in the list. Not accepted from
+    /// outside.
+    #[serde(skip_deserializing)]
+    RestoreAutomationLane {
+        track: Option<TrackId>,
+        index: usize,
+        lane: AutomationLane,
     },
     /// Replace a track's sends into return tracks (spec 002). The app wraps adds and removals in
     /// a labelled `Batch` ("Add Send", "Remove Send"); level drags coalesce per track.
@@ -535,7 +574,7 @@ impl Command {
             Command::SetTrackSolo { .. } => "Solo Change".into(),
             Command::SetMasterGain { .. } => "Master Volume Change".into(),
             Command::SetMasterMute { .. } => "Master Mute Change".into(),
-            Command::AddAsset { .. } => "Import Audio".into(),
+            Command::AddAsset { .. } | Command::RestoreAsset { .. } => "Import Audio".into(),
             Command::RemoveAsset { .. } => "Remove Audio".into(),
             Command::RelinkAssets { .. } => "Relink Media".into(),
             Command::AddClip { .. } => "Add Clip".into(),
@@ -570,14 +609,14 @@ impl Command {
             Command::SetTrackMonitor { .. } => "Input Monitoring Change".into(),
             Command::SetTrackInput { .. } => "Input Change".into(),
             Command::SetTrackPluginInput { .. } => "Input Change".into(),
-            Command::AddDevice { device, .. } => format!("Add {}", device.plugin.name),
+            Command::AddDevice { device, .. } | Command::RestoreDevice { device, .. } => format!("Add {}", device.plugin.name),
             Command::RemoveDevice { .. } => "Remove Device".into(),
             Command::MoveDevice { .. } => "Move Device".into(),
             Command::SetDeviceEnabled { enabled, .. } => (if *enabled { "Enable Device" } else { "Bypass Device" }).into(),
             Command::SetDeviceParam { .. } => "Device Parameter Change".into(),
             Command::SetDeviceParams { preset: Some(name), .. } => format!("Load Preset {name}"),
             Command::SetDeviceParams { preset: None, .. } => "Device Parameters Change".into(),
-            Command::SetDeviceSidechain { .. } => "Sidechain Change".into(),
+            Command::SetDeviceSidechain { .. } | Command::RestoreDeviceSidechain { .. } => "Sidechain Change".into(),
             Command::SetDeviceSample { sample: None, .. } => "Remove Sample".into(),
             Command::SetDeviceSample { sample: Some(_), .. } => "Sample Change".into(),
             Command::SetInstrumentPlugin { device, .. } => match device {
@@ -588,11 +627,16 @@ impl Command {
                 None => format!("Delete {} Automation", target.labels().1),
                 Some(_) => format!("Edit {} Automation", target.labels().1),
             },
+            Command::RestoreAutomationLane { lane, .. } => format!("Edit {} Automation", lane.target.labels().1),
             Command::AddModLink { .. } | Command::RestoreModLink { .. } => "Add Modulation".into(),
             Command::RemoveModLink { .. } => "Remove Modulation".into(),
             Command::SetModLink { .. } => "Modulation Amount Change".into(),
-            Command::SetDeviceChain { chain: Some(_), .. } => "Move Effect into Chain".into(),
-            Command::SetDeviceChain { chain: None, .. } => "Remove Effect from Chain".into(),
+            Command::SetDeviceChain { chain: Some(_), .. } | Command::RestoreDeviceChain { chain: Some(_), .. } => {
+                "Move Effect into Chain".into()
+            }
+            Command::SetDeviceChain { chain: None, .. } | Command::RestoreDeviceChain { chain: None, .. } => {
+                "Remove Effect from Chain".into()
+            }
             Command::SetDeviceLabel { .. } => "Rename Device".into(),
             Command::SetMacroName { .. } => "Rename Macro".into(),
             Command::SetDeviceView { folded, .. } => (if *folded { "Fold Device" } else { "Unfold Device" }).into(),
@@ -654,6 +698,7 @@ impl Command {
             Command::SetMasterMute { mute } => set_master_mute(p, mute),
             Command::AddAsset { asset } => add_asset(p, asset),
             Command::RemoveAsset { asset } => remove_asset(p, asset),
+            Command::RestoreAsset { index, asset } => restore_asset(p, index, asset),
             Command::RelinkAssets { paths } => relink_assets(p, paths),
             Command::AddClip { track, clip } => add_clip(p, track, clip),
             Command::RemoveClip { clip } => remove_clip(p, clip),
@@ -688,6 +733,7 @@ impl Command {
             Command::SetTrackPluginInput { track, input } => set_track_plugin_input(p, track, input),
             Command::AddDevice { track, index, device } => add_device(p, track, index, device),
             Command::RemoveDevice { device } => remove_device(p, device),
+            Command::RestoreDevice { track, index, device } => restore_device(p, track, index, device),
             Command::MoveDevice { device, track, index } => move_device(p, device, track, index),
             Command::SetDeviceEnabled { device, enabled } => set_device_enabled(p, device, enabled),
             Command::SetInstrumentPlugin { track, device } => set_instrument_plugin(p, track, device),
@@ -695,17 +741,20 @@ impl Command {
             Command::SetDeviceParams { device, params, preset } => set_device_params(p, device, params, preset),
             Command::SetDeviceSample { device, slot, sample } => set_device_sample(p, device, slot, sample),
             Command::SetDeviceSidechain { device, source } => set_device_sidechain(p, device, source),
+            Command::RestoreDeviceSidechain { device, source } => restore_device_sidechain(p, device, source),
             Command::AddModLink { source, index, link } => add_mod_link(p, source, index, link),
             Command::RemoveModLink { source, index } => remove_mod_link(p, source, index),
             Command::RestoreModLink { source, index, link } => restore_mod_link(p, source, index, link),
             Command::SetModLink { source, index, min, max } => set_mod_link(p, source, index, min, max),
             Command::SetDeviceChain { device, chain } => set_device_chain(p, device, chain),
+            Command::RestoreDeviceChain { device, chain } => restore_device_chain(p, device, chain),
             Command::SetDeviceLabel { device, label } => set_device_label(p, device, label),
             Command::SetMacroName { device, index, name } => set_macro_name(p, device, index, name),
             Command::SetDeviceView { device, folded, collapsed } => set_device_view(p, device, folded, collapsed),
             Command::SetCardParams { device, params } => set_card_params(p, device, params),
             Command::ReplaceDevice { device, with } => replace_device(p, device, with),
             Command::SetAutomationLane { track, target, lane } => set_automation_lane(p, track, target, lane),
+            Command::RestoreAutomationLane { track, index, lane } => restore_automation_lane(p, track, index, lane),
             Command::SetSends { track, sends } => set_sends(p, track, sends),
             Command::SetTrackOutput { track, output } => set_track_output(p, track, output),
             Command::Batch { label, commands } => apply_batch(p, label, commands),
@@ -1099,7 +1148,19 @@ fn remove_asset(p: &mut Project, asset: AssetId) -> Result<Command, EditError> {
     }
     let idx = p.assets.iter().position(|a| a.id == asset).ok_or(EditError::AssetNotFound(asset))?;
     let a = p.assets.remove(idx);
-    Ok(Command::AddAsset { asset: a })
+    Ok(Command::RestoreAsset { index: idx, asset: a })
+}
+
+fn restore_asset(p: &mut Project, index: usize, asset: Asset) -> Result<Command, EditError> {
+    if p.asset(asset.id).is_some() {
+        return Err(EditError::DuplicateId(asset.id.0));
+    }
+    if index > p.assets.len() {
+        return Err(invalid("index", "out of range"));
+    }
+    let id = asset.id;
+    p.assets.insert(index, asset);
+    Ok(Command::RemoveAsset { asset: id })
 }
 
 fn relink_assets(p: &mut Project, paths: Vec<(AssetId, String)>) -> Result<Command, EditError> {
@@ -1433,13 +1494,26 @@ fn remove_device(p: &mut Project, device: DeviceId) -> Result<Command, EditError
     match slot {
         DeviceSlot::Insert(i) => {
             let d = p.tracks[ti].devices.remove(i);
-            Ok(Command::AddDevice { track, index: Some(i), device: d })
+            Ok(Command::RestoreDevice { track, index: i, device: d })
         }
         DeviceSlot::Instrument => {
             let d = p.tracks[ti].instrument_plugin.take();
             Ok(Command::SetInstrumentPlugin { track, device: d })
         }
     }
+}
+
+fn restore_device(p: &mut Project, track: TrackId, index: usize, device: Device) -> Result<Command, EditError> {
+    let ti = p.track_index(track).ok_or(EditError::TrackNotFound(track))?;
+    if p.find_device(device.id).is_some() {
+        return Err(EditError::DuplicateId(device.id.0));
+    }
+    if index > p.tracks[ti].devices.len() {
+        return Err(invalid("index", "out of range"));
+    }
+    let id = device.id;
+    p.tracks[ti].devices.insert(index, device);
+    Ok(Command::RemoveDevice { device: id })
 }
 
 fn move_device(p: &mut Project, device: DeviceId, track: TrackId, index: usize) -> Result<Command, EditError> {
@@ -1478,7 +1552,7 @@ fn replace_device(p: &mut Project, device: DeviceId, mut with: Device) -> Result
     if old.chain.is_some() && crate::modulation::outputs(&with) > 0 {
         return Err(invalid("with", "chains don't hold LFOs or other chains"));
     }
-    if crate::modulation::is_rack(old) {
+    if crate::modulation::is_rack(old) || crate::modulation::is_rack(&with) {
         return Err(invalid("device", "a chain head can't be swapped"));
     }
     with.chain = old.chain;
@@ -1589,7 +1663,13 @@ fn set_device_sidechain(p: &mut Project, device: DeviceId, source: Option<TrackI
         return Err(invalid("device", format!("{} has no sidechain input", def.name)));
     }
     let old = std::mem::replace(&mut d.sidechain, source);
-    Ok(Command::SetDeviceSidechain { device, source: old })
+    Ok(Command::RestoreDeviceSidechain { device, source: old })
+}
+
+fn restore_device_sidechain(p: &mut Project, device: DeviceId, source: Option<TrackId>) -> Result<Command, EditError> {
+    let (d, _) = builtin_mut(p, device)?;
+    let old = std::mem::replace(&mut d.sidechain, source);
+    Ok(Command::RestoreDeviceSidechain { device, source: old })
 }
 
 fn set_device_label(p: &mut Project, device: DeviceId, label: Option<String>) -> Result<Command, EditError> {
@@ -1681,7 +1761,13 @@ fn set_device_chain(p: &mut Project, device: DeviceId, chain: Option<DeviceId>) 
         }
     }
     let old = std::mem::replace(&mut p.tracks[ti].devices[i].chain, chain);
-    Ok(Command::SetDeviceChain { device, chain: old })
+    Ok(Command::RestoreDeviceChain { device, chain: old })
+}
+
+fn restore_device_chain(p: &mut Project, device: DeviceId, chain: Option<DeviceId>) -> Result<Command, EditError> {
+    let d = insert_mut(p, device)?;
+    let old = std::mem::replace(&mut d.chain, chain);
+    Ok(Command::RestoreDeviceChain { device, chain: old })
 }
 
 fn set_macro_name(p: &mut Project, device: DeviceId, index: usize, name: String) -> Result<Command, EditError> {
@@ -1761,7 +1847,7 @@ fn set_automation_lane(
     let pos = lanes.iter().position(|l| l.target == target);
     let old = match (pos, lane) {
         (Some(i), Some(l)) => Some(std::mem::replace(&mut lanes[i], l)),
-        (Some(i), None) => Some(lanes.remove(i)),
+        (Some(i), None) => return Ok(Command::RestoreAutomationLane { track, index: i, lane: lanes.remove(i) }),
         (None, Some(l)) => {
             lanes.push(l);
             None
@@ -1769,6 +1855,19 @@ fn set_automation_lane(
         (None, None) => None,
     };
     Ok(Command::SetAutomationLane { track, target, lane: old })
+}
+
+fn restore_automation_lane(p: &mut Project, track: Option<TrackId>, index: usize, lane: AutomationLane) -> Result<Command, EditError> {
+    let lanes = match track {
+        None => &mut p.master_automation,
+        Some(id) => &mut p.track_mut(id).ok_or(EditError::TrackNotFound(id))?.automation,
+    };
+    if index > lanes.len() || lanes.iter().any(|l| l.target == lane.target) {
+        return Err(invalid("lane", "its place is out of range or its target already has a lane"));
+    }
+    let target = lane.target.clone();
+    lanes.insert(index, lane);
+    Ok(Command::SetAutomationLane { track, target, lane: None })
 }
 
 // ---------------------------------------------------------------- edits: batch
@@ -2250,7 +2349,8 @@ fn split_clip(p: &mut Project, clip: ClipId, at: Ticks, new_id: ClipId) -> Resul
     }
     midi::sort_notes(&mut left_notes);
     midi::sort_notes(&mut right_notes);
-    let part_loop = |len| if looped { Some(midi::ClipLoop::whole(len)) } else { c.clip_loop };
+    // A part too short to loop plays the same without one.
+    let part_loop = |len| if looped { Some(midi::ClipLoop::whole(len)).filter(|l| l.validate().is_ok()) } else { c.clip_loop };
     let new_id = if new_id.0 == 0 { ClipId(p.alloc_id()) } else { new_id };
     p.next_id = p.next_id.max(new_id.0 + 1);
     let right =

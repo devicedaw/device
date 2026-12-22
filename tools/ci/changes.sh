@@ -20,8 +20,8 @@
 #   crates/*/tests/, crates/*/benches/              rust       (not part of the app binary)
 #   crates/ (anything else)                         rust, app
 #   tools/perf/, tools/release/, tools/art/,
-#     tools/agents/, tools/macos-bundle.sh,
-#     .github/workflows/{perf,release,security}.yml,
+#     tools/agents/, tools/flatpak/, tools/macos-bundle.sh,
+#     .github/workflows/{perf,release,security,flatpak}.yml,
 #     ui-spike/                                     nothing    (their own workflows, or no CI)
 #
 # Test it with tools/ci/test-changes.sh.
@@ -41,8 +41,8 @@ while IFS= read -r path || [ -n "$path" ]; do
         engine/*) engine=true rust=true app=true ;;
         crates/*/tests/* | crates/*/benches/*) rust=true ;;
         crates/*) rust=true app=true ;;
-        tools/perf/* | tools/release/* | tools/art/* | tools/agents/* | tools/macos-bundle.sh) ;;
-        .github/workflows/perf.yml | .github/workflows/release.yml | .github/workflows/security.yml | ui-spike/*) ;;
+        tools/perf/* | tools/release/* | tools/art/* | tools/agents/* | tools/flatpak/* | tools/macos-bundle.sh) ;;
+        .github/workflows/perf.yml | .github/workflows/release.yml | .github/workflows/security.yml | .github/workflows/flatpak.yml | ui-spike/*) ;;
         *) engine=true rust=true app=true ;;
     esac
 done

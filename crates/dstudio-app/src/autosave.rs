@@ -1,19 +1,24 @@
 //! Autosave and crash recovery (spec 025, S0.3).
 //!
 //! While a project has unsaved changes, a backup copy of it is written every
-//! [`INTERVAL`] to `<support dir>/Autosave/<pid>.dsproj` (the same atomic project write
-//! as Save), with `<pid>.json` beside it saying which project it belongs to and when it
+//! [`INTERVAL`] to `<support dir>/Autosave/<session>.dsproj` (the same atomic project write
+//! as Save), with `<session>.json` beside it saying which project it belongs to and when it
 //! was written. The backup goes away once the project has no unsaved changes (it was
 //! saved, or another project was opened), and when the app quits normally.
 //!
-//! So a backup that is still there at launch, from a process that is no longer running,
-//! is from a session that crashed (or was killed). The next launch opens it as an
-//! unsaved project, under the original project's folder when it had one, and says so in
-//! the status line: Save keeps it, closing without saving throws it away. The recovered
-//! backup takes over this session's name, so it is not lost if this session crashes too.
+//! Every launch has its own session name, and holds a lock on `<session>.lock` until its
+//! process ends, however it ends. A process id would not do for either: in a Flatpak it is
+//! about the same on every launch, and after a restart another program may have it. Versions
+//! up to 0.5.3 did name backups by process id; those are still found ([`claim`]).
+//!
+//! So a backup that is still there at launch, and whose lock is free, is from a session that
+//! crashed (or was killed). The next launch opens it as an unsaved project, under the
+//! original project's folder when it had one, and says so in the status line: Save keeps it,
+//! closing without saving throws it away. Once open, the backup takes this session's name, so
+//! it is not lost if this session crashes too. A backup that does not open stays where it is.
 //!
 //! A recording pass writes its takes straight to disk, and the WAV header gets its sizes
-//! only when the pass ends. So while audio is being recorded, `<pid>.takes.json` says where
+//! only when the pass ends. So while audio is being recorded, `<session>.takes.json` says where
 //! the takes go and when the pass began. If the session dies mid-pass, the next launch gives
 //! every take it finds there a header that matches the audio that reached the disk
 //! ([`repair_take`]) and says where they are.
@@ -23,13 +28,22 @@
 use crate::controller::Controller;
 use dstudio_core::persist;
 use serde::{Deserialize, Serialize};
+use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// How often a project with unsaved changes is backed up.
 pub const INTERVAL: Duration = Duration::from_secs(120);
 
-/// What `<pid>.json` says about the backup next to it.
+/// What session names start with, so that no version takes one for a process id.
+const SESSION_PREFIX: &str = "session-";
+
+/// How long a backup named by process id counts as in use while a process has that id. After
+/// that the id was more likely reused, and offering the backup of a copy that does still run
+/// loses nothing: its project is open there.
+const OLD_BACKUP_IN_USE: Duration = Duration::from_secs(24 * 3600);
+
+/// What `<session>.json` says about the backup next to it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Meta {
     /// The project's folder, or None for a project that was never saved.
@@ -38,7 +52,7 @@ pub struct Meta {
     pub written: u64,
 }
 
-/// What `<pid>.takes.json` says about a recording pass in progress.
+/// What `<session>.takes.json` says about a recording pass in progress.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TakesMeta {
     /// The folder the takes are written to.
@@ -51,6 +65,8 @@ pub struct TakesMeta {
 pub struct Autosave {
     /// `<support dir>/Autosave`; None turns autosave off (self-tests, screenshot runs).
     pub dir: Option<PathBuf>,
+    /// This session's name and lock, from its first use on ([`Autosave::session`]).
+    session: Option<Session>,
     /// What the current backup holds ([`Controller::backup_key`]); None when there is no backup.
     pub saved_rev: Option<(u64, u64)>,
     /// When the project last went from saved to unsaved.
@@ -58,7 +74,7 @@ pub struct Autosave {
     pub last_write: Option<Instant>,
     /// Overrides [`INTERVAL`] (tests).
     pub interval: Option<Duration>,
-    /// `<pid>.takes.json` is written (audio is being recorded).
+    /// `<session>.takes.json` is written (audio is being recorded).
     pub takes_marked: bool,
     /// A backup being written on its own thread, and the revision it holds.
     pub pending: Option<((u64, u64), std::thread::JoinHandle<Result<(), String>>)>,
@@ -68,21 +84,120 @@ fn now_secs() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
-/// `<dir>/<pid>.dsproj` and `<dir>/<pid>.json`.
-pub fn paths(dir: &Path, pid: u32) -> (PathBuf, PathBuf) {
-    (dir.join(format!("{pid}.{}", persist::EXTENSION)), dir.join(format!("{pid}.json")))
+/// This launch of the app: the name its files have, and the lock that says it is running.
+#[derive(Debug)]
+struct Session {
+    name: String,
+    /// Locked until the process ends. None when the file could not be made or locked.
+    _lock: Option<File>,
 }
 
-pub fn remove(dir: &Path, pid: u32) {
-    let (project, meta) = paths(dir, pid);
+impl Session {
+    fn start(dir: &Path) -> Session {
+        let _ = std::fs::create_dir_all(dir);
+        let mut id = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+        loop {
+            id += 1;
+            let name = format!("{SESSION_PREFIX}{id}");
+            let path = lock_path(dir, &name);
+            let file = match std::fs::OpenOptions::new().read(true).write(true).create_new(true).open(&path) {
+                Ok(f) => f,
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => {
+                    eprintln!("autosave: {}: {e}", path.display());
+                    return Session { name, _lock: None };
+                }
+            };
+            match file.try_lock() {
+                // Another launch may have tidied the file away before it was locked.
+                Ok(()) if path.exists() => return Session { name, _lock: Some(file) },
+                Ok(()) | Err(TryLockError::WouldBlock) => {}
+                // A disk without locks: this session's backup may be offered while it runs.
+                Err(TryLockError::Error(e)) => {
+                    eprintln!("autosave: cannot lock {}: {e}", path.display());
+                    return Session { name, _lock: None };
+                }
+            }
+        }
+    }
+}
+
+impl Autosave {
+    /// The Autosave folder and this session's name in it; None when autosave is off.
+    fn session(&mut self) -> Option<(PathBuf, String)> {
+        let dir = self.dir.clone()?;
+        let session = self.session.get_or_insert_with(|| Session::start(&dir));
+        Some((dir, session.name.clone()))
+    }
+}
+
+/// `<dir>/<session>.dsproj` and `<dir>/<session>.json`.
+fn paths(dir: &Path, session: &str) -> (PathBuf, PathBuf) {
+    (dir.join(format!("{session}.{}", persist::EXTENSION)), dir.join(format!("{session}.json")))
+}
+
+/// `<dir>/<session>.takes.json`.
+fn takes_path(dir: &Path, session: &str) -> PathBuf {
+    dir.join(format!("{session}.takes.json"))
+}
+
+fn lock_path(dir: &Path, session: &str) -> PathBuf {
+    dir.join(format!("{session}.lock"))
+}
+
+/// Removes the session's backup.
+fn remove(dir: &Path, session: &str) {
+    let (project, meta) = paths(dir, session);
     let _ = std::fs::remove_file(meta);
     let _ = std::fs::remove_dir_all(project);
-    let _ = std::fs::remove_file(takes_path(dir, pid));
 }
 
-/// `<dir>/<pid>.takes.json`.
-pub fn takes_path(dir: &Path, pid: u32) -> PathBuf {
-    dir.join(format!("{pid}.takes.json"))
+/// The sessions with a file called `<session><suffix>` in `dir`, apart from `own`.
+fn other_sessions(dir: &Path, suffix: &str, own: &str) -> Vec<String> {
+    let is_session = |n: &str| n.parse::<u32>().is_ok() || n.strip_prefix(SESSION_PREFIX).is_some_and(|t| t.parse::<u128>().is_ok());
+    let files = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    let names = files.filter_map(|e| Some(e.file_name().to_str()?.strip_suffix(suffix)?.to_owned()));
+    names.filter(|n| n != own && is_session(n)).collect()
+}
+
+/// The right to the files of a session that ended. No other launch gets it while this is held.
+#[derive(Debug)]
+struct Claim {
+    _lock: Option<File>,
+}
+
+/// Claims the files of `session`, last written at `written` (seconds since 1970). None when
+/// that session is still running; when that can't be told, it counts as ended, so that its
+/// work is offered rather than forgotten.
+fn claim(dir: &Path, session: &str, written: u64) -> Option<Claim> {
+    if let Ok(pid) = session.parse::<u32>() {
+        // From a version that named backups by process id. Ours is not that process.
+        let recent = now_secs().saturating_sub(written) < OLD_BACKUP_IN_USE.as_secs();
+        let in_use = recent && pid != std::process::id() && running(pid);
+        return (!in_use).then_some(Claim { _lock: None });
+    }
+    let Ok(file) = std::fs::OpenOptions::new().read(true).write(true).open(lock_path(dir, session)) else {
+        return Some(Claim { _lock: None });
+    };
+    match file.try_lock() {
+        Ok(()) => Some(Claim { _lock: Some(file) }),
+        Err(TryLockError::WouldBlock) => None,
+        Err(TryLockError::Error(_)) => Some(Claim { _lock: None }),
+    }
+}
+
+/// Removes the lock files of ended sessions that left nothing else.
+fn remove_old_locks(dir: &Path, own: &str) {
+    for name in other_sessions(dir, ".lock", own) {
+        let (project, meta) = paths(dir, &name);
+        let empty = || !project.exists() && !meta.exists() && !takes_path(dir, &name).exists();
+        if empty()
+            && let Some(_claim) = claim(dir, &name, 0)
+            && empty()
+        {
+            let _ = std::fs::remove_file(lock_path(dir, &name));
+        }
+    }
 }
 
 /// Size of the header the engine's take writer (`WavFloatWriter`) puts first: RIFF (12),
@@ -136,16 +251,13 @@ pub fn repair_take(path: &Path) -> std::io::Result<Option<u64>> {
 
 /// Repairs the takes of recording passes that sessions no longer running left unfinished,
 /// and forgets those passes: the files repaired, as (path, frames).
-pub fn recover_takes(dir: &Path, own_pid: u32) -> Vec<(PathBuf, u64)> {
-    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+fn recover_takes(dir: &Path, own: &str) -> Vec<(PathBuf, u64)> {
     let mut repaired = Vec::new();
-    for e in entries.flatten() {
-        let name = e.file_name().to_string_lossy().into_owned();
-        let Some(pid) = name.strip_suffix(".takes.json").and_then(|p| p.parse::<u32>().ok()) else { continue };
-        if pid == own_pid || running(pid) {
-            continue;
-        }
-        if let Some(meta) = std::fs::read(e.path()).ok().and_then(|b| serde_json::from_slice::<TakesMeta>(&b).ok()) {
+    for name in other_sessions(dir, ".takes.json", own) {
+        let marker = takes_path(dir, &name);
+        let meta = std::fs::read(&marker).ok().and_then(|b| serde_json::from_slice::<TakesMeta>(&b).ok());
+        let Some(_claim) = claim(dir, &name, meta.as_ref().map_or(0, |m| m.started)) else { continue };
+        if let Some(meta) = meta {
             let started = UNIX_EPOCH + Duration::from_secs(meta.started.saturating_sub(5));
             for take in std::fs::read_dir(&meta.dir).into_iter().flatten().flatten() {
                 let p = take.path();
@@ -160,12 +272,13 @@ pub fn recover_takes(dir: &Path, own_pid: u32) -> Vec<(PathBuf, u64)> {
                 }
             }
         }
-        let _ = std::fs::remove_file(e.path());
+        let _ = std::fs::remove_file(marker);
     }
     repaired.sort();
     repaired
 }
 
+/// A process of this user has the id `pid`. (Another user's process never wrote to our folder.)
 #[cfg(unix)]
 fn running(pid: u32) -> bool {
     let Ok(pid) = libc::pid_t::try_from(pid) else { return false };
@@ -173,13 +286,12 @@ fn running(pid: u32) -> bool {
         return false;
     }
     // SAFETY: signal 0 only checks that the process exists; nothing is sent.
-    let r = unsafe { libc::kill(pid, 0) };
-    r == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+    unsafe { libc::kill(pid, 0) == 0 }
 }
 
 #[cfg(windows)]
 fn running(pid: u32) -> bool {
-    use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ACCESS_DENIED, GetLastError, STILL_ACTIVE};
+    use windows_sys::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
     use windows_sys::Win32::System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
     if pid == 0 {
         return false;
@@ -188,8 +300,7 @@ fn running(pid: u32) -> bool {
     unsafe {
         let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         if h.is_null() {
-            // A process we may not look at is still a process.
-            return GetLastError() == ERROR_ACCESS_DENIED;
+            return false;
         }
         let mut code = 0u32;
         let alive = GetExitCodeProcess(h, &mut code) != 0 && code == STILL_ACTIVE as u32;
@@ -212,44 +323,55 @@ fn saved_after(project_dir: Option<&str>, written: u64) -> bool {
     saved.and_then(|t| t.duration_since(UNIX_EPOCH).ok()).is_some_and(|t| t.as_secs() > written)
 }
 
-/// A backup left by a session that is no longer running, newest first: (pid, meta).
-pub fn leftover(dir: &Path, own_pid: u32) -> Option<(u32, Meta)> {
-    let mut found: Vec<(u32, Meta)> = std::fs::read_dir(dir)
-        .ok()?
-        .flatten()
-        .filter_map(|e| {
-            let name = e.file_name().to_string_lossy().into_owned();
-            let pid: u32 = name.strip_suffix(".json")?.parse().ok()?;
-            let meta: Meta = serde_json::from_slice(&std::fs::read(e.path()).ok()?).ok()?;
-            (pid != own_pid && !running(pid) && paths(dir, pid).0.join(persist::PROJECT_FILE).exists()).then_some((pid, meta))
+/// A backup whose session ended without removing it.
+#[derive(Debug)]
+struct Leftover {
+    session: String,
+    meta: Meta,
+    _claim: Claim,
+}
+
+/// The backups left by sessions that are no longer running, newest first.
+fn leftovers(dir: &Path, own: &str) -> Vec<Leftover> {
+    let mut found: Vec<Leftover> = other_sessions(dir, ".json", own)
+        .into_iter()
+        .filter_map(|session| {
+            let (project, meta) = paths(dir, &session);
+            let meta: Meta = serde_json::from_slice(&std::fs::read(meta).ok()?).ok()?;
+            let _claim = claim(dir, &session, meta.written)?;
+            project.join(persist::PROJECT_FILE).exists().then_some(Leftover { session, meta, _claim })
         })
         .collect();
     // A backup its project was saved over (a crash in the moment after Save) is stale.
-    found.retain(|(pid, meta)| {
-        let stale = saved_after(meta.project_dir.as_deref(), meta.written);
+    found.retain(|l| {
+        let stale = saved_after(l.meta.project_dir.as_deref(), l.meta.written);
         if stale {
-            remove(dir, *pid);
+            remove(dir, &l.session);
         }
         !stale
     });
-    found.sort_by_key(|(_, m)| std::cmp::Reverse(m.written));
-    found.into_iter().next()
+    found.sort_by_key(|l| std::cmp::Reverse(l.meta.written));
+    found
 }
 
-/// Gives the backup of `from` to `to` (this session), replacing any backup `to` has.
-pub fn adopt(dir: &Path, from: u32, to: u32) -> std::io::Result<PathBuf> {
-    remove(dir, to);
-    let (fp, fm) = paths(dir, from);
-    let (tp, tm) = paths(dir, to);
-    std::fs::rename(&fp, &tp)?;
-    std::fs::rename(&fm, &tm)?;
-    Ok(tp)
+/// Gives the backup of `from` to `to` (this session, which has none yet). The note is copied
+/// before the project moves, so a crash at any point leaves one of them with a whole backup.
+fn adopt(dir: &Path, from: &str, to: &str) -> std::io::Result<()> {
+    let (from_project, from_meta) = paths(dir, from);
+    let (to_project, to_meta) = paths(dir, to);
+    std::fs::copy(&from_meta, &to_meta)?;
+    if let Err(e) = std::fs::rename(&from_project, &to_project) {
+        let _ = std::fs::remove_file(&to_meta);
+        return Err(e);
+    }
+    let _ = std::fs::remove_file(&from_meta);
+    Ok(())
 }
 
 /// Writes the backup and the note beside it (on the autosave thread).
-fn write_backup(project: &dstudio_core::Project, project_dir: Option<String>, dir: &Path, pid: u32) -> Result<(), String> {
+fn write_backup(project: &dstudio_core::Project, project_dir: Option<String>, dir: &Path, session: &str) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    let (backup, meta) = paths(dir, pid);
+    let (backup, meta) = paths(dir, session);
     persist::save(project, &backup).map_err(|e| e.to_string())?;
     let m = Meta { project_dir, written: now_secs() };
     let tmp = meta.with_extension("json.tmp");
@@ -266,12 +388,12 @@ impl Controller {
 
     /// The project was just saved: the backup is out of date, so it goes now.
     pub fn autosave_saved(&mut self) {
-        let Some(dir) = self.autosave.dir.clone() else { return };
+        let Some((dir, session)) = self.autosave.session() else { return };
         if let Some((_, write)) = self.autosave.pending.take() {
             let _ = write.join();
         }
         if self.autosave.saved_rev.take().is_some() {
-            remove(&dir, std::process::id());
+            remove(&dir, &session);
         }
         self.autosave.dirty_since = None;
     }
@@ -280,11 +402,10 @@ impl Controller {
     /// again every interval while it changes; drop the backup once nothing is unsaved. The
     /// write runs on its own thread (a large project takes tens of milliseconds to write).
     pub fn autosave_tick(&mut self) {
-        let Some(dir) = self.autosave.dir.clone() else { return };
-        let pid = std::process::id();
+        let Some((dir, session)) = self.autosave.session() else { return };
         if self.autosave.takes_marked && !self.rec.recording {
             // The pass ended and the engine finished the takes' headers.
-            let _ = std::fs::remove_file(takes_path(&dir, pid));
+            let _ = std::fs::remove_file(takes_path(&dir, &session));
             self.autosave.takes_marked = false;
         }
         if let Some((rev, write)) = self.autosave.pending.take_if(|(_, w)| w.is_finished()) {
@@ -300,7 +421,7 @@ impl Controller {
         }
         if !self.doc.is_dirty() {
             if self.autosave.saved_rev.take().is_some() {
-                remove(&dir, pid);
+                remove(&dir, &session);
             }
             self.autosave.dirty_since = None;
             return;
@@ -319,29 +440,32 @@ impl Controller {
         self.prepare_for_save();
         let project = self.project().clone();
         let project_dir = self.project_dir.as_ref().map(|p| p.to_string_lossy().into_owned());
-        let write = std::thread::Builder::new().name("autosave".into()).spawn(move || write_backup(&project, project_dir, &dir, pid));
+        let write = std::thread::Builder::new().name("autosave".into()).spawn(move || write_backup(&project, project_dir, &dir, &session));
         match write {
             Ok(w) => self.autosave.pending = Some((rev, w)),
             Err(e) => eprintln!("autosave: {e}"),
         }
     }
 
-    /// At a normal quit: let a backup being written finish, then remove it.
+    /// At a normal quit: let a backup being written finish, then remove everything this session
+    /// wrote. What other sessions left stays.
     pub fn autosave_finish(&mut self) {
         if let Some((_, write)) = self.autosave.pending.take() {
             let _ = write.join();
         }
-        if let Some(dir) = &self.autosave.dir {
-            remove(dir, std::process::id());
+        if let (Some(dir), Some(session)) = (&self.autosave.dir, self.autosave.session.take()) {
+            remove(dir, &session.name);
+            let _ = std::fs::remove_file(takes_path(dir, &session.name));
+            let _ = std::fs::remove_file(lock_path(dir, &session.name));
         }
     }
 
     /// A recording pass started writing takes to `takes_dir`: note it, so that the next
     /// launch can repair them if this session dies before the pass ends.
     pub fn autosave_mark_recording(&mut self, takes_dir: &Path) {
-        let Some(dir) = self.autosave.dir.clone() else { return };
+        let Some((dir, session)) = self.autosave.session() else { return };
         let meta = TakesMeta { dir: takes_dir.to_string_lossy().into_owned(), started: now_secs() };
-        let path = takes_path(&dir, std::process::id());
+        let path = takes_path(&dir, &session);
         let written = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&path, serde_json::to_vec(&meta).unwrap_or_default()));
         match written {
             Ok(()) => self.autosave.takes_marked = true,
@@ -352,41 +476,40 @@ impl Controller {
     /// At launch: repair the takes a crashed session was recording, and open the backup it
     /// left as unsaved changes to its project. True when a project was recovered.
     pub fn autosave_recover(&mut self) -> bool {
-        let Some(dir) = self.autosave.dir.clone() else { return false };
-        let pid = std::process::id();
-        let takes = recover_takes(&dir, pid);
-        let takes_note = takes_note(&takes);
-        let recovered = self.recover_backup(&dir, pid);
-        let any = recovered.is_some();
-        match (recovered, takes_note) {
-            (Some(when), note) => {
-                let note = note.map(|n| format!(" {n}")).unwrap_or_default();
-                self.set_notice(
-                    format!("Device quit unexpectedly. Recovered your unsaved changes from {when}: save to keep them.{note}"),
-                    20,
-                );
+        let Some((dir, session)) = self.autosave.session() else { return false };
+        let takes = recover_takes(&dir, &session);
+        let note = takes_note(&takes).map(|n| format!(" {n}")).unwrap_or_default();
+        let recovered = self.recover_backup(&dir, &session);
+        remove_old_locks(&dir, &session);
+        let any = matches!(recovered, Some(Ok(_)));
+        let notice = match recovered {
+            Some(Ok(when)) => {
+                format!("Device quit unexpectedly. Recovered your unsaved changes from {when}: save to keep them.{note}")
             }
-            (None, Some(note)) => self.set_notice(format!("Device quit while recording. {note}"), 20),
-            (None, None) => return false,
-        }
+            Some(Err(kept)) => {
+                format!(
+                    "Device quit unexpectedly. The backup of your unsaved changes can't be opened; it is kept in {}.{note}",
+                    kept.display()
+                )
+            }
+            None if !takes.is_empty() => format!("Device quit while recording.{note}"),
+            None => return false,
+        };
+        self.set_notice(notice, 20);
         self.ui_dirty = true;
         any
     }
 
-    /// Opens the newest backup a session that is no longer running left: how long ago it
-    /// was written, in words.
-    fn recover_backup(&mut self, dir: &Path, pid: u32) -> Option<String> {
-        let (from, meta) = leftover(dir, pid)?;
-        let backup = match adopt(dir, from, pid) {
-            Ok(p) => p,
-            Err(e) => {
-                eprintln!("autosave: cannot take over the backup of process {from}: {e}");
-                return None;
-            }
+    /// Opens the newest backup that opens, of those that sessions no longer running left: how
+    /// long ago it was written, in words. Err with the newest backup when none of them opens.
+    fn recover_backup(&mut self, dir: &Path, own: &str) -> Option<Result<String, PathBuf>> {
+        let found = leftovers(dir, own);
+        let newest = paths(dir, &found.first()?.session).0;
+        // Opened where it is: only a backup that opened becomes this session's, to remove.
+        let Some(Leftover { session: from, meta, _claim }) = found.into_iter().find(|l| self.open(&paths(dir, &l.session).0)) else {
+            return Some(Err(newest));
         };
-        if !self.open(&backup) {
-            return None;
-        }
+        let backup = paths(dir, &from).0;
         // open() remembered the backup as a recent project and made it the project's folder.
         let b = backup.to_string_lossy().into_owned();
         if let Some(i) = self.settings.prefs.recent_projects.iter().position(|p| *p == b) {
@@ -398,9 +521,15 @@ impl Controller {
         }
         self.project_dir = meta.project_dir.map(PathBuf::from);
         self.doc.mark_edited();
-        self.autosave.saved_rev = Some(self.backup_key());
-        self.autosave.last_write = Some(Instant::now());
-        Some(ago(meta.written))
+        match adopt(dir, &from, own) {
+            Ok(()) => {
+                self.autosave.saved_rev = Some(self.backup_key());
+                self.autosave.last_write = Some(Instant::now());
+            }
+            // The backup stays under its old name, and the next tick due writes one of our own.
+            Err(e) => eprintln!("autosave: cannot take over the backup of {from}: {e}"),
+        }
+        Some(Ok(ago(meta.written)))
     }
 }
 
@@ -427,7 +556,7 @@ fn ago(written: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Meta, TakesMeta, adopt, leftover, paths, recover_takes, remove, repair_take, takes_path};
+    use super::{Autosave, Meta, TakesMeta, adopt, leftovers, paths, recover_takes, remove, repair_take, takes_path};
 
     /// One timer tick, then another once the backup it started is written.
     fn tick(c: &mut crate::controller::Controller) {
@@ -445,8 +574,8 @@ mod tests {
         d
     }
 
-    fn backup(dir: &std::path::Path, pid: u32, written: u64) {
-        let (p, m) = paths(dir, pid);
+    fn backup(dir: &std::path::Path, session: &str, written: u64) {
+        let (p, m) = paths(dir, session);
         dstudio_core::persist::save(&dstudio_core::Project::default(), &p).unwrap();
         let meta = Meta { project_dir: Some("/songs/a.dsproj".into()), written };
         std::fs::write(m, serde_json::to_vec(&meta).unwrap()).unwrap();
@@ -469,10 +598,12 @@ mod tests {
         tick(&mut c);
         assert_ne!(c.autosave.saved_rev, Some(first), "backed up again");
         assert_eq!(c.autosave.saved_rev, Some(c.backup_key()));
-        let backup = paths(&dir, std::process::id()).0;
+        let backup = paths(&dir, &c.autosave.session().unwrap().1).0;
         assert!(backup.exists());
+        c.autosave_mark_recording(&dir);
         c.save_to(&dir.join("Song.dsproj"));
         assert!(!backup.exists(), "gone with the save, before any timer tick");
+        assert!(takes_path(&dir, &c.autosave.session().unwrap().1).exists(), "a pass still recording stays noted");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -481,13 +612,13 @@ mod tests {
         let dir = scratch("stale");
         let song = dir.join("Song.dsproj");
         dstudio_core::persist::save(&dstudio_core::Project::default(), &song).unwrap();
-        let dead = 2_000_000_005;
+        let dead = "session-5";
         let (p, m) = paths(&dir, dead);
         dstudio_core::persist::save(&dstudio_core::Project::default(), &p).unwrap();
         // Written a minute before the project was last saved.
         let meta = Meta { project_dir: Some(song.to_string_lossy().into_owned()), written: super::now_secs() - 60 };
         std::fs::write(&m, serde_json::to_vec(&meta).unwrap()).unwrap();
-        assert!(leftover(&dir, std::process::id()).is_none(), "the save is newer");
+        assert!(leftovers(&dir, "session-1").is_empty(), "the save is newer");
         assert!(!p.exists() && !m.exists(), "and the stale backup is removed");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -495,20 +626,20 @@ mod tests {
     #[test]
     fn a_backup_from_a_finished_process_is_recovered_and_taken_over() {
         let dir = scratch("leftover");
-        let me = std::process::id();
-        // Two dead sessions (pids above any system's pid limit) and our own backup.
-        backup(&dir, 2_000_000_001, 100);
-        backup(&dir, 2_000_000_002, 200);
-        backup(&dir, me, 300);
-        let (pid, meta) = leftover(&dir, me).expect("a leftover backup");
-        assert_eq!((pid, meta.written), (2_000_000_002, 200), "the newest one from a session that is gone");
-        let taken = adopt(&dir, pid, me).unwrap();
-        assert_eq!(taken, paths(&dir, me).0);
-        assert!(!paths(&dir, pid).0.exists() && !paths(&dir, pid).1.exists());
-        assert!(dstudio_core::persist::load(&taken).is_ok());
-        remove(&dir, me);
-        remove(&dir, 2_000_000_001);
-        assert!(leftover(&dir, me).is_none());
+        let mut own = Autosave { dir: Some(dir.clone()), ..Default::default() };
+        let (_, me) = own.session().unwrap();
+        // Two dead sessions, one of them from a version that named backups by process id (this
+        // one is above any system's limit), and our own backup.
+        backup(&dir, "session-1", 100);
+        backup(&dir, "2000000002", 200);
+        backup(&dir, &me, 300);
+        let found = leftovers(&dir, &me);
+        let names: Vec<_> = found.iter().map(|l| (l.session.as_str(), l.meta.written)).collect();
+        assert_eq!(names, [("2000000002", 200), ("session-1", 100)], "newest first, only from sessions that are gone");
+        remove(&dir, &me);
+        adopt(&dir, "2000000002", &me).unwrap();
+        assert!(!paths(&dir, "2000000002").0.exists() && !paths(&dir, "2000000002").1.exists());
+        assert!(dstudio_core::persist::load(&paths(&dir, &me).0).is_ok() && paths(&dir, &me).1.exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -522,7 +653,7 @@ mod tests {
         let mut c = Controller::new(engine, dstudio_core::Project::default());
         c.autosave.dir = Some(dir.clone());
         c.autosave.interval = Some(Duration::ZERO);
-        let backup = paths(&dir, std::process::id()).0;
+        let backup = paths(&dir, &c.autosave.session().unwrap().1).0;
         tick(&mut c);
         assert!(!backup.exists(), "nothing unsaved: no backup");
         c.execute(dstudio_core::Command::SetTempo { bpm: 97.0, at: None });
@@ -592,11 +723,11 @@ mod tests {
         std::fs::create_dir_all(&takes).unwrap();
         cut_take(&takes.join("Audio 1.wav"), 1, &[0.5; 480], &[]);
         cut_take(&takes.join("Audio 2.wav"), 1, &[0.25; 96], &[]);
-        let dead = 2_000_000_003;
+        let dead = "session-3";
         let meta = TakesMeta { dir: takes.to_string_lossy().into_owned(), started: super::now_secs() };
         std::fs::write(takes_path(&dir, dead), serde_json::to_vec(&meta).unwrap()).unwrap();
         // This session's own pass is still running: it is not touched.
-        let me = std::process::id();
+        let me = "session-4";
         std::fs::write(takes_path(&dir, me), serde_json::to_vec(&meta).unwrap()).unwrap();
         let fixed = recover_takes(&dir, me);
         let names: Vec<_> = fixed.iter().map(|(p, n)| (p.file_name().unwrap().to_string_lossy().into_owned(), *n)).collect();
@@ -614,7 +745,7 @@ mod tests {
         use crate::controller::Controller;
         use std::sync::Arc;
         let dir = scratch("recover");
-        let dead = 2_000_000_004;
+        let dead = "session-4";
         let (p, m) = paths(&dir, dead);
         let mut project = dstudio_core::Project::default();
         project.transport.bpm = 133.0;
@@ -632,13 +763,72 @@ mod tests {
         assert!(status.contains("Recovered your unsaved changes from 5 minutes ago"), "{status}");
         c.set_background_status("Plugins: 0 found", 4);
         assert_eq!(c.status_text(), Some(status.as_str()), "the launch plugin scan does not hide it");
-        let mine = paths(&dir, std::process::id()).0;
+        let mine = paths(&dir, &c.autosave.session().unwrap().1).0;
         assert!(mine.exists() && !paths(&dir, dead).0.exists(), "this session took the backup over");
         // Don't Save: the changes, and with them the backup, are thrown away.
         c.new_project();
         tick(&mut c);
         assert!(!mine.exists());
         assert!(!c.autosave_recover(), "nothing left to recover");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn controller(dir: &std::path::Path) -> crate::controller::Controller {
+        let engine = std::sync::Arc::new(dstudio_engine::Engine::new(dstudio_engine::Config::default()).unwrap());
+        let mut c = crate::controller::Controller::new(engine, dstudio_core::Project::default());
+        c.autosave.dir = Some(dir.to_path_buf());
+        c.autosave.interval = Some(std::time::Duration::ZERO);
+        c
+    }
+
+    /// In a Flatpak every launch has about the same process id, as these sessions do.
+    #[test]
+    fn a_crash_is_recovered_by_a_session_with_the_same_process_id_but_not_while_it_runs() {
+        let dir = scratch("same-pid");
+        let mut first = controller(&dir);
+        first.execute(dstudio_core::Command::SetTempo { bpm: 97.0, at: None });
+        tick(&mut first);
+        assert!(first.autosave.saved_rev.is_some());
+        let mut second = controller(&dir);
+        assert!(!second.autosave_recover(), "the first session still runs");
+        second.autosave_finish();
+        drop(first); // no autosave_finish: it crashed
+        let mut next = controller(&dir);
+        assert!(next.autosave_recover(), "the second session's quit left the backup alone");
+        assert_eq!(next.project().transport.bpm, 97.0);
+        next.autosave_finish();
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "a normal quit leaves nothing behind");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_backup_from_an_older_version_is_recovered_when_its_process_id_is_in_use_again() {
+        let dir = scratch("old-version");
+        // 0.5 named backups by process id. This one is ours now.
+        let old = std::process::id().to_string();
+        let mut project = dstudio_core::Project::default();
+        project.transport.bpm = 133.0;
+        dstudio_core::persist::save(&project, &dir.join(format!("{old}.dsproj"))).unwrap();
+        let meta = Meta { project_dir: None, written: super::now_secs() - 300 };
+        std::fs::write(dir.join(format!("{old}.json")), serde_json::to_vec(&meta).unwrap()).unwrap();
+        let mut c = controller(&dir);
+        assert!(c.autosave_recover());
+        assert_eq!(c.project().transport.bpm, 133.0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_backup_that_does_not_open_is_kept_at_quit() {
+        let dir = scratch("unreadable");
+        let backup = dir.join("2000000006.dsproj");
+        std::fs::create_dir_all(&backup).unwrap();
+        std::fs::write(backup.join("project.json"), b"from a newer version").unwrap();
+        let meta = Meta { project_dir: None, written: super::now_secs() - 300 };
+        std::fs::write(dir.join("2000000006.json"), serde_json::to_vec(&meta).unwrap()).unwrap();
+        let mut c = controller(&dir);
+        assert!(!c.autosave_recover());
+        c.autosave_finish();
+        assert!(backup.join("project.json").exists() && dir.join("2000000006.json").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

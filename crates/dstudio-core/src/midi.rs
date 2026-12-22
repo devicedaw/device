@@ -4,6 +4,7 @@
 //! wraps their result in `Command::SetMidiNotes`, so every edit is one
 //! validated, invertible undo step.
 
+use crate::command::MAX_TICKS;
 use crate::model::{ClipId, PPQ, Ticks};
 use crate::steps::{StepPattern, StepRows};
 use serde::{Deserialize, Serialize};
@@ -229,6 +230,10 @@ pub fn sort_notes(notes: &mut [Note]) {
     notes.sort_by_key(|n| (n.start, n.pitch, n.id));
 }
 
+/// Largest note id, half the range as [crate::persist::MAX_ID] is for project ids: new notes are
+/// numbered after the largest id in the clip, so there must be room above it.
+pub const MAX_NOTE_ID: u32 = u32::MAX / 2;
+
 pub fn validate_notes(notes: &[Note]) -> Result<(), String> {
     let mut ids = std::collections::HashSet::new();
     for n in notes {
@@ -238,8 +243,11 @@ pub fn validate_notes(notes: &[Note]) -> Result<(), String> {
         if n.velocity == 0 || n.velocity > 127 {
             return Err(format!("note {}: velocity {} outside 1..=127", n.id, n.velocity));
         }
-        if n.start < 0 || n.length <= 0 {
-            return Err(format!("note {}: start must be >= 0 and length > 0", n.id));
+        if !(0..=MAX_TICKS).contains(&n.start) || !(1..=MAX_TICKS).contains(&n.length) {
+            return Err(format!("note {}: requires start 0..={MAX_TICKS} and length 1..={MAX_TICKS}", n.id));
+        }
+        if n.id > MAX_NOTE_ID {
+            return Err(format!("note id {} > {MAX_NOTE_ID}", n.id));
         }
         if !ids.insert(n.id) {
             return Err(format!("duplicate note id {}", n.id));

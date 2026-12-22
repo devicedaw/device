@@ -239,7 +239,8 @@ keeps the name for its first save.
 
 While a project has unsaved changes, Device writes a backup of it every 2 minutes to an `Autosave` folder beside its
 preferences (never into the project folder). If Device or a plugin crashes, the next launch opens the backup as unsaved
-changes to the same project: Save keeps them, closing without saving throws them away. A take that was being recorded
+changes to the same project: Save keeps them, closing without saving throws them away. A backup that can't be opened
+stays in that folder. A take that was being recorded
 when it crashed keeps everything that reached the disk, and the status line says where it is.
 
 ## Under the hood
@@ -321,10 +322,16 @@ Download the latest release from the [releases page](https://github.com/deviceda
 | macOS (Apple silicon and Intel) | `Device-<version>-macos-universal.dmg` |
 | Windows x64 | `Device-<version>-windows-x64-setup.exe` (installer) or `-windows-x64.zip` (portable) |
 | Linux x86_64 / aarch64 | `Device-<version>-linux-x86_64.tar.gz` / `-linux-aarch64.tar.gz` |
+| Linux x86_64 (Flatpak) | `Device-<version>-linux-x86_64.flatpak` |
 
 The macOS app is signed and notarised (from 0.3.0), so it opens like any other app. The Windows packages are not signed yet, so SmartScreen asks you to confirm
 the first run (More info › Run anyway). `SHA256SUMS.txt` on the release lists every package's checksum; see
 [Release packages](docs/building.md#release-packages) for how the packages are made.
+
+On Linux, the Flatpak installs from your software centre (open the file) or with
+`flatpak install --user Device-<version>-linux-x86_64.flatpak`, and brings the Freedesktop runtime it needs from
+Flathub. It finds plugins in `~/.vst3` and `~/.clap`, in the system's `/usr/lib/vst3` and `/usr/lib/clap`, and
+plugins packaged for Flathub. It is updated by your software centre, so it doesn't check for updates itself.
 
 Device looks for a newer release once at launch and from Options › Check for Updates…. When there is one, a blue
 **Update available** pill appears at the top right; it shows what changed and opens the release page to download it.
