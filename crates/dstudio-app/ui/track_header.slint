@@ -56,11 +56,11 @@ export component TrackName inherits Rectangle {
     }
     if root.editing: Rectangle {
         x: -2.55px; width: min(root.width + 5.1px, 136px); height: root.height + 3.4px; y: -1.7px;
-        border-radius: 2.55px; background: #ffffff1a; border-width: 0.85px; border-color: #ffffff59;
+        border-radius: 2.55px; background: Tokens.ink(#ffffff1a); border-width: 0.85px; border-color: Tokens.ink(#ffffff59);
         TextInput {
             x: 2.55px; width: parent.width - 5.1px; height: parent.height;
-            text: root.text; color: #ffffff; font-size: root.font-size; font-weight: root.font-weight; letter-spacing: root.letter-spacing;
-            vertical-alignment: center; single-line: true; selection-background-color: #ffffff47;
+            text: root.text; color: Tokens.ink(#ffffff); font-size: root.font-size; font-weight: root.font-weight; letter-spacing: root.letter-spacing;
+            vertical-alignment: center; single-line: true; selection-background-color: Tokens.ink(#ffffff47);
             accessible-label: "Track name";
             init => { root.draft-text = self.text; Studio.track-rename-draft(root.edit-id, self.text, root.edit-epoch); self.focus(); self.select-all(); }
             edited => { root.draft-text = self.text; Studio.track-rename-draft(root.edit-id, self.text, root.edit-epoch); }
@@ -81,20 +81,20 @@ export component TrackButton inherits Rectangle {
     in property <string> label;
     in property <bool> on;
     in property <color> on-color;
-    in property <color> on-text: #ffffff;
+    in property <color> on-text: #ffffff;   // on the coloured on-fill: not themed
     callback pressed();
     // Right press: the control menu (window coordinates).
     callback context(length, length);
     width: 10.2px;
     height: 10.2px;
     border-radius: 1.7px;
-    background: root.on ? root.on-color : ta.has-hover ? #ffffff26 : #ffffff17;
+    background: root.on ? root.on-color : ta.has-hover ? Tokens.ink(#ffffff26) : Tokens.ink(#ffffff17);
     accessible-role: button;
     accessible-label: root.label;
     accessible-checked: root.on;
     Text {
         text: root.text; font-size: 6.375px; font-weight: 700;
-        color: root.on ? root.on-text : ta.has-hover ? #ffffff : #ffffff99;
+        color: root.on ? root.on-text : ta.has-hover ? Tokens.ink(#ffffff) : Tokens.ink(#ffffff99);
         horizontal-alignment: center; vertical-alignment: center;
     }
     ta := TouchArea {
@@ -131,13 +131,13 @@ export component TrackPan inherits Rectangle {
     accessible-value: root.value;
     Rectangle {
         width: 13.6px; height: 13.6px; border-radius: self.width / 2;
-        background: #2f3032;
-        drop-shadow-offset-y: 1.36px; drop-shadow-blur: 2.5px; drop-shadow-color: #00000080;
+        background: Tokens.ink(#2f3032);
+        drop-shadow-offset-y: 1.36px; drop-shadow-blur: 2.5px; drop-shadow-color: Tokens.ink(#00000080);
     }
     Path {
         width: root.width; height: root.height;
         viewbox-width: root.width / 1px; viewbox-height: root.height / 1px;
-        stroke: #ffffff0d; stroke-width: 1.7px; fill: transparent;
+        stroke: Tokens.ink(#ffffff0d); stroke-width: 1.7px; fill: transparent;
         MoveTo { x: root.c + root.rr * sin(-135deg); y: root.c - root.rr * cos(-135deg); }
         ArcTo { x: root.c + root.rr * sin(135deg); y: root.c - root.rr * cos(135deg); radius-x: root.rr; radius-y: root.rr; large-arc: true; sweep: true; }
     }
@@ -161,7 +161,7 @@ export component TrackPan inherits Rectangle {
     Path {
         width: root.width; height: root.height;
         viewbox-width: root.width / 1px; viewbox-height: root.height / 1px;
-        stroke: #ffffff; stroke-width: 1.445px; stroke-line-cap: round;
+        stroke: Tokens.ink(#ffffff); stroke-width: 1.445px; stroke-line-cap: round;
         MoveTo { x: root.c + 3.72 * sin(root.angle * 1deg); y: root.c - 3.72 * cos(root.angle * 1deg); }
         LineTo { x: root.c + 5.37 * sin(root.angle * 1deg); y: root.c - 5.37 * cos(root.angle * 1deg); }
     }
@@ -217,8 +217,8 @@ export component TrackVolume inherits Rectangle {
     Rectangle {
         x: 5.95px + root.pos * root.travel - 3.4px; y: root.rail-y;
         width: 6.8px; height: 6.8px; border-radius: 3.4px;
-        background: root.automated ? #ebc542 : ta.has-hover || ta.pressed ? #ffffff : #ffffffd9;
-        drop-shadow-offset-y: 0.57px; drop-shadow-blur: 2.55px; drop-shadow-color: #00000040;
+        background: root.automated ? Tokens.ink(#ebc542) : ta.has-hover || ta.pressed ? Tokens.ink(#ffffff) : Tokens.ink(#ffffffd9);
+        drop-shadow-offset-y: 0.57px; drop-shadow-blur: 2.55px; drop-shadow-color: Tokens.ink(#00000040);
     }
     accessible-role: slider;
     accessible-value: root.pos;
@@ -242,7 +242,7 @@ export component AutoPill inherits Rectangle {
     in property <string> cat;
     in property <string> param;
     in property <int> state;              // 0 inactive, 1 active, 2 disabled
-    in property <color> accent: #ebc542;
+    in property <color> accent: Tokens.ink(#ebc542);
     in property <bool> chevron: true;
     in property <bool> open-state;
     callback power();
@@ -253,13 +253,13 @@ export component AutoPill inherits Rectangle {
     height: 17px;
     border-radius: 8.5px;
     opacity: root.state == 1 ? 1 : ta.has-hover ? 0.8 : 0.45;
-    background: #ffffff26;
-    drop-shadow-offset-y: 0.64px; drop-shadow-blur: 2.55px; drop-shadow-color: #00000040;
+    background: Tokens.ink(#ffffff26);
+    drop-shadow-offset-y: 0.64px; drop-shadow-blur: 2.55px; drop-shadow-color: Tokens.ink(#00000040);
     accessible-role: combobox;
     accessible-label: "Automation parameter: " + root.cat + " " + root.param;
     Rectangle {
         y: 0.32px; width: root.width; height: root.height - 0.32px; border-radius: root.border-radius;
-        background: root.hot ? #2f3035 : #292a2f;
+        background: root.hot ? Tokens.ink(#2f3035) : Tokens.ink(#292a2f);
     }
     ta := TouchArea {
         clicked => { root.open(self.absolute-position.x, (self.absolute-position.y - Studio.menu-dy) + root.height); }
@@ -273,21 +273,21 @@ export component AutoPill inherits Rectangle {
         clicked => { root.power(); }
         Icon {
             width: 10.2px; height: 10.2px; d: Icons.power; stroke-width: 1.3px;
-            ink: root.state == 1 ? #ffffffe6 : power-ta.has-hover ? #ffffffb3 : #ffffff59;
+            ink: root.state == 1 ? Tokens.ink(#ffffffe6) : power-ta.has-hover ? Tokens.ink(#ffffffb3) : Tokens.ink(#ffffff59);
         }
     }
     cat-text := Text {
         x: 17px; height: root.height; text: root.cat; font-size: 8.5px; font-weight: 600; letter-spacing: -0.34px;
-        vertical-alignment: center; color: #ffffff66;
+        vertical-alignment: center; color: Tokens.ink(#ffffff66);
     }
     Text {
         x: cat-text.x + cat-text.preferred-width + 4.25px; width: max(0px, root.width - self.x - 17px); height: root.height;
         text: root.param; font-size: 8.5px; font-weight: 600; letter-spacing: -0.34px; vertical-alignment: center; overflow: elide;
-        color: root.accent;
+        color: Tokens.text-ink(root.accent);
     }
     if root.chevron: Icon {
         x: root.width - 15.3px; y: (root.height - 13.6px) / 2; width: 13.6px; height: 13.6px;
-        d: Icons.chevron-down; ink: #81838a; stroke-width: 1.3px;
+        d: Icons.chevron-down; ink: Tokens.ink(#81838a); stroke-width: 1.3px;
     }
 }
 
@@ -329,13 +329,13 @@ component ChannelControls inherits Rectangle {
     // 32 x 16 px field: white 10 % fill, 1 px white 35 % outline inside, radius 2, 12 px semibold.
     if root.editing: Rectangle {
         x: 51px + root.gap + 9.35px - 13.6px; y: (root.height - 13.6px) / 2; width: 27.2px; height: 13.6px;
-        border-radius: 1.7px; background: #ffffff1a; border-width: 0.85px; border-color: #ffffff59;
+        border-radius: 1.7px; background: Tokens.ink(#ffffff1a); border-width: 0.85px; border-color: Tokens.ink(#ffffff59);
         input := TextInput {
             x: 1.7px; width: parent.width - 3.4px; height: parent.height;
             text: root.pan == 0 ? "C" : round(abs(root.pan) * 100) + (root.pan < 0 ? "L" : "R");
-            color: #ffffff; font-size: 10.2px; font-weight: 600; letter-spacing: -0.408px;
+            color: Tokens.ink(#ffffff); font-size: 10.2px; font-weight: 600; letter-spacing: -0.408px;
             horizontal-alignment: center; vertical-alignment: center; single-line: true;
-            selection-background-color: #ffffff47;
+            selection-background-color: Tokens.ink(#ffffff47);
             init => { self.focus(); self.select-all(); }
             accepted => { root.editing = false; root.pan-text(self.text); root.edit-done(); }
             key-pressed(e) => {
@@ -390,7 +390,7 @@ export component TrackHeaderRow inherits Rectangle {
     }
     Rectangle {
         height: root.row-h;
-        background: root.t.selected ? Tokens.bg-track-header-selected : ta.has-hover ? #ffffff04 : transparent;
+        background: root.t.selected ? Tokens.bg-track-header-selected : ta.has-hover ? Tokens.ink(#ffffff04) : transparent;
     }
     // A track inside a group is indented 12 px (chip, number and content), with a 2 px rail in
     // the group's colour (half opacity) 4 px from the left edge, the whole row tall.
@@ -405,7 +405,7 @@ export component TrackHeaderRow inherits Rectangle {
     }
     Text {
         x: 8.5px + root.indent; y: (root.row-h - 13.6px) / 2; width: 13.6px; height: 13.6px;
-        text: root.t.is-return ? root.t.letter : root.t.number; color: #ffffff; font-size: 8.5px; font-weight: 700; letter-spacing: -0.34px;
+        text: root.t.is-return ? root.t.letter : root.t.number; color: Tokens.ink(#ffffff); font-size: 8.5px; font-weight: 700; letter-spacing: -0.34px;
         horizontal-alignment: center; vertical-alignment: center;
     }
     // Everything right of the number moves in with the indent; a muted group dims its tracks.
@@ -425,7 +425,7 @@ export component TrackHeaderRow inherits Rectangle {
             group-ta := TouchArea { clicked => { Studio.group-fold(root.t.id); } }
             Icon {
                 x: 1.7px; y: 1.7px; width: 10.2px; height: 10.2px; stroke-width: 1.3px;
-                d: root.t.folded ? Icons.chevron-right : Icons.chevron-down; ink: group-ta.has-hover ? #ffffff : Tokens.text-secondary;
+                d: root.t.folded ? Icons.chevron-right : Icons.chevron-down; ink: group-ta.has-hover ? Tokens.ink(#ffffff) : Tokens.text-secondary;
             }
         }
         TrackName {
@@ -456,7 +456,7 @@ export component TrackHeaderRow inherits Rectangle {
         if !root.minimal: ChannelControls {
             edit-done => { root.edit-done(); }
             x: 27.2px; y: root.bottom-y; width: content.width - 34px; height: 13.6px;
-            pan: root.t.pan; accent: root.t.pan-auto ? #65bce3 : root.t.color;
+            pan: root.t.pan; accent: root.t.pan-auto ? Tokens.ink(#65bce3) : root.t.color;
             volume-pos: root.t.volume-pos; handle-auto: root.t.vol-auto;
             level-l: root.level.l; level-r: root.level.r; meter-color: root.level.clip ? Tokens.track-arm-on : root.t.color;
             pan-changed(v) => { Studio.track-pan(root.t.id, v); }
@@ -476,7 +476,7 @@ export component TrackHeaderRow inherits Rectangle {
             fold-ta := TouchArea { clicked => { Studio.auto-expand(root.t.id); } }
             Icon {
                 x: 1.7px; y: 1.7px; width: 10.2px; height: 10.2px; stroke-width: 1.3px;
-                d: root.t.auto-expanded ? Icons.chevron-down : Icons.chevron-right; ink: fold-ta.has-hover ? #ffffff : #ffffff8c;
+                d: root.t.auto-expanded ? Icons.chevron-down : Icons.chevron-right; ink: fold-ta.has-hover ? Tokens.ink(#ffffff) : Tokens.ink(#ffffff8c);
             }
         }
         if root.show-auto: AutoPill {
@@ -499,7 +499,7 @@ export component MasterHeaderRow inherits Rectangle {
     in property <int> auto-state;
     in property <string> auto-cat: "Master";
     in property <string> auto-param: "Volume";
-    in property <color> auto-accent: #ebc542;
+    in property <color> auto-accent: Tokens.ink(#ebc542);
     /// Master muted from the mixer: the colour tab and name dim so a silent mix is visible here too.
     in property <bool> muted;
     property <length> top-c: root.automation ? 20.4px : 15.3px;
@@ -512,13 +512,13 @@ export component MasterHeaderRow inherits Rectangle {
     }
     Icon { x: 15.3px; y: root.top-c - 6.8px; width: 13.6px; height: 13.6px; d: Icons.master; ink: Tokens.text-tertiary; }
     Text {
-        x: 35.84px; y: root.top-c - 6.8px; height: 13.6px; text: root.muted ? "Master (muted)" : "Master"; color: root.muted ? Tokens.text-tertiary : #ffffff;
+        x: 35.84px; y: root.top-c - 6.8px; height: 13.6px; text: root.muted ? "Master (muted)" : "Master"; color: root.muted ? Tokens.text-tertiary : Tokens.ink(#ffffff);
         font-size: 9.35px; font-weight: 700; letter-spacing: -0.374px; vertical-alignment: center;
     }
     ChannelControls {
         edit-done => { root.edit-done(); }
         x: 27.2px; y: root.bottom-y; width: root.width - 34px; height: 13.6px;
-        pan: 0; pan-enabled: false; accent: #ffffff;
+        pan: 0; pan-enabled: false; accent: Tokens.ink(#ffffff);
         volume-pos: root.volume-pos; handle-auto: root.vol-auto;
         level-l: root.level.l; level-r: root.level.r; meter-color: root.level.clip ? Tokens.track-arm-on : Tokens.meter-master;
         volume(p) => { Studio.master-volume(p); }

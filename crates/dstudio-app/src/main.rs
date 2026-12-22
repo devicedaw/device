@@ -69,6 +69,7 @@ mod splitters;
 mod takes;
 mod tempo_lane;
 mod text_measure;
+mod theme;
 mod timeline;
 mod tools;
 mod tour;
@@ -329,6 +330,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         c.provider = Arc::new(provider);
         c.assistant.key_saved = from_keychain;
         c.settings.prefs = saved_prefs;
+        c.settings.theme_override = args.theme_light;
         if let Some(dir) = prefs_path.as_ref().and_then(|p| p.parent()) {
             c.devices.chains.open(dir.join("Chains"));
         }
@@ -663,7 +665,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     let scale = app.window().scale_factor();
                     let size = ((c.lanes_size.0 * scale).round() as u32, (c.lanes_size.1 * scale).round() as u32);
                     let f = &mut *f;
+                    let light = c.light_theme();
                     if let Some(r) = f.renderer.as_mut() {
+                        r.set_light(light);
                         r.ensure_target(size);
                         f.tex = r.target_size();
                         r.sync_peaks(c.peaks.generation, &c.peaks.data);
@@ -691,6 +695,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         let notes = c.pr_notes();
                         if let (false, Some(r), Some(sc)) = (c.seq_visible(), f.pr_renderer.as_mut(), c.pr_scene(scale, &notes)) {
                             let phys = ((size.0 * scale).round() as u32, (size.1 * scale).round() as u32);
+                            r.set_light(light);
                             r.ensure_target(phys);
                             r.sync_peaks(c.peaks.generation, &c.peaks.data);
                             clip_editor::pianoroll::build(&mut f.pr_dl, &sc);

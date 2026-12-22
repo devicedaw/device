@@ -17,6 +17,7 @@
 //!              [--zoom <percent>  (interface zoom, default 100 or the saved level; 85 = the design units)]
 //!              [--clip-menu <0|1|3|4|5>  (open a clip editor dropdown after --state: Speed, Warp, Grid, Type, Genre; 2, Mode, is disabled)]
 //!              [--card-accent <RRGGBB>  (device cards in that colour, e.g. white as on the Master track)]
+//!              [--theme <dark|light>  (draw in that theme instead of the saved one; not saved)]
 //! ```
 
 use crate::review_states::{CLIP_FADES_REVIEW, CLIP_MENU_BOUNCE, CLIP_TAKES_REVIEW, ZOOM_FIT_REVIEW};
@@ -30,6 +31,8 @@ pub(crate) struct Args {
     pub save_to: Option<PathBuf>,
     pub audio: bool,
     pub demo: bool,
+    /// `--theme dark|light`: the theme for this run (spec 034), over the saved preference.
+    pub theme_light: Option<bool>,
     pub reference_default: bool,
     /// Extra panels for the `reference-*` states.
     pub open_mixer: bool,
@@ -868,6 +871,13 @@ pub(crate) fn parse_args() -> Result<Args, String> {
             "--plugin-fixture" => a.plugin_fixture = Some(value(&mut i)?.into()),
             "--screenshot" => a.screenshot = Some(value(&mut i)?.into()),
             "--offscreen" => a.offscreen = true,
+            "--theme" => {
+                a.theme_light = Some(match value(&mut i)?.as_str() {
+                    "dark" => false,
+                    "light" => true,
+                    t => return Err(format!("--theme: want dark or light, got {t:?}")),
+                })
+            }
             "--card-accent" => {
                 let hex = value(&mut i)?;
                 let hex = hex.trim_start_matches('#');
