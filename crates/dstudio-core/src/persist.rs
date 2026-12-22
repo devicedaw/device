@@ -43,12 +43,21 @@ fn io(path: &Path) -> impl FnOnce(std::io::Error) -> PersistError + '_ {
     move |source| PersistError::Io { path: path.to_path_buf(), source }
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Deserialize)]
 struct Envelope {
     format: String,
     schema_version: u32,
-    saved_with: String,
     project: serde_json::Value,
+}
+
+/// [Envelope] for writing: the project goes straight to JSON, not through a tree of values.
+#[derive(Serialize)]
+struct SavedEnvelope<'a> {
+    format: &'a str,
+    schema_version: u32,
+    /// For people reading the file; the loader ignores it.
+    saved_with: &'a str,
+    project: &'a Project,
 }
 
 /// Result of loading: the project plus media that couldn't be found.
@@ -72,11 +81,11 @@ pub fn save(project: &Project, dir: &Path) -> Result<(), PersistError> {
         let target = Path::new(&a.absolute_path);
         a.relative_path = relative_to(&abs_dir, &fs::canonicalize(target).unwrap_or_else(|_| normalize(target)));
     }
-    let env = Envelope {
-        format: FORMAT.into(),
+    let env = SavedEnvelope {
+        format: FORMAT,
         schema_version: schema_version_for(&p),
-        saved_with: concat!("dstudio-core ", env!("CARGO_PKG_VERSION")).into(),
-        project: serde_json::to_value(&p)?,
+        saved_with: concat!("dstudio-core ", env!("CARGO_PKG_VERSION")),
+        project: &p,
     };
     let json = serde_json::to_vec_pretty(&env)?;
     let target = dir.join(PROJECT_FILE);
@@ -212,8 +221,12 @@ pub fn repair_project(project: &mut Project) {
     }
     project.master_gain = fin(project.master_gain, 0.0, MAX_GAIN, 1.0);
     repair_lanes(&mut project.master_automation, true);
-    for s in &mut project.sections {
-        s.length = s.length.clamp(1, MAX_TICKS);
+    // Sections: what InsertSection accepts, so deleting one can be undone.
+    for (i, s) in project.sections.iter_mut().enumerate() {
+        s.length = s.length.clamp(crate::PPQ, MAX_TICKS);
+        s.color &= 0xff_ffff;
+        let name: String = s.name.trim().chars().take(128).collect();
+        s.name = if name.is_empty() { format!("Marker {}", i + 1) } else { name.trim_end().to_string() };
     }
 
     for track in &mut project.tracks {
@@ -319,15 +332,14 @@ fn repair_midi_clips(clips: &mut [crate::midi::MidiClip]) {
         // The engine refuses a whole session over one note it can't play, so notes the
         // commands would refuse are fixed where that keeps the note, and dropped otherwise.
         if crate::midi::validate_notes(&c.notes).is_err() {
+            let used: std::collections::HashSet<u32> = c.notes.iter().map(|n| n.id).collect();
+            let mut free = (1..).filter(|id| !used.contains(id));
             let mut ids = std::collections::HashSet::new();
-            let mut next = c.notes.iter().map(|n| n.id).max().map_or(1, |m| m.saturating_add(1));
             c.notes.retain_mut(|n| {
                 n.velocity = n.velocity.clamp(1, 127);
                 n.length = n.length.min(MAX_TICKS);
-                if !ids.insert(n.id) {
-                    n.id = next;
-                    next = next.saturating_add(1);
-                    ids.insert(n.id);
+                if n.id > crate::midi::MAX_NOTE_ID || !ids.insert(n.id) {
+                    n.id = free.next().unwrap_or(0);
                 }
                 n.pitch <= 127 && (0..=MAX_TICKS).contains(&n.start) && n.length > 0
             });
@@ -376,15 +388,38 @@ impl IdAlloc {
     }
 }
 
+/// Who holds each id a file used: the ids its holders have now, in file order.
+#[derive(Default)]
+struct Holders(std::collections::HashMap<u64, Vec<u64>>);
+
+impl Holders {
+    /// Records that `old` in the file is now `new`; returns how many holders came before it.
+    fn add(&mut self, old: u64, new: u64) -> usize {
+        let held = self.0.entry(old).or_default();
+        held.push(new);
+        held.len() - 1
+    }
+
+    /// The id that `target`, as the file has it, means to its `owner` (its own old id and how many
+    /// holders came before it): the first holder's, or for a copy, the one copied along with it.
+    fn resolve(&self, owner: (u64, usize), target: u64) -> u64 {
+        let Some(held) = self.0.get(&target) else { return target };
+        let copy = if owner.0 == target { 0 } else { owner.1 };
+        held.get(copy).copied().unwrap_or(held[0])
+    }
+}
+
 /// Gives a fresh valid id (`1..MAX_ID`) to every track, clip, device, asset and section whose
 /// id is invalid (`0`, `>= MAX_ID`) or already in use by an earlier entity of its kind, updating
 /// all internal references (`output`, `sends`, `sidechain`, `chain`, `links`, `samples`,
 /// `Clip::asset`, track automation device targets) and pulling `project.next_id` into `1..MAX_ID`.
+/// A reference to an id with several holders stays with the first, except inside a copy: a copied
+/// track or device refers to the copies made with it (a group's copied tracks play into its copy).
 fn sanitize_ids(project: &mut Project) -> bool {
     use crate::automation::AutomationTarget;
     use crate::device::DeviceId;
     use crate::model::{AssetId, ClipId, SectionId, TrackId};
-    use std::collections::{HashMap, HashSet};
+    use std::collections::HashSet;
 
     let valid = |id: u64| id > 0 && id < MAX_ID;
     let mut used = HashSet::new();
@@ -409,25 +444,26 @@ fn sanitize_ids(project: &mut Project) -> bool {
 
     let (mut seen_tracks, mut seen_clips, mut seen_devices, mut seen_assets, mut seen_sections) =
         (HashSet::new(), HashSet::new(), HashSet::new(), HashSet::new(), HashSet::new());
-    let (mut track_map, mut asset_map) = (HashMap::new(), HashMap::new());
+    let (mut tracks, mut assets) = (Holders::default(), Holders::default());
+    let mut track_owners = Vec::with_capacity(project.tracks.len());
     let mut tracks_changed = false;
 
     for a in &mut project.assets {
+        let old = a.id.0;
         if !valid(a.id.0) || !seen_assets.insert(a.id) {
-            let new = AssetId(alloc.alloc());
-            asset_map.entry(a.id).or_insert(new);
-            a.id = new;
-            seen_assets.insert(new);
+            a.id = AssetId(alloc.alloc());
+            seen_assets.insert(a.id);
         }
+        assets.add(old, a.id.0);
     }
     for t in &mut project.tracks {
+        let old = t.id.0;
         if !valid(t.id.0) || !seen_tracks.insert(t.id) {
-            let new = TrackId(alloc.alloc());
-            track_map.entry(t.id).or_insert(new);
-            t.id = new;
-            seen_tracks.insert(new);
+            t.id = TrackId(alloc.alloc());
+            seen_tracks.insert(t.id);
             tracks_changed = true;
         }
+        track_owners.push((old, tracks.add(old, t.id.0)));
         for id in t.clips.iter_mut().map(|c| &mut c.id).chain(t.midi_clips.iter_mut().map(|c| &mut c.id)) {
             if !valid(id.0) || !seen_clips.insert(*id) {
                 let new = ClipId(alloc.alloc());
@@ -435,36 +471,37 @@ fn sanitize_ids(project: &mut Project) -> bool {
                 seen_clips.insert(new);
             }
         }
-        let mut dev_map = HashMap::new();
+        // Device references stay on their track, so each track resolves its own.
+        let mut devices = Holders::default();
+        let mut device_owners = Vec::new();
         for d in t.devices.iter_mut().chain(t.instrument_plugin.as_mut()) {
+            let old = d.id.0;
+            // A chain member belongs to the nearest head before it.
+            if let Some(c) = d.chain.as_mut()
+                && let Some(&head) = devices.0.get(&c.0).and_then(|held| held.last())
+            {
+                c.0 = head;
+            }
             if !valid(d.id.0) || !seen_devices.insert(d.id) {
-                let new = DeviceId(alloc.alloc());
-                dev_map.entry(d.id).or_insert(new);
-                d.id = new;
-                seen_devices.insert(new);
+                d.id = DeviceId(alloc.alloc());
+                seen_devices.insert(d.id);
+            }
+            device_owners.push((old, devices.add(old, d.id.0)));
+        }
+        for (d, &owner) in t.devices.iter_mut().chain(t.instrument_plugin.as_mut()).zip(&device_owners) {
+            if let Some(c) = d.chain.as_mut() {
+                c.0 = devices.resolve((0, 0), c.0); // a head that only comes later
+            }
+            for l in &mut d.links {
+                l.target.0 = devices.resolve(owner, l.target.0);
             }
         }
-        if !dev_map.is_empty() {
-            let remap_dev = |d: &mut DeviceId| {
-                if let Some(&n) = dev_map.get(d) {
-                    *d = n;
-                }
-            };
-            for d in t.devices.iter_mut().chain(t.instrument_plugin.as_mut()) {
-                if let Some(c) = d.chain.as_mut() {
-                    remap_dev(c);
-                }
-                for l in &mut d.links {
-                    remap_dev(&mut l.target);
-                }
-            }
-            for lane in &mut t.automation {
-                match &mut lane.target {
-                    AutomationTarget::Plugin { device, .. }
-                    | AutomationTarget::Builtin { device, .. }
-                    | AutomationTarget::DeviceOn { device, .. } => remap_dev(device),
-                    _ => {}
-                }
+        for lane in &mut t.automation {
+            match &mut lane.target {
+                AutomationTarget::Plugin { device, .. }
+                | AutomationTarget::Builtin { device, .. }
+                | AutomationTarget::DeviceOn { device, .. } => device.0 = devices.resolve((0, 0), device.0),
+                _ => {}
             }
         }
     }
@@ -476,34 +513,19 @@ fn sanitize_ids(project: &mut Project) -> bool {
         }
     }
 
-    if !track_map.is_empty() || !asset_map.is_empty() {
-        for t in &mut project.tracks {
-            if let Some(out) = t.output.as_mut()
-                && let Some(&n) = track_map.get(out)
-            {
-                *out = n;
+    for (t, &owner) in project.tracks.iter_mut().zip(&track_owners) {
+        for target in t.output.iter_mut().chain(t.sends.iter_mut().map(|s| &mut s.target)) {
+            target.0 = tracks.resolve(owner, target.0);
+        }
+        for c in &mut t.clips {
+            c.asset.0 = assets.resolve((0, 0), c.asset.0);
+        }
+        for d in t.devices.iter_mut().chain(t.instrument_plugin.as_mut()) {
+            if let Some(source) = d.sidechain.as_mut() {
+                source.0 = tracks.resolve(owner, source.0);
             }
-            for s in &mut t.sends {
-                if let Some(&n) = track_map.get(&s.target) {
-                    s.target = n;
-                }
-            }
-            for c in &mut t.clips {
-                if let Some(&n) = asset_map.get(&c.asset) {
-                    c.asset = n;
-                }
-            }
-            for d in t.devices.iter_mut().chain(t.instrument_plugin.as_mut()) {
-                if let Some(sc) = d.sidechain.as_mut()
-                    && let Some(&n) = track_map.get(sc)
-                {
-                    *sc = n;
-                }
-                for s in &mut d.samples {
-                    if let Some(&n) = asset_map.get(&s.asset) {
-                        s.asset = n;
-                    }
-                }
+            for s in &mut d.samples {
+                s.asset.0 = assets.resolve((0, 0), s.asset.0);
             }
         }
     }

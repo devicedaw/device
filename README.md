@@ -51,7 +51,7 @@ Under the hood, the audio engine is written in C++23 and never allocates or lock
 written in Rust with Slint, and the timeline, waveforms, piano roll and meters are drawn on the GPU with wgpu.
 
 > [!WARNING]
-> **Device DAW is pre-alpha.** The latest release, [0.5.2](https://github.com/devicedaw/device/releases/latest), is out to try, but features are missing and the project format may still
+> **Device DAW is pre-alpha.** The latest release, [0.5.3](https://github.com/devicedaw/device/releases/latest), is out to try, but features are missing and the project format may still
 > change. macOS is the platform it's developed and tested on every day. Windows audio has been checked on one PC's
 > built-in sound card; Linux audio has never run on a physical sound card (it runs real PipeWire and ALSA streams in CI). Keep copies of anything you care about.
 
@@ -239,7 +239,8 @@ keeps the name for its first save.
 
 While a project has unsaved changes, Device writes a backup of it every 2 minutes to an `Autosave` folder beside its
 preferences (never into the project folder). If Device or a plugin crashes, the next launch opens the backup as unsaved
-changes to the same project: Save keeps them, closing without saving throws them away. A take that was being recorded
+changes to the same project: Save keeps them, closing without saving throws them away. A backup that can't be opened
+stays in that folder. A take that was being recorded
 when it crashed keeps everything that reached the disk, and the status line says where it is.
 
 ## Under the hood
@@ -293,7 +294,7 @@ decisions behind rendering, recording, plugins, delay compensation and automatio
 | Assistant | ✅ | Passes a live test against the Anthropic API (tracks, MIDI, built-in effects and their settings, tempo and volume, Point mode); needs your own Anthropic API key |
 | AI apps (MCP) | ✅ | Claude Code on macOS wrote a bassline, added a Reverb and set the tempo through it in one undo step; not yet tried in Claude Desktop or Cursor. ChatGPT can't connect (it only supports MCP servers on the internet) |
 | Windows and Linux audio | 🚧 | Windows: playback, recording, buffer sizes down to 128 samples and switching outputs checked on one PC's built-in sound card (WASAPI shared mode); ASIO drivers play and record, checked with FlexASIO only (no hardware ASIO driver yet); no exclusive mode. Linux plays through PipeWire or straight through ALSA in CI on a headless PipeWire server, but has not run on a physical sound card |
-| Releases and branding | 🚧 | 0.5.2 is released ([CHANGELOG.md](CHANGELOG.md)); the macOS app is signed and notarised, the Windows packages are not signed yet |
+| Releases and branding | 🚧 | 0.5.3 is released ([CHANGELOG.md](CHANGELOG.md)); the macOS app is signed and notarised, the Windows packages are not signed yet |
 
 [PROGRESS.md](PROGRESS.md) has the dated, round-by-round log. Everything still to build, in priority order, is in the
 [song-ready roadmap](specs/025-song-ready-roadmap/spec.md) (the earlier
@@ -321,10 +322,16 @@ Download the latest release from the [releases page](https://github.com/deviceda
 | macOS (Apple silicon and Intel) | `Device-<version>-macos-universal.dmg` |
 | Windows x64 | `Device-<version>-windows-x64-setup.exe` (installer) or `-windows-x64.zip` (portable) |
 | Linux x86_64 / aarch64 | `Device-<version>-linux-x86_64.tar.gz` / `-linux-aarch64.tar.gz` |
+| Linux x86_64 (Flatpak) | `Device-<version>-linux-x86_64.flatpak` |
 
 The macOS app is signed and notarised (from 0.3.0), so it opens like any other app. The Windows packages are not signed yet, so SmartScreen asks you to confirm
 the first run (More info › Run anyway). `SHA256SUMS.txt` on the release lists every package's checksum; see
 [Release packages](docs/building.md#release-packages) for how the packages are made.
+
+On Linux, the Flatpak installs from your software centre (open the file) or with
+`flatpak install --user Device-<version>-linux-x86_64.flatpak`, and brings the Freedesktop runtime it needs from
+Flathub. It finds plugins in `~/.vst3` and `~/.clap`, in the system's `/usr/lib/vst3` and `/usr/lib/clap`, and
+plugins packaged for Flathub. It is updated by your software centre, so it doesn't check for updates itself.
 
 Device looks for a newer release once at launch and from Options › Check for Updates…. When there is one, a blue
 **Update available** pill appears at the top right; it shows what changed and opens the release page to download it.

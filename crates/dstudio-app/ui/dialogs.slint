@@ -105,7 +105,7 @@ export component ExportModal inherits Rectangle {
     if Studio.export-recipe == 2: Rectangle {
         x: 71.4px; y: 136px; width: fx-text.preferred-width + 11.9px + 22.1px; height: 20.4px; border-radius: 10.2px;
         background: fx-ta.has-hover || Studio.export-fx-menu-open ? Tokens.ink(#2e2f34) : DialogTokens.pill;
-        accessible-role: combobox; accessible-label: "DStudio effects"; accessible-value: Studio.export-fx-label;
+        accessible-role: combobox; accessible-label: "Effects"; accessible-value: Studio.export-fx-label;
         fx-text := Text { x: 11.9px; text: Studio.export-fx-label; color: DialogTokens.pill-text; font-size: 10.2px; font-weight: 600; letter-spacing: -0.4px; vertical-alignment: center; }
         Icon { x: parent.width - 18.7px; y: 6.2px; width: 8px; height: 8px; d: Icons.chevron-down; ink: DialogTokens.label; stroke-width: 1.4px; }
         fx-ta := TouchArea { clicked => { Studio.export-toggle-fx(); } }

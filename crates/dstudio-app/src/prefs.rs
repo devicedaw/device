@@ -256,6 +256,12 @@ fn is_zero(v: &f32) -> bool {
     *v == 0.0
 }
 
+/// The user's home folder: `USERPROFILE` on Windows (which doesn't set `HOME`), `HOME` elsewhere,
+/// else what the system's user database says. Never a relative path.
+pub fn home_dir() -> Option<PathBuf> {
+    std::env::home_dir().filter(|h| h.is_absolute())
+}
+
 /// The app's support directory (see the module docs), shared by the preferences
 /// file and the plugin scan cache.
 pub fn support_dir() -> Option<PathBuf> {
@@ -263,7 +269,7 @@ pub fn support_dir() -> Option<PathBuf> {
 }
 
 fn support_dir_named(name: &str, linux_name: &str) -> Option<PathBuf> {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let home = home_dir();
     Some(if cfg!(target_os = "macos") {
         home?.join("Library/Application Support").join(name)
     } else if cfg!(windows) {
@@ -313,6 +319,28 @@ pub fn save(path: &Path, p: &Preferences) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Windows sets USERPROFILE, not HOME: the default folders must not depend on HOME.
+    #[test]
+    fn default_folders_need_no_home_variable() {
+        if std::env::var_os("HOME").is_some() {
+            // Again in a process without it; changing this one's environment would race other tests.
+            let out = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "prefs::tests::default_folders_need_no_home_variable"])
+                .env_remove("HOME")
+                .env_remove("DSTUDIO_PROJECTS_DIR")
+                .output()
+                .unwrap();
+            let text = String::from_utf8_lossy(&out.stdout);
+            assert!(out.status.success() && text.contains("1 passed"), "{text}{}", String::from_utf8_lossy(&out.stderr));
+            return;
+        }
+        let exports = crate::dialogs::ExportUi::default().dir;
+        assert!(exports.is_absolute(), "exports go to {exports:?}");
+        let projects = crate::files::FilesUi::default().projects_dir;
+        assert!(projects.as_ref().is_some_and(|d| d.is_absolute()), "projects folder is {projects:?}");
+    }
+
     #[test]
     fn roundtrip_and_defaults() {
         let dir = std::env::temp_dir().join(format!("dstudio-prefs-test-{}", std::process::id()));

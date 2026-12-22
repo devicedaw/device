@@ -11,8 +11,38 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 
 ## [Unreleased]
 
+### Changed
+
+- Saving is more than twice as fast on large projects, and so are the backups Device makes while you work.
+- Exports say "Device" instead of the old name "DStudio": the default folder is now "Device Exports" in your Music
+  folder. If you already have a "DStudio Exports" folder there, new exports keep going into it.
+
+### Fixed
+
+- Unsaved work is offered again after a crash even when the system gives Device the same process number as before, as in
+  a Flatpak or after a restart. A backup that can't be opened is now kept instead of deleted.
+- Holding Ctrl (⌘) and pressing Z several times undoes each time. Before, the second press zoomed to fit instead.
+- Undo works after you change a sidechain whose source track was deleted, and puts a deleted automation lane back in
+  its place. Redo works after you split a looping MIDI clip near its edge.
+- Relinked media stay found when you undo or redo after renaming the project.
+- Damaged projects with duplicate ids, broken markers or oversized notes open with their routing intact, and you can
+  edit them and undo.
+- Exporting all individual tracks follows group solo and mute: a soloed group exports its tracks, a muted one doesn't.
+- Export asks you to stop recording first. Before, it cut the recording short.
+- The minimap dims the tracks you don't hear when a group is muted or soloed.
+- On Windows, exports go to your Music folder and projects to your Documents folder by default.
+- Importing an Ableton Live set keeps long warped clips in time and refuses damaged or oversized files with a message.
+- Exporting an Ableton Live set handles return tracks that share a name and tracks in a muted group, and its notes list
+  what group tracks lose.
+- The assistant and connected AI apps can write automation again. AI apps stay connected when Device restarts or a
+  second window closes, and a request that is unclear or timed out no longer stops playback or changes the project later.
+
+## [0.5.3] - 2026-12-18
+
 ### Added
 
+- A Flatpak for Linux (`Device-<version>-linux-x86_64.flatpak`): install it from your software centre or with
+  `flatpak install`. It finds your VST3 and CLAP plugins, including plugins packaged for Flathub.
 - Turn a device knob with the mouse wheel: one step per notch (one semitone on Transpose), and a run of notches undoes
   as one step.
 

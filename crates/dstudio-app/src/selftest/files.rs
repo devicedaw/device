@@ -888,7 +888,7 @@ pub(super) fn live_convert_steps() -> Vec<Step> {
                 let mut xml = String::new();
                 std::io::Read::read_to_string(&mut flate2::read::GzDecoder::new(&gz[..]), &mut xml).map_err(|e| e.to_string())?;
                 crate::live::set::validate(&xml, Some(&folder))?;
-                let notes = std::fs::read_to_string(folder.join("DStudio Export Notes.txt")).unwrap_or_default();
+                let notes = std::fs::read_to_string(folder.join("Device Export Notes.txt")).unwrap_or_default();
                 let at = xml.find("<Compressor2 Id=").ok_or("no Compressor in the set")?;
                 let threshold = xml[at..]
                     .find("<Threshold>")

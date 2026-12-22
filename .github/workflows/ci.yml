@@ -91,7 +91,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP" actionlint
           "$RUNNER_TEMP/actionlint" -color
       - name: CI scripts (shellcheck)
-        run: shellcheck -S warning tools/ci/*.sh tools/release/*.sh tools/*.sh
+        run: shellcheck -S warning tools/ci/*.sh tools/release/*.sh tools/flatpak/*.sh tools/*.sh
       - name: Change detection (tools/ci/changes.sh)
         run: tools/ci/test-changes.sh
       - name: Release notes extraction

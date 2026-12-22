@@ -1,0 +1,124 @@
+# Flatpak manifest for Device (spec 032). Build it with tools/flatpak/build.sh, which generates
+# the Cargo sources this file names (generated/cargo-sources.json) and makes a .flatpak bundle.
+#
+# The build is offline, as Flathub requires: Rust crates come from generated/cargo-sources.json,
+# and the engine's third-party code from the git sources below, at the same commits that
+# engine/CMakeLists.txt pins (build.sh checks they match). The app's own source is this
+# checkout (type: dir); a Flathub copy of this file points at a release tag instead.
+id: io.github.devicedaw.Device
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+  # libclang, for the bindings of whisper.cpp (voice input) that bindgen generates at build time.
+  - org.freedesktop.Sdk.Extension.llvm23
+command: device-studio
+
+finish-args:
+  # Window: Wayland, plus X11 because plugin editor windows are X11 windows (XWayland on a
+  # Wayland desktop), and the GPU for drawing.
+  - --socket=wayland
+  - --socket=x11
+  - --share=ipc
+  - --device=dri
+  # Audio: PipeWire first, then ALSA (through PulseAudio's ALSA plugin, or the sound card
+  # itself). --device=all gives ALSA and MIDI devices (/dev/snd/*).
+  - --filesystem=xdg-run/pipewire-0
+  - --socket=pulseaudio
+  - --device=all
+  # Projects, samples and recordings live anywhere in the home folder or on other drives; the
+  # computer's system plugin folders (/usr/lib/vst3, /usr/lib/clap) appear at /run/host/usr.
+  - --filesystem=home
+  - --filesystem=/media
+  - --filesystem=/run/media
+  - --filesystem=/mnt
+  - --filesystem=host-os:ro
+  # The AI assistant's model provider, bug reports and feedback, and the AI apps link (localhost).
+  - --share=network
+
+# Plugins packaged for Flathub (org.freedesktop.LinuxAudio.Plugins.*) mount here.
+add-extensions:
+  org.freedesktop.LinuxAudio.Plugins:
+    directory: extensions/Plugins
+    version: '26.08'
+    add-ld-path: lib
+    merge-dirs: vst3;clap;lv2;ladspa;vst
+    subdirectories: true
+    no-autodownload: true
+
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+
+modules:
+  - name: device-studio
+    buildsystem: simple
+    build-options:
+      env:
+        CARGO_HOME: /run/build/device-studio/cargo
+        CARGO_NET_OFFLINE: 'true'
+        LIBCLANG_PATH: /usr/lib/sdk/llvm23/lib
+        FETCHCONTENT_SOURCE_DIR_DSTUDIO_CLAP: /run/build/device-studio/third-party/clap
+        FETCHCONTENT_SOURCE_DIR_DSTUDIO_VST3SDK: /run/build/device-studio/third-party/vst3sdk
+        FETCHCONTENT_SOURCE_DIR_DSTUDIO_SIGNALSMITH_STRETCH: /run/build/device-studio/third-party/signalsmith-stretch
+        FETCHCONTENT_SOURCE_DIR_DSTUDIO_SIGNALSMITH_LINEAR: /run/build/device-studio/third-party/signalsmith-linear
+        FETCHCONTENT_SOURCE_DIR_DSTUDIO_DR_LIBS: /run/build/device-studio/third-party/dr_libs
+        FETCHCONTENT_SOURCE_DIR_DSTUDIO_STB: /run/build/device-studio/third-party/stb
+    build-commands:
+      - cargo --offline build --release --locked -p dstudio-app
+      - install -Dm755 target/release/device-studio /app/bin/device-studio
+      # The app looks for the plugin scanner next to itself.
+      - install -Dm755 "$(bash tools/release/find-scanner.sh target/release)" /app/bin/dstudio_plugin_scanner
+      - install -Dm644 crates/dstudio-app/icons/device-256.png /app/share/icons/hicolor/256x256/apps/io.github.devicedaw.Device.png
+      - install -Dm644 tools/flatpak/io.github.devicedaw.Device.desktop /app/share/applications/io.github.devicedaw.Device.desktop
+      - install -d /app/share/metainfo
+      - sh tools/flatpak/metainfo.sh CHANGELOG.md tools/flatpak/io.github.devicedaw.Device.metainfo.xml > /app/share/metainfo/io.github.devicedaw.Device.metainfo.xml
+      - install -d /app/extensions/Plugins
+    sources:
+      - type: dir
+        path: ../..
+        skip:
+          - target
+          - tools/flatpak/.build
+          - tools/flatpak/generated
+      - generated/cargo-sources.json
+      # engine/CMakeLists.txt: DSTUDIO_CLAP_TAG_COMMIT (1.2.11)
+      - type: git
+        url: https://github.com/free-audio/clap.git
+        commit: e0657772aac32bb40ab383d9bc2e342ee77aab6a
+        dest: third-party/clap
+      # DSTUDIO_VST3SDK_TAG_COMMIT (v3.8.1_build_84), and the two submodules the engine uses at
+      # the commits that one records.
+      - type: git
+        url: https://github.com/steinbergmedia/vst3sdk.git
+        commit: 3cdf9ca5d1f5b1b21e0a86832aa4abe55607bd96
+        disable-submodules: true
+        dest: third-party/vst3sdk
+      - type: git
+        url: https://github.com/steinbergmedia/vst3_pluginterfaces.git
+        commit: 4f547e8e102b47de4a8b8aaf343c73b700786372
+        dest: third-party/vst3sdk/pluginterfaces
+      - type: git
+        url: https://github.com/steinbergmedia/vst3_public_sdk.git
+        commit: 586dc5e6c8012c3e4b01c79389375cbe96bdb1da
+        dest: third-party/vst3sdk/public.sdk
+      # DSTUDIO_STRETCH_TAG_COMMIT (1.4.0)
+      - type: git
+        url: https://github.com/Signalsmith-Audio/signalsmith-stretch.git
+        commit: a670068d9aeb64913331d5cc29337b19a457a7df
+        dest: third-party/signalsmith-stretch
+      # DSTUDIO_LINEAR_TAG_COMMIT (0.6.6)
+      - type: git
+        url: https://github.com/Signalsmith-Audio/linear.git
+        commit: 7bb1c8f36794d6980080ce817c91f8da8fe56a66
+        dest: third-party/signalsmith-linear
+      # DSTUDIO_DR_LIBS_COMMIT
+      - type: git
+        url: https://github.com/mackron/dr_libs.git
+        commit: dfbebc36e7a17a0f9511798c1bd77d96f0e74413
+        dest: third-party/dr_libs
+      # DSTUDIO_STB_COMMIT
+      - type: git
+        url: https://github.com/nothings/stb.git
+        commit: 6b5799bae8a1fe3792691ef4b72ae26434c3e799
+        dest: third-party/stb

@@ -52,7 +52,7 @@ getrandom = "0.3"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
-# Already in the tree through winit; autosave checks whether the session that left a backup is still running,
+# Already in the tree through winit; autosave checks whether the process that left a backup of version 0.5 is still running,
 # and window_buttons installs a Win32 subclass preventing white flashes during menu bar rebuilds.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [

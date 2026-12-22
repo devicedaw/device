@@ -6,7 +6,7 @@ use crate::controller::Controller;
 use crate::{AppWindow, Studio};
 use dstudio_core::{PPQ, TrackId, TrackKind};
 use slint::ComponentHandle;
-use slint::platform::Key;
+use slint::platform::{Key, WindowEvent};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -168,7 +168,7 @@ pub(super) fn shortcut_page_steps() -> Vec<Step> {
         ),
         Do("shortcuts: open the Preset menu", Box::new(|a| a.global::<Studio>().invoke_settings_dropdown(4))),
         Check(
-            "shortcuts: the menu lists the nine presets, Device Studio checked",
+            "shortcuts: the menu lists the nine presets, Device checked",
             Box::new(|_, a| {
                 let s = a.global::<Studio>();
                 let items = s.get_settings_menu_items();
@@ -176,7 +176,7 @@ pub(super) fn shortcut_page_steps() -> Vec<Step> {
                     .filter_map(|i| slint::Model::row_data(&items, i))
                     .map(|it| format!("{}{}", it.label, if it.checked { " ✓" } else { "" }))
                     .collect();
-                (s.get_settings_menu_open() && labels.len() == 9 && labels[0] == "Device Studio ✓" && labels[2] == "Logic Pro")
+                (s.get_settings_menu_open() && labels.len() == 9 && labels[0] == "Device ✓" && labels[2] == "Logic Pro")
                     .then_some(())
                     .ok_or(format!("{labels:?}"))
             }),
@@ -201,7 +201,7 @@ pub(super) fn shortcut_page_steps() -> Vec<Step> {
             }),
         ),
         Do(
-            "shortcuts: back to the Device Studio preset",
+            "shortcuts: back to the Device preset",
             Box::new(|a| {
                 let s = a.global::<Studio>();
                 s.invoke_settings_dropdown(4);
@@ -213,7 +213,7 @@ pub(super) fn shortcut_page_steps() -> Vec<Step> {
             Box::new(|c, a| {
                 (c.settings.keys.map == crate::app_keymap()
                     && c.settings.prefs.shortcut_preset.is_empty()
-                    && a.global::<Studio>().get_shortcut_preset() == "Device Studio")
+                    && a.global::<Studio>().get_shortcut_preset() == "Device")
                     .then_some(())
                     .ok_or(format!("preset {:?}", c.settings.prefs.shortcut_preset))
             }),
@@ -606,11 +606,6 @@ pub(super) fn more_key_steps() -> Vec<Step> {
                 key(a, "-", true, false);
             }),
         ),
-        // ⌘- is the View menu's Zoom Out shortcut, and a menu shortcut's key can be replayed from a
-        // zero-delay timer (callbacks.rs, on_menu_key). On Windows under WARP the zoom's re-layout makes
-        // the step outlast the step timer's period, so the check ran before the zoom landed
-        // ("in 90 out 90", 85 one step later): give it one turn of the event loop.
-        Do("keys: let the menu's ⌘- replay land", Box::new(|_| {})),
         Check(
             "keys: ⌘= zoomed the interface in a step and ⌘- back out",
             Box::new(move |c, _| {
@@ -945,6 +940,94 @@ pub(super) fn shortcut_steps() -> Vec<Step> {
                     tr.loop_start,
                     tr.loop_end
                 ))
+            }),
+        ),
+    ]
+}
+
+/// Menu shortcuts with the modifier held across several keys: Ctrl (⌘) down, Z, Z undoes twice,
+/// ⇧Z still redoes, and Ctrl let go before the menu's replay does not stay down.
+pub(super) fn held_modifier_steps() -> Vec<Step> {
+    use Step::*;
+    fn down(a: &AppWindow, k: Key) {
+        dispatch(a.window(), WindowEvent::KeyPressed { text: k.into() });
+    }
+    fn up(a: &AppWindow, k: Key) {
+        dispatch(a.window(), WindowEvent::KeyReleased { text: k.into() });
+    }
+    // The key as a native menu takes it: the window sees only the modifiers.
+    fn menu_z(a: &AppWindow, shift: bool) {
+        a.global::<Studio>().invoke_menu_key("z".into(), true, shift);
+    }
+    // (undo steps before the two new tracks, horizontal zoom)
+    let state = Rc::new(Cell::new((0usize, 0f64)));
+    let set = state.clone();
+    // The view before the test: (start, zoom), put back at the end.
+    let view = Rc::new(Cell::new((0f64, 0f64)));
+    let v0 = view.clone();
+    let expect = move |name: &'static str, steps: usize, zoomed: bool| {
+        let state = state.clone();
+        Check(
+            name,
+            Box::new(move |c, _| {
+                let (n, z) = state.get();
+                let (steps_now, z_now) = (c.doc.history_labels().len() as i64 - n as i64, c.view.px_per_beat);
+                (steps_now == steps as i64 && (z_now != z) == zoomed)
+                    .then_some(())
+                    .ok_or(format!("{steps_now} of the 2 edits left (want {steps}), zoom {z} -> {z_now}"))
+            }),
+        )
+    };
+    vec![
+        DoC(
+            "held Ctrl: two new tracks",
+            Box::new(move |_, ctl| {
+                let mut c = ctl.borrow_mut();
+                c.pr.focused = false;
+                v0.set((c.view.start_beats, c.view.px_per_beat));
+                c.view.px_per_beat = 33.0;
+                set.set((c.doc.history_labels().len(), c.view.px_per_beat));
+                c.add_audio_track();
+                c.add_audio_track();
+            }),
+        ),
+        Do(
+            "held Ctrl: Ctrl down, Z in the menu",
+            Box::new(|a| {
+                down(a, Key::Control);
+                menu_z(a, false);
+            }),
+        ),
+        Do("held Ctrl: Z again", Box::new(|a| type_text(a, "z"))),
+        expect("held Ctrl: Ctrl down, Z, Z undoes twice and does not zoom", 0, false),
+        Do(
+            "held Ctrl: ⇧Z",
+            Box::new(|a| {
+                down(a, Key::Shift);
+                menu_z(a, true);
+                up(a, Key::Shift);
+            }),
+        ),
+        Do("held Ctrl: ⇧ let go, Z", Box::new(|a| type_text(a, "z"))),
+        expect("held Ctrl: ⇧Z redoes, then Z undoes again", 0, false),
+        Do(
+            "held Ctrl: ⇧Z, everything let go before the replay",
+            Box::new(|a| {
+                down(a, Key::Shift);
+                menu_z(a, true);
+                up(a, Key::Shift);
+                up(a, Key::Control);
+            }),
+        ),
+        expect("held Ctrl: it still redoes", 1, false),
+        Do("held Ctrl: plain Z", Box::new(|a| type_text(a, "z"))),
+        expect("held Ctrl: plain Z zooms to fit, so no modifier is stuck down", 1, true),
+        DoC(
+            "held Ctrl: the last edit undone, the view as it was",
+            Box::new(move |_, ctl| {
+                let mut c = ctl.borrow_mut();
+                c.undo();
+                (c.view.start_beats, c.view.px_per_beat) = view.get();
             }),
         ),
     ]

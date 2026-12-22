@@ -32,6 +32,7 @@ mod dialogs;
 mod feedback;
 mod files;
 mod fit;
+mod flatpak;
 mod gpu;
 mod groups;
 mod highlight;
@@ -269,6 +270,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         if offscreen { attrs.with_visible(false).with_active(false) } else { attrs }
     });
     selector.select()?;
+    // Linux desktops match the window to its desktop entry by this id: the Flatpak's app id
+    // (io.github.devicedaw.Device.desktop) or the .tar.gz's device-studio.desktop.
+    #[cfg(target_os = "linux")]
+    slint::set_xdg_app_id(flatpak::app_id().unwrap_or_else(|| "device-studio".into()))?;
 
     let app = AppWindow::new()?;
 

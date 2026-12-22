@@ -214,7 +214,7 @@ pub fn load_fixture(path: &Path) -> Result<ScanReport, String> {
 /// platform. macOS: Apple's system Audio Units are found through the Audio
 /// Component registry; the Components folders are listed for reference.
 pub fn scan_dirs() -> Vec<PathBuf> {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let home = crate::prefs::home_dir();
     let mut v: Vec<PathBuf> = Vec::new();
     if cfg!(target_os = "macos") {
         v.extend(["Components", "VST3", "CLAP"].iter().map(|d| PathBuf::from("/Library/Audio/Plug-Ins").join(d)));
@@ -231,14 +231,28 @@ pub fn scan_dirs() -> Vec<PathBuf> {
             }
         }
     } else {
-        if let Some(home) = &home {
-            v.push(home.join(".vst3"));
+        v = linux_scan_dirs(home.as_deref(), crate::flatpak::app_id().is_some());
+    }
+    v
+}
+
+/// The Linux folders, VST3 then CLAP: the user's `~/.vst3`, then the system's `/usr/lib/vst3` and
+/// `/usr/local/lib/vst3`. In a Flatpak (spec 032) the system folders are the computer's, which the
+/// sandbox sees read-only under `/run/host`, and the Flathub plugin extensions
+/// (`/app/extensions/Plugins/<format>`) come before them. engine/scanner/scanner_main.cpp searches
+/// the same list.
+fn linux_scan_dirs(home: Option<&Path>, flatpak: bool) -> Vec<PathBuf> {
+    let system = if flatpak { "/run/host/usr" } else { "/usr" };
+    let mut v = Vec::new();
+    for format in ["vst3", "clap"] {
+        if let Some(home) = home {
+            v.push(home.join(format!(".{format}")));
         }
-        v.extend(["/usr/lib/vst3", "/usr/local/lib/vst3"].iter().map(PathBuf::from));
-        if let Some(home) = &home {
-            v.push(home.join(".clap"));
+        if flatpak {
+            v.push(PathBuf::from(crate::flatpak::PLUGIN_EXTENSIONS).join(format));
         }
-        v.extend(["/usr/lib/clap", "/usr/local/lib/clap"].iter().map(PathBuf::from));
+        v.push(PathBuf::from(format!("{system}/lib/{format}")));
+        v.push(PathBuf::from(format!("{system}/local/lib/{format}")));
     }
     v
 }
@@ -2187,7 +2201,7 @@ impl Controller {
         };
         s.set_plugins_status(status.into());
         s.set_plugins_scanning(cat.state == ScanState::Scanning);
-        let home = std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_default();
+        let home = crate::prefs::home_dir().map(|h| h.display().to_string()).unwrap_or_default();
         let tilde = |d: &Path| {
             let s = d.display().to_string();
             match s.strip_prefix(&home) {
@@ -2246,6 +2260,30 @@ mod tests {
 
     /// Built-in cards show the window button exactly when the device has an expanded window:
     /// effects (the LFO included) do, the Rack does not.
+    #[test]
+    #[cfg(unix)] // Linux paths; Windows would join them with '\\'
+    fn a_flatpak_searches_the_plugin_extensions_and_the_computers_folders() {
+        let home = Path::new("/home/u");
+        let s = |v: Vec<PathBuf>| v.iter().map(|p| p.display().to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            s(linux_scan_dirs(Some(home), false)),
+            ["/home/u/.vst3", "/usr/lib/vst3", "/usr/local/lib/vst3", "/home/u/.clap", "/usr/lib/clap", "/usr/local/lib/clap"]
+        );
+        assert_eq!(
+            s(linux_scan_dirs(Some(home), true)),
+            [
+                "/home/u/.vst3",
+                "/app/extensions/Plugins/vst3",
+                "/run/host/usr/lib/vst3",
+                "/run/host/usr/local/lib/vst3",
+                "/home/u/.clap",
+                "/app/extensions/Plugins/clap",
+                "/run/host/usr/lib/clap",
+                "/run/host/usr/local/lib/clap",
+            ]
+        );
+    }
+
     #[test]
     fn builtin_cards_offer_the_window_only_when_there_is_one() {
         for (id, want) in [("delay", true), ("lfo", true), ("trance-gate", true), ("device-rack", false)] {

@@ -3133,7 +3133,7 @@ mod tests {
         assert!(!c.poll_jobs(), "an idle server");
 
         let (reply, _answer) = channel();
-        let call = crate::mcp::McpCall { client: "Test".into(), name: "get_project".into(), args: serde_json::json!({}), reply };
+        let call = crate::mcp::McpCall::new("Test".into(), "get_project".into(), serde_json::json!({}), reply);
         c.jobs_tx.send(JobResult::Mcp(call)).unwrap();
         assert!(c.poll_jobs(), "an AI app call");
         assert!(!c.poll_jobs(), "the call is done");
