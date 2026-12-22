@@ -138,7 +138,9 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   guitar, keys and synths, pads and textures, FX and glitch, and mix and master.
 - **Plugins.** Hosts AU (macOS), VST3 and CLAP plugins. Plugins are scanned in a separate process, so a crashing plugin
   is blocklisted instead of taking the app down, and their editors open in their own windows. Besides the standard
-  plugin folders, Settings › Plugins scans any folders you add.
+  plugin folders, Settings › Plugins scans any folders you add. Multi-output instruments (drum kits, samplers) can send
+  each output to its own audio track: pick it in the track's **In** menu, or choose **Create Tracks for Outputs** in
+  the instrument menu.
 - **Delay compensation.** Plugin latency is compensated across every track, the metronome, recording and export, and
   can be switched off.
 - **Automation.** Right-click any device control, the channel's volume, pan, mute, trim, width or mono, or a device's

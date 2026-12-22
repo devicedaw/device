@@ -480,6 +480,13 @@ int32_t Engine::publish(const se_session_desc_v11& desc11, std::string& err) {
 }
 
 int32_t Engine::publish(const se_session_desc_v12& desc12, std::string& err) {
+    se_session_desc_v13 d13{};
+    d13.v12 = desc12;
+    return publish(d13, err);
+}
+
+int32_t Engine::publish(const se_session_desc_v13& desc13, std::string& err) {
+    const se_session_desc_v12& desc12 = desc13.v12;
     const se_session_desc_v11& desc11 = desc12.v11;
     const se_session_desc_v10& desc10 = desc11.v10;
     const se_session_desc_v9& desc9 = desc10.v9;
@@ -487,7 +494,7 @@ int32_t Engine::publish(const se_session_desc_v12& desc12, std::string& err) {
     const se_session_desc_v6& desc = desc8.v7.v6;
     std::unique_ptr<RenderGraph> built;
     const AssetLookup lookup = [this](uint64_t id) { return find_asset(id); };
-    const int32_t rc = build_render_graph(desc12, lookup, built, err);
+    const int32_t rc = build_render_graph(desc13, lookup, built, err);
     if (rc != SE_OK) return rc;
     built->sample_rate = sample_rate_;
     warp_renderer_.resolve(*built);
@@ -1745,6 +1752,19 @@ int32_t Engine::plugin_params(uint64_t device_id, std::vector<ParamInfo>& out, s
     return SE_OK;
 }
 
+int32_t Engine::plugin_outputs(uint64_t device_id, std::vector<std::pair<uint32_t, std::string>>& out,
+                               std::string& err) {
+    std::lock_guard lock(plugins_.mutex());
+    PluginInstance* inst = plugins_.instance(device_id);
+    if (inst == nullptr) {
+        err = "no live plugin instance for this device";
+        return SE_ERR_NOT_FOUND;
+    }
+    out.clear();
+    for (uint32_t k = 0; k < inst->aux_count(); ++k) out.emplace_back(inst->aux_channels(k), inst->aux_name(k));
+    return SE_OK;
+}
+
 int32_t Engine::plugin_param_value(uint64_t device_id, uint32_t param_id, float& out, std::string& err) {
     std::lock_guard lock(plugins_.mutex());
     PluginInstance* inst = plugins_.instance(device_id);
@@ -1798,13 +1818,20 @@ void Engine::plan_pdc(RenderGraph& g) const {
     const auto lat_of = [](const PluginInstance* inst) -> uint64_t {
         return inst != nullptr ? inst->cached_latency() : 0;
     };
-    // lat_i: every insert (bypassed ones too) + the instrument plugin.
+    // The latency of a track's source: its instrument plugin, or for a track
+    // that plays another track's plugin output (spec 033) that plugin.
+    const auto source_lat = [&](const TrackNode& node) -> uint64_t {
+        if (node.has_instrument_plugin) return lat_of(node.instrument_plugin);
+        if (node.pin_src >= 0) return lat_of(g.tracks[static_cast<std::size_t>(node.pin_src)].instrument_plugin);
+        return 0;
+    };
+    // lat_i: every insert (bypassed ones too) + the source (instrument plugin).
     p.track_latency.assign(track_count, 0);
     for (std::size_t t = 0; t < track_count; ++t) {
         TrackNode& node = g.tracks[t];
         node.pdc_delay = node.pdc_src_delay = node.out_delay = 0;
         node.pdc_pre = false;
-        uint64_t lat = node.has_instrument_plugin ? lat_of(node.instrument_plugin) : 0;
+        uint64_t lat = source_lat(node);
         for (uint32_t i = 0; i < node.fx_count; ++i) lat += lat_of(g.fx[node.fx_begin + i].inst);
         p.track_latency[t] = static_cast<uint32_t>(std::min<uint64_t>(lat, UINT32_MAX));
     }
@@ -1874,7 +1901,7 @@ void Engine::plan_pdc(RenderGraph& g) const {
         }
         node.pdc_pre = node.monitor && node.input_mode != SE_INPUT_NONE;
         p.need[t] = node.pdc_delay;
-        const uint64_t li = node.has_instrument_plugin ? lat_of(node.instrument_plugin) : 0;
+        const uint64_t li = source_lat(node);
         if (li > 0 && node.clip_count > 0) {
             node.pdc_src_delay = cap(li);
             p.need[p.src_index(track_count, t)] = node.pdc_src_delay;

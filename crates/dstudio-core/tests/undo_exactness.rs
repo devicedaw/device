@@ -101,7 +101,7 @@ impl Rng {
     fn track_command(&mut self, p: &Project) -> Option<Command> {
         let ids: Vec<TrackId> = p.tracks.iter().map(|t| t.id).collect();
         let track = self.pick(&ids)?;
-        Some(match self.below(14) {
+        Some(match self.below(15) {
             0 => {
                 let kind = self.pick(&[TrackKind::Audio, TrackKind::Instrument, TrackKind::Return, TrackKind::Group])?;
                 Command::AddTrack { index: None, track: Track::new(TrackId(0), kind, "New", ColorIndex(1)) }
@@ -117,6 +117,11 @@ impl Rng {
                 Command::SetSends { track, sends: self.pick(&returns).map(TrackSend::new).into_iter().collect() }
             }
             9 => Command::SetTrackOutput { track, output: if self.flip() { self.pick(&ids) } else { None } },
+            10 => {
+                let source = self.pick(&ids)?;
+                let input = self.flip().then(|| PluginInput { track: source, output: 1 + self.below(3) as u16 });
+                Command::SetTrackPluginInput { track, input }
+            }
             _ => {
                 let target = self.pick(&[AutomationTarget::Volume, AutomationTarget::Pan, AutomationTarget::Mute])?;
                 let mut lane = AutomationLane::new(target.clone());

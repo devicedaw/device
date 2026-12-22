@@ -174,6 +174,7 @@ fn audio_tracks_ignore_notes_and_v2_keeps_audio_working() {
             arm: false,
             monitor: false,
             input: None,
+            plugin_input: None,
         }],
         master_gain: 1.0,
         master_automation: vec![],

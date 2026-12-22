@@ -1006,3 +1006,12 @@ git sources against the pins in `engine/CMakeLists.txt` (`build.rs` now forwards
 the host's `/run/host/usr` plugin folders (app and scanner), turns the update check off and makes the AI apps snippet
 use `flatpak run`. Linux windows now set the XDG app id so the desktop entry's icon shows. The Flatpak workflow
 builds, validates, installs and screenshots the bundle; releases attach it. Flathub submission is still to do.
+
+### 2026-12-18: multi-output instrument plugins (spec 033, issue #190)
+
+Extra output buses of AU, VST3 and CLAP instruments (up to 31) get buffers in `PluginInstance` and play on audio tracks
+that take them as input (`Track.plugin_input`, command `SetTrackPluginInput`, ABI `se_session_desc_v13` and
+`se_plugin_outputs`). The reader reads the source's buffer in place after a fixed render-order edge; PDC counts the
+source's instrument latency. App: plugin outputs in the **In** popup, **Create Tracks for Outputs** in the instrument
+menu (`plugin_outputs.rs`). Test plugin `DStudioTestMultiOut.clap`; engine tests in `test_plugins.cpp`, core tests in
+`tests/plugin_inputs.rs`, self-test section `plugin_output_steps`, bench table "Plugin outputs".
