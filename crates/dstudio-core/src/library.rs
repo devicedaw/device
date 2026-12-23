@@ -487,7 +487,7 @@ pub fn create_set(part: PartType, genre: usize, key: Option<ProjectKey>, set: u3
             play(&mut c);
             let end = clip.max(PPQ);
             let mut notes: Vec<Note> =
-                c.out.into_iter().filter(|n| n.start < end).map(|n| Note { length: n.length.min(end - n.start), ..n }).collect();
+                c.out.into_iter().filter(|n| n.start < end).map(|n| n.at(n.start, n.length.min(end - n.start))).collect();
             midi::sort_notes(&mut notes);
             for (id, n) in notes.iter_mut().enumerate() {
                 n.id = id as u32 + 1;

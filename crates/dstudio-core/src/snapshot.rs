@@ -198,7 +198,7 @@ pub fn build_full(
     // Notes are the bulk of a snapshot: with one tempo they use the same arithmetic as before
     // tempo maps existed (bit for bit), chosen once here so the per-note loop has no branch.
     let bpm = project.transport.bpm;
-    let one_tempo = |t: crate::model::Ticks| (t as f64 / crate::PPQ as f64 * 60.0 / bpm * engine_rate).round() as i64;
+    let one_tempo = |t: crate::model::Ticks| crate::tempo::nearest(t as f64 / crate::PPQ as f64 * 60.0 / bpm * engine_rate);
     let on_map = |t: crate::model::Ticks| map.ticks_to_frames(t, engine_rate);
     let tracks = project
         .tracks

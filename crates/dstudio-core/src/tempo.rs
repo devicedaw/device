@@ -116,6 +116,15 @@ impl Segment {
     }
 }
 
+/// `x.round() as i64` without the library call that `round` is on x86-64: every note of a song
+/// goes through it each time the song changes.
+#[inline]
+pub(crate) fn nearest(x: f64) -> i64 {
+    let whole = x as i64;
+    let rest = x - whole as f64;
+    whole + i64::from(rest >= 0.5) - i64::from(rest <= -0.5)
+}
+
 /// Conversions between musical and real time for one project (see the module docs).
 #[derive(Debug, Clone, PartialEq)]
 pub struct TempoMap {
@@ -221,7 +230,7 @@ impl TempoMap {
 
     /// Ticks → frames at `rate` (rounded to the nearest frame).
     pub fn ticks_to_frames(&self, t: Ticks, rate: f64) -> i64 {
-        (self.ticks_to_seconds(t) * rate).round() as i64
+        nearest(self.ticks_to_seconds(t) * rate)
     }
 
     pub fn frames_to_ticks(&self, frames: i64, rate: f64) -> Ticks {
@@ -240,6 +249,13 @@ mod tests {
 
     fn pt(beat: f64, bpm: f64, ramp: bool) -> TempoPoint {
         TempoPoint { time: (beat * PPQ as f64) as Ticks, bpm, ramp }
+    }
+
+    #[test]
+    fn nearest_is_round() {
+        for x in [0.0, -0.0, 0.49999999999999994, 0.5, -0.5, 1.5, 2.5, -2.5, 48_000.4999, -7.51, 4503599627370495.5, 9e15, -9e15] {
+            assert_eq!(nearest(x), x.round() as i64, "{x}");
+        }
     }
 
     #[test]

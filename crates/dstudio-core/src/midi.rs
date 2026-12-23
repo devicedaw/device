@@ -29,6 +29,18 @@ pub struct Note {
     pub muted: bool,
 }
 
+impl Note {
+    /// The same note somewhere else. Copied whole: clips are tiled by the hundred thousand, and
+    /// `Note { start, length, ..*n }` copies field by field.
+    #[inline]
+    pub(crate) fn at(&self, start: Ticks, length: Ticks) -> Note {
+        let mut n = *self;
+        n.start = start;
+        n.length = length;
+        n
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MidiClip {
     pub id: ClipId,
@@ -111,7 +123,7 @@ impl ClipLoop {
         let mut out = Vec::new();
         let first = self.end.min(length);
         for n in notes.iter().filter(|n| n.start >= 0 && n.start < first).take(Self::MAX_UNROLLED_NOTES) {
-            out.push((Note { length: n.length.min(first - n.start), ..*n }, false));
+            out.push((n.at(n.start, n.length.min(first - n.start)), false));
         }
         let period = self.len();
         if period < Self::MIN_LEN || out.len() >= Self::MAX_UNROLLED_NOTES {
@@ -120,7 +132,7 @@ impl ClipLoop {
         let looped: Vec<Note> = notes
             .iter()
             .filter(|n| n.start >= self.start && n.start < self.end)
-            .map(|n| Note { start: n.start - self.start, length: n.length.min(self.end - n.start), ..*n })
+            .map(|n| n.at(n.start - self.start, n.length.min(self.end - n.start)))
             .collect();
         if looped.is_empty() {
             return out;
@@ -139,16 +151,14 @@ impl ClipLoop {
         out.reserve_exact(reserve_extra);
         let mut at = self.end;
         for _ in 0..interior_passes {
-            for n in &looped {
-                out.push((Note { start: at + n.start, ..*n }, true));
-            }
+            out.extend(looped.iter().map(|n| (n.at(at + n.start, n.length), true)));
             at += period;
         }
         if has_boundary {
             for n in &looped {
                 let t = at.saturating_add(n.start);
                 if t < length {
-                    out.push((Note { start: t, length: n.length.min(length - t), ..*n }, true));
+                    out.push((n.at(t, n.length.min(length - t)), true));
                     if out.len() >= Self::MAX_UNROLLED_NOTES {
                         break;
                     }
@@ -198,9 +208,9 @@ impl MidiClip {
     /// its muted rows; notes are cut at the clip end).
     pub fn playing_notes(&self) -> Vec<Note> {
         let mut notes = self.tiled_notes();
-        notes.retain(|n| !n.muted);
-        if let Some(p) = &self.pattern {
-            notes.retain(|n| p.audible(n.pitch));
+        match &self.pattern {
+            Some(p) => notes.retain(|n| !n.muted && p.audible(n.pitch)),
+            None => notes.retain(|n| !n.muted),
         }
         notes
     }
@@ -215,7 +225,7 @@ impl MidiClip {
                     let mut out = Vec::with_capacity(self.notes.len());
                     for n in &self.notes {
                         if n.start < self.length {
-                            out.push(Note { length: n.length.min(self.length - n.start), ..*n });
+                            out.push(n.at(n.start, n.length.min(self.length - n.start)));
                         }
                     }
                     out

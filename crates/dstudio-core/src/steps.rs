@@ -453,8 +453,8 @@ impl StepPattern {
                 out.push(Note {
                     id: 0,
                     pitch: key,
-                    start: start.round() as Ticks,
-                    length: (length.round() as Ticks).max(1),
+                    start: start as Ticks,
+                    length: crate::tempo::nearest(length).max(1),
                     velocity: c.velocity,
                     muted: false,
                 });
@@ -716,14 +716,14 @@ pub fn tile(notes: &[Note], period: Ticks, clip_length: Ticks) -> Vec<Note> {
             for n in notes.iter().filter(|n| n.start < period) {
                 let start = at + n.start;
                 if start < clip_length {
-                    out.push(Note { start, length: n.length.min(clip_length - start), ..*n });
+                    out.push(n.at(start, n.length.min(clip_length - start)));
                 }
             }
         } else {
             for n in notes.iter().filter(|n| n.start < period) {
                 let start = at + n.start;
                 if start < clip_length {
-                    out.push(Note { start, length: n.length.min(clip_length - start), ..*n });
+                    out.push(n.at(start, n.length.min(clip_length - start)));
                     if out.len() >= cap {
                         return finish(out, 1);
                     }
