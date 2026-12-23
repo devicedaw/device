@@ -178,7 +178,14 @@ pub fn sig_rows(current: (u8, u8)) -> (Vec<ChoiceItem>, f32, f32) {
             rule = y + RULE_GAP / 2.0;
             y += RULE_GAP;
         }
-        rows.push(ChoiceItem { label: format!("{}/{}", s.0, s.1).into(), checked: *s == current, hint: false, y, h: ROW_H });
+        rows.push(ChoiceItem {
+            label: format!("{}/{}", s.0, s.1).into(),
+            checked: *s == current,
+            hint: false,
+            y,
+            h: ROW_H,
+            ..Default::default()
+        });
         y += ROW_H;
     }
     (rows, y + PAD, rule)

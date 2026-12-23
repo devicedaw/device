@@ -291,6 +291,7 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
     }
     on!(on_settings_page_select, |c, i: i32| c.settings_page(i.max(0) as usize));
     on!(on_shortcut_record, |c, row: i32| c.shortcut_record(row.max(0) as usize));
+    on!(on_shortcut_compare, |c, row: i32| c.shortcut_compare(row.max(0) as usize));
     on!(on_shortcut_clear, |c, row: i32| c.shortcut_clear(row.max(0) as usize));
     on!(on_shortcuts_reset, |c| c.shortcuts_reset());
     on!(on_shortcuts_search, |c, text: slint::SharedString| c.shortcuts_search(text.as_str()));

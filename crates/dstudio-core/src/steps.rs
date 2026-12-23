@@ -456,6 +456,7 @@ impl StepPattern {
                     start: start.round() as Ticks,
                     length: (length.round() as Ticks).max(1),
                     velocity: c.velocity,
+                    muted: false,
                 });
             }
         }
@@ -924,7 +925,7 @@ mod tests {
 
     #[test]
     fn bake_into_keeps_notes_off_the_rows() {
-        let odd = Note { id: 9, pitch: 60, start: 100, length: 50, velocity: 90 };
+        let odd = Note { id: 9, pitch: 60, start: 100, length: 50, velocity: 90, muted: false };
         let n = bake_into(&four_on_floor(), &[odd]);
         assert_eq!(n.len(), 7);
         assert!(n.iter().any(|x| x.pitch == 60 && x.start == 100));
@@ -934,8 +935,8 @@ mod tests {
     fn a_clip_longer_than_64_steps_keeps_its_own_step_count() {
         let s = PPQ / 4;
         let notes = [
-            Note { id: 1, pitch: pad(0), start: 0, length: s, velocity: 90 },
-            Note { id: 2, pitch: pad(1), start: 100 * s, length: s, velocity: 70 },
+            Note { id: 1, pitch: pad(0), start: 0, length: s, velocity: 90, muted: false },
+            Note { id: 2, pitch: pad(1), start: 100 * s, length: s, velocity: 70, muted: false },
         ];
         let p = StepPattern::from_notes(&notes, 25 * PPQ + 1, StepRows::Pads);
         assert_eq!(p.steps, 101, "no snapping past 64 steps");
@@ -954,8 +955,11 @@ mod tests {
         let t = tile(&notes, 4 * PPQ, 10 * PPQ);
         assert_eq!(t.len(), 6 + 6 + 3);
         assert!(t.iter().all(|n| n.start + n.length <= 10 * PPQ));
-        let pitched =
-            StepPattern::from_notes(&[Note { id: 1, pitch: 60, start: 0, length: 240, velocity: 80 }], 6 * PPQ, StepRows::Pitches);
+        let pitched = StepPattern::from_notes(
+            &[Note { id: 1, pitch: 60, start: 0, length: 240, velocity: 80, muted: false }],
+            6 * PPQ,
+            StepRows::Pitches,
+        );
         assert_eq!(pitched.steps, 24);
         assert_eq!(pitched.cells.len(), 1);
 

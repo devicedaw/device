@@ -47,7 +47,7 @@ fn preview_project(index: usize) -> Project {
     let mut clip = MidiClip::empty(0, PPQ);
     clip.id = ClipId(3);
     clip.clip_loop = None;
-    clip.notes = vec![Note { id: 1, pitch: PITCH, start: 0, length: PPQ, velocity: VELOCITY }];
+    clip.notes = vec![Note { id: 1, pitch: PITCH, start: 0, length: PPQ, velocity: VELOCITY, muted: false }];
     t.midi_clips.push(clip);
     p.tracks.push(t);
     p.next_id = 4;

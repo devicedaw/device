@@ -1042,3 +1042,11 @@ Several files import in one background job (`import_in_a_row`), and imported aud
 own is found (General preference `auto_warp_imports`). Settings is 705 × 571 with eight pages; its drop-down lists are
 `Field` and `choices` in `src/settings.rs`. Self-test section `ask_steps`; review states `review-ask-automation`,
 `review-settings-general`, `review-settings-files(-menu)`.
+
+### 2026-12-23: compare shortcuts, muted and painted notes (spec 038)
+
+`Note::muted` is left out by `playing_notes` and the snapshot, and maps to Live's `IsEnabled`. Settings › Shortcuts › ⇄ is
+the dropdown `Field::CompareKeys`; `shortcut_presets.rs` lists each DAW's keys for the new actions as well. Arrow keys move
+clips through `nudge_clips` in `selection.rs` (`Nudge` is shared with the piano roll). `PrDrag::Paint` is the pencil's drag
+and `PrDrag::Draw` the MIDI pen's. `files.focused` says the browser was clicked last. Self-test sections `more_key_steps` and
+`piano_roll_steps`; review states `review-shortcuts-compare`, `review-pr-muted`.

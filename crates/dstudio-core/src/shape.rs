@@ -780,7 +780,7 @@ fn arpeggiate(v: &[Note], shape: &Shape) -> Vec<Note> {
                 _ => chord.clone(),
             };
             for (p, vel) in picks {
-                out.push(Note { id: 0, pitch: p as u8, start: t, length: len.min(end - t), velocity: vel });
+                out.push(Note { id: 0, pitch: p as u8, start: t, length: len.min(end - t), velocity: vel, muted: false });
             }
             t += step;
         }
@@ -862,7 +862,7 @@ mod tests {
     use super::*;
 
     fn note(pitch: u8, beat: f64, beats: f64) -> Note {
-        Note { id: 0, pitch, start: (beat * PPQ as f64) as Ticks, length: (beats * PPQ as f64) as Ticks, velocity: 80 }
+        Note { id: 0, pitch, start: (beat * PPQ as f64) as Ticks, length: (beats * PPQ as f64) as Ticks, velocity: 80, muted: false }
     }
 
     fn numbered(mut v: Vec<Note>) -> Vec<Note> {

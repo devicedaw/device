@@ -405,7 +405,8 @@ export struct SynthRouteRow { slot: int, y: length, on: bool, on-idx: int, sourc
 export struct SynthMapRow { heading: bool, slot: int, y: length, label: string, from: float, to: float, from-idx: int, to-idx: int, from-text: string, to-text: string }
 
 // Checkable popup row ("In" selector, Settings dropdowns). hint: a grey wrapped note row.
-export struct ChoiceItem { label: string, checked: bool, hint: bool, y: length, h: length }
+// detail: grey text at the right (the shortcut a preset uses).
+export struct ChoiceItem { label: string, detail: string, checked: bool, hint: bool, y: length, h: length }
 // Settings › MIDI › MIDI inputs row: on = its switch, lit = activity light.
 export struct MidiInputRow { name: string, on: bool, lit: bool }
 // Edit › Undo History row; state 0 applied, 1 current, 2 undone.
@@ -414,7 +415,7 @@ export struct UndoHistoryRow { number: int, label: string, date: string, time: s
 // (a section header, or an action with its chords and context). y / h in list units.
 export struct ShortcutKey { parts: [string] }
 // gesture: a "Mouse & modifiers" row (fixed, not recordable): the gesture text in one pill.
-export struct ShortcutRow { header: bool, label: string, context: string, chords: [ShortcutKey], recording: bool, y: float, h: float, gesture: string }
+export struct ShortcutRow { header: bool, label: string, context: string, chords: [ShortcutKey], recording: bool, y: float, h: float, gesture: string, end: float }
 
 // swatch: a colour chip before the label (track colour menu); transparent for none.
 // One colour of the track menu's grid.
@@ -1213,6 +1214,7 @@ export global Studio {
     in property <bool> midi-instrument-missing;
     callback settings-midi-toggle(int);
     in property <bool> settings-menu-open;
+    in property <int> settings-menu-active: -1; // the highlighted row until one is pointed at
     in property <int> settings-menu-field;      // settings.rs Field: 0 output, 1 input, 2 sample rate, …
     in-out property <length> settings-menu-top; // window y of the small dropdown's pill
     in property <[ChoiceItem]> settings-menu-items;
@@ -1229,6 +1231,8 @@ export global Studio {
     in property <string> shortcut-preset: "Device"; // Preset menu: the other DAW's keys in use
     in-out property <string> shortcut-search;        // the search field's text
     callback shortcut-record(int);                  // click a row's keys: record new ones
+    in-out property <int> shortcut-compared: -1;    // the row whose ⇄ was clicked last
+    callback shortcut-compare(int);                 // ⇄: the row's keys in every preset
     callback shortcut-clear(int);                   // ×: unmapped
     callback shortcuts-reset();
     callback shortcuts-search(string);

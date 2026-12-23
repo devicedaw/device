@@ -9,7 +9,7 @@ fn doc() -> (Document, ClipId) {
     let mut d = Document::new(Project::default());
     let inst = d.project().tracks[1].id;
     let mut clip = MidiClip::empty(0, 4 * PPQ);
-    clip.notes.push(Note { id: 1, pitch: 60, start: 0, length: PPQ, velocity: 90 });
+    clip.notes.push(Note { id: 1, pitch: 60, start: 0, length: PPQ, velocity: 90, muted: false });
     d.execute(Command::AddMidiClip { track: inst, clip }, Origin::User).unwrap();
     let c = d.project().tracks[1].midi_clips[0].id;
     (d, c)

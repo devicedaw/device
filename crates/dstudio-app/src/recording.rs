@@ -759,6 +759,7 @@ impl Controller {
                         start: ticks(n.start) - from,
                         length: (ticks(n.end) - ticks(n.start)).max(1),
                         velocity: n.velocity,
+                        muted: false,
                     },
                     false,
                 )
@@ -805,10 +806,24 @@ impl Controller {
                 let mut y = IN_PAD;
                 let mut rows = Vec::new();
                 for (i, (label, src)) in items.iter().enumerate() {
-                    rows.push(ChoiceItem { label: label.clone().into(), checked: *src == cur, hint: false, y, h: IN_ROW });
+                    rows.push(ChoiceItem {
+                        label: label.clone().into(),
+                        checked: *src == cur,
+                        hint: false,
+                        y,
+                        h: IN_ROW,
+                        ..Default::default()
+                    });
                     y += IN_ROW;
                     if i == 0 && !self.rec.input_hint.is_empty() {
-                        rows.push(ChoiceItem { label: self.rec.input_hint.clone().into(), checked: false, hint: true, y, h: IN_HINT_ROW });
+                        rows.push(ChoiceItem {
+                            label: self.rec.input_hint.clone().into(),
+                            checked: false,
+                            hint: true,
+                            y,
+                            h: IN_HINT_ROW,
+                            ..Default::default()
+                        });
                         y += IN_HINT_ROW;
                     }
                 }

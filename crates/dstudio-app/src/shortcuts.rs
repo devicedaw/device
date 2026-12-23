@@ -4,6 +4,8 @@
 //! with the app preferences (`Preferences::shortcuts`), never in a project.
 
 use crate::controller::Controller;
+use crate::settings::{Choice, Field};
+use crate::shortcut_presets::PRESETS;
 use crate::{ShortcutKey, ShortcutRow, Studio};
 use dstudio_core::keymap::{Chord, Condition, Keymap};
 use slint::{ModelRc, SharedString, VecModel};
@@ -27,6 +29,7 @@ pub const SECTIONS: &[(&str, &[(&str, &str)])] = &[
             ("transport.record", "Start / stop recording"),
             ("transport.loop_selection", "Loop selection"),
             ("transport.loop_toggle", "Loop on / off"),
+            ("transport.metronome", "Metronome on / off"),
             ("transport.tap_tempo", "Tap tempo"),
         ],
     ),
@@ -40,21 +43,23 @@ pub const SECTIONS: &[(&str, &[(&str, &str)])] = &[
             ("clip.reverse", "Reverse selected clip"),
             ("clip.consolidate", "Consolidate clips"),
             ("clip.bounce_to_track", "Bounce to new track"),
+            ("fx.duplicate", "Duplicate selected effects"),
             ("range.duplicate", "Duplicate selected region"),
             ("clip.duplicate", "Duplicate selected clips"),
             ("section.duplicate", "Duplicate selected sections"),
-            ("fx.duplicate", "Duplicate selected effects"),
-            ("fx.group", "Create chain from selected effects"),
-            ("fx.unpack", "Unpack selected chain"),
             ("clip.insert_midi", "Insert empty MIDI clip"),
             ("clip.cut", "Cut selected clips"),
-            ("tool.scissors", "Scissors tool"),
-            ("tool.select_selector", "Select timeline Selector tool"),
-            ("tool.select_marquee", "Select timeline Marquee tool"),
-            ("tool.select_scissors", "Select timeline Scissors tool"),
             ("edit.copy", "Copy selected clips"),
             ("edit.paste", "Paste"),
             ("clip.delete", "Delete selected clips"),
+            ("tool.scissors", "Scissors tool"),
+            ("midi.pen", "MIDI pen"),
+            ("midi.paint_pen", "MIDI paint pen"),
+            ("tool.select_selector", "Select timeline Selector tool"),
+            ("tool.select_marquee", "Select timeline Marquee tool"),
+            ("tool.select_scissors", "Select timeline Scissors tool"),
+            ("fx.group", "Create chain from selected effects"),
+            ("fx.unpack", "Unpack selected chain"),
             ("clip.octave_up", "Transpose clip up one octave"),
             ("clip.octave_down", "Transpose clip down one octave"),
             ("clip.transpose_up", "Transpose clip up one semitone"),
@@ -62,6 +67,12 @@ pub const SECTIONS: &[(&str, &[(&str, &str)])] = &[
             ("clip.quantize", "Quantize notes"),
             ("clip.move_to_track_above", "Move clips to track above"),
             ("clip.move_to_track_below", "Move clips to track below"),
+            ("clip.nudge_left", "Move clips left a grid step"),
+            ("clip.nudge_right", "Move clips right a grid step"),
+            ("clip.nudge_bar_left", "Move clips left a bar"),
+            ("clip.nudge_bar_right", "Move clips right a bar"),
+            ("clip.nudge_fine_left", "Nudge clips left off the grid"),
+            ("clip.nudge_fine_right", "Nudge clips right off the grid"),
         ],
     ),
     (
@@ -75,8 +86,10 @@ pub const SECTIONS: &[(&str, &[(&str, &str)])] = &[
             ("track.add_audio", "Add audio track"),
             ("track.arm", "Arm / disarm selected track"),
             ("view.toggle_automation", "Show / hide automation"),
-            ("track.mute", "Mute clip / track"),
+            ("clip.mute", "Mute clip"),
+            ("track.mute", "Mute track"),
             ("track.solo", "Solo selected track"),
+            ("track.instrument_window", "Show / hide instrument window"),
             ("track.monitor", "Input monitoring on / off"),
             ("track.fold", "Fold / unfold selected tracks"),
             ("track.rename", "Rename track"),
@@ -103,16 +116,24 @@ pub const SECTIONS: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
-        "AI & Other",
+        "General",
         &[
             ("file.new", "New project"),
             ("file.open", "Open project"),
             ("file.save", "Save project"),
             ("file.save_as", "Save project as"),
+            ("app.settings", "Open settings"),
             ("file.import_audio", "Import audio"),
             ("file.export_audio", "Export audio"),
-            ("app.settings", "Open settings"),
-            ("view.toggle_assistant", "Open or close the assistant"),
+        ],
+    ),
+    (
+        "Assistant",
+        &[
+            ("assistant.ask", "Ask about clip"),
+            ("assistant.ask_track", "Ask about track"),
+            ("view.toggle_assistant", "Open or close"),
+            ("assistant.switch_mode", "Switch between Assist and Point"),
         ],
     ),
     (
@@ -131,13 +152,16 @@ pub const SECTIONS: &[(&str, &[(&str, &str)])] = &[
             ("midi.nudge_right", "Move notes right a grid step"),
             ("midi.nudge_bar_left", "Move notes left a bar"),
             ("midi.nudge_bar_right", "Move notes right a bar"),
+            ("midi.nudge_fine_left", "Nudge notes left off the grid"),
+            ("midi.nudge_fine_right", "Nudge notes right off the grid"),
             ("midi.glue", "Glue notes"),
+            ("midi.mute", "Mute or unmute notes"),
             ("midi.select_all", "Select all notes"),
             ("midi.delete_notes", "Delete selected notes"),
             ("midi.reverse", "Reverse selected notes"),
-            ("midi.paint_pen", "MIDI paint pen"),
         ],
     ),
+    ("Browser", &[("browser.solo", "Solo the preview")]),
 ];
 
 /// The context column: when a shortcut works.
@@ -157,7 +181,7 @@ pub fn condition_text(c: Condition) -> &'static str {
         Condition::ClipOrDevicesFocused => "Clip or Devices focused",
         Condition::MixerOpen => "Mixer open",
         Condition::ChatFocused => "Chat focused",
-        Condition::CatalogFocused => "Catalog focused",
+        Condition::CatalogFocused => "Browser focused",
     }
 }
 
@@ -167,6 +191,8 @@ pub struct ShortcutsUi {
     pub map: Keymap,
     /// The action whose keys are being recorded ("Press keys").
     pub recording: Option<&'static str>,
+    /// The action whose keys the open list compares across the presets (⇄ on its row).
+    pub compared: Option<&'static str>,
     pub search: String,
     /// What each shown row is (None = a section header), in list order (set when the
     /// rows are pushed).
@@ -175,7 +201,7 @@ pub struct ShortcutsUi {
 
 impl Default for ShortcutsUi {
     fn default() -> Self {
-        ShortcutsUi { map: crate::app_keymap(), recording: None, search: String::new(), shown: Default::default() }
+        ShortcutsUi { map: crate::app_keymap(), recording: None, compared: None, search: String::new(), shown: Default::default() }
     }
 }
 
@@ -326,6 +352,58 @@ impl Controller {
         self.shortcuts_save();
     }
 
+    /// ⇄ on a row: list its keys in every preset (again to close the list).
+    pub fn shortcut_compare(&mut self, row: usize) {
+        let Some(Some(action)) = self.settings.keys.shown.borrow().get(row).copied() else { return };
+        self.settings.keys.compared = Some(action);
+        self.settings.keys.recording = None;
+        self.settings_dropdown(Field::CompareKeys as i32);
+    }
+
+    /// The compared action's keys in each preset.
+    pub(crate) fn shortcut_choices(&self) -> Vec<(String, Choice)> {
+        let Some(action) = self.settings.keys.compared else { return Vec::new() };
+        PRESETS
+            .iter()
+            .map(|p| {
+                let map = crate::shortcut_presets::keymap(p.name);
+                let keys: Vec<String> = map.chords_for(action).iter().map(|c| c.badges().concat()).collect();
+                let keys = if keys.is_empty() { "Unmapped".into() } else { keys.join(" / ") };
+                (p.name.to_string(), Choice::PresetKeys(p.name, keys))
+            })
+            .collect()
+    }
+
+    /// The row of the list that has the compared action's keys now: the chosen preset's, or else the
+    /// first with the same keys.
+    pub(crate) fn shortcut_active_preset(&self, items: &[(String, Choice)]) -> i32 {
+        let Some(action) = self.settings.keys.compared else { return -1 };
+        let now = self.settings.keys.map.chords_for(action);
+        let chosen = crate::shortcut_presets::find(&self.settings.prefs.shortcut_preset).name;
+        let same = |name: &str| crate::shortcut_presets::keymap(name).chords_for(action) == now;
+        let at = |name: &str| items.iter().position(|(n, _)| n == name);
+        at(chosen).filter(|_| same(chosen)).or_else(|| items.iter().position(|(n, _)| same(n))).map_or(-1, |i| i as i32)
+    }
+
+    /// Pick from that list: the action takes the preset's keys.
+    pub(crate) fn shortcut_use_preset_keys(&mut self, preset: &str) {
+        let Some(action) = self.settings.keys.compared.take() else { return };
+        let keys = crate::shortcut_presets::keymap(preset).chords_for(action).into_iter().cloned().collect();
+        self.shortcut_assign(action, keys);
+    }
+
+    /// `chords` become the action's only keys, and are taken off other actions that work in the same
+    /// context (so one key never runs two actions).
+    fn shortcut_assign(&mut self, action: &str, chords: Vec<Chord>) {
+        let map = &mut self.settings.keys.map;
+        let when = map.condition_of(action);
+        for b in map.bindings.iter_mut().filter(|b| b.action != action && Some(b.when) == when) {
+            b.chords.retain(|c| !chords.contains(c));
+        }
+        map.set_chords(action, chords);
+        self.shortcuts_save();
+    }
+
     /// Reset to defaults: the chosen preset's keys, without the user's changes.
     pub fn shortcuts_reset(&mut self) {
         self.settings.keys.map = crate::shortcut_presets::keymap(&self.settings.prefs.shortcut_preset);
@@ -349,21 +427,14 @@ impl Controller {
     }
 
     /// A key pressed while recording: Escape cancels; any other chord becomes the action's
-    /// only keys, and is taken off other actions that work in the same context (so one key
-    /// never runs two actions). Returns false when nothing is being recorded.
+    /// only keys. Returns false when nothing is being recorded.
     pub fn shortcut_key(&mut self, chord: &Chord) -> bool {
         let Some(action) = self.settings.keys.recording.take() else { return false };
         if chord.key == "Escape" && !chord.primary && !chord.shift && !chord.alt && !chord.ctrl {
             self.ui_dirty = true;
             return true;
         }
-        let map = &mut self.settings.keys.map;
-        let when = map.condition_of(action);
-        for b in map.bindings.iter_mut().filter(|b| b.action != action && Some(b.when) == when) {
-            b.chords.retain(|c| c != chord);
-        }
-        map.set_chords(action, vec![chord.clone()]);
-        self.shortcuts_save();
+        self.shortcut_assign(action, vec![chord.clone()]);
         true
     }
 
@@ -397,23 +468,15 @@ impl Controller {
                         recording: keys.recording == Some(*action),
                         y: 0.0,
                         h: ROW_H,
-                        gesture: SharedString::new(),
+                        ..Default::default()
                     },
                 ));
             }
             if section_rows.is_empty() {
                 continue;
             }
-            rows.push(ShortcutRow {
-                header: true,
-                label: (*section).into(),
-                context: SharedString::new(),
-                chords: ModelRc::default(),
-                recording: false,
-                y,
-                h: HEADER_H,
-                gesture: SharedString::new(),
-            });
+            let end = y + HEADER_H + section_rows.len() as f32 * ROW_H;
+            rows.push(ShortcutRow { header: true, label: (*section).into(), y, h: HEADER_H, end, ..Default::default() });
             shown.push(None);
             y += HEADER_H;
             for (action, mut row) in section_rows {
@@ -427,7 +490,7 @@ impl Controller {
         let gestures: Vec<&(&str, &str)> =
             GESTURES.iter().filter(|(label, gesture)| gesture_matches(&keys.search, label, gesture)).collect();
         if !gestures.is_empty() {
-            rows.push(ShortcutRow { header: true, label: "Mouse & modifiers".into(), y, h: HEADER_H, ..Default::default() });
+            rows.push(ShortcutRow { header: true, label: "Mouse & modifiers".into(), y, h: HEADER_H, end: f32::MAX, ..Default::default() });
             shown.push(None);
             y += HEADER_H;
             for (label, gesture) in gestures {
@@ -492,6 +555,23 @@ mod tests {
         let saved = changes(&logic, "Logic Pro");
         assert_eq!(saved.len(), 1);
         assert_eq!(keymap_with("Logic Pro", &saved), logic);
+    }
+
+    #[test]
+    fn a_row_takes_another_presets_keys() {
+        let engine = std::sync::Arc::new(dstudio_engine::Engine::new(dstudio_engine::Config::default()).unwrap());
+        let mut c = Controller::new(engine, dstudio_core::Project::default());
+        let keys = |c: &Controller, a: &str| c.settings.keys.map.chords_for(a).iter().map(|c| c.spec()).collect::<Vec<_>>();
+        c.settings.keys.compared = Some("transport.metronome");
+        let items = c.shortcut_choices();
+        assert_eq!(items.len(), PRESETS.len());
+        assert_eq!(items[0].1, Choice::PresetKeys("Device", "O".into()));
+        assert!(items.contains(&("Logic Pro".into(), Choice::PresetKeys("Logic Pro", "K".into()))));
+        assert_eq!(c.shortcut_active_preset(&items), 0);
+        // K was musical typing's, which works in the same places: it keeps its other key.
+        c.shortcut_use_preset_keys("Logic Pro");
+        assert_eq!(keys(&c, "transport.metronome"), ["k"]);
+        assert_eq!(keys(&c, "view.musical_typing"), ["shift+k"]);
     }
 
     #[test]

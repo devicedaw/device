@@ -34,7 +34,14 @@ fn project(tracks: usize) -> (Document, HashMap<AssetId, u64>) {
             d.execute(Command::AddMidiClip { track, clip: MidiClip::empty(0, 64 * 4 * PPQ) }, Origin::User).unwrap();
             let clip = d.project().tracks.last().unwrap().midi_clips[0].id;
             let notes = (0..256)
-                .map(|i| Note { id: i + 1, pitch: 60 + (i % 12) as u8, start: i as i64 * PPQ, length: PPQ / 2, velocity: 100 })
+                .map(|i| Note {
+                    id: i + 1,
+                    pitch: 60 + (i % 12) as u8,
+                    start: i as i64 * PPQ,
+                    length: PPQ / 2,
+                    velocity: 100,
+                    muted: false,
+                })
                 .collect();
             d.execute(Command::SetMidiNotes { clip, notes }, Origin::User).unwrap();
         } else {

@@ -237,7 +237,7 @@ impl Controller {
                     let group = e.list == Some(List::Extension) && matches!(i, 1 | 4 | 6) || e.list == Some(List::Bass) && i == 1;
                     y += if group { GROUP_GAP } else { 0.0 };
                     y += ROW_H;
-                    ChoiceItem { label: label.into(), checked: on == Some(i), hint: false, y: y - ROW_H, h: ROW_H }
+                    ChoiceItem { label: label.into(), checked: on == Some(i), hint: false, y: y - ROW_H, h: ROW_H, ..Default::default() }
                 })
                 .collect();
             g.set_ed_items_h(y + PAD);

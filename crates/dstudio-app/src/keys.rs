@@ -1,6 +1,7 @@
 //! Keyboard shortcuts: Slint key events to keymap chords, the app's keymap, and the actions they run.
 
 use crate::controller::ImportTarget;
+use crate::selection::Nudge;
 use crate::{AppWindow, Ctl, Studio, tools, window_buttons, zoom};
 use dstudio_core::keymap::{Chord, Context, Keymap};
 use slint::platform::Key;
@@ -17,11 +18,13 @@ use std::rc::Rc;
 /// to their key so ⌥ shortcuts (⌘⌥M, ⌘⌥4) work there. Dead keys (⌥E, ⌥I, ⌥N, ⌥U, ⌥`) type
 /// nothing and can't be mapped.
 fn option_base(text: &str) -> Option<&'static str> {
-    const LETTERS: [(&str, &str); 22] = [
+    const LETTERS: [(&str, &str); 24] = [
         ("å", "A"),
         ("∫", "B"),
         ("ç", "C"),
+        ("Ç", "C"),
         ("∂", "D"),
+        ("Î", "D"),
         ("ƒ", "F"),
         ("©", "G"),
         ("˙", "H"),
@@ -46,6 +49,14 @@ fn option_base(text: &str) -> Option<&'static str> {
     LETTERS.iter().chain(DIGITS.iter()).find(|(c, _)| *c == text).map(|(_, k)| *k)
 }
 
+/// The digit under a US layout's shifted symbol ("$" = ⇧4), also with ⌥ held on macOS, so ⇧ shortcuts
+/// on digits work. (The number pad types its * and + without ⇧.)
+fn shifted_digit(text: &str) -> Option<String> {
+    const ROWS: [[&str; 10]; 2] =
+        [[")", "!", "@", "#", "$", "%", "^", "&", "*", "("], ["\u{201a}", "⁄", "€", "‹", "›", "ﬁ", "ﬂ", "‡", "°", "·"]];
+    ROWS.iter().find_map(|r| r.iter().position(|c| *c == text)).map(|d| d.to_string())
+}
+
 /// Slint key text -> keymap key name.
 fn key_name(text: &str) -> Option<String> {
     let k = match text {
@@ -60,6 +71,7 @@ fn key_name(text: &str) -> Option<String> {
         "\u{F701}" => "Down",
         "\u{F702}" => "Left",
         "\u{F703}" => "Right",
+        "\u{F729}" => "Home",
         "," => "Comma",
         "." => "Period",
         "\u{14}" => "CapsLock",
@@ -78,13 +90,13 @@ fn key_name(text: &str) -> Option<String> {
 pub(crate) fn app_keymap() -> Keymap {
     use dstudio_core::keymap::{Binding, Condition};
     let mut k = Keymap::default_preset();
-    for (action, chord) in [("view.toggle_mixer", "primary+alt+m"), ("view.toggle_assistant", "primary+shift+a"), ("view.escape", "escape")]
-    {
-        k.bindings.push(Binding {
-            action: action.into(),
-            chords: vec![Chord::parse(chord).expect("valid chord")],
-            when: Condition::Always,
-        });
+    for (action, chords) in [
+        ("view.toggle_mixer", &["primary+alt+m"][..]),
+        ("view.toggle_assistant", &["primary+k", "primary+shift+a"][..]),
+        ("view.escape", &["escape"][..]),
+    ] {
+        let chords = chords.iter().map(|c| Chord::parse(c).expect("valid chord")).collect();
+        k.bindings.push(Binding { action: action.into(), chords, when: Condition::Always });
     }
     // Arm / input monitoring on the selected track (the core preset has no bindings for them).
     // Added only if the core lacks them.
@@ -131,12 +143,30 @@ pub(crate) fn app_keymap() -> Keymap {
         let chords = chords.iter().map(|c| Chord::parse(c).expect("valid chord")).collect();
         k.bindings.push(Binding { action: action.into(), chords, when: Condition::MidiClipSelected });
     }
-    // Tap tempo from the keyboard (the transport bar's TAP).
-    k.bindings.push(Binding {
-        action: "transport.tap_tempo".into(),
-        chords: vec![Chord::parse("shift+t").expect("valid chord")],
-        when: Condition::Always,
-    });
+    // Selected clips move with the arrow keys: a grid step, ⇧ a bar, ⌘ off the grid.
+    for (action, chord) in [
+        ("clip.nudge_left", "left"),
+        ("clip.nudge_right", "right"),
+        ("clip.nudge_bar_left", "shift+left"),
+        ("clip.nudge_bar_right", "shift+right"),
+        ("clip.nudge_fine_left", "primary+left"),
+        ("clip.nudge_fine_right", "primary+right"),
+    ] {
+        let chords = vec![Chord::parse(chord).expect("valid chord")];
+        k.bindings.push(Binding { action: action.into(), chords, when: Condition::ClipsSelected });
+    }
+    // The transport bar's metronome and TAP, the instrument's plugin window, the assistant and
+    // the browser's preview.
+    for (action, chord, when) in [
+        ("transport.metronome", "o", Condition::Always),
+        ("transport.tap_tempo", "shift+t", Condition::Always),
+        ("track.instrument_window", "primary+alt+p", Condition::TrackSelected),
+        ("assistant.ask_track", "primary+k", Condition::TrackSelected),
+        ("assistant.switch_mode", "shift+tab", Condition::ChatFocused),
+        ("browser.solo", "s", Condition::CatalogFocused),
+    ] {
+        k.bindings.push(Binding { action: action.into(), chords: vec![Chord::parse(chord).expect("valid chord")], when });
+    }
     // Musical typing: the tooltip reads "K / ⇧K"; the core preset has only K.
     k.bindings.push(Binding {
         action: "view.musical_typing".into(),
@@ -159,6 +189,9 @@ pub(crate) fn app_keymap() -> Keymap {
         ("midi.nudge_right", &["right"][..]),
         ("midi.nudge_bar_left", &["shift+left"][..]),
         ("midi.nudge_bar_right", &["shift+right"][..]),
+        ("midi.nudge_fine_left", &["primary+left"][..]),
+        ("midi.nudge_fine_right", &["primary+right"][..]),
+        ("midi.mute", &["0", "m"][..]),
         ("midi.select_all", &["primary+a"][..]),
         ("midi.reverse", &["r"][..]),
     ] {
@@ -182,6 +215,7 @@ pub(crate) fn app_keymap() -> Keymap {
         ("tool.select_scissors", Condition::Always),
         ("clip.move_to_track_above", Condition::ClipsSelected),
         ("clip.move_to_track_below", Condition::ClipsSelected),
+        ("midi.pen", Condition::MidiEditorFocused),
         ("midi.glue", Condition::MidiEditorFocused),
     ] {
         k.bindings.push(Binding { action: action.into(), chords: Vec::new(), when });
@@ -271,7 +305,7 @@ pub(crate) fn run_action(ctl: &Ctl, action: &str) -> bool {
             let mut c = ctl.borrow_mut();
             if c.chords_selected() { c.chords_split(None) } else { c.split_clip() }
         }
-        "clip.disable" => ctl.borrow_mut().toggle_clip_disabled(),
+        "clip.mute" => ctl.borrow_mut().toggle_clip_disabled(),
         "clip.cut" => {
             let mut c = ctl.borrow_mut();
             match c.marker_shortcut_target() {
@@ -319,6 +353,8 @@ pub(crate) fn run_action(ctl: &Ctl, action: &str) -> bool {
             }
         }
         "midi.paint_pen" => ctl.borrow_mut().pr_action("pen"),
+        "midi.pen" => ctl.borrow_mut().pr_action("pen_single"),
+        "midi.mute" => ctl.borrow_mut().pr_mute_notes(),
         "midi.delete_notes" => {
             let mut c = ctl.borrow_mut();
             if !c.pr_delete_notes() {
@@ -333,10 +369,18 @@ pub(crate) fn run_action(ctl: &Ctl, action: &str) -> bool {
         "midi.velocity_down" => ctl.borrow_mut().pr_velocity_step(-1),
         "midi.velocity_up_10" => ctl.borrow_mut().pr_velocity_step(10),
         "midi.velocity_down_10" => ctl.borrow_mut().pr_velocity_step(-10),
-        "midi.nudge_left" => ctl.borrow_mut().pr_nudge(-1, false),
-        "midi.nudge_right" => ctl.borrow_mut().pr_nudge(1, false),
-        "midi.nudge_bar_left" => ctl.borrow_mut().pr_nudge(-1, true),
-        "midi.nudge_bar_right" => ctl.borrow_mut().pr_nudge(1, true),
+        "midi.nudge_left" => ctl.borrow_mut().pr_nudge(-1, Nudge::Grid),
+        "midi.nudge_right" => ctl.borrow_mut().pr_nudge(1, Nudge::Grid),
+        "midi.nudge_bar_left" => ctl.borrow_mut().pr_nudge(-1, Nudge::Bar),
+        "midi.nudge_bar_right" => ctl.borrow_mut().pr_nudge(1, Nudge::Bar),
+        "midi.nudge_fine_left" => ctl.borrow_mut().pr_nudge(-1, Nudge::Fine),
+        "midi.nudge_fine_right" => ctl.borrow_mut().pr_nudge(1, Nudge::Fine),
+        "clip.nudge_left" => ctl.borrow_mut().nudge_clips(-1, Nudge::Grid),
+        "clip.nudge_right" => ctl.borrow_mut().nudge_clips(1, Nudge::Grid),
+        "clip.nudge_bar_left" => ctl.borrow_mut().nudge_clips(-1, Nudge::Bar),
+        "clip.nudge_bar_right" => ctl.borrow_mut().nudge_clips(1, Nudge::Bar),
+        "clip.nudge_fine_left" => ctl.borrow_mut().nudge_clips(-1, Nudge::Fine),
+        "clip.nudge_fine_right" => ctl.borrow_mut().nudge_clips(1, Nudge::Fine),
         "clip.transpose_up" => ctl.borrow_mut().transpose_selected_clips(1),
         "clip.transpose_down" => ctl.borrow_mut().transpose_selected_clips(-1),
         "clip.octave_up" => ctl.borrow_mut().transpose_selected_clips(12),
@@ -360,6 +404,7 @@ pub(crate) fn run_action(ctl: &Ctl, action: &str) -> bool {
         "midi.select_all" => ctl.borrow_mut().pr_select_all(),
         "midi.reverse" => ctl.borrow_mut().pr_action("reverse"),
         "view.musical_typing" => ctl.borrow_mut().typing_toggle(),
+        "transport.metronome" => ctl.borrow_mut().toggle_metronome(),
         "transport.tap_tempo" => ctl.borrow_mut().tap_tempo(),
         "view.escape" => {
             let mut c = ctl.borrow_mut();
@@ -442,6 +487,22 @@ pub(crate) fn run_action(ctl: &Ctl, action: &str) -> bool {
                 c.ask_about_clip(id);
             }
         }
+        "assistant.ask_track" => {
+            let mut c = ctl.borrow_mut();
+            if let Some(t) = c.selected_track {
+                c.ask_about_track(t);
+            }
+        }
+        "assistant.switch_mode" => ctl.borrow_mut().assistant_switch_mode(),
+        "browser.solo" => ctl.borrow_mut().audition_solo(),
+        "track.instrument_window" => {
+            let mut c = ctl.borrow_mut();
+            let track = c.selected_track.and_then(|t| c.project().track(t));
+            match track.and_then(|t| t.instrument_plugin.as_ref()).map(|d| d.id) {
+                Some(id) => c.device_edit(id),
+                None => c.set_status("The selected track has no instrument plugin", 3),
+            }
+        }
         a if a.starts_with("clip.") => ctl.borrow_mut().set_status(format!("{a}: not implemented yet"), 3),
         "track.add_audio" => {
             ctl.borrow_mut().add_audio_track();
@@ -453,12 +514,9 @@ pub(crate) fn run_action(ctl: &Ctl, action: &str) -> bool {
                 c.group_tracks(&[t]);
             }
         }
-        // 0 or M: mute the selected clips, else the selected track.
         "track.mute" => {
             let mut c = ctl.borrow_mut();
-            if !c.selected_clips().is_empty() {
-                c.toggle_clip_disabled();
-            } else if let Some(t) = c.selected_track {
+            if let Some(t) = c.selected_track {
                 c.toggle_mute(t)
             }
         }
@@ -627,8 +685,9 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
     let aw = app.as_weak();
     let zm = zoom.clone();
     app.global::<Studio>().on_key(move |text, primary, shift, alt, ctrl, repeat| {
-        let key = match option_base(text.as_str()).filter(|_| alt) {
-            Some(k) => k.to_string(),
+        let base = option_base(text.as_str()).filter(|_| alt).map(str::to_string);
+        let key = match base.or_else(|| shifted_digit(text.as_str()).filter(|_| shift)) {
+            Some(k) => k,
             None => match key_name(text.as_str()) {
                 Some(k) => k,
                 None => return false,
@@ -708,12 +767,13 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
             }
             return true;
         }
+        let chat = aw.upgrade().is_some_and(|a| a.global::<Studio>().get_chat_focused());
         let cx = {
             let c = ctl.borrow();
             Context {
                 mixer_open: c.mixer_open,
                 text_input_focused: app_text_focused(&aw),
-                // A selected clip counts as its track selected (0 / M mute the clip then).
+                // A selected clip counts as its track selected.
                 track_selected: c.selected_track.is_some() || !c.selected_clips().is_empty(),
                 track_header_selected: c.selected_track.is_some() && c.selected_clip.is_none() && !c.pr.focused,
                 // Selected chords take the clip keys (split, duplicate, cut, copy).
@@ -724,10 +784,13 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
                 range_selected: c.tools.range.is_some(),
                 fx_slot_selected: c.fx_slot_selected(),
                 clip_or_devices_focused: c.bottom_panel_shown(),
-                ..Default::default()
+                chat_focused: chat,
+                catalog_focused: c.files.focused,
             }
         };
         let Some(action) = ctl.borrow().settings.keys.map.resolve(&chord, &cx).map(str::to_owned) else { return false };
+        // ⌘K asks about the selection; pressed again in the open chat it closes the panel.
+        let action = if chat && action.starts_with("assistant.ask") { "view.toggle_assistant".to_owned() } else { action };
         // A held key repeats: tap tempo counts only real presses.
         if repeat && !repeats(&action) {
             return true;
@@ -816,6 +879,8 @@ mod tests {
         assert_eq!(super::option_base("µ"), Some("M"));
         assert_eq!(super::option_base("¢"), Some("4"));
         assert_eq!(super::option_base("m"), None);
+        assert_eq!(super::shifted_digit("$").as_deref(), Some("4"));
+        assert_eq!(super::shifted_digit("‹").as_deref(), Some("3"));
     }
 
     #[test]
@@ -823,7 +888,7 @@ mod tests {
         let k = super::app_keymap();
         assert!(k.conflicts().is_empty(), "{:?}", k.conflicts());
         assert_eq!(k.chords_for("view.toggle_mixer").len(), 1);
-        assert_eq!(k.chords_for("view.toggle_assistant").len(), 1);
+        assert_eq!(k.chords_for("view.toggle_assistant").len(), 2);
         assert_eq!(k.chords_for("track.arm").len(), 1);
         assert_eq!(k.chords_for("track.monitor").len(), 1);
         assert_eq!(k.chords_for("track.rename").len(), 1);
@@ -844,10 +909,16 @@ mod tests {
         assert_eq!(k.resolve(&ch("up"), &timeline), Some("track.select_prev"));
         assert_eq!(k.resolve(&ch("up"), &editor), Some("midi.transpose_up"));
         assert_eq!(k.resolve(&ch("q"), &timeline), Some("clip.quantize"));
+        assert_eq!(k.resolve(&ch("m"), &timeline), Some("clip.mute"));
+        assert_eq!(k.resolve(&ch("m"), &editor), Some("midi.mute"));
+        assert_eq!(k.resolve(&ch("left"), &timeline), Some("clip.nudge_left"));
+        assert_eq!(k.resolve(&ch("left"), &Context { mixer_open: true, ..timeline }), Some("mixer.select_prev"));
         let header = Context { track_selected: true, track_header_selected: true, ..Default::default() };
         assert_eq!(k.resolve(&ch("primary+d"), &header), Some("track.duplicate"));
         assert_eq!(k.resolve(&ch("primary+d"), &timeline), Some("clip.duplicate"));
         assert_eq!(k.resolve(&ch("i"), &header), Some("track.monitor"));
+        assert_eq!(k.resolve(&ch("m"), &header), Some("track.mute"));
+        assert_eq!(k.resolve(&ch("s"), &Context { catalog_focused: true, ..header }), Some("browser.solo"));
         assert_eq!(k.resolve(&ch("primary+alt+m"), &Context::default()), Some("view.toggle_mixer"));
     }
 

@@ -72,7 +72,7 @@ impl State {
                     (g.label(), self.on && self.grid == Some(g))
                 }
             };
-            rows.push(ChoiceItem { label: label.into(), checked, hint: false, y, h: ROW_H });
+            rows.push(ChoiceItem { label: label.into(), checked, hint: false, y, h: ROW_H, ..Default::default() });
             y += ROW_H;
         }
         (rows, y + PAD, rules[0], rules[1])

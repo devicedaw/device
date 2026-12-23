@@ -49,6 +49,8 @@ pub enum Field {
     /// Settings › Files & projects.
     ImportMany = 13,
     IntoGroups = 14,
+    /// Settings › Shortcuts: a row's keys in every preset.
+    CompareKeys = 15,
 }
 
 /// The choices of the dropdowns with a fixed list, as the rows show them.
@@ -83,6 +85,7 @@ impl Field {
             Field::DeleteAutomation,
             Field::ImportMany,
             Field::IntoGroups,
+            Field::CompareKeys,
         ]
         .into_iter()
         .find(|f| *f as i32 == i)
@@ -96,6 +99,8 @@ pub enum Choice {
     Rate(f64),
     Buffer(u32),
     Preset(&'static str),
+    /// The keys a preset gives the compared shortcut: its name, and the keys as the row shows them.
+    PresetKeys(&'static str, String),
     /// A default instrument (None = the Synth).
     Instrument(Option<crate::prefs::InstrumentChoice>),
     /// Voice input's device input.
@@ -458,6 +463,7 @@ impl Controller {
             Field::ShortcutPreset => {
                 crate::shortcut_presets::PRESETS.iter().map(|p| (p.name.to_string(), Choice::Preset(p.name))).collect()
             }
+            Field::CompareKeys => self.shortcut_choices(),
             Field::DefaultInstrument => self.instrument_choices(),
             Field::VoiceInput => self.voice_input_choices(),
             Field::VoiceLanguage => crate::voice::LANGUAGES.iter().map(|(c, n)| (n.to_string(), Choice::Language(c))).collect(),
@@ -569,6 +575,10 @@ impl Controller {
         }
         if matches!(c, Choice::Bring(_) | Choice::ImportMany(_) | Choice::IntoGroups(_)) {
             self.save_prefs();
+            return;
+        }
+        if let Choice::PresetKeys(name, _) = c {
+            self.shortcut_use_preset_keys(name);
             return;
         }
         if let Choice::Preset(name) = c {
@@ -914,6 +924,7 @@ impl Controller {
                         label: label.clone().into(),
                         checked: self.is_current(*f, c),
                         hint: matches!(c, Choice::Header),
+                        detail: if let Choice::PresetKeys(_, keys) = c { keys.into() } else { Default::default() },
                         y: MENU_PAD + i as f32 * MENU_ROW,
                         h: MENU_ROW,
                     })
@@ -923,6 +934,7 @@ impl Controller {
                 s.set_settings_menu_h(shown);
                 s.set_settings_menu_content_h(if full > shown { full } else { 0.0 });
                 s.set_settings_menu_field(*f as i32);
+                s.set_settings_menu_active(if *f == Field::CompareKeys { self.shortcut_active_preset(items) } else { -1 });
                 sync_model(&self.settings_menu_model, rows);
                 s.set_settings_menu_open(true);
             }

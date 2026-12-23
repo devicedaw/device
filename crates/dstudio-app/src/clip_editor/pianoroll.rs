@@ -15,11 +15,12 @@
 
 use crate::controller::{BottomTab, Controller};
 use crate::gpu::{DrawList, RectInst};
+use crate::selection::Nudge;
 use crate::timeline::{Px, REF, RulerSteps, rgb};
 use dstudio_core::midi::{self, ClipLoop, MidiClip, Note};
 use dstudio_core::scale::{self, ClipScale, ScaleKey};
 use dstudio_core::{Clip, ClipId, Command, PPQ, Ticks};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
 /// Keyboard column width (white keys end at 50, 1 pt separator, grid from 51).
@@ -244,6 +245,14 @@ pub enum PrDrag {
         id: u32,
         preview: Vec<Note>,
     },
+    /// Paint pen: one note per grid step the pointer crosses, at the pitch under it. `painted` has
+    /// the note on each step, counted from the one at `first`; the pointer is on step `at`.
+    Paint {
+        first: Ticks,
+        at: i64,
+        painted: BTreeMap<i64, u32>,
+        preview: Vec<Note>,
+    },
     Marquee {
         x0: f32,
         y0: f32,
@@ -327,7 +336,9 @@ impl ValueDrag {
 pub struct PrState {
     pub clip: Option<ClipId>,
     pub selected: BTreeSet<u32>,
+    /// The pencil: drags paint a note per grid step, or (`pen_single`) draw one long note.
     pub pen: bool,
+    pub pen_single: bool,
     pub focused: bool,
     /// Grid denominator: 4, 8, 16, 32, or 6, 12, 24, 48 for the triplet grids.
     pub grid: u32,
@@ -379,6 +390,7 @@ impl Default for PrState {
             clip: None,
             selected: BTreeSet::new(),
             pen: false,
+            pen_single: false,
             focused: false,
             grid: 16,
             menu: -1,
@@ -611,13 +623,18 @@ pub fn build(dl: &mut DrawList, sc: &PrScene) {
         let beat = n.start as f64 / PPQ as f64;
         let inside = beat < sc.range.1 && beat >= sc.range.0;
         let a = if inside { 1.0 } else { 0.4 };
-        let vel = 0.55 + 0.45 * n.velocity as f32 / 127.0;
-        if sc.selected.contains(&n.id) {
-            b.push(px.rounded(x, y + 0.5, nw, nh - 1.0, 2.0, rgba(WHITE, a)));
-            b.push(px.rounded(x + 1.0, y + 1.5, nw - 2.0, nh - 3.0, 1.5, rgba(mix(sc.color, WHITE, 0.45), a)));
-        } else {
-            b.push(px.rounded(x, y + 0.5, nw, nh - 1.0, 2.0, rgba(mix(sc.color, BLACK, 0.45), a)));
-            b.push(px.rounded(x + 0.5, y + 1.0, nw - 1.0, nh - 2.0, 1.5, rgba(mix(mix(sc.color, BLACK, 0.35), sc.color, vel), a)));
+        // A light tint of the track colour, near white while selected; muted notes are grey.
+        let (edge, fill, line) = match (n.muted, sc.selected.contains(&n.id)) {
+            (false, false) => (mix(sc.color, BLACK, 0.55), mix(sc.color, WHITE, 0.55), mix(sc.color, BLACK, 0.6)),
+            (false, true) => (mix(sc.color, BLACK, 0.55), mix(sc.color, WHITE, 0.93), mix(sc.color, BLACK, 0.6)),
+            (true, false) => (rgb(0x2c2d30), rgb(0x4c4c50), rgb(0x2c2d30)),
+            (true, true) => (WHITE, rgb(0x77787d), rgb(0x2c2d30)),
+        };
+        b.push(px.rounded(x, y + 0.5, nw, nh - 1.0, 1.5, rgba(edge, a)));
+        b.push(px.rounded(x + 0.5, y + 1.0, nw - 1.0, nh - 2.0, 1.0, rgba(fill, a)));
+        // Its velocity: a line along the note, as long as the note at 127.
+        if nh >= 6.0 && nw >= 6.0 {
+            b.push(px.rect(x + 1.5, y + nh / 2.0 - 0.5, (nw - 3.0) * n.velocity as f32 / 127.0, 1.0, rgba(line, 0.8 * a)));
         }
     }
 
@@ -1106,7 +1123,15 @@ impl Controller {
     /// Notes as displayed (gesture preview while dragging).
     pub fn pr_notes(&self) -> Vec<Note> {
         match (&self.pr.drag, &self.pr.value_drag) {
-            (Some(PrDrag::Notes { preview, .. } | PrDrag::Draw { preview, .. } | PrDrag::Velocity { preview, .. }), _) => preview.clone(),
+            (
+                Some(
+                    PrDrag::Notes { preview, .. }
+                    | PrDrag::Draw { preview, .. }
+                    | PrDrag::Paint { preview, .. }
+                    | PrDrag::Velocity { preview, .. },
+                ),
+                _,
+            ) => preview.clone(),
             (_, Some(ValueDrag { preview: Some(p), .. })) => p.clone(),
             _ => self.pr_clip().map(|c| c.notes.clone()).unwrap_or_default(),
         }
@@ -1420,10 +1445,15 @@ impl Controller {
                     let start = snap_floor(raw).max(0);
                     let id = clip.next_note_id();
                     let mut preview = notes;
-                    preview.push(Note { id, pitch, start, length: g, velocity: self.pr.velocity });
+                    preview.push(Note { id, pitch, start, length: g, velocity: self.pr.velocity, muted: false });
                     self.pr_audition(pitch, self.pr.velocity, g);
                     self.pr.selected = [id].into();
-                    self.pr.drag = Some(PrDrag::Draw { id, preview });
+                    let paint = self.pr.pen && !self.pr.pen_single;
+                    self.pr.drag = Some(if paint {
+                        PrDrag::Paint { first: start, at: 0, painted: [(0, id)].into(), preview }
+                    } else {
+                        PrDrag::Draw { id, preview }
+                    });
                 } else {
                     let base = if shift { self.pr.selected.clone() } else { BTreeSet::new() };
                     self.pr.selected = base.clone();
@@ -1476,6 +1506,32 @@ impl Controller {
                         }
                         self.pr.drag = Some(PrDrag::Draw { id, preview });
                     }
+                    PrDrag::Paint { first, at, mut painted, mut preview } => {
+                        let pitch = v.pitch_at(y).clamp(0, 127) as u8;
+                        let to = (raw - first).div_euclid(g).max(-(first / g));
+                        let taken = |notes: &[Note], start: Ticks| {
+                            notes.iter().any(|n| n.pitch == pitch && n.start < start + g && n.start + n.length > start)
+                        };
+                        // Every step the pointer crossed since the last move, and the one it is on.
+                        let steps: Vec<i64> = if to > at { (at + 1..=to).collect() } else { (to..at.max(to + 1)).collect() };
+                        for i in steps {
+                            let start = first + i * g;
+                            if taken(&preview, start) {
+                                continue;
+                            }
+                            self.pr_audition(pitch, self.pr.velocity, g);
+                            match painted.get(&i).and_then(|id| preview.iter_mut().find(|n| n.id == *id)) {
+                                Some(n) => n.pitch = pitch,
+                                None => {
+                                    let id = preview.iter().map(|n| n.id + 1).max().unwrap_or(1);
+                                    preview.push(Note { id, pitch, start, length: g, velocity: self.pr.velocity, muted: false });
+                                    painted.insert(i, id);
+                                    self.pr.selected.insert(id);
+                                }
+                            }
+                        }
+                        self.pr.drag = Some(PrDrag::Paint { first, at: to, painted, preview });
+                    }
                     PrDrag::Marquee { x0, y0, base, .. } => {
                         let (l, t, r, b) = (x0.min(x), y0.min(y), x0.max(x), y0.max(y));
                         let mut sel = base.clone();
@@ -1501,7 +1557,7 @@ impl Controller {
                 }
             }
             _ => match self.pr.drag.take().inspect(|_| self.pr_preview_release()) {
-                Some(PrDrag::Notes { preview, .. } | PrDrag::Draw { preview, .. }) => {
+                Some(PrDrag::Notes { preview, .. } | PrDrag::Draw { preview, .. } | PrDrag::Paint { preview, .. }) => {
                     self.commit_notes(clip.id, preview, None);
                 }
                 Some(PrDrag::ClipEnd { end }) if end != clip.length => {
@@ -1671,8 +1727,11 @@ impl Controller {
     /// Toolbar transforms (selection, or all notes when nothing is selected).
     pub fn pr_action(&mut self, action: &str) {
         self.ui_dirty = true;
-        if action == "pen" {
-            self.pr.pen = !self.pr.pen;
+        if action == "pen" || action == "pen_single" {
+            // The same pen again puts it away; the other one takes over.
+            let single = action == "pen_single";
+            self.pr.pen = !(self.pr.pen && self.pr.pen_single == single);
+            self.pr.pen_single = single;
             return;
         }
         if action == "loop" {
@@ -1782,13 +1841,24 @@ impl Controller {
         }
     }
 
-    /// ←/→ one grid step, ⇧←/⇧→ one bar: the selected notes move in time, never before the
-    /// clip's start.
-    pub fn pr_nudge(&mut self, steps: i32, bar: bool) {
+    /// 0 or M: mute the selected notes (silent, still there), or play them again when all are muted.
+    pub fn pr_mute_notes(&mut self) {
         if self.pr_clip().is_none() || self.pr.selected.is_empty() {
             return;
         }
-        let step = if bar { self.project().ticks_per_bar() } else { self.pr_snap_ticks(&self.pr_view()).max(1) };
+        let (clip, target) = self.pr_target();
+        let muted = target.iter().any(|n| !n.muted);
+        let changed: Vec<Note> = target.iter().map(|n| Note { muted, ..*n }).collect();
+        self.commit_notes(clip.id, Self::replace_notes(&clip, &changed), Some(if muted { "Mute Notes" } else { "Unmute Notes" }));
+    }
+
+    /// ←/→ one grid step, ⇧←/⇧→ one bar, ⌘←/⌘→ a hair: the selected notes move in time, never
+    /// before the clip's start.
+    pub fn pr_nudge(&mut self, steps: i32, by: Nudge) {
+        if self.pr_clip().is_none() || self.pr.selected.is_empty() {
+            return;
+        }
+        let step = by.ticks(self.pr_snap_ticks(&self.pr_view()), self.project().ticks_per_bar());
         let (clip, target) = self.pr_target();
         let earliest = target.iter().map(|n| n.start).min().unwrap_or(0);
         let dt = (steps as Ticks * step).max(-earliest);
@@ -2048,8 +2118,8 @@ mod tests {
         let mut c = Controller::new(engine, Project::default());
         let track = c.project().tracks.iter().find(|t| t.kind == dstudio_core::TrackKind::Instrument).unwrap().id;
         let notes = vec![
-            Note { id: 1, pitch: 60, start: 0, length: PPQ, velocity: 100 },
-            Note { id: 2, pitch: 64, start: PPQ, length: PPQ, velocity: 100 },
+            Note { id: 1, pitch: 60, start: 0, length: PPQ, velocity: 100, muted: false },
+            Note { id: 2, pitch: 64, start: PPQ, length: PPQ, velocity: 100, muted: false },
         ];
         c.execute(Command::AddMidiClip { track, clip: MidiClip { id: dstudio_core::ClipId(900), notes, ..MidiClip::empty(0, 4 * PPQ) } });
         c.pr.size = (1000.0, 900.0); // stale: the panel is shorter now
@@ -2098,7 +2168,7 @@ mod tests {
         }
         assert_eq!(vel_at(&v, v.h + VEL_H), 1, "the floor can't silence a note");
         assert_eq!(vel_at(&v, v.h), 127);
-        let note = |id: u32, beat: i64| Note { id, pitch: 60, start: beat * PPQ, length: 240, velocity: 100 };
+        let note = |id: u32, beat: i64| Note { id, pitch: 60, start: beat * PPQ, length: 240, velocity: 100, muted: false };
         let mut notes = vec![note(1, 0), note(2, 1), note(3, 2), note(4, 3)];
         // A sweep from beat 1.5 to 3 sets notes 3 and 4; note 4 is not in `ids`, so only 3 changes.
         paint_velocity(&mut notes, &[1, 2, 3].into(), &v, v.x_of(1.5), v.x_of(3.0), 40);
@@ -2127,7 +2197,7 @@ mod tests {
             name: "MIDI".into(),
             start: 3840,
             length: 3840,
-            notes: vec![Note { id: 1, pitch: 60, start: 960, length: 480, velocity: 100 }],
+            notes: vec![Note { id: 1, pitch: 60, start: 960, length: 480, velocity: 100, muted: false }],
             pattern: None,
             disabled: false,
             composer: None,
@@ -2138,7 +2208,10 @@ mod tests {
         assert_eq!(commands[0], Command::ResizeMidiClip { clip: ClipId(5), start: 4320, length: 3360 });
         assert_eq!(
             commands[1],
-            Command::SetMidiNotes { clip: ClipId(5), notes: vec![Note { id: 1, pitch: 60, start: 480, length: 480, velocity: 100 }] }
+            Command::SetMidiNotes {
+                clip: ClipId(5),
+                notes: vec![Note { id: 1, pitch: 60, start: 480, length: 480, velocity: 100, muted: false }]
+            }
         );
     }
 

@@ -321,8 +321,8 @@ fn notes_automation_loop_and_fades_land_on_the_map() {
     d.execute(Command::AddMidiClip { track: inst, clip: MidiClip::empty(2 * BAR, 4 * BAR) }, Origin::User).unwrap();
     let mc = d.project().tracks[1].midi_clips[0].id;
     let notes = vec![
-        Note { id: 1, pitch: 60, start: 0, length: PPQ, velocity: 100 },
-        Note { id: 2, pitch: 62, start: 3 * BAR, length: PPQ, velocity: 100 },
+        Note { id: 1, pitch: 60, start: 0, length: PPQ, velocity: 100, muted: false },
+        Note { id: 2, pitch: 62, start: 3 * BAR, length: PPQ, velocity: 100, muted: false },
     ];
     d.execute(Command::SetMidiNotes { clip: mc, notes }, Origin::User).unwrap();
     let mut lane = AutomationLane::new(AutomationTarget::Volume);

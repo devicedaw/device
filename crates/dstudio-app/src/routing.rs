@@ -423,7 +423,7 @@ impl Controller {
                     .items
                     .iter()
                     .map(|(label, _, checked)| {
-                        let r = ChoiceItem { label: label.clone().into(), checked: *checked, hint: false, y, h: ROW };
+                        let r = ChoiceItem { label: label.clone().into(), checked: *checked, hint: false, y, h: ROW, ..Default::default() };
                         y += ROW;
                         r
                     })

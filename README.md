@@ -93,8 +93,10 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   the keys of Ableton Live, Logic Pro, GarageBand, FL Studio, Fender Studio Pro, Bitwig, Pro Tools or BandLab. ↑/↓ select the track above
   or below, ⇧↑/⇧↓ (⌘⇧ for an octave) transpose the selected MIDI clips, U folds a group, A shows automation, I
   monitors the selected track's input and ⌘⌥M shows the mixer. In the piano roll, ⌘↑/⌘↓ (⌥ for 10) change the
-  selected notes' velocity and ←/→ (⇧ for a bar) move them. 0 or M mutes the selected clips (or the track), ←/→ step
-  through the mixer's strips, ⇧Tab switches between the clip editor and the devices, and ⌘=/⌘-/⌘0 zoom the interface.
+  selected notes' velocity. ←/→ move the selected notes or clips a grid step, ⇧ a bar and ⌘ a hair off the grid; 0 or
+  M mutes them (M a selected track). With the mixer open ←/→ step through its strips, ⇧Tab switches between the clip
+  editor and the devices, O is the metronome, ⌘⌥P opens the instrument plugin's window and ⌘=/⌘-/⌘0 zoom the interface.
+  To mix DAWs, hover a shortcut and click ⇄: it lists that shortcut in every preset, and picking one takes its keys.
   Moving clips to the track above or below and gluing notes have no key until you record one.
   The mouse works with modifiers too: ⌥-drag copies clips, ⇧-drag on a clip's right edge time-stretches it, the
   top-right corner loops it, ⌥ + scroll sizes the track rows, a double-click deletes a note, and on knobs ⇧-drag

@@ -330,6 +330,7 @@ impl Controller {
             hint: false,
             y: crate::clip_editor::clipedit::MENU_PAD + i as f32 * crate::clip_editor::clipedit::MENU_ROW,
             h: crate::clip_editor::clipedit::MENU_ROW,
+            ..Default::default()
         })
         .collect();
         s.set_smart_menu_h(crate::clip_editor::clipedit::MENU_PAD * 2.0 + rows.len() as f32 * crate::clip_editor::clipedit::MENU_ROW);

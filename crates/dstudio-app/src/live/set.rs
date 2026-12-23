@@ -120,6 +120,7 @@ pub struct SetNote {
     pub time: f64,
     pub duration: f64,
     pub velocity: u8,
+    pub muted: bool,
 }
 
 /// Beats between the extra envelope events and warp markers written inside a tempo ramp (a
@@ -543,7 +544,7 @@ impl Xml {
                             ("VelocityDeviation", "0".into()),
                             ("OffVelocity", "64".into()),
                             ("Probability", "1".into()),
-                            ("IsEnabled", "true".into()),
+                            ("IsEnabled", (!n.muted).to_string()),
                             ("NoteId", note_id.to_string()),
                         ],
                     );
@@ -1513,9 +1514,9 @@ mod tests {
                         start: 4.0,
                         length: 4.0,
                         notes: vec![
-                            SetNote { pitch: 60, time: 0.0, duration: 1.0, velocity: 100 },
-                            SetNote { pitch: 64, time: 1.0, duration: 0.5, velocity: 90 },
-                            SetNote { pitch: 60, time: 2.0, duration: 1.0, velocity: 80 },
+                            SetNote { pitch: 60, time: 0.0, duration: 1.0, velocity: 100, muted: false },
+                            SetNote { pitch: 64, time: 1.0, duration: 0.5, velocity: 90, muted: false },
+                            SetNote { pitch: 60, time: 2.0, duration: 1.0, velocity: 80, muted: false },
                         ],
                     }]),
                     devices: Vec::new(),

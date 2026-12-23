@@ -9,6 +9,10 @@ use crate::model::{ClipId, PPQ, Ticks};
 use crate::steps::{StepPattern, StepRows};
 use serde::{Deserialize, Serialize};
 
+fn is_false(b: &bool) -> bool {
+    !b
+}
+
 /// A note inside a MIDI clip. `start` is relative to the clip start.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Note {
@@ -20,6 +24,9 @@ pub struct Note {
     pub length: Ticks,
     /// 1..=127.
     pub velocity: u8,
+    /// Muted notes stay in the clip but don't play.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub muted: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -187,10 +194,11 @@ impl MidiClip {
         }
     }
 
-    /// Notes as they play inside the clip (a pattern repeats without its
-    /// muted rows; notes are cut at the clip end).
+    /// Notes as they play inside the clip (muted notes left out; a pattern repeats without
+    /// its muted rows; notes are cut at the clip end).
     pub fn playing_notes(&self) -> Vec<Note> {
         let mut notes = self.tiled_notes();
+        notes.retain(|n| !n.muted);
         if let Some(p) = &self.pattern {
             notes.retain(|n| p.audible(n.pitch));
         }
@@ -376,7 +384,7 @@ mod tests {
     use super::*;
 
     fn n(id: u32, pitch: u8, start: Ticks, length: Ticks) -> Note {
-        Note { id, pitch, start, length, velocity: 100 }
+        Note { id, pitch, start, length, velocity: 100, muted: false }
     }
 
     #[test]
@@ -470,7 +478,7 @@ mod tests {
 
     #[test]
     fn glue_joins_selected_notes_per_pitch() {
-        let n = |id, pitch, start, length| Note { id, pitch, start, length, velocity: 90 + id as u8 };
+        let n = |id, pitch, start, length| Note { id, pitch, start, length, velocity: 90 + id as u8, muted: false };
         let notes = vec![n(1, 60, 0, 100), n(2, 60, 200, 100), n(3, 64, 0, 50), n(4, 60, 400, 50), n(5, 67, 0, 10)];
         // 1, 2 and 4 are C4 (4 not selected), 3 and 5 alone on their pitches.
         let out = glue(&notes, &[2, 1, 3]);

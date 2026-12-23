@@ -337,7 +337,7 @@ fn track_notes(clips: &[crate::midi::MidiClip], frames: impl Fn(crate::model::Ti
     for c in clips.iter().filter(|c| !c.disabled) {
         if c.pattern.is_none() && c.clip_loop.is_none_or(|l| !l.on) {
             v.reserve(c.notes.len());
-            for n in &c.notes {
+            for n in c.notes.iter().filter(|n| !n.muted) {
                 if n.start < c.length {
                     let len = n.length.min(c.length - n.start);
                     let s = c.start + n.start;

@@ -42,6 +42,10 @@ export component ChoiceList inherits Rectangle {
             font-size: it.hint ? 8.5px : root.font-size; font-weight: it.hint ? 400 : 500;
             vertical-alignment: center; wrap: it.hint ? word-wrap : no-wrap; overflow: elide;
         }
+        if it.detail != "": Text {
+            x: parent.width - self.width - 8px; text: it.detail; vertical-alignment: center;
+            color: ta.has-hover || i == root.active ? #ffffff : Tokens.ink(#9c9da2); font-size: root.font-size - 0.8px; font-weight: 500;
+        }
         if it.checked: Icon { x: parent.width - root.check-x + 3px; y: (parent.height - 11px) / 2 + 0.75px; width: 11px; height: 11px; d: Icons.check; ink: Tokens.ink(#ffffff); stroke-width: 1.6px; }
         ta := TouchArea { enabled: interactive-row; clicked => { root.picked(i); } }
     }
@@ -286,7 +290,7 @@ component FilesPage inherits Rectangle {
 // ---------------------------------------------------------------- Shortcuts page
 // Settings › Shortcuts (src/shortcuts.rs). Every action by section, its keys as badges and
 // the context it works in. Click the keys to record new ones ("Press keys", Escape cancels),
-// hover a row for × (unmapped), Reset to defaults drops every change. Preset starts from
+// hover a row for ⇄ (its keys in every preset, to pick one) and × (unmapped), Reset to defaults drops every change. Preset starts from
 // another DAW's keys (src/shortcut_presets.rs).
 
 // One chord: a pill holding a round badge per key ("⌘", "L"), or a wider one for a name ("Space").
@@ -325,6 +329,32 @@ component Unmapped inherits Rectangle {
     for i in root.ny: Rectangle { x: 0; y: 1.5px + i * root.step; width: 0.75px; height: root.dash; background: Tokens.ink(#3e3f43); }
     for i in root.ny: Rectangle { x: root.width - 0.75px; y: 1.5px + i * root.step; width: 0.75px; height: root.dash; background: Tokens.ink(#3e3f43); }
     Text { text: "Unmapped"; color: Tokens.ink(#6e6f74); font-size: 9.5px; font-weight: 500; horizontal-alignment: center; vertical-alignment: center; }
+}
+
+// A section's name in the list.
+component SectionHeader inherits Rectangle {
+    in property <string> label;
+    x: 10.5px; height: 23.8px; border-radius: 11.9px; background: Tokens.ink(#262729);
+    accessible-role: text; accessible-label: root.label;
+    Text { x: 10px; text: root.label; color: Tokens.ink(#808186); font-size: 10px; font-weight: 600; vertical-alignment: center; }
+}
+
+// A small button at the end of a hovered row.
+component RowButton inherits Rectangle {
+    in property <string> d;
+    in property <string> label;
+    in property <bool> on;
+    out property <bool> has-hover: ta.has-hover;
+    callback clicked();
+    width: 17.85px; height: 17px; border-radius: 4px;
+    background: ta.has-hover || root.on ? Tokens.ink(#2e2f33) : transparent;
+    accessible-role: button; accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    Icon {
+        x: (root.width - 9px) / 2; y: (root.height - 9px) / 2; width: 9px; height: 9px; d: root.d;
+        ink: ta.has-hover || root.on ? Tokens.ink(#e5e5e8) : Tokens.ink(#a5a6aa); stroke-width: 1.3px;
+    }
+    ta := TouchArea { clicked => { root.clicked(); } }
 }
 
 component ShortcutsPage inherits Rectangle {
@@ -371,16 +401,12 @@ component ShortcutsPage inherits Rectangle {
         x: 20.5px; y: root.list-y + 14px; height: 14px; text: "No shortcuts match your search";
         color: Tokens.text-tertiary; font-size: 10px; vertical-alignment: center;
     }
-    Flickable {
+    list := Flickable {
         x: 0; y: root.list-y; width: root.width; height: root.height - root.list-y;
         content-height: Studio.shortcut-list-h * 1px;
         for r[i] in Studio.shortcut-rows: Rectangle {
             x: 0; y: r.y * 1px; width: root.width; height: r.h * 1px;
-            if r.header: Rectangle {
-                x: 10.5px; y: 5.1px; width: parent.width - 21px; height: 23.8px; border-radius: 11.9px; background: Tokens.ink(#262729);
-                accessible-role: text; accessible-label: r.label;
-                Text { x: 10px; text: r.label; color: Tokens.ink(#808186); font-size: 10px; font-weight: 600; vertical-alignment: center; }
-            }
+            if r.header: SectionHeader { y: 5.1px; width: parent.width - 21px; label: r.label; }
             // Mouse & modifiers: a fixed gesture, not recordable.
             if !r.header && r.gesture != "": Rectangle {
                 accessible-role: text; accessible-label: r.label + ": " + r.gesture;
@@ -423,20 +449,34 @@ component ShortcutsPage inherits Rectangle {
                     x: root.ctx-x; width: root.ctx-w; text: r.context; color: Tokens.ink(#828388); font-size: 10px; font-weight: 600; letter-spacing: -0.15px;
                     horizontal-alignment: center; vertical-alignment: center;
                 }
-                // Hover: × leaves the action unmapped.
-                if (row-ta.has-hover || key-ta.has-hover || x-ta.has-hover) && r.chords.length > 0 && !r.recording: Rectangle {
-                    x: 505px; y: (parent.height - 22px) / 2; width: 27px; height: 22px; border-radius: 4px; background: Tokens.ink(#26272b);
+                // Hover: ⇄ lists the row's keys in every preset, × leaves the action unmapped.
+                property <bool> compared: Studio.settings-menu-open && Studio.settings-menu-field == 15 && Studio.shortcut-compared == i;
+                property <bool> over: (row-ta.has-hover || key-ta.has-hover || cmp.has-hover || x-btn.has-hover || self.compared) && !r.recording;
+                cmp := RowButton {
+                    x: 511.7px - self.width / 2; y: (parent.height - self.height) / 2; visible: parent.over; on: parent.compared;
+                    d: Icons.compare; label: "Compare " + r.label + " across presets";
+                    clicked => {
+                        Studio.shortcut-compared = i;
+                        Studio.settings-menu-top = self.absolute-position.y;
+                        Studio.shortcut-compare(i);
+                    }
                 }
-                Rectangle {
-                    x: 518.5px - 9px; y: (parent.height - 18px) / 2; width: 18px; height: 18px;
-                    visible: (row-ta.has-hover || key-ta.has-hover || x-ta.has-hover) && r.chords.length > 0 && !r.recording;
-                    accessible-role: button; accessible-label: "Remove " + r.label + " shortcut";
-                    accessible-action-default => { Studio.shortcut-clear(i); }
-                    Icon { x: 4.5px; y: 4.5px; width: 9px; height: 9px; d: Icons.close; ink: x-ta.has-hover ? Tokens.ink(#e5e5e8) : Tokens.ink(#a5a6aa); stroke-width: 1.3px; }
-                    x-ta := TouchArea { clicked => { Studio.shortcut-clear(i); } }
+                x-btn := RowButton {
+                    x: 532px - self.width / 2; y: (parent.height - self.height) / 2; visible: parent.over && r.chords.length > 0;
+                    d: Icons.close; label: "Remove " + r.label + " shortcut";
+                    clicked => { Studio.shortcut-clear(i); }
                 }
             }
         }
+    }
+    // The section being read keeps its header at the top while its rows scroll under it.
+    for r in Studio.shortcut-rows: Rectangle {
+        property <length> top: r.y * 1px + list.content-y;
+        property <length> end: r.end * 1px + list.content-y;
+        visible: r.header && self.top < 0px && self.end > 0px;
+        x: 0; y: root.list-y + min(0px, self.end - self.height); width: root.width; height: 34px; clip: true;
+        Rectangle { height: 29px; y: 0; background: Tokens.bg-panel; }
+        SectionHeader { y: 5.1px; width: parent.width - 21px; label: r.label; }
     }
 }
 
@@ -856,10 +896,12 @@ export component SettingsPanel inherits Rectangle {
         property <bool> preset: self.f == 4;
         // A SettingSelect's list: as wide as its pill, or its longest choice, right-aligned.
         property <bool> small: self.f >= 7;
-        property <length> small-w: self.f == 13 || self.f == 14 ? 146px : 108.8px;
+        property <length> small-w: self.f == 15 ? 196.4px : self.f == 13 || self.f == 14 ? 146px : 108.8px;
+        // Under its pill, or under the ⇄ button of a shortcut's row.
+        property <length> small-right: self.f == 15 ? 31.9px : 20.5px;
         property <length> small-y: Studio.settings-menu-top - root.absolute-position.y;
         ChoiceList {
-            x: parent.small ? root.width - 20.5px - parent.small-w : parent.preset ? 153px + 57px : 153px + 20.5px;
+            x: parent.small ? root.width - parent.small-right - parent.small-w : parent.preset ? 153px + 57px : 153px + 20.5px;
             y: parent.small ? (parent.small-y + 22px + self.height > root.height - 5px ? parent.small-y - 3px - self.height : parent.small-y + 22px)
                 : min(parent.field-y + (parent.preset ? 23.4px : 31.5px), root.height - 5px - self.height);
             width: parent.small ? parent.small-w : parent.preset ? 136px : self.f0 ? root.width - 153px - 20.5px - 76.5px : root.width - 153px - 41px;
@@ -867,6 +909,7 @@ export component SettingsPanel inherits Rectangle {
             height: Studio.settings-menu-h;
             items: Studio.settings-menu-items;
             content-height: Studio.settings-menu-content-h;
+            active: Studio.settings-menu-active;
             font-size: 10.5px; text-x: 11px;
             picked(i) => { Studio.settings-menu-pick(i); }
         }

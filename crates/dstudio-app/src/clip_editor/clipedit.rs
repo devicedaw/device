@@ -1428,7 +1428,7 @@ mod reverse_tests {
 
     #[test]
     fn reversing_mirrors_notes_in_the_clip() {
-        let n = |id, start, length| midi::Note { id, pitch: 60, start, length, velocity: 100 };
+        let n = |id, start, length| midi::Note { id, pitch: 60, start, length, velocity: 100, muted: false };
         let notes = vec![n(1, 0, 240), n(2, 960, 480), n(3, 3600, 240)];
         let r = reversed_in_clip(&notes, 3840, None);
         assert_eq!(r.iter().map(|n| (n.id, n.start, n.length)).collect::<Vec<_>>(), [(1, 3600, 240), (2, 2400, 480), (3, 0, 240)]);
@@ -1448,7 +1448,7 @@ mod reverse_tests {
     /// unrolled clip plays as many notes as before.
     #[test]
     fn reversing_keeps_a_short_loops_notes_inside_it() {
-        let n = |id, start, length| midi::Note { id, pitch: 60, start, length, velocity: 100 };
+        let n = |id, start, length| midi::Note { id, pitch: 60, start, length, velocity: 100, muted: false };
         let notes = vec![n(1, 0, 240), n(2, 960, 240), n(3, 1440, 240)];
         let l = midi::ClipLoop { on: true, start: 960, end: 1920, span: 0 };
         let r = reversed_in_clip(&notes, 7680, Some(&l));
@@ -1462,7 +1462,7 @@ mod reverse_tests {
     /// reversed note stays in the loop and a second reversal puts it back where it played.
     #[test]
     fn reversing_cuts_a_note_at_its_loop_end() {
-        let n = |id, start, length| midi::Note { id, pitch: 60, start, length, velocity: 100 };
+        let n = |id, start, length| midi::Note { id, pitch: 60, start, length, velocity: 100, muted: false };
         let l = midi::ClipLoop { on: true, start: 960, end: 1920, span: 0 };
         let r = reversed_in_clip(&[n(1, 1800, 240)], 7680, Some(&l));
         assert_eq!((r[0].start, r[0].length), (960, 120));
@@ -1474,7 +1474,7 @@ mod reverse_tests {
     /// A note before the loop that plays on into it stays put; the rest of its part still mirrors.
     #[test]
     fn reversing_keeps_a_note_over_the_loop_start() {
-        let n = |id, start, length| midi::Note { id, pitch: 60, start, length, velocity: 100 };
+        let n = |id, start, length| midi::Note { id, pitch: 60, start, length, velocity: 100, muted: false };
         let l = midi::ClipLoop { on: true, start: 960, end: 1920, span: 0 };
         let notes = vec![n(1, 900, 240), n(2, 0, 120)];
         let r = reversed_in_clip(&notes, 7680, Some(&l));

@@ -77,7 +77,7 @@ fn an_offline_render_plays_on_the_tempo_map() {
     let inst = d.project().tracks[1].id;
     d.execute(Command::AddMidiClip { track: inst, clip: MidiClip::empty(0, 8 * PPQ) }, Origin::User).unwrap();
     let clip = d.project().tracks[1].midi_clips[0].id;
-    let notes = vec![Note { id: 1, pitch: 72, start: 6 * PPQ, length: PPQ / 4, velocity: 127 }];
+    let notes = vec![Note { id: 1, pitch: 72, start: 6 * PPQ, length: PPQ / 4, velocity: 127, muted: false }];
     d.execute(Command::SetMidiNotes { clip, notes }, Origin::User).unwrap();
     let p = d.project();
     let at = p.ticks_to_frames(6 * PPQ, RATE);
