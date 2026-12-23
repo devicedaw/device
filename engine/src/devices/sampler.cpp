@@ -53,6 +53,8 @@ public:
         sr_ = sample_rate;
         pool_.prepare(sample_rate);
         vs_.sr = sample_rate;
+        expression_gain_.set_time(20.0f, sample_rate);
+        expression_gain_.snap(1.0f);
     }
 
     void reset() noexcept override {
@@ -61,6 +63,8 @@ public:
         sustain_ = false;
         sustained_.reset();
         bend_ = 0.0f;
+        expression_ = 1.0f;
+        expression_gain_.snap(1.0f);
         last_pitch_ = std::nanf("");
         free_phase_ = 0.0f;
     }
@@ -82,6 +86,13 @@ public:
             handle(m, p, samples, count);
         }
         if (pos < frames && samples != nullptr) pool_.render(vs_, samples, count, bend_ * vs_.bend_range, l + pos, r + pos, frames - pos);
+        if (expression_ != 1.0f || !expression_gain_.settled(1.0f)) {
+            for (uint32_t i = 0; i < frames; ++i) {
+                const float g = expression_gain_.next(expression_);
+                l[i] *= g;
+                r[i] *= g;
+            }
+        }
         free_phase_ += static_cast<float>(static_cast<double>(vs_.lfo_rate) * frames / sr_);
         free_phase_ -= std::floor(free_phase_);
         // Playheads of the (up to 8) newest sounding voices.
@@ -259,7 +270,9 @@ private:
         } else if (type == 0xe0) {
             bend_ = bend_value(m.data1, m.data2);
         } else if (type == 0xb0) {
-            if (m.data1 == 64) {
+            if (m.data1 == 11) {
+                expression_ = static_cast<float>(m.data2) / 127.0f;
+            } else if (m.data1 == 64) {
                 sustain_ = m.data2 >= 64;
                 if (!sustain_) {
                     for (int n = 0; n < 128; ++n)
@@ -298,6 +311,8 @@ private:
     uint8_t held_[kStack] = {};
     int stack_n_ = 0;
     bool sustain_ = false;
+    float expression_ = 1.0f; // CC 11, a gain over the whole sampler
+    dsp::Smoother expression_gain_;
     std::bitset<128> sustained_;
     float bend_ = 0.0f;
     float last_pitch_ = std::nanf("");

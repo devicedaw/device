@@ -158,7 +158,7 @@ fn midi_clip(args: &Args, app: &AppWindow, ctl: &Ctl) {
             c.select_clip(clip);
             c.seek_beats(22.0); // 00:11.000
         }
-        if let (5..=7 | 10..=14 | 17, Some(id)) = (args.midi_state, clip) {
+        if let (5..=7 | 10..=14 | 17..=19, Some(id)) = (args.midi_state, clip) {
             // REVIEW STATE: an E minor line with one out-of-scale note (F4), the clip's scale set
             // to E Minor with the footer Scale on; 6 adds scale rows, 7 opens the Scale type menu.
             let line = [(64u8, 0i64), (67, 1), (71, 2), (69, 3), (67, 4), (65, 5), (66, 6), (64, 7), (59, 8), (62, 10), (64, 12), (71, 14)];
@@ -203,6 +203,21 @@ fn midi_clip(args: &Args, app: &AppWindow, ctl: &Ctl) {
                 c.execute(dstudio_core::Command::SetMidiNotes { clip: id, notes });
                 c.pr.selected = [4, 5].into();
                 c.pr.pen = true;
+            }
+            if args.midi_state >= 18 {
+                // REVIEW STATE: a mod wheel swell in its lane, the last points selected; 19 opens
+                // the lane list.
+                let points = (0..16)
+                    .map(|i| dstudio_core::ControllerPoint { at: i * 240, value: 20 + (90.0 * (i as f64 * 0.3).sin().abs()) as u16 })
+                    .collect();
+                let controller = dstudio_core::Controller::ModWheel;
+                c.execute(dstudio_core::Command::SetControllerPoints { clip: id, controller, points });
+                c.lane_pick(1);
+                c.pr.lane_h = 110.0;
+                c.pr.lane_selected = [12 * 240, 13 * 240, 14 * 240].into();
+                if args.midi_state == 19 {
+                    c.clip_menu_open(10);
+                }
             }
             if args.midi_state == 11 {
                 // REVIEW STATE: zoomed in with both toolbar sliders, panned a beat in, snap 1/8.

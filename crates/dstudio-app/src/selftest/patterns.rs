@@ -530,7 +530,7 @@ pub(super) fn pattern_library_steps() -> Vec<Step> {
                 ok.then_some(()).ok_or(format!("tab {} rows {}", s.get_composer_shape_tab(), slint::Model::row_count(&rows)))
             }),
         ),
-        Do("patterns: Octave ›", Box::new(|a| click(a, bottom_x() + 10.5 + 72.0 + 120.0, bottom_y() + 104.0 + 26.0 + 7.5))),
+        Do("patterns: Octave +", Box::new(|a| click(a, bottom_x() + 10.5 + 53.0 + 52.0, bottom_y() + 102.4 + 11.0))),
         Check(
             "patterns: the bassline plays an octave up over its kept base (one undo step 'Shape Change')",
             Box::new(move |c, a| {
@@ -549,7 +549,7 @@ pub(super) fn pattern_library_steps() -> Vec<Step> {
         ),
         Do(
             "patterns: click Density at a quarter",
-            Box::new(|a| click(a, bottom_x() + 10.5 + 72.0 + 0.25 * 118.0, bottom_y() + 104.0 + 26.0 + 2.0 * 17.5 + 7.5)),
+            Box::new(|a| click(a, bottom_x() + 10.5 + 53.0 + 0.25 * 59.5, bottom_y() + 102.4 + 22.1 + 11.0)),
         ),
         Check(
             "patterns: Density thins the notes (one undo step 'Shape Change')",
@@ -597,7 +597,7 @@ pub(super) fn pattern_library_steps() -> Vec<Step> {
             }),
         ),
         DoC(
-            "patterns: Type › Chords, Shape tab, toolbar Shape on",
+            "patterns: Type › Chords, Shape tab, Shape on",
             Box::new(move |a, ctl| {
                 let mut c = ctl.borrow_mut();
                 hsync.set(c.doc.history_labels().len());
@@ -609,7 +609,7 @@ pub(super) fn pattern_library_steps() -> Vec<Step> {
             }),
         ),
         Check(
-            "patterns: chords show the chord rows enabled and the toolbar draws curves",
+            "patterns: chords show the chord rows enabled and Shape draws curves",
             Box::new(move |c, a| {
                 one(&h8, c, "Pattern Type Change")?;
                 let rows = shape_rows(a);
@@ -653,7 +653,7 @@ pub(super) fn pattern_library_steps() -> Vec<Step> {
             }),
         ),
         DoC(
-            "patterns: toolbar Reset",
+            "patterns: Reset",
             Box::new(|a, ctl| {
                 let mut c = ctl.borrow_mut();
                 c.shape_reset();
@@ -673,12 +673,13 @@ pub(super) fn pattern_library_steps() -> Vec<Step> {
         Do(
             "patterns: scroll the Shape rack to its last row; Arp ›",
             Box::new(|a| {
-                let x = bottom_x() + 10.5 + 72.0 + 120.0;
+                // The 14th control: right column, seventh row.
+                let x = bottom_x() + 10.5 + 114.5 + 56.0 + 52.0;
                 dispatch(
                     a.window(),
                     WindowEvent::PointerScrolled { position: LogicalPosition::new(x, bottom_y() + 200.0), delta_x: 0.0, delta_y: -1000.0 },
                 );
-                click(a, x, bottom_end() - 8.0 - 17.5 + 7.5);
+                click(a, x, bottom_y() + 102.4 + 6.5 * 22.1);
             }),
         ),
         Check(

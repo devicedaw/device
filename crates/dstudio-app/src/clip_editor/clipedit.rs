@@ -2,10 +2,11 @@
 //! clipboard (⌘X / ⌘C / ⌘V), rename, the clip context menu, and pushing the
 //! Clip tab / piano-roll view models to Slint. Every edit is one Command.
 
+use crate::clip_editor::lanes;
 use crate::clip_editor::pianoroll::{self, GRID_Y, ROW_H};
 use crate::controller::{BottomTab, ClipboardItem, Controller, MenuAction, sync_model, track_color};
 use crate::{MenuItem, PatternRow, PreviewNote, RulerLabel, SeqCell, SeqNum, SeqRow, ShapeRow, Studio, YLabel};
-use dstudio_core::midi::{self, MidiClip};
+use dstudio_core::midi::{self, ClipSwing, MidiClip};
 use dstudio_core::steps::StepPattern;
 use dstudio_core::{ClipId, Command, PPQ, Ticks, TrackId, TrackKind};
 
@@ -23,7 +24,7 @@ pub const MENU_SEP: f32 = 10.6;
 /// warp (`dstudio_core::warp`, presets and modes in the same order); Type and Genre pick the
 /// sidebar's library part (dstudio_core::library::GENRES has a feel for each).
 /// Genre lists a fixed set of entries.
-const CLIP_MENUS: [&[&str]; 10] = [
+const CLIP_MENUS: [&[&str]; 13] = [
     &["0.5x", "0.75x", "1x", "1.25x", "1.5x", "2x"],
     &["On", "Off"],
     &["Auto", "Drums", "Melody", "Vocal", "Re-pitch"],
@@ -34,6 +35,9 @@ const CLIP_MENUS: [&[&str]; 10] = [
     &["1/1", "1/2", "1/4", "1/8", "1/16", "1/32", "1/8T", "1/16T", "1/32T"],
     &dstudio_core::scale::ROOTS,
     &dstudio_core::scale::SCALES,
+    &lanes::LANE_NAMES,
+    &["Select", "Draw"],
+    &["1/8", "1/16"],
 ];
 const GRID_DENOMS: [u32; 8] = [4, 8, 16, 32, 6, 12, 24, 48];
 
@@ -1044,6 +1048,8 @@ impl Controller {
                 ..=2 => self.ac_clip().is_some(),
                 6 | 7 => self.seq_visible(),
                 4 => self.pr_visible() && !self.composer_is_drums(),
+                12 => self.pr_clip().is_some_and(|c| c.pattern.is_none()),
+                10 | 11 => self.pr_visible() && self.pr.vel_lane && (menu == 10 || self.pr.lane.is_some()),
                 _ => self.pr_visible(),
             }
     }
@@ -1063,6 +1069,9 @@ impl Controller {
             3 => GRID_DENOMS.iter().position(|&d| d == self.pr.grid).map_or(-1, |i| i as i32),
             6 | 7 => self.seq_menu_active(menu == 7),
             4 | 5 => self.composer_menu_active(menu == 5),
+            10 => lanes::lane_index(self.pr.lane) as i32,
+            11 => self.pr.pen as i32,
+            12 => ClipSwing::GRIDS.iter().position(|&g| g == self.pr_swing().grid).map_or(-1, |i| i as i32),
             8 | 9 => self.pr_scale().map_or(-1, |(_, k)| if menu == 8 { k.root as i32 } else { k.kind as i32 }),
             _ => 0,
         }
@@ -1088,6 +1097,9 @@ impl Controller {
             7 => return self.seq_set_rate(i),
             8 => return self.pr_scale_root(i),
             9 => return self.pr_scale_kind(i),
+            10 => return self.lane_pick(i),
+            11 => return self.pr_action("pen"),
+            12 => return self.pr_set_swing(ClipSwing { grid: ClipSwing::GRIDS[i.min(1)], ..self.pr_swing() }),
             _ => {}
         }
         match menu {
@@ -1305,6 +1317,9 @@ impl Controller {
         }
         if let Some(c) = &pr {
             s.set_pr_has_notes(!c.notes.is_empty());
+            let swing = self.pr_swing();
+            s.set_pr_swing_grid_text(format!("1/{}", swing.grid).into());
+            s.set_pr_swing_text(format!("{}%", swing.amount).into());
             s.set_pr_grid_text(grid_label(self.pr.grid).into());
             s.set_pr_quant_text(format!("{}%", (self.pr.quant_amount * 100.0).round()).into());
             s.set_pr_human_text(format!("{}%", (self.pr.humanize_amount * 100.0).round()).into());
@@ -1325,6 +1340,12 @@ impl Controller {
                 })
                 .collect();
             sync_model(&self.pr_key_model, keys);
+            s.set_pr_lane_name(lanes::LANE_NAMES[lanes::lane_index(self.pr.lane)].into());
+            s.set_pr_lane_tool(self.pr.lane.is_some());
+            s.set_pr_lane_y(v.h);
+            s.set_pr_lane_h(v.lane);
+            let axis = lanes::axis(&v, self.pr.lane).into_iter().map(|(y, text)| YLabel { y, text: text.into() }).collect();
+            sync_model(&self.pr_lane_axis, axis);
         }
         self.push_step_sequencer(s);
         self.push_composer(s);

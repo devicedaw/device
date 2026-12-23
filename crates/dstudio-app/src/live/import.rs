@@ -814,6 +814,8 @@ pub fn build(
                 composer: None,
                 scale: None,
                 clip_loop,
+                swing: None,
+                controllers: Vec::new(),
             });
             report.clips += 1;
         }

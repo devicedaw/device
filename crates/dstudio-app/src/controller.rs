@@ -558,6 +558,7 @@ pub struct Controller {
     pub(crate) section_vis: Vec<crate::sections::SectionVis>,
     pub(crate) pr_bar_model: Rc<VecModel<RulerLabel>>,
     pub(crate) pr_key_model: Rc<VecModel<YLabel>>,
+    pub(crate) pr_lane_axis: Rc<VecModel<YLabel>>,
     pub(crate) seq_row_model: Rc<VecModel<SeqRow>>,
     pub(crate) seq_cell_model: Rc<VecModel<SeqCell>>,
     pub(crate) seq_num_model: Rc<VecModel<SeqNum>>,
@@ -751,6 +752,7 @@ impl Controller {
             section_vis: Vec::new(),
             pr_bar_model: Rc::new(VecModel::default()),
             pr_key_model: Rc::new(VecModel::default()),
+            pr_lane_axis: Rc::new(VecModel::default()),
             seq_row_model: Rc::new(VecModel::default()),
             seq_cell_model: Rc::new(VecModel::default()),
             seq_num_model: Rc::new(VecModel::default()),
@@ -839,6 +841,7 @@ impl Controller {
         s.set_highlights(ModelRc::from(self.highlights_model.clone()));
         s.set_pr_bar_labels(ModelRc::from(self.pr_bar_model.clone()));
         s.set_pr_key_labels(ModelRc::from(self.pr_key_model.clone()));
+        s.set_pr_lane_axis(ModelRc::from(self.pr_lane_axis.clone()));
         s.set_seq_rows(ModelRc::from(self.seq_row_model.clone()));
         s.set_seq_cells(ModelRc::from(self.seq_cell_model.clone()));
         s.set_seq_nums(ModelRc::from(self.seq_num_model.clone()));
@@ -2643,7 +2646,12 @@ impl Controller {
                     _ => {}
                 }
                 // Notes as displayed: piano-roll gesture preview for the open clip.
-                let notes = if self.pr.clip == Some(c.id) { self.pr_notes() } else { c.notes.clone() };
+                let notes = if self.pr.clip == Some(c.id) {
+                    let swing = self.pr_swing();
+                    self.pr_notes().into_iter().map(|n| dstudio_core::Note { start: swing.at(n.start), ..n }).collect()
+                } else {
+                    c.swung_notes().into_owned()
+                };
                 let shift = start - c.start; // left-resize preview keeps notes in place on the timeline
                 // A looping clip repeats its loop to the clip end; repeats are drawn dimmer.
                 let looped = match &self.drag {

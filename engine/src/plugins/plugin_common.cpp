@@ -2,6 +2,7 @@
 #include "../devices/builtin.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <thread>
 
 #if defined(__APPLE__)
@@ -75,9 +76,60 @@ std::shared_ptr<PluginInstance> create_plugin_instance(const PluginSpec& spec, d
 
 // ---------------------------------------------------------------- NoteFeeder
 
-uint32_t NoteFeeder::build(const NoteEvent* notes, uint32_t note_count, uint64_t graph_seq, uint64_t transport_gen,
-                           int64_t position, uint32_t frames, bool playing, MidiEvent* out, uint32_t cap) noexcept {
+uint32_t ControllerFeeder::build(const ControllerEvent* events, const ControllerRanges* set, uint64_t graph_seq,
+                                 uint64_t transport_gen, int64_t position, uint32_t frames, bool playing,
+                                 MidiEvent* out, uint32_t cap) noexcept {
     uint32_t n = 0;
+    const auto send = [&](uint32_t c, int64_t offset, uint16_t value, bool again = false) {
+        if ((value == last_[c] && !(again && value != kRest[c])) || n == cap) return;
+        last_[c] = value;
+        static constexpr uint8_t kCc[SE_CTL_COUNT] = {1, 0, 64, 0, 11};
+        MidiEvent e;
+        e.offset = static_cast<uint32_t>(offset);
+        if (c == SE_CTL_PITCH_BEND) {
+            e.status = 0xE0;
+            e.data1 = static_cast<uint8_t>(value & 0x7F);
+            e.data2 = static_cast<uint8_t>(value >> 7);
+        } else if (c == SE_CTL_AFTERTOUCH) {
+            e.status = 0xD0;
+            e.data1 = static_cast<uint8_t>(value);
+        } else {
+            e.status = 0xB0;
+            e.data1 = kCc[c];
+            e.data2 = static_cast<uint8_t>(value);
+        }
+        out[n++] = e;
+    };
+    if (!playing || frames == 0) {
+        for (uint32_t c = 0; c < SE_CTL_COUNT; ++c) send(c, 0, kRest[c]);
+        synced_ = false;
+        moved_ = !std::equal(std::begin(last_), std::end(last_), std::begin(kRest));
+        return n;
+    }
+    // Starts, jumps, loop wraps and new sessions: the value in effect here (sent again even if
+    // unchanged: the instrument may have been reset or bypassed in between).
+    const bool chase = !synced_ || graph_seq != seen_seq_ || transport_gen != seen_gen_ || position != expected_pos_;
+    const int64_t end = position + frames;
+    for (uint32_t c = 0; c < SE_CTL_COUNT; ++c) {
+        const ControllerEvent* const first = set != nullptr ? events + (c == 0 ? set->begin : set->end[c - 1]) : nullptr;
+        const ControllerEvent* const last = set != nullptr ? events + set->end[c] : nullptr;
+        const ControllerEvent* it =
+            std::lower_bound(first, last, position, [](const ControllerEvent& a, int64_t v) { return a.frame < v; });
+        if (chase && (it == last || it->frame > position)) send(c, 0, it != first ? it[-1].value : kRest[c], true);
+        for (; it != last && it->frame < end; ++it) send(c, it->frame - position, it->value);
+    }
+    seen_seq_ = graph_seq;
+    seen_gen_ = transport_gen;
+    expected_pos_ = end;
+    synced_ = true;
+    moved_ = !std::equal(std::begin(last_), std::end(last_), std::begin(kRest));
+    return n;
+}
+
+uint32_t NoteFeeder::build(const NoteEvent* notes, uint32_t note_count, uint64_t graph_seq, uint64_t transport_gen,
+                           int64_t position, uint32_t frames, bool playing, MidiEvent* out, uint32_t cap,
+                           uint32_t have) noexcept {
+    uint32_t n = have;
     const auto push = [&](int64_t offset, uint8_t status, uint8_t d1, uint8_t d2) {
         if (n < cap) out[n++] = MidiEvent{static_cast<uint32_t>(std::max<int64_t>(offset, 0)), status, d1, d2, 0};
     };

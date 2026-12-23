@@ -5,7 +5,7 @@ use crate::controller::{BottomTab, Controller};
 use crate::{AppWindow, Studio};
 use dstudio_core::{PPQ, TrackKind};
 use slint::platform::{Key, PointerEventButton, WindowEvent};
-use slint::{ComponentHandle, LogicalPosition};
+use slint::{ComponentHandle, LogicalPosition, Model};
 use std::cell::Cell;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -316,7 +316,7 @@ pub(super) fn midi_steps() -> Vec<Step> {
         DoC(
             "Grid menu: pick 1/8T",
             Box::new(|a, _| {
-                let (gx, gy) = (pr_origin().0 + 387.0 + 8.0, bottom_end() - 54.5 + 30.0 + 7.0);
+                let (gx, gy) = (pr_origin().0 + 550.5 + 8.0, bottom_end() - 54.5 + 30.0 + 7.0);
                 click(a, gx, gy);
                 click(a, gx + 22.0, gy - 10.2 - (8.0 * 20.4 + 6.8 + 10.2) + 3.4 + 5.0 * 20.4 + 10.2 + 10.2);
             }),
@@ -1043,7 +1043,7 @@ pub(super) fn midi_steps() -> Vec<Step> {
         DoC(
             "Scale: click the root note in the footer, pick Eb",
             Box::new(|a, _| {
-                click(a, pr_origin().0 + 720.0 + 3.0, bottom_end() - 54.5 + 30.0 + 7.0);
+                click(a, pr_origin().0 + 883.5 + 3.0, bottom_end() - 54.5 + 30.0 + 7.0);
                 a.global::<Studio>().invoke_clip_menu_pick(5);
             }),
         ),
@@ -1063,7 +1063,7 @@ pub(super) fn midi_steps() -> Vec<Step> {
                     .ok_or(format!("{scale:?} {:?} {} {}", c.doc.undo_label(), s.get_pr_scale_root(), s.get_pr_scale_type()))
             }),
         ),
-        Do("click the footer Scale switch", Box::new(|a| click(a, pr_origin().0 + 751.0 + 10.0, bottom_end() - 54.5 + 13.0 + 7.0))),
+        Do("click the footer Scale switch", Box::new(|a| click(a, pr_origin().0 + 914.5 + 10.0, bottom_end() - 54.5 + 13.0 + 7.0))),
         Check(
             "Scale highlight on, the Scale button shows above the keys, rows unchanged",
             Box::new(|c, a| {
@@ -1092,7 +1092,7 @@ pub(super) fn midi_steps() -> Vec<Step> {
                 ok.then_some(()).ok_or(format!("{} rows", v.rows.len()))
             }),
         ),
-        Do("click the footer Scale switch again", Box::new(|a| click(a, pr_origin().0 + 751.0 + 10.0, bottom_end() - 54.5 + 13.0 + 7.0))),
+        Do("click the footer Scale switch again", Box::new(|a| click(a, pr_origin().0 + 914.5 + 10.0, bottom_end() - 54.5 + 13.0 + 7.0))),
         Check(
             "Scale off restores chromatic rows and resets the Scale button",
             Box::new(|c, a| {
@@ -1635,12 +1635,14 @@ pub(super) fn note_redraw_steps() -> Vec<Step> {
 }
 
 pub(super) fn velocity_lane_steps() -> Vec<Step> {
-    use crate::clip_editor::pianoroll::VEL_H;
+    use crate::clip_editor::lanes::{LANE_H, LANE_HEAD, value_y, vel_y};
     use Step::*;
+    use dstudio_core::Controller as Midi;
     let hist = Rc::new(Cell::new(0usize));
     let (h1, h2, h3) = (hist.clone(), hist.clone(), hist.clone());
     let clip: Rc<Cell<Option<dstudio_core::ClipId>>> = Rc::new(Cell::new(None));
     let (c0, c1, c2, c3, c4, c5) = (clip.clone(), clip.clone(), clip.clone(), clip.clone(), clip.clone(), clip.clone());
+    let (c6, c7, c8, c9, c10) = (clip.clone(), clip.clone(), clip.clone(), clip.clone(), clip.clone());
     let vels = |c: &Controller, id: Option<dstudio_core::ClipId>| -> Vec<u8> {
         id.and_then(|id| c.project().midi_clip(id)).map(|m| m.notes.iter().map(|n| n.velocity).collect()).unwrap_or_default()
     };
@@ -1651,7 +1653,7 @@ pub(super) fn velocity_lane_steps() -> Vec<Step> {
     // Window point on note `beat`'s stem at velocity `vel`.
     fn stem(ctl: &Ctl, beat: f64, vel: u8) -> (f32, f32) {
         let v = ctl.borrow().pr_view();
-        (pr_origin().0 + v.x_of(beat), pr_origin().1 + crate::clip_editor::pianoroll::vel_y(&v, vel))
+        (pr_origin().0 + v.x_of(beat), pr_origin().1 + vel_y(&v, vel))
     }
     vec![
         DoC(
@@ -1715,7 +1717,7 @@ pub(super) fn velocity_lane_steps() -> Vec<Step> {
                 h1.set(c.doc.history_labels().len());
                 let v = c.pr_view();
                 let ok =
-                    c.pr.vel_lane && a.global::<Studio>().get_pr_vel_lane() && v.lane == VEL_H && (v.h + v.lane - c.pr.size.1).abs() < 1.0;
+                    c.pr.vel_lane && a.global::<Studio>().get_pr_vel_lane() && v.lane == LANE_H && (v.h + v.lane - c.pr.size.1).abs() < 1.0;
                 ok.then_some(()).ok_or(format!("lane {} grid h {} texture h {}", c.pr.vel_lane, v.h, c.pr.size.1))
             }),
         ),
@@ -1723,7 +1725,7 @@ pub(super) fn velocity_lane_steps() -> Vec<Step> {
             "velocity: drag note 2's stem up by 20",
             Box::new(|a, ctl| {
                 let (x, y) = stem(ctl, 1.0, 100);
-                let dy = 20.0 / 127.0 * (ctl.borrow().pr_view().lane - 12.0);
+                let dy = stem(ctl, 1.0, 100).1 - stem(ctl, 1.0, 120).1;
                 drag(a, x, y, x, y - dy);
             }),
         ),
@@ -1743,12 +1745,17 @@ pub(super) fn velocity_lane_steps() -> Vec<Step> {
             }),
         ),
         DoC(
-            "velocity: clear the selection, sweep the lane at 40 from beat 1.5 past beat 3",
+            "velocity: clear the selection, sweep the lane at 40 from beat 1.5 past beat 3 with the pencil",
             Box::new(|a, ctl| {
-                ctl.borrow_mut().pr.selected.clear();
+                {
+                    let mut c = ctl.borrow_mut();
+                    c.pr.selected.clear();
+                    c.pr.pen = true;
+                }
                 let (x0, y) = stem(ctl, 1.5, 40);
                 let (x1, _) = stem(ctl, 3.0, 40);
                 drag(a, x0, y, x1 + 2.0, y);
+                ctl.borrow_mut().pr.pen = false;
             }),
         ),
         Check(
@@ -1773,6 +1780,146 @@ pub(super) fn velocity_lane_steps() -> Vec<Step> {
             Box::new(move |c, _| {
                 let got = vels(c, c4.get());
                 (got == [100, 100, 100, 100]).then_some(()).ok_or(format!("vels {got:?}"))
+            }),
+        ),
+        DoC(
+            "lanes: with the pointer, a box around the stems of notes 2 and 3 selects them",
+            Box::new(|a, ctl| {
+                ctl.borrow_mut().pr.selected.clear();
+                let ((x0, y0), (x1, y1)) = (stem(ctl, 0.6, 125), stem(ctl, 2.4, 60));
+                drag(a, x0, y0, x1, y1);
+            }),
+        ),
+        Check(
+            "lanes: the two notes are selected, no velocity changed",
+            Box::new(move |c, _| {
+                let got = vels(c, c6.get());
+                (c.pr.selected == [2, 3].into() && got == [100; 4]).then_some(()).ok_or(format!("sel {:?} vels {got:?}", c.pr.selected))
+            }),
+        ),
+        DoC(
+            "lanes: open the list by the lane's name",
+            Box::new(|a, ctl| {
+                let y = pr_origin().1 + ctl.borrow().pr_view().h + 14.0;
+                click(a, pr_origin().0 + 20.0, y);
+            }),
+        ),
+        DoC(
+            "lanes: click Pitchbend, above the name",
+            Box::new(|a, ctl| {
+                assert_eq!(ctl.borrow().pr.menu, 10);
+                // Six rows of 20.4 end 1.7 + 3.4 above the header; Pitchbend is the third.
+                let y = pr_origin().1 + ctl.borrow().pr_view().h - 5.1 - 3.5 * 20.4;
+                click(a, pr_origin().0 + 30.0, y);
+            }),
+        ),
+        Check(
+            "lanes: the pitch bend lane shows, with its tool and axis",
+            Box::new(|c, a| {
+                let s = a.global::<Studio>();
+                let axis: Vec<String> = s.get_pr_lane_axis().iter().map(|l| l.text.to_string()).collect();
+                (c.pr.lane == Some(Midi::PitchBend)
+                    && s.get_pr_lane_tool()
+                    && s.get_pr_lane_name() == "Pitchbend"
+                    && axis == ["+1", "0", "-1"])
+                .then_some(())
+                .ok_or(format!("lane {:?} axis {axis:?}", c.pr.lane))
+            }),
+        ),
+        DoC(
+            "lanes: drag the lane's top edge up by 40",
+            Box::new(|a, ctl| {
+                let (x, y) = (pr_origin().0 + 400.0, pr_origin().1 + ctl.borrow().pr_view().h);
+                drag(a, x, y, x, y - 40.0);
+            }),
+        ),
+        DoC(
+            "lanes: the pencil, dragged from beat 0 at the bottom to beat 1 at the top",
+            Box::new(move |a, ctl| {
+                assert!((ctl.borrow().pr_view().lane - LANE_H - 40.0).abs() < 1.5, "lane {}", ctl.borrow().pr_view().lane);
+                assert!(ctl.borrow().pr_view().lane > LANE_HEAD);
+                ctl.borrow_mut().pr.pen = true;
+                let at = |beat: f64, value: u16| {
+                    let v = ctl.borrow().pr_view();
+                    (pr_origin().0 + v.x_of(beat), pr_origin().1 + value_y(&v, value, 16_383))
+                };
+                let ((x0, y0), (x1, y1)) = (at(0.0, 0), at(1.0, 16_383));
+                drag(a, x0, y0, x1, y1);
+                ctl.borrow_mut().pr.pen = false;
+            }),
+        ),
+        Check(
+            "lanes: a point on every grid step, rising from the bottom to the top, in one step",
+            Box::new(move |c, _| {
+                let points = c7.get().and_then(|id| c.project().midi_clip(id)).map(|m| m.controller_points(Midi::PitchBend).to_vec());
+                let points = points.unwrap_or_default();
+                let g = c.pr_snap_ticks(&c.pr_view());
+                let ok = points.len() as i64 == PPQ / g + 1
+                    && points.windows(2).all(|w| w[1].at - w[0].at == g && w[1].value > w[0].value)
+                    && (points[0].value < 200 && points.last().is_some_and(|p| p.value > 16_200))
+                    && c.doc.undo_label() == Some("Edit Controller");
+                ok.then_some(()).ok_or(format!("{points:?} last {:?}", c.doc.undo_label()))
+            }),
+        ),
+        DoC(
+            "lanes: a box around every point, then Delete",
+            Box::new(|a, ctl| {
+                let v = ctl.borrow().pr_view();
+                let (o, floor) = (pr_origin(), v.h + v.lane - 3.0);
+                drag(a, o.0 + v.x_of(1.5), o.1 + v.h + LANE_HEAD + 2.0, o.0 + v.x_of(0.0) - 6.0, o.1 + floor);
+                assert!(ctl.borrow_mut().pr_delete_notes());
+            }),
+        ),
+        Check(
+            "lanes: the points are gone, the notes are not",
+            Box::new(move |c, _| {
+                let m = c8.get().and_then(|id| c.project().midi_clip(id)).ok_or("no clip")?;
+                (m.controllers.is_empty() && m.notes.len() == 4).then_some(()).ok_or(format!("{:?}", m.controllers))
+            }),
+        ),
+        DoC(
+            "swing: note 2 half a beat in; pick 1/8 in the footer's Swing and drag its Amount up to 50 %",
+            Box::new(move |a, ctl| {
+                {
+                    let mut c = ctl.borrow_mut();
+                    c.undo();
+                    c.undo();
+                    let Some(m) = c9.get().and_then(|id| c.project().midi_clip(id)).cloned() else { return };
+                    let notes = m.notes.iter().map(|n| dstudio_core::Note { start: if n.id == 2 { PPQ / 2 } else { n.start }, ..*n });
+                    let cmd = dstudio_core::Command::SetMidiNotes { clip: m.id, notes: notes.collect() };
+                    c.execute(cmd);
+                }
+                let y = bottom_end() - 54.5 + 30.0 + 7.0;
+                click(a, pr_origin().0 + 387.0 + 8.0, y);
+                a.global::<Studio>().invoke_clip_menu_pick(0);
+                drag(a, pr_origin().0 + 465.0 + 5.0, y, pr_origin().0 + 465.0 + 5.0, y - 50.0 * 0.85);
+            }),
+        ),
+        Check(
+            "swing: the note plays and shows an eighth of a beat late, and is still written on the grid",
+            Box::new(move |c, a| {
+                let m = c10.get().and_then(|id| c.project().midi_clip(id)).ok_or("no clip")?;
+                let (note, plays) = (m.notes[1], m.playing_notes()[1].start);
+                let shown = c.pr_view().note_rect(&note).0 - c.pr_view().x_of(0.625);
+                let text = a.global::<Studio>().get_pr_swing_text();
+                (note.start == PPQ / 2
+                    && plays == PPQ / 2 + PPQ / 8
+                    && shown.abs() < 0.1
+                    && text == "50%"
+                    && c.doc.undo_label() == Some("Swing"))
+                .then_some(())
+                .ok_or(format!("{:?} written {} plays {plays} shown off by {shown} {text}", m.swing, note.start))
+            }),
+        ),
+        DoC(
+            "lanes: undo all three, back to the velocities at the usual height",
+            Box::new(|_, ctl| {
+                let mut c = ctl.borrow_mut();
+                c.undo();
+                c.undo();
+                c.undo();
+                c.lane_pick(0);
+                c.pr.lane_h = LANE_H;
             }),
         ),
         DoC(

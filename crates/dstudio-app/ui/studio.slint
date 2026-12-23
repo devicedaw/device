@@ -758,7 +758,15 @@ export global Studio {
     in property <bool> pr-visible;           // a MIDI clip is open in the piano roll
     in property <image> pr-image;            // wgpu note grid + keyboard (src/clip_editor/pianoroll.rs)
     in property <bool> pr-pen;
-    in property <bool> pr-vel-lane;             // velocity lane under the piano roll grid
+    // The lane under the piano roll grid (src/clip_editor/lanes.rs): its name (Velocity or a
+    // controller), whether its Select / Draw tool shows, its top edge and height in the texture,
+    // and the values named at its left.
+    in property <bool> pr-vel-lane;
+    in property <string> pr-lane-name: "Velocity";
+    in property <bool> pr-lane-tool;
+    in property <length> pr-lane-y;
+    in property <length> pr-lane-h;
+    in property <[YLabel]> pr-lane-axis;
     in property <bool> pr-has-notes;
     // Footer Scale: the switch (highlight), the Scale button above the keys (scale rows), root and type.
     in property <bool> pr-scale-on;
@@ -777,6 +785,8 @@ export global Studio {
     in-out property <int> footer-focus: -1;
     callback pr-scale-step(int, int);                       // menu (8 root, 9 type), step (-1 up, 1 down, -1000 Home, 1000 End)
     in property <string> pr-length-text: "1.0.0";
+    in property <string> pr-swing-grid-text: "1/16";
+    in property <string> pr-swing-text: "0%";
     in property <string> pr-grid-text: "1/16";
     in property <string> pr-quant-text: "100%";
     in property <string> pr-human-text: "50%";
@@ -871,7 +881,7 @@ export global Studio {
     in property <[ShapeRow]> composer-shape-rows;
     callback composer-tab(bool);                            // true: Shape
     callback composer-shape(int, int, float);               // row, op (src/devices_ui/shape_rack.rs shape_op), value
-    in property <bool> shape-drawing;        // piano roll toolbar Shape: draw curves
+    in property <bool> shape-drawing;        // Shape under the rack: draw curves over the notes
     in property <int> shape-brush;           // 0 Pencil, 1 Steps, 2 Ramp
     in property <bool> shape-has-curves;     // Reset is live
     callback shape-draw-toggle();

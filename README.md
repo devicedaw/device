@@ -107,8 +107,9 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   Settings › General › Appearance switches between the dark and the light theme; track colours, meters and
   waveforms look the same in both.
 - **Piano roll.** Draw, move and resize notes, then quantize, transpose or humanize them. Clicking, drawing or dragging a
-  note, or clicking a key, plays it through the track's instrument for its length (up to a second). A velocity lane under the
-  notes lets you drag one note's velocity, or sweep across several to paint them.
+  note, or clicking a key, plays it through the track's instrument for its length (up to a second). The lane under the
+  notes edits velocities, or the mod wheel, pitch bend, sustain, aftertouch or expression the clip plays: pick one by its
+  name. Swing in the footer plays every second step late without moving the notes you wrote.
 - **Warping audio.** Turn Warp on in the audio clip editor and the clip follows the song's tempo; pick its speed,
   original tempo, transpose and stretch mode in the toolbar. Warp markers sit under the clip's handles, one at each end
   to start with: double-click the marker row to add one (it lands on a transient under the pointer), drag one to stretch

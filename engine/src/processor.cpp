@@ -724,9 +724,18 @@ BlockPeaks render_block(const RenderGraph* graph, int64_t position, bool playing
             const uint32_t ni = std::min(n_midi, PluginInstance::kMaxEvents - nl);
             if (ni > 0) std::memcpy(ev + nl, midi_ev, sizeof(MidiEvent) * ni);
             nl += ni;
+            // Then the clips' controllers, leaving the notes at least half of the list.
+            uint32_t nc = 0;
+            if (track.controllers >= 0 || iplug->controller_feeder().moved()) {
+                const ControllerRanges* const set =
+                    track.controllers >= 0 ? &graph->controller_sets[static_cast<std::size_t>(track.controllers)] : nullptr;
+                nc = iplug->controller_feeder().build(graph->controller_events.data(), set, graph->seq, inst.transport_gen,
+                                                      position, frames, playing, ev + nl,
+                                                      (PluginInstance::kMaxEvents - nl) / 2);
+            }
             const uint32_t ne = nl + iplug->feeder().build(graph->notes.data() + track.note_begin, track.note_count,
                                                            graph->seq, inst.transport_gen, position, frames, playing,
-                                                           ev + nl, PluginInstance::kMaxEvents - nl);
+                                                           ev + nl, PluginInstance::kMaxEvents - nl, nc);
             const ModTarget* const im = track.imod_count > 0 ? graph->mod_targets.data() + track.imod_begin : nullptr;
             uint32_t np = track.iplug_lane_count > 0 ? plugin_events(track.iplug_lane_begin, track.iplug_lane_count, 0, im, track.imod_count) : 0;
             if (track.imod_count > 0) np = plugin_mod_events(track.imod_begin, track.imod_count, np, 0);

@@ -1050,3 +1050,14 @@ the dropdown `Field::CompareKeys`; `shortcut_presets.rs` lists each DAW's keys f
 clips through `nudge_clips` in `selection.rs` (`Nudge` is shared with the piano roll). `PrDrag::Paint` is the pencil's drag
 and `PrDrag::Draw` the MIDI pen's. `files.focused` says the browser was clicked last. Self-test sections `more_key_steps` and
 `piano_roll_steps`; review states `review-shortcuts-compare`, `review-pr-muted`.
+
+### 2026-12-23: controller lanes, clip swing, two-column Shape rack (spec 039)
+
+`MidiClip.controllers` holds points per `Controller` (`dstudio_core::controllers`); the snapshot joins a track's clips and
+`se_session_publish_v14` hands them to the engine, where a `ControllerFeeder` per track sends what changed in a block, the
+values in effect after a jump, and rest values on stop. The sampler and the synth now follow expression (CC 11).
+`MidiClip.swing` is applied by `swung_notes`, which playback, drawing and export read notes through; a split or trim off
+the swing's grid writes it into the notes (`with_swing_written`). The lane lives in `clip_editor/lanes.rs`, drawn into the
+note grid's texture. The Shape rack is two controls to a row with `ShapeTools` under it. Recording controllers is not done.
+Self-test section `piano_roll_steps` ("lanes:", "swing:"); review states `review-pr-lane(-menu)`; bench table "Controllers in
+clips" and `--bench steps`.

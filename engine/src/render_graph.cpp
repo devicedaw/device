@@ -687,6 +687,16 @@ int32_t build_render_graph(const se_session_desc_v12& desc12, const AssetLookup&
 
 int32_t build_render_graph(const se_session_desc_v13& desc13, const AssetLookup& lookup,
                            std::unique_ptr<RenderGraph>& out, std::string& err) {
+    se_session_desc_v14 d14{};
+    d14.v13 = desc13;
+    return build_render_graph(d14, lookup, out, err);
+}
+
+static int32_t apply_controllers(RenderGraph& g, const se_controller_desc* in, uint32_t count, std::string& err);
+
+int32_t build_render_graph(const se_session_desc_v14& desc14, const AssetLookup& lookup,
+                           std::unique_ptr<RenderGraph>& out, std::string& err) {
+    const se_session_desc_v13& desc13 = desc14.v13;
     const se_session_desc_v12& desc12 = desc13.v12;
     if (const char* why = validate_tempo(desc12)) {
         err = std::string("tempo map: ") + why;
@@ -694,9 +704,70 @@ int32_t build_render_graph(const se_session_desc_v13& desc13, const AssetLookup&
     }
     const int32_t rc = build_graph(desc12.v11, lookup, out, err, desc13.plugin_inputs, desc13.plugin_input_count);
     if (rc != SE_OK) return rc;
+    if (const int32_t crc = apply_controllers(*out, desc14.controllers, desc14.controller_count, err); crc != SE_OK)
+        return crc;
     if (desc12.tempo_count > 0) {
         out->tempo.assign(desc12.tempo, desc12.tempo + desc12.tempo_count);
         out->click_quarters = desc12.click_quarters;
+    }
+    return SE_OK;
+}
+
+// Controllers in MIDI clips (se_session_publish_v14): validates them and
+// groups them by track and controller, sorted by frame.
+static int32_t apply_controllers(RenderGraph& g, const se_controller_desc* in, uint32_t count, std::string& err) {
+    if (count == 0) return SE_OK;
+    if (in == nullptr) {
+        err = "session has controller_count > 0 but controllers == NULL";
+        return SE_ERR_INVALID_ARG;
+    }
+    std::unordered_map<uint64_t, uint32_t> index;
+    for (std::size_t t = 0; t < g.tracks.size(); ++t) index.emplace(g.tracks[t].track_id, static_cast<uint32_t>(t));
+    struct Entry {
+        uint32_t track;
+        uint32_t source; // position in `in`
+    };
+    std::vector<Entry> entries;
+    entries.reserve(count);
+    for (uint32_t i = 0; i < count; ++i) {
+        const auto it = index.find(in[i].track_id);
+        if (it == index.end()) {
+            err = "controller names unknown track " + std::to_string(in[i].track_id);
+            return SE_ERR_INVALID_ARG;
+        }
+        if (in[i].controller >= SE_CTL_COUNT || in[i].value > (in[i].controller == SE_CTL_PITCH_BEND ? 16383 : 127)) {
+            err = "controller " + std::to_string(in[i].controller) + " value " + std::to_string(in[i].value) +
+                  " out of range";
+            return SE_ERR_INVALID_ARG;
+        }
+        if (g.tracks[it->second].instrument) entries.push_back(Entry{it->second, i});
+    }
+    std::stable_sort(entries.begin(), entries.end(), [in](const Entry& a, const Entry& b) {
+        const se_controller_desc &x = in[a.source], &y = in[b.source];
+        if (a.track != b.track) return a.track < b.track;
+        if (x.controller != y.controller) return x.controller < y.controller;
+        return x.frame < y.frame;
+    });
+    g.controller_events.reserve(entries.size());
+    for (std::size_t i = 0; i < entries.size();) {
+        TrackNode& node = g.tracks[entries[i].track];
+        node.controllers = static_cast<int32_t>(g.controller_sets.size());
+        ControllerRanges r;
+        r.begin = static_cast<uint32_t>(g.controller_events.size());
+        std::size_t k = i;
+        for (uint32_t c = 0; c < SE_CTL_COUNT; ++c) {
+            const std::size_t first = g.controller_events.size();
+            for (; k < entries.size() && entries[k].track == entries[i].track && in[entries[k].source].controller == c; ++k) {
+                const se_controller_desc& d = in[entries[k].source];
+                if (g.controller_events.size() > first && g.controller_events.back().frame == d.frame)
+                    g.controller_events.back().value = d.value;
+                else
+                    g.controller_events.push_back(ControllerEvent{d.frame, d.value});
+            }
+            r.end[c] = static_cast<uint32_t>(g.controller_events.size());
+        }
+        g.controller_sets.push_back(r);
+        i = k;
     }
     return SE_OK;
 }
@@ -1275,6 +1346,8 @@ std::unique_ptr<RenderGraph> clone_render_graph(const RenderGraph& g) {
     c->tracks = g.tracks;
     c->clips = g.clips;
     c->notes = g.notes;
+    c->controller_events = g.controller_events;
+    c->controller_sets = g.controller_sets;
     c->fx = g.fx;
     c->sends = g.sends;
     c->bus_count = g.bus_count;

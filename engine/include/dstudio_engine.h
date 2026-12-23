@@ -1675,6 +1675,54 @@ typedef struct se_session_desc_v13 {
 /* MAIN THREAD (like se_session_publish_v5). */
 int32_t se_session_publish_v13(se_engine* engine, const se_session_desc_v13* session);
 
+/* ---- controllers in MIDI clips (ABI v1 addition, specs/039-controller-lanes)
+ * se_session_publish_v14 is se_session_publish_v13 plus `controllers`: each
+ * entry sets a controller of an instrument track's instrument to `value` from
+ * timeline frame `frame` until that controller's next entry. The instrument
+ * (built-in device or plugin) receives it as a MIDI message on channel 1 at
+ * that exact frame, before the notes that start there, in live playback,
+ * se_render_offline and se_export_wav:
+ *   MOD_WHEEL CC 1, EXPRESSION CC 11, SUSTAIN CC 64 (0..127),
+ *   AFTERTOUCH channel pressure (0..127), PITCH_BEND 14 bits (0..16383,
+ *   8192 = centre).
+ * VST3 plugins get the parameter they map the controller to (IMidiMapping).
+ * When playback starts, jumps, loops or a session is republished, the value
+ * in effect at the position is sent unless it is the rest value already there;
+ * when it stops, every moved controller returns to rest (0, pitch bend 8192,
+ * expression 127), as before a controller's first entry. The built-in synth
+ * (instrument_plugin NULL) takes no controllers. With controller_count == 0
+ * everything is exactly as with se_session_publish_v13.
+ *
+ * Validation (else SE_ERR_INVALID_ARG): controllers non-NULL when counted;
+ * track_id known; controller < SE_CTL_COUNT; value in range. Entries may come
+ * in any order (of two at one frame the later one counts); those on tracks
+ * without an instrument are ignored. */
+enum {
+    SE_CTL_MOD_WHEEL = 0,
+    SE_CTL_PITCH_BEND = 1,
+    SE_CTL_SUSTAIN = 2,
+    SE_CTL_AFTERTOUCH = 3,
+    SE_CTL_EXPRESSION = 4,
+    SE_CTL_COUNT /* 5 */
+};
+typedef struct se_controller_desc {
+    uint64_t track_id;
+    int64_t frame;
+    uint16_t value;
+    uint8_t controller; /* SE_CTL_* */
+    uint8_t _pad[5];
+} se_controller_desc; /* 24 bytes, align 8 */
+
+typedef struct se_session_desc_v14 {
+    se_session_desc_v13 v13;
+    const se_controller_desc* controllers;
+    uint32_t controller_count;
+    uint32_t _pad;
+} se_session_desc_v14; /* 176 bytes, align 8 */
+
+/* MAIN THREAD (like se_session_publish_v5). */
+int32_t se_session_publish_v14(se_engine* engine, const se_session_desc_v14* session);
+
 /* Extra outputs of a live instrument plugin (MAIN THREAD), in bus order:
  * entry i is output i + 1. Writes up to `capacity`; *out_count = total (0
  * for a plugin with one output, an insert, or a built-in device). Unknown
@@ -1697,8 +1745,8 @@ int32_t se_plugin_outputs(se_engine* engine, uint64_t device_id, se_plugin_outpu
  *  - the instrument track set with se_midi_set_focus (the selected track).
  * Messages are folded onto channel 1. Notes go to the track's instrument
  * (the built-in synth, a built-in instrument or an instrument plugin);
- * controllers, pitch bend and aftertouch go to instruments that take raw
- * MIDI. A track that stops receiving (routing change, port closed) gets
+ * controllers, pitch bend and aftertouch go to built-in instruments and to
+ * instrument plugins (VST3: through the parameters it maps them to). A track that stops receiving (routing change, port closed) gets
  * note-offs for the keys it still holds. Up to 256 messages are delivered
  * per audio callback; each port queues up to 1024 more (then drops and
  * counts them).

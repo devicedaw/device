@@ -790,6 +790,7 @@ impl Controller {
                 }],
                 instrument: false,
                 notes: vec![],
+                controllers: vec![],
                 arm: false,
                 monitor: false,
                 input: None,

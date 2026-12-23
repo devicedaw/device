@@ -65,6 +65,7 @@ fn loopback(pdc_latency: Option<u32>) {
         clips: vec![],
         instrument: false,
         notes: vec![],
+        controllers: vec![],
         synth: None,
         devices: vec![],
         instrument_plugin: None,

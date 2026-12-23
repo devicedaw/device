@@ -55,6 +55,14 @@ pub struct NoteSnapshot {
     pub velocity: u8,
 }
 
+/// A controller of a MIDI clip reaching a value at an absolute engine frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ControllerSnapshot {
+    pub frame: i64,
+    pub controller: crate::controllers::Controller,
+    pub value: u16,
+}
+
 /// An enabled automation lane with points converted to engine frames.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LaneSnapshot {
@@ -90,6 +98,8 @@ pub struct TrackSnapshot {
     pub instrument: bool,
     /// All playable notes of the track's MIDI clips, sorted by start frame.
     pub notes: Vec<NoteSnapshot>,
+    /// The controller points of those clips, by controller, then frame (one value per frame).
+    pub controllers: Vec<ControllerSnapshot>,
     /// Enabled, non-empty automation lanes.
     pub automation: Vec<LaneSnapshot>,
     /// Recording/monitoring state (audio tracks: their input; instrument tracks: MIDI input).
@@ -313,6 +323,7 @@ pub fn build_full(
             is_return: t.is_bus(),
             output: t.output.map(|o| o.0),
             sends: t.sends.iter().map(|s| SendSnapshot { target: s.target.0, gain: s.level, pre_fader: s.pre_fader }).collect(),
+            controllers: track_controllers(&t.midi_clips, |t| map.ticks_to_frames(t, engine_rate)),
             notes: if map.is_constant() { track_notes(&t.midi_clips, one_tempo) } else { track_notes(&t.midi_clips, on_map) },
         })
         .collect();
@@ -336,8 +347,9 @@ fn track_notes(clips: &[crate::midi::MidiClip], frames: impl Fn(crate::model::Ti
     let mut v = Vec::new();
     for c in clips.iter().filter(|c| !c.disabled) {
         if c.pattern.is_none() && c.clip_loop.is_none_or(|l| !l.on) {
-            v.reserve(c.notes.len());
-            for n in c.notes.iter().filter(|n| !n.muted) {
+            let notes = c.swung_notes();
+            v.reserve(notes.len());
+            for n in notes.iter().filter(|n| !n.muted) {
                 if n.start < c.length {
                     let len = n.length.min(c.length - n.start);
                     let s = c.start + n.start;
@@ -363,6 +375,34 @@ fn track_notes(clips: &[crate::midi::MidiClip], frames: impl Fn(crate::model::Ti
     }
     v.sort_by_key(|n| (n.start, n.pitch));
     v
+}
+
+/// A track's controller points in engine frames. Where one clip ends as the next starts, the next
+/// clip's value wins over the first one's return to rest.
+fn track_controllers(clips: &[crate::midi::MidiClip], frames: impl Fn(crate::model::Ticks) -> i64) -> Vec<ControllerSnapshot> {
+    let mut out: Vec<ControllerSnapshot> = Vec::new();
+    if clips.iter().all(|c| c.controllers.is_empty()) {
+        return out;
+    }
+    for controller in crate::controllers::Controller::ALL {
+        let from = out.len();
+        for c in clips.iter().filter(|c| !c.disabled) {
+            out.extend(c.playing_points(controller).iter().map(|q| ControllerSnapshot {
+                frame: frames(c.start + q.at),
+                controller,
+                value: q.value,
+            }));
+        }
+        out[from..].sort_by_key(|q| q.frame);
+    }
+    out.dedup_by(|b, a| {
+        let same = a.controller == b.controller && a.frame == b.frame;
+        if same {
+            a.value = b.value;
+        }
+        same
+    });
+    out
 }
 
 /// A clip playing the engine's reversed copy (`frames` long, engine rate) of

@@ -22,6 +22,7 @@
 #include <pluginterfaces/vst/ivstaudioprocessor.h>
 #include <pluginterfaces/vst/ivstcomponent.h>
 #include <pluginterfaces/vst/ivsteditcontroller.h>
+#include <pluginterfaces/vst/ivstmidicontrollers.h>
 #include <pluginterfaces/vst/ivstevents.h>
 #include <pluginterfaces/vst/ivstmessage.h>
 #include <pluginterfaces/vst/ivstparameterchanges.h>
@@ -125,9 +126,15 @@ public:
             return kResultOk;
         }
         if (count_ >= static_cast<int32>(offsets_.size())) return kResultFalse;
-        offsets_[static_cast<std::size_t>(count_)] = offset;
-        values_[static_cast<std::size_t>(count_)] = value;
-        index = count_++;
+        // In time order: a MIDI controller may land between a lane's points.
+        auto at = static_cast<std::size_t>(count_++);
+        for (; at > 0 && offsets_[at - 1] > offset; --at) {
+            offsets_[at] = offsets_[at - 1];
+            values_[at] = values_[at - 1];
+        }
+        offsets_[at] = offset;
+        values_[at] = value;
+        index = static_cast<int32>(at);
         return kResultOk;
     }
     void reset(ParamID id) noexcept {
@@ -421,6 +428,7 @@ public:
         spec_.state.shrink_to_fit();
 
         if (!setup_buses(err)) return false;
+        map_controllers();
         params_.allocate(max_block_);
 
         ProcessSetup setup{kRealtime, kSample32, static_cast<int32>(max_block_), rate_};
@@ -436,6 +444,23 @@ public:
         processor_->setProcessing(true); // may return kNotImplemented
         processing_ = true;
         return true;
+    }
+
+    // The parameters the plugin maps MIDI controllers of channel 1 to
+    // (IMidiMapping), read once: VST3 has no controller events.
+    void map_controllers() {
+        std::fill(std::begin(controller_params_), std::end(controller_params_), kNoParamId);
+        if (controller_ == nullptr || !spec_.instrument) return;
+        IMidiMapping* mapping = nullptr;
+        if (controller_->queryInterface(IMidiMapping::iid, reinterpret_cast<void**>(&mapping)) != kResultOk ||
+            mapping == nullptr)
+            return;
+        for (int32 c = 0; c < static_cast<int32>(std::size(controller_params_)); ++c) {
+            ParamID id = kNoParamId;
+            if (mapping->getMidiControllerAssignment(0, 0, static_cast<CtrlNumber>(c), id) == kResultTrue)
+                controller_params_[c] = id;
+        }
+        mapping->release();
     }
 
     void process(float* l, float* r, uint32_t frames, const MidiEvent* events, uint32_t event_count,
@@ -465,6 +490,18 @@ public:
         for (uint32_t i = 0; i < event_count; ++i) {
             const MidiEvent& m = events[i];
             const uint8_t kind = m.status & 0xF0;
+            if (kind == 0xB0 || kind == 0xD0 || kind == 0xE0) {
+                // A controller drives the parameter the plugin mapped it to.
+                const uint32_t slot = kind == 0xB0 ? m.data1 : kind == 0xD0 ? static_cast<uint32_t>(kAfterTouch) : static_cast<uint32_t>(kPitchBend);
+                if (slot >= std::size(controller_params_) || controller_params_[slot] == kNoParamId) continue;
+                const double value = kind == 0xB0   ? m.data2 / 127.0
+                                     : kind == 0xD0 ? m.data1 / 127.0
+                                                    : ((m.data2 << 7) | m.data1) / 16383.0;
+                int32 qi = 0, pi = 0;
+                if (IParamValueQueue* q = params_.addParameterData(controller_params_[slot], qi))
+                    q->addPoint(static_cast<int32>(m.offset), value, pi);
+                continue;
+            }
             if (kind != 0x90 && kind != 0x80) continue;
             Event e{};
             e.busIndex = 0;
@@ -819,6 +856,7 @@ private:
     // RT-owned
     FixedEventList events_;
     FixedParamChanges params_;
+    ParamID controller_params_[kCountCtrlNumber] = {}; // see map_controllers()
     ProcessContext ctx_{};
 };
 

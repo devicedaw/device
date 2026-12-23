@@ -13,7 +13,7 @@
 
 #include "../rt_util.hpp"
 #include "../spsc_queue.hpp"
-#include "../synth.hpp" // NoteEvent
+#include "../synth.hpp" // NoteEvent, ControllerEvent
 #include "../tempo_map.hpp"
 #include "param_bus.hpp"
 
@@ -87,9 +87,11 @@ class NoteFeeder {
 public:
     static constexpr uint32_t kMaxSounding = 128;
     // Writes events sorted by offset (note-offs first at equal offsets);
-    // returns the count (events beyond `cap` are dropped).
+    // returns the count (events beyond `cap` are dropped). out[0, have) holds
+    // controller messages to sort in, ahead of the notes at their offset.
     uint32_t build(const NoteEvent* notes, uint32_t note_count, uint64_t graph_seq, uint64_t transport_gen,
-                   int64_t position, uint32_t frames, bool playing, MidiEvent* out, uint32_t cap) noexcept;
+                   int64_t position, uint32_t frames, bool playing, MidiEvent* out, uint32_t cap,
+                   uint32_t have = 0) noexcept;
     uint32_t sounding() const noexcept { return count_; }
 
 private:
@@ -104,6 +106,28 @@ private:
     uint64_t seen_gen_ = 0;
     int64_t expected_pos_ = 0;
     bool have_pos_ = false;
+};
+
+// Turns a track's controllers into MIDI messages, one segment at a time (see
+// se_session_publish_v14). RT-safe; mutated only by the RT owner.
+class ControllerFeeder {
+public:
+    // Writes at most `cap` events (grouped by controller, each group sorted by
+    // offset); returns the count. `set` null: no controllers.
+    uint32_t build(const ControllerEvent* events, const ControllerRanges* set, uint64_t graph_seq,
+                   uint64_t transport_gen, int64_t position, uint32_t frames, bool playing, MidiEvent* out,
+                   uint32_t cap) noexcept;
+    // False when nothing was moved: without controllers there is then nothing to do.
+    bool moved() const noexcept { return moved_; }
+
+private:
+    static constexpr uint16_t kRest[SE_CTL_COUNT] = {0, 8192, 0, 0, 127};
+    uint16_t last_[SE_CTL_COUNT] = {0, 8192, 0, 0, 127}; // as last sent
+    uint64_t seen_seq_ = ~uint64_t{0};
+    uint64_t seen_gen_ = 0;
+    int64_t expected_pos_ = 0;
+    bool synced_ = false;
+    bool moved_ = false;
 };
 
 // An open editor window (platform layer). Main thread only.
@@ -275,6 +299,7 @@ public:
 
     // RT: the instrument slot's note feeder.
     NoteFeeder& feeder() noexcept { return feeder_; }
+    ControllerFeeder& controller_feeder() noexcept { return controller_feeder_; }
     MidiEvent* event_scratch() noexcept { return events_; }
 
     // ---- live notes (se_builtin_note, se_preview_note), played at the first
@@ -426,6 +451,7 @@ private:
     SpscQueue<ParamChange, 256> params_;
     SpscQueue<MidiEvent, kLiveEvents> live_;
     NoteFeeder feeder_;
+    ControllerFeeder controller_feeder_;
     MidiEvent events_[kMaxEvents];
 };
 
