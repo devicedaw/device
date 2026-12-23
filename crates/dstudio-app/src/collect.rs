@@ -232,7 +232,7 @@ mod tests {
         assert_eq!((r.missing, r.failed.len()), (1, 0));
         assert_eq!(std::fs::read(&kick).unwrap(), b"kick one", "the original stays");
         // Collecting again finds the copy instead of making another.
-        assert_eq!(collect(&[kick.clone()], &project).moved, [(kick, media("kick.wav"))]);
+        assert_eq!(collect(std::slice::from_ref(&kick), &project).moved, [(kick, media("kick.wav"))]);
         assert_eq!(std::fs::read_dir(project.join("media")).unwrap().count(), 3);
         let _ = std::fs::remove_dir_all(&d);
     }
