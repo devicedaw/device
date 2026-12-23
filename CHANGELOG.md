@@ -20,12 +20,20 @@ Fixed or Removed. Write it for people who use Device, not for developers.
   project to another computer.
 - Project templates: **File › Save as Template…** keeps a project's tracks, effects and clips, and Projects › Templates in
   the browser starts new projects from them.
+- Automation follows clips: after you copy, move or delete a clip with automation under it, Device asks whether the
+  automation should go along. Settings › General › Automation sets it to always or never.
+- Importing several files asks whether they go on a track each or one after the other on one track, and clips can be
+  pasted, dragged or dropped into a folded group. The new **Settings › Files & projects** page keeps your choices.
+- Imported audio with a steady beat plays at the project's tempo. Settings › Files & projects › Automatically warp
+  imported audio turns it off.
 - Multi-output instrument plugins (drum kits, samplers): play each extra output on its own audio track. Pick the output
   in an audio track's **In** menu, or choose **Create Tracks for Outputs** in the instrument menu to add a track for
   every output at once.
 
 ### Changed
 
+- The Settings window is smaller and tidier. The plugin window switches moved to its Plugins page, and the assistant's
+  voice input to its Audio page.
 - Saving is more than twice as fast on large projects, and so are the backups Device makes while you work.
 - Exports say "Device" instead of the old name "DStudio": the default folder is now "Device Exports" in your Music
   folder. If you already have a "DStudio Exports" folder there, new exports keep going into it.

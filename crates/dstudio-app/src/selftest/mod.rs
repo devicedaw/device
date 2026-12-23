@@ -4,6 +4,7 @@
 //! system cursor or keyboard. Click targets are offsets from the live panel positions
 //! (AppWindow.anchors) or from positions the controller reports, in window units.
 
+mod asks;
 mod assistant;
 mod automation;
 mod builtin_devices;
@@ -28,6 +29,7 @@ mod tracks;
 mod window;
 
 use crate::AppWindow;
+use asks::ask_steps;
 use assistant::{api_key_steps, ask_clip_steps, assistant_full_steps, smart_fill_steps};
 use automation::{automation_lane_steps, automation_steps, tempo_steps};
 use builtin_devices::{
@@ -155,6 +157,7 @@ const SECTIONS: &[(usize, &str, fn() -> Vec<Step>)] = &[
     (3, "transport_fields_steps", transport_fields_steps),
     (3, "tempo_steps", tempo_steps),
     (3, "song_row_steps", song_row_steps),
+    (3, "ask_steps", ask_steps),
     (3, "track_rename_steps", track_rename_steps),
     (3, "track_menu_steps", track_menu_steps),
     (3, "group_steps", group_steps),

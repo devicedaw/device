@@ -282,7 +282,7 @@ pub(super) fn recording_steps() -> Vec<Step> {
         // ---------------- settings ----------------
         Do("settings: Cmd+, (app.settings)", Box::new(|a| key(a, ",", true, false))),
         Check(
-            "settings: open on Audio with output/input/mute/sample-rate/buffer controls; 7 sidebar pages",
+            "settings: open on Audio with output/input/mute/sample-rate/buffer controls; 8 sidebar pages",
             Box::new(|c, a| {
                 let s = a.global::<Studio>();
                 let pages: Vec<String> = (0..slint::Model::row_count(&s.get_settings_pages()))
@@ -308,7 +308,7 @@ pub(super) fn recording_steps() -> Vec<Step> {
                 ))
             }),
         ),
-        Do("settings: click the Buffer size dropdown", Box::new(|a| click(a, set_x() + 187.0 + 300.0, set_y() + 312.0 + 14.0))),
+        Do("settings: click the Buffer size dropdown", Box::new(|a| click(a, set_x() + SIDEBAR_W + 250.0, set_y() + 351.9 + 14.0))),
         Check(
             "settings: buffer list 64..2048 with ms readouts",
             Box::new(|_, a| {
@@ -378,7 +378,7 @@ pub(super) fn recording_steps() -> Vec<Step> {
         ),
         Do(
             "pdc: click the Plugin delay compensation switch",
-            Box::new(|a| click(a, set_x() + set_w() - 41.0 + 10.25, set_y() + 355.0 + 5.0)),
+            Box::new(|a| click(a, set_x() + set_w() - 41.0 + 10.25, set_y() + 420.0 + 5.0)),
         ),
         Check(
             "pdc: switched off in the engine, the UI and the (in-memory) preferences",
@@ -396,7 +396,7 @@ pub(super) fn recording_steps() -> Vec<Step> {
         Do(
             "pdc: click the switch again, then Escape",
             Box::new(|a| {
-                click(a, set_x() + set_w() - 41.0 + 10.25, set_y() + 355.0 + 5.0);
+                click(a, set_x() + set_w() - 41.0 + 10.25, set_y() + 420.0 + 5.0);
                 key(a, Key::Escape, false, false);
             }),
         ),
@@ -1216,15 +1216,15 @@ fn count_in_steps() -> Vec<Step> {
 /// nothing is configured on the engine, so no input is ever opened.
 pub(super) fn recording_offset_steps() -> Vec<Step> {
     use Step::*;
-    // Row controls, page coordinates from ui/settings.slint (the page starts at panel x 187).
+    // Row controls, page coordinates from ui/settings.slint (the page starts at the sidebar's edge).
     fn minus() -> (f32, f32) {
-        (set_x() + set_w() - 20.5 - 104.0 + 11.0, set_y() + 396.0 + 11.0)
+        (set_x() + set_w() - 20.5 - 104.0 + 11.0, set_y() + 459.0 + 11.0)
     }
     fn plus() -> (f32, f32) {
-        (set_x() + set_w() - 20.5 - 11.0, set_y() + 396.0 + 11.0)
+        (set_x() + set_w() - 20.5 - 11.0, set_y() + 459.0 + 11.0)
     }
     fn field() -> (f32, f32) {
-        (set_x() + set_w() - 20.5 - 52.0, set_y() + 396.0 + 11.0)
+        (set_x() + set_w() - 20.5 - 52.0, set_y() + 459.0 + 11.0)
     }
     fn frames(c: &Controller, ms: f64) -> i32 {
         (ms * c.engine.sample_rate() / 1000.0).round() as i32

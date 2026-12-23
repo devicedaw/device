@@ -12,10 +12,10 @@ use std::rc::Rc;
 pub(super) fn general_settings_steps() -> Vec<Step> {
     use Step::*;
     fn page_x() -> f32 {
-        set_x() + 187.0
+        set_x() + SIDEBAR_W
     }
     fn content_w() -> f32 {
-        set_w() - 187.0
+        set_w() - SIDEBAR_W
     }
     let switch_xy = |row_y: f32| (page_x() + content_w() - 43.0 + 10.0, set_y() + row_y + 7.0);
     let added = Rc::new(Cell::new(None));
@@ -36,21 +36,18 @@ pub(super) fn general_settings_steps() -> Vec<Step> {
                 let on: Vec<bool> = s.get_general_on().iter().collect();
                 (s.get_settings_page() == 0
                     && on == [false, true, false, true, false, true, false, false, false, false]
-                    && !s.get_general_stop_in_place()
-                    && c.settings.prefs.general == crate::prefs::GeneralPrefs::default())
+                    && s.get_general_stop_text() == "Return to start"
+                    && c.settings.prefs.general == crate::prefs::GeneralPrefs::self_test())
                 .then_some(())
                 .ok_or(format!("page {} on {on:?}", s.get_settings_page()))
             }),
         ),
-        Do(
-            "general: click Stop in place",
-            Box::new(|a| click(a, page_x() + content_w() - 20.5 - 172.5 + 87.0 + 40.0, set_y() + 223.4 + 8.6)),
-        ),
+        // A dropdown's list opens 22 under the top of its pill, with rows 22 high.
+        Do("general: open Playhead on stop", Box::new(|a| click(a, page_x() + content_w() - 74.5, set_y() + 181.9))),
+        Do("general: click Stop in place", Box::new(|a| click(a, page_x() + content_w() - 74.5, set_y() + 172.55 + 22.0 + 4.0 + 33.0))),
         // Appearance › Theme (spec 034): Light recolours the window and is saved; Dark brings it back.
-        Do(
-            "general: click Theme › Light",
-            Box::new(|a| click(a, page_x() + content_w() - 20.5 - 172.5 + 87.0 + 40.0, set_y() + 283.4 + 8.6)),
-        ),
+        Do("general: open Theme", Box::new(|a| click(a, page_x() + content_w() - 74.5, set_y() + 242.25))),
+        Do("general: click Theme › Light", Box::new(|a| click(a, page_x() + content_w() - 74.5, set_y() + 232.9 + 22.0 + 4.0 + 33.0))),
         Check(
             "general: the light theme is on, saved and drawn light",
             Box::new(|c, a| {
@@ -61,10 +58,8 @@ pub(super) fn general_settings_steps() -> Vec<Step> {
                     .ok_or(format!("light {} window lightness {bg}", t.get_light()))
             }),
         ),
-        Do(
-            "general: click Theme › Dark",
-            Box::new(|a| click(a, page_x() + content_w() - 20.5 - 172.5 + 2.0 + 40.0, set_y() + 283.4 + 8.6)),
-        ),
+        Do("general: open Theme again", Box::new(|a| click(a, page_x() + content_w() - 74.5, set_y() + 242.25))),
+        Do("general: click Theme › Dark", Box::new(|a| click(a, page_x() + content_w() - 74.5, set_y() + 232.9 + 22.0 + 4.0 + 11.0))),
         Check(
             "general: the dark theme is back",
             Box::new(|c, a| {
@@ -77,16 +72,13 @@ pub(super) fn general_settings_steps() -> Vec<Step> {
             }),
         ),
         Do(
-            "general: click Auto-show built-in effect windows",
-            Box::new(move |a| {
-                let (x, y) = switch_xy(416.5);
-                click(a, x, y);
-            }),
+            "general: Auto-show built-in effect windows on (its switch is on the Plugins page)",
+            Box::new(|a| a.global::<Studio>().invoke_general_toggle(2)),
         ),
         Do(
             "general: click Let the assistant listen to audio",
             Box::new(move |a| {
-                let (x, y) = switch_xy(491.8);
+                let (x, y) = switch_xy(460.5);
                 click(a, x, y);
             }),
         ),
@@ -101,7 +93,7 @@ pub(super) fn general_settings_steps() -> Vec<Step> {
         Do(
             "general: click it again (off)",
             Box::new(move |a| {
-                let (x, y) = switch_xy(491.8);
+                let (x, y) = switch_xy(460.5);
                 click(a, x, y);
             }),
         ),
@@ -109,9 +101,9 @@ pub(super) fn general_settings_steps() -> Vec<Step> {
         Do(
             "general: click Hold talk key to record and Auto-send",
             Box::new(move |a| {
-                let (x, y) = switch_xy(598.9);
+                let (x, y) = switch_xy(504.7);
                 click(a, x, y);
-                let (x, y) = switch_xy(619.1);
+                let (x, y) = switch_xy(526.8);
                 click(a, x, y);
             }),
         ),
@@ -128,9 +120,9 @@ pub(super) fn general_settings_steps() -> Vec<Step> {
         Do(
             "general: click them again (off); open Language and pick French",
             Box::new(move |a| {
-                let (x, y) = switch_xy(598.9);
+                let (x, y) = switch_xy(504.7);
                 click(a, x, y);
-                let (x, y) = switch_xy(619.1);
+                let (x, y) = switch_xy(526.8);
                 click(a, x, y);
                 let s = a.global::<Studio>();
                 s.invoke_settings_dropdown(7);
@@ -173,7 +165,7 @@ pub(super) fn general_settings_steps() -> Vec<Step> {
         Do(
             "general: click Check for updates at launch",
             Box::new(move |a| {
-                let (x, y) = switch_xy(108.0);
+                let (x, y) = switch_xy(114.55);
                 click(a, x, y);
             }),
         ),
@@ -194,9 +186,9 @@ pub(super) fn general_settings_steps() -> Vec<Step> {
                     stop_in_place: true,
                     show_builtin_windows: true,
                     check_updates_at_launch: false,
-                    ..Default::default()
+                    ..crate::prefs::GeneralPrefs::self_test()
                 };
-                (*g == want && s.get_general_stop_in_place() && s.get_general_on().row_data(2) == Some(true))
+                (*g == want && s.get_general_stop_text() == "Stop in place" && s.get_general_on().row_data(2) == Some(true))
                     .then_some(())
                     .ok_or(format!("{g:?}"))
             }),
@@ -235,7 +227,7 @@ pub(super) fn general_settings_steps() -> Vec<Step> {
         Check(
             "general: defaults back",
             Box::new(|c, _| {
-                (c.settings.prefs.general == crate::prefs::GeneralPrefs::default())
+                (c.settings.prefs.general == crate::prefs::GeneralPrefs::self_test())
                     .then_some(())
                     .ok_or(format!("{:?}", c.settings.prefs.general))
             }),
@@ -266,7 +258,7 @@ pub(super) fn settings_search_steps() -> Vec<Step> {
             "settings search: the field has the cursor and every page is listed",
             Box::new(|_, a| {
                 let s = a.global::<Studio>();
-                (s.get_search_focused() && slots(a) == (0..7).collect::<Vec<i32>>() && !s.get_settings_search_none())
+                (s.get_search_focused() && slots(a) == (0..8).collect::<Vec<i32>>() && !s.get_settings_search_none())
                     .then_some(())
                     .ok_or(format!("focused {} slots {:?}", s.get_search_focused(), slots(a)))
             }),
@@ -286,7 +278,7 @@ pub(super) fn settings_search_steps() -> Vec<Step> {
                 let hit = s.invoke_settings_row_hit(s.get_settings_search(), "Default instrument".into());
                 let other = s.invoke_settings_row_hit(s.get_settings_search(), "MIDI inputs".into());
                 (c.settings.search == "instr"
-                    && slots(a) == [-1, -1, 0, -1, -1, -1, -1]
+                    && slots(a) == [-1, -1, 0, -1, -1, -1, -1, -1]
                     && c.settings.page == crate::midi_in::MIDI_PAGE
                     && hit
                     && !other)
@@ -374,7 +366,7 @@ pub(super) fn settings_search_steps() -> Vec<Step> {
             Box::new(|c, a| {
                 (c.settings.search.is_empty()
                     && a.global::<Studio>().get_settings_search().is_empty()
-                    && slots(a) == (0..7).collect::<Vec<i32>>())
+                    && slots(a) == (0..8).collect::<Vec<i32>>())
                 .then_some(())
                 .ok_or(format!("search {:?} slots {:?}", c.settings.search, slots(a)))
             }),
@@ -389,7 +381,7 @@ pub(super) fn settings_search_steps() -> Vec<Step> {
 fn hover_settings_info(a: &AppWindow, label_y: f32) {
     let y = set_y() + label_y + 7.0;
     for dx in 0..300 {
-        dispatch(a.window(), WindowEvent::PointerMoved { position: LogicalPosition::new(set_x() + 187.0 + 20.5 + dx as f32, y) });
+        dispatch(a.window(), WindowEvent::PointerMoved { position: LogicalPosition::new(set_x() + SIDEBAR_W + 20.5 + dx as f32, y) });
         if !a.global::<Studio>().get_settings_tip().is_empty() {
             return;
         }
@@ -407,7 +399,7 @@ pub(super) fn settings_help_steps() -> Vec<Step> {
             Box::new(|a, ctl| {
                 ctl.borrow_mut().open_settings();
                 a.global::<Studio>().invoke_settings_page_select(1);
-                hover_settings_info(a, 292.5);
+                hover_settings_info(a, 331.3);
             }),
         ),
         Check(
@@ -416,10 +408,10 @@ pub(super) fn settings_help_steps() -> Vec<Step> {
                 let s = a.global::<Studio>();
                 let (x, y) = (s.get_settings_tip_x(), s.get_settings_tip_y());
                 (tip(a) == crate::settings_search::help("Buffer size")
-                    && x > set_x() + 187.0 + 40.0
+                    && x > set_x() + SIDEBAR_W + 40.0
                     && x < set_x() + set_w()
                     // Window coordinates: below Linux's in-window menu bar.
-                    && (y - menu_bar_h() - (set_y() + 292.5 + 11.25)).abs() < 2.0)
+                    && (y - menu_bar_h() - (set_y() + 331.3 + 11.25)).abs() < 2.0)
                     .then_some(())
                     .ok_or(format!("tip {:?} at {x}, {y}", tip(a)))
             }),
@@ -429,12 +421,12 @@ pub(super) fn settings_help_steps() -> Vec<Step> {
             Box::new(|a| {
                 dispatch(
                     a.window(),
-                    WindowEvent::PointerMoved { position: LogicalPosition::new(set_x() + 187.0 + 22.0, set_y() + 292.5 + 7.0) },
+                    WindowEvent::PointerMoved { position: LogicalPosition::new(set_x() + SIDEBAR_W + 22.0, set_y() + 331.3 + 7.0) },
                 )
             }),
         ),
         Check("settings help: the tip is gone", Box::new(move |_, a| tip(a).is_empty().then_some(()).ok_or(tip(a)))),
-        Do("settings help: hover Mute audio input's (i)", Box::new(|a| hover_settings_info(a, 199.0))),
+        Do("settings help: hover Mute audio input's (i)", Box::new(|a| hover_settings_info(a, 395.0))),
         Check(
             "settings help: Mute audio input's sentence",
             Box::new(move |_, a| (tip(a) == crate::settings_search::help("Mute audio input")).then_some(()).ok_or(tip(a))),
@@ -442,7 +434,7 @@ pub(super) fn settings_help_steps() -> Vec<Step> {
         Do("settings help: open General", Box::new(|a| a.global::<Studio>().invoke_settings_page_select(0))),
         Check("settings help: changing page hides the tip", Box::new(move |_, a| tip(a).is_empty().then_some(()).ok_or(tip(a)))),
         // No row on General is greyed any more (voice input works, spec 024): Talk key has help too.
-        Do("settings help: hover Talk key's (i)", Box::new(|a| hover_settings_info(a, 576.3))),
+        Do("settings help: hover Talk key's (i)", Box::new(|a| hover_settings_info(a, 482.6))),
         Check(
             "settings help: Talk key's sentence",
             Box::new(move |_, a| (tip(a) == crate::settings_search::help("Talk key")).then_some(()).ok_or(tip(a))),
@@ -460,7 +452,7 @@ pub(super) fn settings_help_steps() -> Vec<Step> {
 pub(super) fn privacy_steps() -> Vec<Step> {
     use crate::settings_search::PRIVACY_PAGE;
     use Step::*;
-    // The switches' centres: right-aligned in the page, rows at y 71 and 115.
+    // The switches' centres: right-aligned in the page, rows at y 131.45 and 92.45.
     fn switch(y: f32) -> (f32, f32) {
         (set_x() + set_w() - 20.5 - 22.5 + 10.0, set_y() + y + 2.0 + 5.0)
     }
@@ -475,33 +467,33 @@ pub(super) fn privacy_steps() -> Vec<Step> {
             }),
         ),
         Check(
-            "privacy: seven pages, Privacy open, Send crash reports on",
+            "privacy: eight pages, Privacy open, Send crash reports on",
             Box::new(move |c, a| {
                 let s = a.global::<Studio>();
                 let pages = slint::Model::row_count(&s.get_settings_pages());
-                (pages == 7 && c.settings.page == PRIVACY_PAGE && state(c, a) == (false, true)).then_some(()).ok_or(format!(
+                (pages == 8 && c.settings.page == PRIVACY_PAGE && state(c, a) == (false, true)).then_some(()).ok_or(format!(
                     "pages {pages} page {} state {:?}",
                     c.settings.page,
                     state(c, a)
                 ))
             }),
         ),
-        Do("privacy: click the Send crash reports switch", Box::new(|a| click(a, switch(71.0).0, switch(71.0).1))),
+        Do("privacy: click the Send crash reports switch", Box::new(|a| click(a, switch(131.45).0, switch(131.45).1))),
         Check(
             "privacy: crash reports off in the preferences and on screen",
             Box::new(move |c, a| (state(c, a) == (true, false)).then_some(()).ok_or(format!("{:?}", state(c, a)))),
         ),
-        Do("privacy: click it again", Box::new(|a| click(a, switch(71.0).0, switch(71.0).1))),
+        Do("privacy: click it again", Box::new(|a| click(a, switch(131.45).0, switch(131.45).1))),
         Check(
             "privacy: crash reports on again",
             Box::new(move |c, a| (state(c, a) == (false, true)).then_some(()).ok_or(format!("{:?}", state(c, a)))),
         ),
-        Do("privacy: click the Usage tracking switch", Box::new(|a| click(a, switch(115.0).0, switch(115.0).1))),
+        Do("privacy: click the Usage tracking switch", Box::new(|a| click(a, switch(92.45).0, switch(92.45).1))),
         Check(
             "privacy: Usage tracking stays off and nothing else changed",
             Box::new(move |c, a| (state(c, a) == (false, true) && c.settings.open).then_some(()).ok_or(format!("{:?}", state(c, a)))),
         ),
-        Do("privacy: hover Send crash reports' (i)", Box::new(|a| hover_settings_info(a, 71.0))),
+        Do("privacy: hover Send crash reports' (i)", Box::new(|a| hover_settings_info(a, 131.45))),
         Check(
             "privacy: its help shows",
             Box::new(|_, a| {
@@ -522,14 +514,14 @@ pub(super) fn downloads_steps() -> Vec<Step> {
         Do(
             "downloads: click Downloads in the sidebar",
             Box::new(|a| {
-                let (x, y) = settings_row(5);
+                let (x, y) = settings_row(6);
                 click(a, x, y);
             }),
         ),
         Check(
             "downloads: the Downloads page is open",
             Box::new(|c, a| {
-                (c.settings.page == 5 && a.global::<Studio>().get_settings_page() == 5)
+                (c.settings.page == 6 && a.global::<Studio>().get_settings_page() == 6)
                     .then_some(())
                     .ok_or(format!("page {}", c.settings.page))
             }),
@@ -548,7 +540,7 @@ pub(super) fn downloads_steps() -> Vec<Step> {
             Box::new(|c, a| {
                 let m = a.global::<Studio>().get_settings_page_slots();
                 let slots: Vec<i32> = (0..m.row_count()).filter_map(|i| m.row_data(i)).collect();
-                (c.settings.page == 5 && slots == [-1, -1, -1, -1, -1, 0, -1])
+                (c.settings.page == 6 && slots == [-1, -1, -1, -1, -1, -1, 0, -1])
                     .then_some(())
                     .ok_or(format!("page {} slots {slots:?}", c.settings.page))
             }),

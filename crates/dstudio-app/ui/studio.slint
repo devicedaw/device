@@ -1131,13 +1131,34 @@ export global Studio {
     in property <bool> mcp-ask-open;
     in property <string> mcp-ask-app;
     callback mcp-answer(bool);
-    // Settings › General › Projects folder, shown with ~ for the home folder; Choose… picks another.
+    // Settings › Files & projects › Projects folder, shown with ~ for the home folder; Choose… picks another.
     in property <string> general-projects-folder: "~/Documents/Device Studio";
     callback general-choose-projects-folder();
-    in property <bool> general-stop-in-place;
+    // The chosen rows of General's dropdowns, and of Files & projects'.
+    in property <string> general-stop-text: "Return to start";
+    in property <string> general-theme-text: "Dark";
+    in property <string> general-copy-auto-text: "Ask";
+    in property <string> general-move-auto-text: "Ask";
+    in property <string> general-delete-auto-text: "Ask";
+    in property <string> files-import-text: "Ask";
+    in property <string> files-group-text: "Ask";
+    in property <bool> files-auto-warp: true;
     callback general-toggle(int);
-    callback general-stop-mode(bool);                       // true = Stop in place
-    callback general-theme(bool);                           // true = Light (spec 034)
+    // A question about an edit (src/ask.rs): its title, the text around the bold part, its two
+    // buttons, the tick by "Remember my choice" and where it goes (ask-y < 0: mid-window).
+    in property <bool> ask-open;
+    in property <string> ask-title;
+    in property <string> ask-text;
+    in property <string> ask-bold;
+    in property <string> ask-tail;
+    in property <string> ask-no;
+    in property <string> ask-yes;
+    in property <bool> ask-remember;
+    in property <length> ask-x;
+    in property <length> ask-y;
+    callback ask-answer(bool);                              // true = the blue button
+    callback ask-toggle-remember();
+    callback ask-dismiss();
     in property <bool> updates-open;                        // Options › Check for Updates…
     in property <string> app-version;
     // Its message, release-note lines, "and N more changes", and whether an update is shown
@@ -1192,7 +1213,8 @@ export global Studio {
     in property <bool> midi-instrument-missing;
     callback settings-midi-toggle(int);
     in property <bool> settings-menu-open;
-    in property <int> settings-menu-field;      // 0 output, 1 input, 2 sample rate, 3 buffer size
+    in property <int> settings-menu-field;      // settings.rs Field: 0 output, 1 input, 2 sample rate, …
+    in-out property <length> settings-menu-top; // window y of the small dropdown's pill
     in property <[ChoiceItem]> settings-menu-items;
     in property <length> settings-menu-h;
     in property <length> settings-menu-content-h; // all the rows when they don't fit (the list scrolls)

@@ -233,6 +233,55 @@ pub struct GeneralPrefs {
     /// Appearance › Theme (spec 034): the light theme instead of the dark one.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub light_theme: bool,
+    /// Automation: whether copying or moving clips brings the automation under them along, and
+    /// whether deleting clips deletes it (src/ask.rs).
+    pub copy_automation: Bring,
+    pub move_automation: Bring,
+    pub delete_automation: Bring,
+    /// Files and clips: what importing several audio files, and adding clips to a folded group, does.
+    pub import_many: ImportMany,
+    pub into_groups: IntoGroups,
+    /// Files and clips › Automatically warp imported audio: a clip whose tempo is found follows
+    /// the project's.
+    pub auto_warp_imports: bool,
+}
+
+/// An Automation setting: do it always, never, or ask after each edit.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Bring {
+    Always,
+    #[default]
+    Ask,
+    Never,
+}
+
+/// When importing multiple files.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ImportMany {
+    #[default]
+    Ask,
+    SeparateTracks,
+    OneTrack,
+}
+
+/// When adding clips to track groups.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IntoGroups {
+    #[default]
+    Ask,
+    ExistingTracks,
+    NewTracks,
+}
+
+impl GeneralPrefs {
+    /// The defaults a self-test run starts from: its steps count on imports that play at their
+    /// own length.
+    pub(crate) fn self_test() -> Self {
+        Self { auto_warp_imports: false, ..Self::default() }
+    }
 }
 
 impl Default for GeneralPrefs {
@@ -248,6 +297,12 @@ impl Default for GeneralPrefs {
             check_updates_at_launch: true,
             assistant_listen: false,
             light_theme: false,
+            copy_automation: Bring::Ask,
+            move_automation: Bring::Ask,
+            delete_automation: Bring::Ask,
+            import_many: ImportMany::Ask,
+            into_groups: IntoGroups::Ask,
+            auto_warp_imports: true,
         }
     }
 }
@@ -363,6 +418,10 @@ mod tests {
                 stop_in_place: true,
                 projects_folder: Some("/tmp/My Songs".into()),
                 light_theme: true,
+                move_automation: Bring::Always,
+                import_many: ImportMany::OneTrack,
+                into_groups: IntoGroups::NewTracks,
+                auto_warp_imports: false,
                 ..GeneralPrefs::default()
             },
             voice: crate::voice::VoicePrefs {

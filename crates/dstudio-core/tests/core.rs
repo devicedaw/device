@@ -385,6 +385,23 @@ fn db_conversions() {
     assert_eq!(db_to_gain(-200.0), 0.0);
 }
 
+/// `amend` joins a command into the last undo step, which keeps its name and undoes both.
+#[test]
+fn amend_adds_to_the_last_undo_step() {
+    let mut d = Document::new(Project::default());
+    let t = d.project().tracks[0].id;
+    let before = d.project().clone();
+    d.execute(Command::RenameTrack { track: t, name: "Bass".into() }, Origin::User).unwrap();
+    let label = d.undo_label().map(str::to_owned);
+    d.amend(Command::SetTrackMute { track: t, mute: true }).unwrap();
+    assert_eq!((d.undo_depth(), d.undo_label().map(str::to_owned)), (1, label));
+    let after = d.project().clone();
+    d.undo().unwrap();
+    assert_eq!(d.project().tracks, before.tracks);
+    d.redo().unwrap();
+    assert_eq!(d.project().tracks, after.tracks);
+}
+
 #[test]
 fn seal_coalescing_starts_a_new_undo_step() {
     let (mut d, track, _) = doc_with_asset();

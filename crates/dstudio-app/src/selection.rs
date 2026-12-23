@@ -172,7 +172,30 @@ impl Controller {
             })
             .collect();
         let n = cmds.len();
-        self.execute(Command::Batch { label: format!("Move {n} Clips"), commands: cmds });
+        let before = self.automation_under(&self.selected_clips());
+        if self.execute(Command::Batch { label: format!("Move {n} Clips"), commands: cmds }) {
+            self.automation_moved(before);
+        }
+    }
+
+    /// Release of a clip drag over folded group `group`: the selected clips go into it, moved by
+    /// `dt` (copied with ⌥).
+    pub(crate) fn drop_clips_in_group(&mut self, clip: ClipId, dt: Ticks, group: TrackId) {
+        use crate::ask::Incoming;
+        let inside = |c: &Controller, id| c.clip_track(id).and_then(|t| c.project().track(t)).is_some_and(|t| t.output == Some(group));
+        if !self.is_clip_selected(clip) || self.selected_clips().iter().any(|&id| inside(self, id)) {
+            return;
+        }
+        let places = self.selection_places();
+        let dt = dt.max(-places.iter().map(|p| p.2).min().unwrap_or(0));
+        if self.drag_dup {
+            let items = self.copy_items();
+            self.clipboard_automation = self.automation_under(&self.selected_clips()).into_iter().collect();
+            let items = items.into_iter().zip(places).map(|(item, (_, _, start, _))| (item, start + dt)).collect();
+            self.add_to_group(group, Incoming::Pasted(items));
+        } else {
+            self.add_to_group(group, Incoming::Moved(places.into_iter().map(|(id, _, start, _)| (id, start + dt)).collect()));
+        }
     }
 
     /// Move clips to track above / below: every selected clip moves to the nearest track in that
@@ -198,8 +221,10 @@ impl Controller {
             .collect();
         let focus = p.tracks[(places[0].1 as isize + d) as usize].id;
         let label = if cmds.len() == 1 { "Move Clip".to_string() } else { format!("Move {} Clips", cmds.len()) };
+        let before = self.automation_under(&places.iter().map(|p| p.0).collect::<Vec<_>>());
         if self.execute(Command::Batch { label, commands: cmds }) {
             self.select_track(focus);
+            self.automation_moved(before);
         }
     }
 
@@ -219,6 +244,7 @@ impl Controller {
         let dt = hi - lo;
         let mut cmds = Vec::new();
         let mut new_ids = Vec::new();
+        let mut carried = Vec::new();
         for id in self.selected_clips() {
             let new = ClipId(next);
             if let Some((t, c)) = p.find_midi_clip(id) {
@@ -238,10 +264,12 @@ impl Controller {
             }
             next += 1;
             new_ids.push(new);
+            carried.extend(self.carried(id).map(|c| (new, c)));
         }
         let n = cmds.len();
         if self.execute(Command::Batch { label: format!("Duplicate {n} Clips"), commands: cmds }) {
             self.set_clip_selection(new_ids);
+            self.automation_copied(carried);
         }
     }
 
@@ -252,6 +280,7 @@ impl Controller {
         let mut next = p.next_id;
         let mut cmds = Vec::new();
         let mut new_ids = Vec::new();
+        let mut carried = Vec::new();
         for &(id, track, start) in places {
             let new = ClipId(next);
             if let Some(c) = p.midi_clip(id) {
@@ -263,10 +292,12 @@ impl Controller {
             }
             next += 1;
             new_ids.push(new);
+            carried.extend(self.carried(id).map(|c| (new, c)));
         }
         let label = if cmds.len() == 1 { "Duplicate Clip".to_string() } else { format!("Duplicate {} Clips", cmds.len()) };
         if !cmds.is_empty() && self.execute(Command::Batch { label, commands: cmds }) {
             self.set_clip_selection(new_ids);
+            self.automation_copied(carried);
         }
     }
 
@@ -285,8 +316,11 @@ impl Controller {
             })
             .collect();
         let n = cmds.len();
+        let before = self.automation_under(&self.selected_clips());
         self.set_clip_selection(Vec::new());
-        self.execute(Command::Batch { label: format!("Delete {n} Clips"), commands: cmds });
+        if self.execute(Command::Batch { label: format!("Delete {n} Clips"), commands: cmds }) {
+            self.automation_deleted(before);
+        }
     }
 
     /// 0 with several clips: if any is enabled, disable them all; else enable them all.
@@ -322,8 +356,8 @@ impl Controller {
     }
 
     /// The other clips of a pasted group: on their own tracks, shifted by `dt` like the first.
-    /// Fresh ids from `next`; tracks that are gone are skipped.
-    pub(crate) fn paste_rest(&self, dt: Ticks, mut next: u64) -> (Vec<Command>, Vec<ClipId>) {
+    /// Fresh ids from `next`, each with the clip it copies; tracks that are gone are skipped.
+    pub(crate) fn paste_rest(&self, dt: Ticks, mut next: u64) -> (Vec<Command>, Vec<(ClipId, ClipId)>) {
         let p = self.project();
         let (mut cmds, mut ids) = (Vec::new(), Vec::new());
         for item in &self.clipboard_rest {
@@ -343,7 +377,7 @@ impl Controller {
                 }
                 _ => continue,
             }
-            ids.push(id);
+            ids.push((id, item.clip()));
             next += 1;
         }
         (cmds, ids)

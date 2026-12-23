@@ -558,7 +558,7 @@ pub(super) fn updates_steps() -> Vec<Step> {
             "updates: the menu found it",
             Box::new(|c, a| {
                 let s = a.global::<Studio>();
-                (c.updates_open && s.get_updates_download() && c.settings.prefs.general == crate::prefs::GeneralPrefs::default())
+                (c.updates_open && s.get_updates_download() && c.settings.prefs.general == crate::prefs::GeneralPrefs::self_test())
                     .then_some(())
                     .ok_or(format!("open {} download {}", c.updates_open, s.get_updates_download()))
             }),

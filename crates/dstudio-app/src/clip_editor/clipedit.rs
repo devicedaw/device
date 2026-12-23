@@ -404,6 +404,7 @@ impl Controller {
         };
         let (track, kind) = (t.id, t.kind);
         let paste = match &self.clipboard {
+            Some(_) if self.is_folded_group(track) => true,
             Some(ClipboardItem::Audio { .. }) => kind == TrackKind::Audio,
             Some(ClipboardItem::Midi { .. }) => kind == TrackKind::Instrument,
             None => false,
@@ -492,9 +493,11 @@ impl Controller {
             return;
         };
         if let Command::AddMidiClip { .. } | Command::AddClip { .. } = cmd
+            && let carried = self.carried(id)
             && self.execute(Command::Batch { label: "Duplicate Clip".into(), commands: vec![cmd] })
         {
             self.select_clip(Some(new_id));
+            self.automation_copied(carried.map(|c| (new_id, c)).into_iter().collect());
         }
     }
 
@@ -560,6 +563,7 @@ impl Controller {
         // The newest copy is what ⌘V pastes: a copied range gives way to these clips.
         self.tools.clipboard = None;
         self.song_rows.clipboard.clear();
+        self.clipboard_automation = self.automation_under(&self.selected_clips()).into_iter().collect();
         self.clipboard = Some(first);
         self.clipboard_rest = items.collect();
         true
@@ -582,8 +586,19 @@ impl Controller {
     pub fn paste_clip_at(&mut self, target: Option<(TrackId, Ticks)>) {
         let Some(item) = self.clipboard.clone() else { return };
         let p = self.project();
+        let group = target.map(|(t, _)| t).or(self.selected_track).filter(|&t| self.is_folded_group(t));
         let at = target.map_or_else(|| ((self.playhead_ticks() as f64 / PPQ as f64).round() as Ticks * PPQ).max(0), |(_, at)| at);
+        if let Some(group) = group {
+            let start = |i: &ClipboardItem| match i {
+                ClipboardItem::Audio { clip, .. } => clip.start,
+                ClipboardItem::Midi { clip, .. } => clip.start,
+            };
+            let dt = at - start(&item);
+            let items = std::iter::once(&item).chain(&self.clipboard_rest).map(|i| (i.clone(), (start(i) + dt).max(0))).collect();
+            return self.add_to_group(group, crate::ask::Incoming::Pasted(items));
+        }
         let new_id = ClipId(p.next_id);
+        let first = item.clip();
         let (kind, orig) = match &item {
             ClipboardItem::Audio { track, .. } => (TrackKind::Audio, *track),
             ClipboardItem::Midi { track, .. } => (TrackKind::Instrument, *track),
@@ -613,7 +628,11 @@ impl Controller {
         let (rest, rest_ids) = self.paste_rest(dt, new_id.0 + 1);
         let label = if rest.is_empty() { "Paste Clip".to_string() } else { format!("Paste {} Clips", rest.len() + 1) };
         if self.execute(Command::Batch { label, commands: std::iter::once(cmd).chain(rest).collect() }) {
-            self.set_clip_selection(std::iter::once(new_id).chain(rest_ids).collect());
+            let pasted: Vec<_> = std::iter::once((new_id, first)).chain(rest_ids).collect();
+            self.set_clip_selection(pasted.iter().map(|p| p.0).collect());
+            let from = &self.clipboard_automation;
+            let carried = pasted.iter().filter_map(|(new, old)| Some((*new, from.get(old)?.clone()))).collect();
+            self.automation_copied(carried);
         }
     }
 

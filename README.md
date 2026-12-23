@@ -78,6 +78,8 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   Markers label the parts of a song on the ruler; right-click one to cut, copy, paste, colour or rename it, or to insert
   a marker before or after it. Turn on Settings › General › Sections move clips and moving, resizing, copying or
   deleting a marker takes its clips and automation with it.
+  Copy, move or delete a clip with automation under it and Device asks whether the automation goes along; Settings ›
+  General › Automation makes it always or never.
   Press W to fit the song (or the selected clips) to the width of the timeline, and H to fit every track into its height;
   the two zoom sliders in the timeline header set the zoom and the track height directly (double-click resets them).
   The tool button in the timeline header picks the Selector, the Marquee tool (drag a stretch of time across tracks,
@@ -239,6 +241,8 @@ and relinks them in one undo step. File › Collect All and Save copies every au
 project folder, so the folder alone is a complete backup and opens on any computer. The format is versioned, but it isn't frozen until the first release.
 A project with tempo changes is saved in a newer version of the format, which 0.2.x builds refuse to open rather than
 play at one tempo; projects without them stay readable by 0.2.x.
+Settings › Files & projects picks the projects folder and what happens when you import several files (a track each, or one
+after the other on one track), add clips to a folded group, or import a loop (it follows the project's tempo).
 File › Save as Template… keeps a project, with its audio, as a template. Projects › Templates in the browser starts new
 projects from it.
 

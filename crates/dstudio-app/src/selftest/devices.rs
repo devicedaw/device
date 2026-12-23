@@ -69,11 +69,11 @@ pub(super) fn plugin_folder_steps() -> Vec<Step> {
             "plugin folders: click the missing folder's remove button",
             Box::new(move |a, ctl| {
                 let Some((i, r)) = custom_rows(a).into_iter().last() else { return };
-                if i < 8 {
-                    let row_w = set_w() - 187.0 - 41.0;
-                    click(a, set_x() + 187.0 + 20.5 + row_w - 22.0 + 8.0, set_y() + 91.0 + i as f32 * 30.5 + 12.5);
+                if i < 6 {
+                    let row_w = set_w() - SIDEBAR_W - 41.0;
+                    click(a, set_x() + SIDEBAR_W + 20.5 + row_w - 22.0 + 8.0, set_y() + 93.5 + i as f32 * 30.6 + 13.6);
                 } else {
-                    ctl.borrow_mut().plugins_remove_folder(r.detail.as_str()); // scrolled out of the 8-row list
+                    ctl.borrow_mut().plugins_remove_folder(r.detail.as_str()); // scrolled out of the 6-row list
                 }
             }),
         ),
@@ -590,11 +590,11 @@ fn device_steps() -> Vec<Step> {
         Do(
             "settings: click “Rescan all plugins”",
             Box::new(|a| {
-                let dirs = slint::Model::row_count(&a.global::<Studio>().get_scan_dirs()).min(8) as f32; // list is at most 8 rows tall
-                let content_w = set_w() - 187.0;
+                let dirs = slint::Model::row_count(&a.global::<Studio>().get_scan_dirs()).min(6) as f32; // list is at most 6 rows tall
+                let content_w = set_w() - SIDEBAR_W;
                 let card_x = 20.5 + ((content_w - 41.0) / 2.0 + 4.5);
-                let card_y = 91.0 + dirs * 30.5 + 86.0;
-                click(a, set_x() + 187.0 + card_x + 10.5 + 30.0, set_y() + card_y + 31.0 + 13.0);
+                let card_y = 90.1 + dirs * 30.6 + 81.6 + 13.6;
+                click(a, set_x() + SIDEBAR_W + card_x + 11.0 + 30.0, set_y() + card_y + 32.5 + 13.0);
             }),
         ),
         Check(

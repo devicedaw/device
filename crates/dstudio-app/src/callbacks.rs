@@ -264,8 +264,9 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
             }
         });
     }
-    on!(on_general_stop_mode, |c, on: bool| c.general_stop_in_place(on));
-    on!(on_general_theme, |c, light: bool| c.set_light_theme(light));
+    on!(on_ask_answer, |c, yes: bool| c.ask_answer(yes));
+    on!(on_ask_toggle_remember, |c| c.ask_toggle_remember());
+    on!(on_ask_dismiss, |c| c.ask_dismiss());
     on!(on_undo_history_close, |c| c.dialogs_close());
     on!(on_undo_history_travel, |c, row: i32| c.undo_history_travel(row));
     {
@@ -839,7 +840,8 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
             match ev {
                 WindowEvent::DroppedFile(path) => {
                     if let Ok(mut c) = ctl.try_borrow_mut() {
-                        c.drop_files(vec![path.clone()]);
+                        // One event for each file: the poll timer takes them together.
+                        c.dropped.push(path.clone());
                     }
                 }
                 WindowEvent::Resized(_) | WindowEvent::Focused(_) | WindowEvent::ScaleFactorChanged { .. } => {

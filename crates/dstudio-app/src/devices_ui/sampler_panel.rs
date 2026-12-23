@@ -1407,7 +1407,7 @@ impl Controller {
             return self.set_status("Only audio files (WAV, AIFF, FLAC, Ogg Vorbis, MP3) can be loaded", 4);
         }
         let Some(device) = self.selected_sampler().filter(|_| self.bottom_tab == crate::controller::BottomTab::Devices) else {
-            return self.import_files(audio, ImportTarget::Selected, None);
+            return self.import_many(audio, ImportTarget::Selected, None, crate::keys::primary_held());
         };
         self.load_into_sampler(device, audio);
     }

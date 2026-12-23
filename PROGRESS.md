@@ -1032,3 +1032,13 @@ a worker thread, repoints the assets (`Document::relocate_asset_file`, undo hist
 is a collected project folder under the app's data folder (`Templates/`), listed in the browser's Projects › Templates;
 opening one drops the link to it, and the first save copies its audio (`unsaved_media::adopt`). Self-test section
 `files_steps`; review state `review-files-templates`.
+
+### 2026-12-23: clip automation, import choices, Settings window (spec 037)
+
+`src/ask.rs` asks after an edit (`Question::Automation`, `ImportMany`, `IntoGroup`; popup `AskPopup` in
+`ui/dialogs.slint`): the edit has already run, and the answer joins its undo step through `Document::amend`.
+`dstudio_core::clip_automation` reads the automation under a clip (`carry`) and writes it where the clip went (`bring`).
+Several files import in one background job (`import_in_a_row`), and imported audio plays at the project's tempo when its
+own is found (General preference `auto_warp_imports`). Settings is 705 × 571 with eight pages; its drop-down lists are
+`Field` and `choices` in `src/settings.rs`. Self-test section `ask_steps`; review states `review-ask-automation`,
+`review-settings-general`, `review-settings-files(-menu)`.

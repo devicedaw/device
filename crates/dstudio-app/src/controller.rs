@@ -43,6 +43,8 @@ pub enum ImportTarget {
     /// Selected track if it is an audio track, else the first audio track, else a new one.
     Selected,
     NewTrack,
+    /// A new track at the end of a group (src/ask.rs).
+    NewInGroup(TrackId),
     /// A track resolved from `Selected` when the import was requested (an audio
     /// track, or a new one if it has since been removed). Imports finish on worker
     /// threads in any order, so `Selected` must not be resolved at completion: an
@@ -67,7 +69,14 @@ pub enum JobResult {
         target: ImportTarget,
         at: Ticks,
         doc_epoch: u64,
-        result: Result<(AssetInfo, Pyramid), String>,
+        result: Result<Imported, String>,
+    },
+    /// Files imported one after the other on one track, in their order.
+    ImportedRow {
+        target: ImportTarget,
+        at: Ticks,
+        doc_epoch: u64,
+        files: Vec<(PathBuf, Result<Imported, String>)>,
     },
     /// Media of an opened project reloaded into the engine.
     Reloaded {
@@ -151,6 +160,18 @@ pub fn load_and_analyse(engine: &Engine, path: &Path) -> Result<(AssetInfo, Pyra
     Ok((info, Pyramid::from_level0(l0)))
 }
 
+/// An audio file loaded for import, with its onsets and tempo when imports are warped.
+pub struct Imported {
+    pub info: AssetInfo,
+    pub peaks: Pyramid,
+    pub analysis: Option<crate::clip_editor::warpedit::Analysis>,
+}
+
+fn load_import(engine: &Engine, path: &Path, analyse: Option<f64>) -> Result<Imported, String> {
+    let (info, peaks) = load_and_analyse(engine, path)?;
+    Ok(Imported { info, peaks, analysis: analyse.map(|rate| crate::clip_editor::warpedit::analyse(engine, info.asset_id, rate)) })
+}
+
 // ------------------------------------------------------------------ gestures
 
 #[derive(Debug, Clone)]
@@ -223,6 +244,24 @@ pub enum BottomTab {
 pub enum ClipboardItem {
     Audio { track: TrackId, clip: Clip },
     Midi { track: TrackId, clip: MidiClip },
+}
+
+impl ClipboardItem {
+    /// The copied clip's id in the project it came from.
+    pub(crate) fn clip(&self) -> ClipId {
+        match self {
+            ClipboardItem::Audio { clip, .. } => clip.id,
+            ClipboardItem::Midi { clip, .. } => clip.id,
+        }
+    }
+
+    /// The track it was copied from, and that track's kind.
+    pub(crate) fn track(&self) -> (TrackId, TrackKind) {
+        match self {
+            ClipboardItem::Audio { track, .. } => (*track, TrackKind::Audio),
+            ClipboardItem::Midi { track, .. } => (*track, TrackKind::Instrument),
+        }
+    }
 }
 
 /// Clip context menu entries.
@@ -480,6 +519,13 @@ pub struct Controller {
     pub clipboard: Option<ClipboardItem>,
     /// The other clips of a copied group, pasted at the same offset on their own tracks.
     pub(crate) clipboard_rest: Vec<ClipboardItem>,
+    /// The automation that was under the copied clips, by clip.
+    pub(crate) clipboard_automation: HashMap<ClipId, dstudio_core::clip_automation::Carried>,
+    /// The question that is open (src/ask.rs).
+    pub(crate) ask: Option<crate::ask::Ask>,
+    /// Files dropped on the window since the last [poll_jobs](Self::poll_jobs): the window hands
+    /// them over one by one.
+    pub(crate) dropped: Vec<PathBuf>,
     /// Rename popup open for this clip.
     pub rename: Option<ClipId>,
     pub rename_section: Option<dstudio_core::SectionId>,
@@ -685,6 +731,9 @@ impl Controller {
             menu: MenuState::default(),
             clipboard: None,
             clipboard_rest: Vec::new(),
+            clipboard_automation: HashMap::new(),
+            ask: None,
+            dropped: Vec::new(),
             rename: None,
             rename_section: None,
             section_clipboard: None,
@@ -1018,6 +1067,7 @@ impl Controller {
         if self.menu.clip.is_some_and(|c| !p.clip_id_in_use(c)) {
             self.menu_close();
         }
+        self.ask_edited();
         self.auto_prune_sel();
         self.pr_sync_clip();
         if self.published_rev != Some(self.doc.revision()) {
@@ -1317,12 +1367,15 @@ impl Controller {
         } else if !self.extra_clips.is_empty() {
             self.delete_clips();
         } else if let Some(c) = self.selected_clip.take() {
+            let before = self.automation_under(&[c]);
             let cmd = if self.project().find_midi_clip(c).is_some() {
                 Command::RemoveMidiClip { clip: c }
             } else {
                 Command::RemoveClip { clip: c }
             };
-            self.execute(cmd);
+            if self.execute(cmd) {
+                self.automation_deleted(before);
+            }
         } else if let Some(t) = self.selected_track {
             let idx = self.project().track_index(t).unwrap_or(0);
             if self.execute(Command::RemoveTrack { track: t }) {
@@ -1533,24 +1586,53 @@ impl Controller {
     pub fn import_files(&mut self, paths: Vec<PathBuf>, target: ImportTarget, at: Option<Ticks>) {
         let at = at.unwrap_or_else(|| self.playhead_ticks());
         let doc_epoch = self.doc_epoch;
-        let target = match target {
-            ImportTarget::Selected => self.selected_audio_track().map_or(ImportTarget::NewTrack, ImportTarget::Track),
-            t => t,
-        };
+        let target = self.resolve_target(target);
+        let more = if let ImportTarget::NewInGroup(_) = target { target } else { ImportTarget::NewTrack };
         for (i, path) in paths.into_iter().enumerate() {
             let engine = self.engine.clone();
             let tx = self.jobs_tx.clone();
             // Additional files go to new tracks so they line up at the playhead.
-            let target = if i == 0 || matches!(target, ImportTarget::DeviceSample { .. }) { target } else { ImportTarget::NewTrack };
+            let target = if i == 0 || matches!(target, ImportTarget::DeviceSample { .. }) { target } else { more };
+            let analyse = self.import_analysis_rate(target);
             self.pending_jobs += 1;
             std::thread::Builder::new()
                 .name("import".into())
                 .spawn(move || {
-                    let result = load_and_analyse(&engine, &path);
+                    let result = load_import(&engine, &path, analyse);
                     let _ = tx.send(JobResult::Imported { path, target, at, doc_epoch, result });
                 })
                 .expect("spawn import thread");
         }
+        self.set_status("Importing…", 30);
+    }
+
+    fn resolve_target(&self, target: ImportTarget) -> ImportTarget {
+        match target {
+            ImportTarget::Selected => self.selected_audio_track().map_or(ImportTarget::NewTrack, ImportTarget::Track),
+            t => t,
+        }
+    }
+
+    /// The rate to analyse an imported clip's tempo at, when imports are warped automatically.
+    fn import_analysis_rate(&self, target: ImportTarget) -> Option<f64> {
+        let clip = !matches!(target, ImportTarget::DeviceSample { .. });
+        (clip && self.settings.prefs.general.auto_warp_imports).then_some(self.rate)
+    }
+
+    /// Import `paths` one after the other on one track, the first at `at` (default: the playhead).
+    /// One undo step.
+    pub(crate) fn import_in_a_row(&mut self, paths: Vec<PathBuf>, target: ImportTarget, at: Option<Ticks>) {
+        let at = at.unwrap_or_else(|| self.playhead_ticks());
+        let (doc_epoch, target) = (self.doc_epoch, self.resolve_target(target));
+        let (engine, tx, analyse) = (self.engine.clone(), self.jobs_tx.clone(), self.import_analysis_rate(target));
+        self.pending_jobs += 1;
+        std::thread::Builder::new()
+            .name("import".into())
+            .spawn(move || {
+                let files = paths.into_iter().map(|p| (load_import(&engine, &p, analyse), p)).map(|(r, p)| (p, r)).collect();
+                let _ = tx.send(JobResult::ImportedRow { target, at, doc_epoch, files });
+            })
+            .expect("spawn import thread");
         self.set_status("Importing…", 30);
     }
 
@@ -1570,6 +1652,11 @@ impl Controller {
         // Read before the tick, which can end the render (a plugin failed to load).
         let mut worked = self.clip_render.busy();
         self.clip_render_tick();
+        if !self.dropped.is_empty() {
+            worked = true;
+            let paths = std::mem::take(&mut self.dropped);
+            self.drop_files(paths);
+        }
         while let Ok(job) = self.jobs_rx.try_recv() {
             worked = true;
             // AI app calls arrive on this channel too but were never counted as jobs.
@@ -1577,16 +1664,34 @@ impl Controller {
                 self.pending_jobs = self.pending_jobs.saturating_sub(1);
             }
             match job {
-                JobResult::Imported { doc_epoch, result: Ok((info, _)), .. } if doc_epoch != self.doc_epoch => {
+                JobResult::Imported { doc_epoch, result: Ok(Imported { info, .. }), .. } if doc_epoch != self.doc_epoch => {
                     // Started in a project that has since been closed: its target
                     // track id could name a track in the new project.
                     let _ = self.engine.release_asset(info.asset_id);
                 }
                 JobResult::Imported { doc_epoch, .. } if doc_epoch != self.doc_epoch => {}
                 JobResult::Imported { path, target, at, result, .. } => match result {
-                    Ok((info, pyr)) => self.finish_import(&path, target, at, info, pyr),
+                    Ok(file) => self.finish_import(vec![(path, file)], target, at),
                     Err(e) => self.set_status(format!("Import failed: {e}"), 6),
                 },
+                JobResult::ImportedRow { target, at, doc_epoch, files } => {
+                    let (mut loaded, mut failed) = (Vec::new(), None);
+                    for (path, file) in files {
+                        match file {
+                            Ok(file) if doc_epoch != self.doc_epoch => {
+                                let _ = self.engine.release_asset(file.info.asset_id);
+                            }
+                            Ok(file) => loaded.push((path, file)),
+                            Err(e) => failed = Some(e),
+                        }
+                    }
+                    if !loaded.is_empty() {
+                        self.finish_import(loaded, target, at);
+                    }
+                    if let Some(e) = failed.filter(|_| doc_epoch == self.doc_epoch) {
+                        self.set_status(format!("Import failed: {e}"), 6);
+                    }
+                }
                 JobResult::Assistant { started, mode, result } => self.finish_assistant(started, mode, result),
                 JobResult::Mcp(call) => self.mcp_call(call),
                 JobResult::Feedback(result) => self.finish_feedback(result),
@@ -1633,7 +1738,9 @@ impl Controller {
         worked
     }
 
-    fn finish_import(&mut self, path: &Path, target: ImportTarget, at: Ticks, info: AssetInfo, pyr: Pyramid) {
+    /// Loaded files as clips one after the other from `at`, in one undo step (or one file as a
+    /// device's sample).
+    fn finish_import(&mut self, files: Vec<(PathBuf, Imported)>, target: ImportTarget, at: Ticks) {
         let p = self.project();
         let mut next = p.next_id;
         let mut alloc = || {
@@ -1641,69 +1748,104 @@ impl Controller {
             next += 1;
             id
         };
-        let asset_id = AssetId(alloc());
-        let native_frames = (info.frames as f64 * info.source_sample_rate / self.rate).round().max(1.0) as u64;
-        let asset = Asset {
-            id: asset_id,
+        let rate = self.rate;
+        let stem = |path: &Path, or: &str| path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| or.into());
+        let asset_of = |id: AssetId, path: &Path, info: &AssetInfo| Asset {
+            id,
             relative_path: None,
             absolute_path: std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()).to_string_lossy().into_owned(),
             sample_rate: info.source_sample_rate,
             channels: info.channels,
-            frames: native_frames,
+            frames: (info.frames as f64 * info.source_sample_rate / rate).round().max(1.0) as u64,
         };
         if let ImportTarget::DeviceSample { device, slot, next_free } = target {
-            self.peaks.insert(info.asset_id, pyr);
-            self.asset_map.insert(asset_id, info.asset_id);
-            let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Sample".into());
-            if !self.finish_device_sample(asset, name, device, slot, next_free) {
-                self.asset_map.remove(&asset_id);
-                let _ = self.engine.release_asset(info.asset_id);
+            let asset_id = AssetId(alloc());
+            for (path, Imported { info, peaks, .. }) in files {
+                let asset = asset_of(asset_id, &path, &info);
+                self.peaks.insert(info.asset_id, peaks);
+                self.asset_map.insert(asset_id, info.asset_id);
+                if !self.finish_device_sample(asset, stem(&path, "Sample"), device, slot, next_free) {
+                    self.asset_map.remove(&asset_id);
+                    let _ = self.engine.release_asset(info.asset_id);
+                }
             }
             self.ui_dirty = true;
             return;
         }
-        let mut cmds = vec![Command::AddAsset { asset }];
+        let mut cmds = Vec::new();
+        let ids: Vec<AssetId> = files.iter().map(|_| AssetId(alloc())).collect();
         let existing = match target {
-            ImportTarget::DeviceSample { .. } => None,
-            ImportTarget::NewTrack => None,
+            ImportTarget::DeviceSample { .. } | ImportTarget::NewTrack | ImportTarget::NewInGroup(_) => None,
             ImportTarget::Selected => self.selected_audio_track(),
             ImportTarget::Track(t) => p.track(t).filter(|t| t.kind == TrackKind::Audio).map(|t| t.id),
         };
         let track_id = existing.unwrap_or_else(|| {
             let id = TrackId(alloc());
-            cmds.push(Command::AddTrack { index: None, track: Track::new(id, TrackKind::Audio, "Audio", next_track_color(p)) });
+            let mut track = Track::new(id, TrackKind::Audio, "Audio", next_track_color(p));
+            let mut index = None;
+            if let ImportTarget::NewInGroup(g) = target
+                && let Some(i) = p.track_index(g)
+            {
+                index = Some(p.group_members(g).filter_map(|t| p.track_index(t.id)).max().unwrap_or(i) + 1);
+                track.output = Some(g);
+            }
+            cmds.push(Command::AddTrack { index, track });
             id
         });
-        let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Audio".into());
-        let clip_id = ClipId(alloc());
-        cmds.push(Command::AddClip {
-            track: track_id,
-            clip: Clip {
-                id: clip_id,
+        let (mut start, mut clip_id) = (at.max(0), None);
+        // Where the next file starts: a project that has the asset knows how long its clip is.
+        let mut sizes = (files.len() > 1).then(|| p.clone());
+        for ((path, Imported { info, analysis, .. }), &asset_id) in files.iter().zip(&ids) {
+            let asset = asset_of(asset_id, path, info);
+            // Imported audio whose tempo is known follows the project's.
+            let warp = match analysis.as_ref().and_then(|a| a.tempo) {
+                Some(original_bpm) => dstudio_core::ClipWarp { enabled: true, original_bpm, ..Default::default() },
+                None => Default::default(),
+            };
+            let id = ClipId(alloc());
+            clip_id = Some(id);
+            let clip = Clip {
+                id,
                 asset: asset_id,
-                name,
-                start: at.max(0),
+                name: stem(path, "Audio"),
+                start,
                 source_offset: 0,
-                source_length: native_frames,
+                source_length: asset.frames,
                 gain: 1.0,
-                warp: Default::default(),
+                warp,
                 disabled: false,
                 clip_loop: None,
                 fades: Default::default(),
                 takes: Vec::new(),
-            },
-        });
-        // Engine asset must be known before the snapshot is published.
-        self.peaks.insert(info.asset_id, pyr);
-        self.asset_map.insert(asset_id, info.asset_id);
+            };
+            if let Some(p) = &mut sizes {
+                p.assets.push(asset.clone());
+                start += p.clip_length_ticks(&clip).max(1);
+            }
+            cmds.push(Command::AddAsset { asset });
+            cmds.push(Command::AddClip { track: track_id, clip });
+        }
+        // Engine assets must be known before the snapshot is published.
+        let mut analysed = Vec::new();
+        for ((_, Imported { info, peaks, analysis }), &asset_id) in files.into_iter().zip(&ids) {
+            self.peaks.insert(info.asset_id, peaks);
+            self.asset_map.insert(asset_id, info.asset_id);
+            analysed.extend(analysis.map(|a| (info.asset_id, a)));
+        }
         if self.execute(Command::Batch { label: "Import Audio".into(), commands: cmds }) {
             self.selected_track = Some(track_id);
-            self.selected_clip = Some(clip_id);
+            self.selected_clip = clip_id;
             self.extra_clips.clear();
+            for (engine_asset, a) in analysed {
+                self.finish_onsets(engine_asset, a.onsets, a.tempo);
+            }
             self.ui_dirty = true;
         } else {
-            self.asset_map.remove(&asset_id);
-            let _ = self.engine.release_asset(info.asset_id);
+            for id in ids {
+                if let Some(ea) = self.asset_map.remove(&id) {
+                    let _ = self.engine.release_asset(ea);
+                }
+            }
         }
     }
 
@@ -2307,6 +2449,15 @@ impl Controller {
                 if self.marquee_release() {
                     return;
                 }
+                // Clips let go over a folded group go into it.
+                if let Some(Drag::Move { clip, orig_start, start, .. }) = self.drag
+                    && let Some(group) = self.folded_group_at(y)
+                {
+                    self.drag = None;
+                    self.drop_clips_in_group(clip, start - orig_start, group);
+                    self.ui_dirty = true;
+                    return;
+                }
                 match self.drag.take() {
                     Some(Drag::LoopRegion { orig, cur, .. }) if orig != cur => {
                         let enabled = self.project().transport.loop_enabled;
@@ -2327,12 +2478,16 @@ impl Controller {
                     }
                     Some(Drag::Move { clip, orig_track, orig_start, track, start, .. }) if (track, start) != (orig_track, orig_start) => {
                         let midi = self.project().find_midi_clip(clip).is_some();
-                        self.execute(if midi {
+                        let before = self.automation_under(&[clip]);
+                        let moved = self.execute(if midi {
                             Command::MoveMidiClip { clip, track, start }
                         } else {
                             Command::MoveClip { clip, track, start }
                         });
                         self.select_track(track);
+                        if moved {
+                            self.automation_moved(before);
+                        }
                     }
                     Some(Drag::MidiRight { clip, orig, cur, corner: Some(l) }) if orig != cur => {
                         self.execute(Command::SetMidiLoop { clip, clip_loop: Some(l), length: cur.1 });

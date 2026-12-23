@@ -393,6 +393,10 @@ pub(crate) fn run_action(ctl: &Ctl, action: &str) -> bool {
             if !popup_open && c.cancel_clip_render() {
                 return true;
             }
+            if c.ask.is_some() {
+                c.ask_dismiss();
+                return true;
+            }
             if c.settings.menu.is_some() {
                 c.settings_menu_dismiss();
             } else if c.settings.open && c.settings_search_clear() {
@@ -490,7 +494,7 @@ pub(crate) fn run_action(ctl: &Ctl, action: &str) -> bool {
         "file.import_audio" => {
             let files = pick_import();
             if !files.is_empty() {
-                ctl.borrow_mut().import_files(files, ImportTarget::Selected, None);
+                ctl.borrow_mut().import_many(files, ImportTarget::Selected, None, false);
             }
         }
         "file.collect" => {
@@ -540,6 +544,20 @@ pub(crate) fn note_modifier(text: &str, down: bool) {
             h.push(k);
         }
     });
+}
+
+/// Whether ⌘ (Ctrl) is down while files are dropped on the window. A drag from another app
+/// leaves the window without the keyboard, so macOS is asked itself.
+pub(crate) fn primary_held() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2::{class, msg_send};
+        const COMMAND: usize = 1 << 20; // NSEventModifierFlagCommand
+        let flags: usize = unsafe { msg_send![class!(NSEvent), modifierFlags] };
+        flags & COMMAND != 0
+    }
+    #[cfg(not(target_os = "macos"))]
+    PRIMARY_KEYS.into_iter().any(is_held)
 }
 
 fn is_held(k: Key) -> bool {
