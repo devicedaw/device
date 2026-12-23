@@ -17,7 +17,7 @@ fn files_labels(a: &AppWindow) -> Vec<String> {
 
 /// Browser sections, Back / Forward, and Files › Folders and Projects on generated files.
 pub(super) fn files_steps() -> Vec<Step> {
-    use crate::files::{SECTION_DEVICES, SECTION_FILES, TAB_FOLDERS, TAB_PROJECTS};
+    use crate::files::{SECTION_DEVICES, SECTION_FILES, TAB_FOLDERS, TAB_PROJECTS, TAB_TEMPLATES};
     use Step::*;
     let root = run_dir().join("files");
     let kit = root.join("kit");
@@ -53,6 +53,15 @@ pub(super) fn files_steps() -> Vec<Step> {
                 ok.then_some(()).ok_or(format!("section {} tab {} title {:?}", c.files.section, c.files.tab, s.get_files_empty_title()))
             }),
         ),
+        Do("files: click the Templates sub-tab", Box::new(|a| click(a, geo().browser_x + 65.0, geo().browser_y + 66.5))),
+        Check(
+            "files: Templates is empty with its hint",
+            Box::new(|c, a| {
+                let title = a.global::<Studio>().get_files_empty_title();
+                (c.files.tab == TAB_TEMPLATES && title == "No templates yet").then_some(()).ok_or(format!("tab {} {title:?}", c.files.tab))
+            }),
+        ),
+        Do("files: Back to Projects", Box::new(|a| click(a, geo().browser_x + 224.5, geo().browser_y + 13.0))),
         Do("files: click the Files tab", Box::new(|a| click(a, geo().browser_x + 111.0, geo().browser_y + 13.8))),
         Check(
             "files: Folders is empty with its hint",

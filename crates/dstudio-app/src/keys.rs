@@ -386,6 +386,7 @@ pub(crate) fn run_action(ctl: &Ctl, action: &str) -> bool {
                 || c.auto.picker.is_some()
                 || c.rename.is_some()
                 || c.rename_section.is_some()
+                || c.templates.naming
                 || c.pr.menu >= 0
                 || c.tf.sig_menu
                 || c.tf.key_menu;
@@ -414,6 +415,7 @@ pub(crate) fn run_action(ctl: &Ctl, action: &str) -> bool {
             c.effect_select_clear();
             c.rename = None;
             c.rename_section = None;
+            c.templates.naming = false;
             c.pr.menu = -1;
             c.ui_dirty = true;
         }
@@ -489,6 +491,13 @@ pub(crate) fn run_action(ctl: &Ctl, action: &str) -> bool {
             let files = pick_import();
             if !files.is_empty() {
                 ctl.borrow_mut().import_files(files, ImportTarget::Selected, None);
+            }
+        }
+        "file.collect" => {
+            let existing = ctl.borrow().project_dir.clone();
+            let (projects, name) = (ctl.borrow().files.projects_dir.clone(), ctl.borrow().project().name.clone());
+            if let Some(dir) = existing.or_else(|| pick_project_dir(true, projects, &name)) {
+                ctl.borrow_mut().collect_all_and_save(&dir);
             }
         }
         "file.save" | "file.save_as" => {

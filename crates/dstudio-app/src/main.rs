@@ -22,6 +22,7 @@ mod cli;
 mod clip_bench;
 mod clip_editor;
 mod clip_render;
+mod collect;
 mod composer;
 mod controller;
 mod count_in;
@@ -473,6 +474,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         // Takes and renders of a project not saved yet: kept where a restart doesn't wipe
         // them, and removed once nobody saved them for a month.
         if let Some(d) = support {
+            c.templates.dir = Some(d.join("Templates"));
             c.unsaved_root = crate::unsaved_media::data_root(&d);
             let root = c.unsaved_root.clone();
             std::thread::spawn(move || crate::unsaved_media::prune(&root, crate::unsaved_media::KEEP_UNSAVED));

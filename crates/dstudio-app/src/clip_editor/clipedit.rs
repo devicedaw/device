@@ -1356,8 +1356,14 @@ impl Controller {
         let renaming = self
             .rename
             .and_then(|id| p.midi_clip(id).map(|c| c.name.clone()).or_else(|| p.clip(id).map(|c| c.name.clone())))
-            .or_else(|| self.rename_section.and_then(|id| p.section_index(id)).map(|i| p.sections[i].name.clone()));
-        s.set_rename_title(if self.rename_section.is_some() { "Rename marker" } else { "Rename clip" }.into());
+            .or_else(|| self.rename_section.and_then(|id| p.section_index(id)).map(|i| p.sections[i].name.clone()))
+            .or_else(|| self.templates.naming.then(|| p.name.clone()));
+        let title = match (self.templates.naming, self.rename_section) {
+            (true, _) => "Save as template",
+            (_, Some(_)) => "Rename marker",
+            _ => "Rename clip",
+        };
+        s.set_rename_title(title.into());
         if renaming.is_some() != s.get_rename_open() {
             if let Some(n) = &renaming {
                 s.set_rename_text(n.clone().into());

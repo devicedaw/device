@@ -217,6 +217,10 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
                 {
                     ctl.borrow_mut().import_live_set_request(file);
                 }
+            } else if id == "file.collect" {
+                if !ctl.borrow().modal_open() {
+                    crate::keys::run_action(&ctl, &id);
+                }
             } else {
                 ctl.borrow_mut().menu_action(&id);
             }
@@ -635,7 +639,9 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
     on!(on_menu_swatch_pick, |c, i: i32| c.menu_swatch_pick(i.max(0) as usize));
     on!(on_menu_dismiss, |c| c.menu_close());
     on!(on_rename_commit, |c, t: slint::SharedString| {
-        if let Some(id) = c.rename_section {
+        if c.templates.naming {
+            c.template_save(t.as_str());
+        } else if let Some(id) = c.rename_section {
             c.rename_section(id, t.as_str());
         } else if let Some(id) = c.rename {
             c.rename_clip(id, t.as_str());
@@ -644,6 +650,7 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
     on!(on_rename_cancel, |c| {
         c.rename = None;
         c.rename_section = None;
+        c.templates.naming = false;
         c.ui_dirty = true;
     });
     {

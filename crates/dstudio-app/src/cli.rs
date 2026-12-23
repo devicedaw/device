@@ -139,6 +139,7 @@ pub(crate) struct Args {
     /// review-files-preview: the audio folder with sine-a440-pulsed.wav playing in the preview
     /// bar.
     /// review-files-sort: the audio folder with the sort menu open.
+    /// review-files-templates: Projects › Templates with two templates, one selected.
     pub files_review: u8,
     /// review-section-added / review-sections-two: one new 8-bar section,
     /// or two with the second selected; review-marker-menu: two, with the first one's menu and
@@ -606,9 +607,10 @@ pub(crate) fn parse_args() -> Result<Args, String> {
                         "review-files-project" => 3,
                         "review-files-preview" => 4,
                         "review-files-sort" => 5,
+                        "review-files-templates" => 6,
                         _ => {
                             return Err(format!(
-                                "unknown state {s} (supported: review-files-projects, review-files-folders, review-files-project, review-files-preview, review-files-sort)"
+                                "unknown state {s} (supported: review-files-projects, review-files-folders, review-files-project, review-files-preview, review-files-sort, review-files-templates)"
                             ));
                         }
                     };

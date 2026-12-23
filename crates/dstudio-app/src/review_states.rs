@@ -670,6 +670,16 @@ fn lanes_and_files(args: &Args, ctl: &Ctl) {
             c.browser_section(files::SECTION_FILES);
             c.files_tab(files::TAB_PROJECTS);
             c.files_expand(files::FileItem::Project(song));
+        } else if args.files_review == 6 {
+            let templates = root.join("Templates");
+            for name in ["Band demo", "Beat sketch"] {
+                let _ = dstudio_core::persist::save(c.project(), &templates.join(format!("{name}.{}", dstudio_core::persist::EXTENSION)));
+            }
+            c.files.sort_name = true;
+            c.files.selected =
+                Some(files::FileItem::Project(templates.join(format!("Beat sketch.{}", dstudio_core::persist::EXTENSION))).key());
+            c.templates.dir = Some(templates);
+            c.files_tab(files::TAB_TEMPLATES);
         } else if args.files_review >= 2 {
             c.files_add_folder(&audio);
             c.files_expand(files::FileItem::Folder(audio.clone()));

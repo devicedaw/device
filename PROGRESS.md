@@ -1024,3 +1024,11 @@ finding the chords MIDI clips play, transposing with the key. The chord editor i
 `ui/chords.slint` (its own `SongUi` global). Code that means "where the tracks start" now asks `View::tracks_top()`
 instead of using `RULER_H`. Self-test section `song_row_steps`; review states `review-song-rows` and
 `review-chord-editor(-builder)`. Next: devices that follow the chords, chords from audio.
+
+### 2026-12-23: Collect All and Save, project templates (spec 036)
+
+`src/collect.rs`: File › Collect All and Save saves, copies every file that is still elsewhere into the project folder on
+a worker thread, repoints the assets (`Document::relocate_asset_file`, undo history included) and saves again. A template
+is a collected project folder under the app's data folder (`Templates/`), listed in the browser's Projects › Templates;
+opening one drops the link to it, and the first save copies its audio (`unsaved_media::adopt`). Self-test section
+`files_steps`; review state `review-files-templates`.

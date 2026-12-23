@@ -67,7 +67,7 @@ fn destination(media: &Path, rest: &Path) -> Option<(PathBuf, bool)> {
 }
 
 /// `path`, or the same name with " 2", " 3", ... before the extension when it is taken.
-fn free_name(path: PathBuf) -> PathBuf {
+pub(crate) fn free_name(path: PathBuf) -> PathBuf {
     if !path.exists() {
         return path;
     }
