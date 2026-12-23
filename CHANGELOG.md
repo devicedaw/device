@@ -36,6 +36,8 @@ Fixed or Removed. Write it for people who use Device, not for developers.
   you can change or remove it at any time.
 - **Remove silence** in an audio clip's menu cuts out the pauses and leaves the parts you can hear where they were.
 - Fine tuning for audio clips: the editor's footer has Cents beside Semitones.
+- Effects on the master: click the Master row or strip to select it, then add effects, plugins and chains as on any track.
+  It also has a trim and a pan knob, and all of it can be automated.
 - Record options beside the record button: the count-in, and whether notes recorded over a MIDI clip join it or replace the
   ones that were there. Until now they went into a second clip on top of the first.
 - Imported audio with a steady beat plays at the project's tempo. Settings › Files & projects › Automatically warp

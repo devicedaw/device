@@ -398,7 +398,7 @@ pub enum MenuPick {
     /// Power switch menu: show the device's on/off automation lane.
     AutomateOn(DeviceId),
     /// Channel control menu (volume, pan, mute): show that lane of the track (None = master).
-    AutomateTrack(Option<TrackId>, dstudio_core::AutomationTarget),
+    AutomateTrack(TrackId, dstudio_core::AutomationTarget),
     /// Control menu: a new LFO aimed at the parameter.
     NewLfo(DeviceId, ModParam),
     /// Aim source output (source, slot) at (device, parameter).
@@ -930,7 +930,7 @@ impl Controller {
                 self.set_background_status(format!("Scanning plugins… {p}"), 600);
             }
         }
-        let has_devices = self.project().tracks.iter().any(|t| !t.devices.is_empty() || t.instrument_plugin.is_some());
+        let has_devices = self.project().with_master().any(|t| t.all_devices().next().is_some());
         if !has_devices && self.devices.editors.is_empty() && self.devices.load_errors.is_empty() {
             return;
         }
@@ -950,8 +950,7 @@ impl Controller {
             }
             self.ui_dirty = true;
         }
-        let ids: Vec<DeviceId> =
-            self.project().tracks.iter().flat_map(|t| t.instrument_plugin.iter().chain(t.devices.iter()).map(|d| d.id)).collect();
+        let ids: Vec<DeviceId> = self.project().with_master().flat_map(|t| t.all_devices()).map(|d| d.id).collect();
         for id in ids {
             let l = self.engine.plugin_latency(id);
             if self.devices.latency.get(&id).copied().unwrap_or(0) != l {
@@ -1426,7 +1425,11 @@ impl Controller {
     pub fn drop_target(&self, x: f32, y: f32, item: &Item) -> Option<DropTarget> {
         let l = self.layout();
         let (tx, tw) = (l.timeline_x(), l.timeline_w());
-        let (top, bottom) = (78.0 + 66.5, 78.0 + l.top_h() - crate::timeline::MASTER_H);
+        let (mx, my, mw, mh) = self.master_rect();
+        if item.kind() == PluginKind::Effect && x >= mx && x < mx + mw && y >= my && y < my + mh {
+            return Some(DropTarget::Track(TrackId::MASTER));
+        }
+        let (top, bottom) = (78.0 + 66.5, my);
         if x >= tx && x < tx + tw && y >= top && y < bottom {
             return match self.view.track_at(y - top + self.view.tracks_top()).and_then(|i| self.project().tracks.get(i)) {
                 Some(t) => Some(DropTarget::Track(t.id)),
@@ -1465,7 +1468,17 @@ impl Controller {
         (bottom - y0 > 2.0).then_some((l.timeline_x(), y0, l.timeline_w(), bottom - y0))
     }
 
+    /// The master's row at the bottom of the timeline.
+    fn master_rect(&self) -> (f32, f32, f32, f32) {
+        let l = self.layout();
+        let h = self.view.master_h;
+        (l.timeline_x(), 78.0 + l.top_h() - h, l.timeline_w(), h)
+    }
+
     pub(crate) fn track_rect(&self, t: TrackId) -> Option<(f32, f32, f32, f32)> {
+        if t == TrackId::MASTER {
+            return Some(self.master_rect());
+        }
         let l = self.layout();
         let i = self.project().track_index(t)?;
         let y = 78.0 + 66.5 + self.view.track_offset(i) - l.scroll_y;
@@ -1722,8 +1735,8 @@ impl Controller {
                 if !d.active {
                     return;
                 }
-                let Some((ti, dstudio_core::model::DeviceSlot::Insert(from))) = self.project().find_device(d.id) else { return };
-                let track = self.project().tracks[ti].id;
+                let Some((t, dstudio_core::model::DeviceSlot::Insert(from))) = self.project().find_device(d.id) else { return };
+                let track = t.id;
                 let (cards, _, _) = self.chain_layout_unscrolled();
                 let Some((x0, c)) = cards.iter().find(|(_, c)| c.id as u64 == d.id.0) else { return };
                 let centre = x0 - self.devices.chain_scroll + (d.cur_x - d.start_x) + c.width / 2.0;
@@ -1879,7 +1892,7 @@ impl Controller {
             Some(MenuPick::Mode(device, _, mode)) => return self.panel_pick_mode(device, mode),
             Some(MenuPick::Automate(device, p)) => return self.mod_automate(device, p),
             Some(MenuPick::AutomateOn(device)) => return self.mod_automate_on(device),
-            Some(MenuPick::AutomateTrack(key, target)) => return self.auto_choose(key, target),
+            Some(MenuPick::AutomateTrack(track, target)) => return self.auto_choose(Some(track), target),
             Some(MenuPick::NewLfo(device, p)) => return self.mod_new_lfo(device, p),
             Some(MenuPick::Link(source, slot, device, p)) => {
                 self.mod_link(source, slot, device, p);

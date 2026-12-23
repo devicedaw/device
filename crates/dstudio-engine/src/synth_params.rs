@@ -127,6 +127,7 @@ mod tests {
                 tracks: vec![dstudio_core::snapshot::TrackSnapshot {
                     track_id: 1,
                     is_return: false,
+                    is_master: false,
                     output: None,
                     sends: Vec::new(),
                     gain: 1.0,
@@ -164,6 +165,7 @@ mod tests {
             tracks: vec![dstudio_core::snapshot::TrackSnapshot {
                 track_id: 1,
                 is_return: false,
+                is_master: false,
                 output: None,
                 sends: Vec::new(),
                 gain: 1.0,

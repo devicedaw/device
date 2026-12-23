@@ -28,7 +28,7 @@
 //! parameter says so); reversed parameters draw and drag their ring the other
 //! way; inert parameters (Layout::inert_when) are dimmed and ignore gestures.
 
-use crate::controller::{Controller, card_color};
+use crate::controller::Controller;
 use crate::devices::{DevMenu, MenuPick};
 use crate::devices_ui::canvas::{EQ_SLIDER_BOTTOM, EQ_SLIDER_TOP};
 use crate::devices_ui::fields::{self, Fill, Live, Style};
@@ -633,8 +633,8 @@ impl Controller {
 
     /// Track colour of the card (fallback teal).
     pub(crate) fn card_accent(&self, d: &Device) -> slint::Color {
-        let track = self.project().find_device(d.id).map(|(ti, _)| &self.project().tracks[ti]);
-        track.map_or(slint::Color::from_rgb_u8(0x43, 0x9b, 0x94), |t| card_color(t.color))
+        let track = self.project().find_device(d.id).map(|(t, _)| t);
+        track.map_or(slint::Color::from_rgb_u8(0x43, 0x9b, 0x94), |t| self.panel_color(t.color))
     }
 
     pub(crate) fn panel_value_of(&self, d: &Device, def: &DeviceDef, p: &ParamDef) -> f32 {
@@ -768,7 +768,7 @@ impl Controller {
                         "echo" => 130.0,
                         "compressor" => 79.0,
                         _ => {
-                            let own = self.project().find_device(d.id).map(|(ti, _)| self.project().tracks[ti].id);
+                            let own = self.project().find_device(d.id).map(|(t, _)| t.id);
                             let longest = self
                                 .project()
                                 .tracks
@@ -1778,7 +1778,7 @@ impl Controller {
                 None => return,
             },
             -1 => {
-                let own = self.project().find_device(device).map(|(ti, _)| self.project().tracks[ti].id);
+                let own = self.project().find_device(device).map(|(t, _)| t.id);
                 let mut rows = vec![("None".to_string(), check(d.sidechain.is_none()), Some(MenuPick::Sidechain(device, None)), false)];
                 for t in self
                     .project()
@@ -1862,7 +1862,7 @@ impl Controller {
     /// True when `from` already listens to the track of `device` (directly or
     /// through other sidechains): picking it as a source would form a cycle.
     pub(crate) fn sidechain_feeds_back(&self, device: DeviceId, from: TrackId) -> bool {
-        let own = self.project().find_device(device).map(|(ti, _)| self.project().tracks[ti].id);
+        let own = self.project().find_device(device).map(|(t, _)| t.id);
         let mut stack = vec![from];
         let mut seen = std::collections::HashSet::new();
         while let Some(t) = stack.pop() {

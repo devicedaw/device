@@ -16,10 +16,11 @@ use std::path::{Component, Path, PathBuf};
 use thiserror::Error;
 
 pub const FORMAT: &str = "device-studio-project";
-/// The newest schema this build reads. Version 2 adds tempo changes (spec 015); a project without
+/// The newest schema this build reads. Version 2 adds tempo changes (spec 015), version 3 effects,
+/// pan and trim on the master (spec 041); a project without
 /// them is still written as version 1 ([schema_version_for]), so builds before 2 keep opening it,
 /// and refuse (never misread) one that has them.
-pub const SCHEMA_VERSION: u32 = 2;
+pub const SCHEMA_VERSION: u32 = 3;
 pub const PROJECT_FILE: &str = "project.json";
 pub const EXTENSION: &str = "dsproj";
 
@@ -69,6 +70,9 @@ pub struct Loaded {
 
 /// The schema a project is written with: the oldest that holds everything in it.
 pub fn schema_version_for(project: &Project) -> u32 {
+    if crate::snapshot::has_master_bus(&project.master) {
+        return 3;
+    }
     if project.transport.tempo.is_empty() { 1 } else { 2 }
 }
 
@@ -133,7 +137,8 @@ pub fn load(dir: &Path) -> Result<Loaded, PersistError> {
 fn migrate(from: u32, value: serde_json::Value) -> serde_json::Value {
     #[allow(clippy::match_single_binding)]
     match from {
-        // v2 only adds `transport.tempo`, which v1 files don't have (it defaults to empty).
+        // v2 only adds `transport.tempo` and v3 the master's inserts, pan and trim, which older
+        // files don't have (they default to empty).
         _ => value,
     }
 }
@@ -177,6 +182,7 @@ pub const MAX_ASSET_FRAMES: u64 = 256_000_000;
 /// `>= MAX_ID`) or duplicate ids renumbered while keeping all internal references intact.
 /// Valid projects are unchanged.
 pub fn repair_project(project: &mut Project) {
+    use crate::automation::AutomationTarget;
     use crate::command::{MAX_BPM, MAX_GAIN, MIN_BPM};
     use crate::model::{AssetId, TimeSignature, Track};
     let fin = |v: f32, lo: f32, hi: f32, default: f32| if v.is_finite() { v.clamp(lo, hi) } else { default };
@@ -219,8 +225,6 @@ pub fn repair_project(project: &mut Project) {
         let ts = t.time_signature;
         t.loop_end = t.loop_start + 8 * crate::PPQ * 4 * ts.numerator as i64 / ts.denominator as i64;
     }
-    project.master_gain = fin(project.master_gain, 0.0, MAX_GAIN, 1.0);
-    repair_lanes(&mut project.master_automation, true);
     // Sections: what InsertSection accepts, so deleting one can be undone.
     for (i, s) in project.sections.iter_mut().enumerate() {
         s.length = s.length.clamp(crate::PPQ, MAX_TICKS);
@@ -231,7 +235,7 @@ pub fn repair_project(project: &mut Project) {
 
     crate::chord::repair(&mut project.chords);
 
-    for track in &mut project.tracks {
+    for track in project.with_master_mut() {
         track.gain = fin(track.gain, 0.0, MAX_GAIN, 1.0);
         track.pan = fin(track.pan, -1.0, 1.0, 0.0);
         track.trim_db = fin(track.trim_db, Track::TRIM_RANGE_DB.0, Track::TRIM_RANGE_DB.1, 0.0);
@@ -239,7 +243,9 @@ pub fn repair_project(project: &mut Project) {
         track.height = fin(track.height, Track::HEIGHT_RANGE.0, Track::HEIGHT_RANGE.1, 1.0);
         repair_audio_clips(&mut track.clips, &asset_frames);
         repair_midi_clips(&mut track.midi_clips);
-        repair_lanes(&mut track.automation, false);
+        let master = track.is_master();
+        track.automation.retain(|l| if master { l.target.fits_master() } else { l.target != AutomationTarget::Tempo });
+        repair_lanes(&mut track.automation);
     }
 }
 
@@ -252,9 +258,7 @@ fn repair_assets(project: &mut Project) {
     }
 }
 
-fn repair_lanes(lanes: &mut Vec<crate::automation::AutomationLane>, master: bool) {
-    use crate::automation::AutomationTarget;
-    lanes.retain(|l| if master { l.target == AutomationTarget::Volume } else { l.target != AutomationTarget::Tempo });
+fn repair_lanes(lanes: &mut [crate::automation::AutomationLane]) {
     for lane in lanes {
         let (lo, hi) = lane.target.range();
         lane.points.retain(|q| q.value.is_finite() && q.curve.is_finite());
@@ -437,11 +441,10 @@ fn sanitize_ids(project: &mut Project) -> bool {
     let valid = |id: u64| id > 0 && id < MAX_ID;
     let mut used = HashSet::new();
     for &id in project
-        .tracks
-        .iter()
+        .with_master()
         .flat_map(|t| {
             let clips = t.clips.iter().map(|c| c.id.0).chain(t.midi_clips.iter().map(|c| c.id.0));
-            let devices = t.devices.iter().chain(t.instrument_plugin.as_ref()).map(|d| d.id.0);
+            let devices = t.all_devices().map(|d| d.id.0);
             std::iter::once(t.id.0).chain(clips).chain(devices)
         })
         .chain(project.assets.iter().map(|a| a.id.0))
@@ -458,7 +461,7 @@ fn sanitize_ids(project: &mut Project) -> bool {
     let (mut seen_tracks, mut seen_clips, mut seen_devices, mut seen_assets, mut seen_sections) =
         (HashSet::new(), HashSet::new(), HashSet::new(), HashSet::new(), HashSet::new());
     let (mut tracks, mut assets) = (Holders::default(), Holders::default());
-    let mut track_owners = Vec::with_capacity(project.tracks.len());
+    let mut track_owners = Vec::with_capacity(project.tracks.len() + 1);
     let mut tracks_changed = false;
 
     for a in &mut project.assets {
@@ -469,14 +472,18 @@ fn sanitize_ids(project: &mut Project) -> bool {
         }
         assets.add(old, a.id.0);
     }
-    for t in &mut project.tracks {
+    for t in project.with_master_mut() {
         let old = t.id.0;
-        if !valid(t.id.0) || !seen_tracks.insert(t.id) {
-            t.id = TrackId(alloc.alloc());
-            seen_tracks.insert(t.id);
-            tracks_changed = true;
+        if t.is_master() {
+            track_owners.push((0, 0)); // nothing refers to it
+        } else {
+            if !valid(t.id.0) || !seen_tracks.insert(t.id) {
+                t.id = TrackId(alloc.alloc());
+                seen_tracks.insert(t.id);
+                tracks_changed = true;
+            }
+            track_owners.push((old, tracks.add(old, t.id.0)));
         }
-        track_owners.push((old, tracks.add(old, t.id.0)));
         for id in t.clips.iter_mut().map(|c| &mut c.id).chain(t.midi_clips.iter_mut().map(|c| &mut c.id)) {
             if !valid(id.0) || !seen_clips.insert(*id) {
                 let new = ClipId(alloc.alloc());
@@ -526,7 +533,7 @@ fn sanitize_ids(project: &mut Project) -> bool {
         }
     }
 
-    for (t, &owner) in project.tracks.iter_mut().zip(&track_owners) {
+    for (t, &owner) in project.with_master_mut().zip(&track_owners) {
         for target in t.output.iter_mut().chain(t.sends.iter_mut().map(|s| &mut s.target)) {
             target.0 = tracks.resolve(owner, target.0);
         }
@@ -547,11 +554,10 @@ fn sanitize_ids(project: &mut Project) -> bool {
     }
 
     let max = project
-        .tracks
-        .iter()
+        .with_master()
         .flat_map(|t| {
             let clips = t.clips.iter().map(|c| c.id.0).chain(t.midi_clips.iter().map(|c| c.id.0));
-            let devices = t.devices.iter().chain(t.instrument_plugin.as_ref()).map(|d| d.id.0);
+            let devices = t.all_devices().map(|d| d.id.0);
             std::iter::once(t.id.0).chain(clips).chain(devices)
         })
         .chain(project.assets.iter().map(|a| a.id.0))
@@ -699,8 +705,8 @@ mod tests {
             points: vec![AutoPoint { time: -5, value: 0.5, curve: 0.0 }],
         });
         p.tracks[0].automation.push(AutomationLane::new(AutomationTarget::Tempo));
-        p.master_automation.push(AutomationLane::new(AutomationTarget::Pan));
-        p.master_automation.push(AutomationLane {
+        p.master.automation.push(AutomationLane::new(AutomationTarget::Width));
+        p.master.automation.push(AutomationLane {
             target: AutomationTarget::Volume,
             enabled: true,
             points: vec![AutoPoint { time: MAX_TICKS + 5, value: 25.0, curve: -2.0 }],
@@ -741,10 +747,10 @@ mod tests {
             AutomationTarget::Builtin { device, .. } => assert_eq!(*device, p.tracks[0].devices[0].id),
             other => panic!("unexpected target: {other:?}"),
         }
-        assert_eq!(p.master_automation.len(), 1);
-        assert_eq!(p.master_automation[0].points[0].time, MAX_TICKS);
-        assert_eq!(p.master_automation[0].points[0].value, 6.0);
-        assert_eq!(p.master_automation[0].points[0].curve, -1.0);
+        assert_eq!(p.master.automation.len(), 1);
+        assert_eq!(p.master.automation[0].points[0].time, MAX_TICKS);
+        assert_eq!(p.master.automation[0].points[0].value, 6.0);
+        assert_eq!(p.master.automation[0].points[0].curve, -1.0);
         assert!(p.tracks[1].midi_clips[0].clip_loop.is_none());
     }
 }

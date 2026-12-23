@@ -53,6 +53,7 @@ fn loopback(pdc_latency: Option<u32>) {
     let track = TrackSnapshot {
         track_id: 1,
         is_return: false,
+        is_master: false,
         output: None,
         sends: Vec::new(),
         gain: 1.0,

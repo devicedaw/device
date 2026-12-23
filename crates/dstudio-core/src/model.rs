@@ -22,6 +22,12 @@ pub struct TrackId(pub u64);
 #[serde(transparent)]
 pub struct ClipId(pub u64);
 
+impl TrackId {
+    /// The master ([Project::master]). Commands and lookups that take a track id take it too;
+    /// tracks never have it (0 asks [crate::Command::AddTrack] for a new id).
+    pub const MASTER: TrackId = TrackId(0);
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct AssetId(pub u64);
@@ -54,6 +60,9 @@ pub enum TrackKind {
     /// the group, through its own inserts, volume and pan, into the master. Its tracks follow it
     /// in the track list. Groups sit among the ordinary tracks and don't nest.
     Group,
+    /// The master ([Project::master]), never a track in the list: it plays the whole mix through
+    /// its inserts, trim, pan and volume. No clips, input, sends or solo.
+    Master,
 }
 
 /// One send of a track into a return track (spec 002).
@@ -91,6 +100,8 @@ impl ColorIndex {
     pub const FIRST: ColorIndex = ColorIndex(6);
     /// The default project's second (instrument) track: orange.
     pub const SECOND: ColorIndex = ColorIndex(5);
+    /// The master's: white, never a track's.
+    pub const MASTER: ColorIndex = ColorIndex(u8::MAX);
 }
 
 /// Which device input feeds a track (the "In" selector: "None",
@@ -376,17 +387,15 @@ pub struct ProjectKey {
 pub struct Project {
     pub name: String,
     pub transport: Transport,
-    pub master_gain: f32,
-    /// The master strip's M: the whole mix is silent (the fader keeps its value).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub master_mute: bool,
+    /// The master: a track of its own beside [Project::tracks], with volume, pan, trim, mute,
+    /// inserts and their automation. Saved under `master_*` keys, volume and mute where they
+    /// were before the master had inserts.
+    #[serde(flatten, with = "master_file")]
+    pub master: Track,
     pub tracks: Vec<Track>,
     pub assets: Vec<Asset>,
     /// Monotonic id allocator shared by tracks, clips and assets.
     pub next_id: u64,
-    /// Master bus automation (volume only).
-    #[serde(default)]
-    pub master_automation: Vec<AutomationLane>,
     /// Bottom panel height (window points) per panel kind ("devices", "clip", "mixer") after the
     /// user dragged the splitter; absent kinds use the default height. Not an undo step.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -397,6 +406,66 @@ pub struct Project {
     /// The chord track, sorted by time, none overlapping (see [crate::chord]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub chords: Vec<crate::chord::ChordEvent>,
+}
+
+/// How [Project::master] is saved.
+mod master_file {
+    use super::*;
+    use serde::{Deserializer, Serializer};
+
+    #[derive(Serialize)]
+    struct Out<'a> {
+        master_gain: f32,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        master_mute: bool,
+        #[serde(skip_serializing_if = "is_zero")]
+        master_pan: f32,
+        #[serde(skip_serializing_if = "is_zero")]
+        master_trim_db: f32,
+        #[serde(skip_serializing_if = "<[Device]>::is_empty")]
+        master_devices: &'a [Device],
+        master_automation: &'a [AutomationLane],
+    }
+
+    #[derive(Deserialize)]
+    struct In {
+        master_gain: f32,
+        #[serde(default)]
+        master_mute: bool,
+        #[serde(default)]
+        master_pan: f32,
+        #[serde(default)]
+        master_trim_db: f32,
+        #[serde(default)]
+        master_devices: Vec<Device>,
+        #[serde(default)]
+        master_automation: Vec<AutomationLane>,
+    }
+
+    pub fn serialize<S: Serializer>(m: &Track, s: S) -> Result<S::Ok, S::Error> {
+        Out {
+            master_gain: m.gain,
+            master_mute: m.mute,
+            master_pan: m.pan,
+            master_trim_db: m.trim_db,
+            master_devices: &m.devices,
+            master_automation: &m.automation,
+        }
+        .serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Track, D::Error> {
+        let f = In::deserialize(d)?;
+        Ok(Track {
+            gain: f.master_gain,
+            mute: f.master_mute,
+            pan: f.master_pan,
+            trim_db: f.master_trim_db,
+            devices: f.master_devices,
+            automation: f.master_automation,
+            ..Track::master()
+        })
+    }
 }
 
 impl Default for Project {
@@ -414,12 +483,10 @@ impl Default for Project {
                 loop_end: 8 * 4 * PPQ,
                 key: None,
             },
-            master_gain: 1.0,
-            master_mute: false,
+            master: Track::master(),
             tracks: Vec::new(),
             assets: Vec::new(),
             next_id: 1,
-            master_automation: Vec::new(),
             bottom_panel_heights: Default::default(),
             sections: Vec::new(),
             chords: Vec::new(),
@@ -434,6 +501,11 @@ impl Default for Project {
 }
 
 impl Track {
+    /// A master with nothing on it.
+    pub fn master() -> Self {
+        Track::new(TrackId::MASTER, TrackKind::Master, "Master", ColorIndex::MASTER)
+    }
+
     pub fn new(id: TrackId, kind: TrackKind, name: &str, color: ColorIndex) -> Self {
         Track {
             id,
@@ -488,6 +560,19 @@ impl Track {
 
     pub fn is_group(&self) -> bool {
         self.kind == TrackKind::Group
+    }
+
+    pub fn is_master(&self) -> bool {
+        self.kind == TrackKind::Master
+    }
+
+    /// Every device on the track: its inserts, then its instrument plugin.
+    pub fn all_devices(&self) -> impl Iterator<Item = &Device> {
+        self.devices.iter().chain(self.instrument_plugin.as_ref())
+    }
+
+    pub fn all_devices_mut(&mut self) -> impl Iterator<Item = &mut Device> {
+        self.devices.iter_mut().chain(self.instrument_plugin.as_mut())
     }
 
     /// Return and group tracks: a bus of what other tracks play into it, with no source of its own.
@@ -575,12 +660,22 @@ impl Project {
         id
     }
 
+    /// The track `id`, or the master ([TrackId::MASTER]).
     pub fn track(&self, id: TrackId) -> Option<&Track> {
-        self.tracks.iter().find(|t| t.id == id)
+        self.with_master().find(|t| t.id == id)
     }
 
     pub fn track_mut(&mut self, id: TrackId) -> Option<&mut Track> {
-        self.tracks.iter_mut().find(|t| t.id == id)
+        self.with_master_mut().find(|t| t.id == id)
+    }
+
+    /// The tracks, then the master.
+    pub fn with_master(&self) -> impl Iterator<Item = &Track> {
+        self.tracks.iter().chain(std::iter::once(&self.master))
+    }
+
+    pub fn with_master_mut(&mut self) -> impl Iterator<Item = &mut Track> {
+        self.tracks.iter_mut().chain(std::iter::once(&mut self.master))
     }
 
     pub fn section_index(&self, id: SectionId) -> Option<usize> {
@@ -762,6 +857,7 @@ impl Project {
             .unwrap_or_else(|| "Return".into())
     }
 
+    /// Place in the track list (None for the master).
     pub fn track_index(&self, id: TrackId) -> Option<usize> {
         self.tracks.iter().position(|t| t.id == id)
     }
@@ -784,21 +880,22 @@ impl Project {
         self.find_midi_clip(id).map(|(t, c)| &self.tracks[t].midi_clips[c])
     }
 
-    /// Locate a device: (track index, slot).
-    pub fn find_device(&self, id: DeviceId) -> Option<(usize, DeviceSlot)> {
-        self.tracks.iter().enumerate().find_map(|(ti, t)| {
+    /// Locate a device, on a track or the master.
+    pub fn find_device(&self, id: DeviceId) -> Option<(&Track, DeviceSlot)> {
+        self.with_master().find_map(|t| {
             if t.instrument_plugin.as_ref().is_some_and(|d| d.id == id) {
-                return Some((ti, DeviceSlot::Instrument));
+                return Some((t, DeviceSlot::Instrument));
             }
-            t.devices.iter().position(|d| d.id == id).map(|i| (ti, DeviceSlot::Insert(i)))
+            t.devices.iter().position(|d| d.id == id).map(|i| (t, DeviceSlot::Insert(i)))
         })
     }
 
     pub fn device(&self, id: DeviceId) -> Option<&Device> {
-        self.find_device(id).map(|(ti, slot)| match slot {
-            DeviceSlot::Insert(i) => &self.tracks[ti].devices[i],
-            DeviceSlot::Instrument => self.tracks[ti].instrument_plugin.as_ref().expect("found"),
-        })
+        self.with_master().flat_map(Track::all_devices).find(|d| d.id == id)
+    }
+
+    pub fn device_mut(&mut self, id: DeviceId) -> Option<&mut Device> {
+        self.with_master_mut().flat_map(Track::all_devices_mut).find(|d| d.id == id)
     }
 
     /// True if any clip (audio or MIDI) uses this id.

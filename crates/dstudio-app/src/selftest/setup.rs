@@ -2474,7 +2474,7 @@ pub(super) fn steps() -> Vec<Step> {
         Check(
             "master gain ≈ -24 dB (SetMasterGain), mixer master fader follows",
             Box::new(|c, a| {
-                let db = dstudio_core::gain_to_db(c.project().master_gain);
+                let db = dstudio_core::gain_to_db(c.project().master.gain);
                 let f = a.global::<Studio>().get_master_fader();
                 ((db + 24.0).abs() < 0.3 && (f - 0.78).abs() < 0.01).then_some(()).ok_or(format!("{db} dB, fader {f}"))
             }),
@@ -2484,20 +2484,20 @@ pub(super) fn steps() -> Vec<Step> {
             "master muted (SetMasterMute), fader untouched, header row says so",
             Box::new(|c, a| {
                 let s = a.global::<Studio>();
-                let db = dstudio_core::gain_to_db(c.project().master_gain);
-                (c.project().master_mute
+                let db = dstudio_core::gain_to_db(c.project().master.gain);
+                (c.project().master.mute
                     && s.get_master_mute()
                     && c.doc.undo_label() == Some("Master Mute Change")
                     && (db + 24.0).abs() < 0.3)
                     .then_some(())
-                    .ok_or(format!("mute {} ui {} undo {:?} {db} dB", c.project().master_mute, s.get_master_mute(), c.doc.undo_label()))
+                    .ok_or(format!("mute {} ui {} undo {:?} {db} dB", c.project().master.mute, s.get_master_mute(), c.doc.undo_label()))
             }),
         ),
         Do("Cmd+Z", Box::new(|a| key(a, "z", true, false))),
         Check(
             "undo unmuted the master",
             Box::new(|c, a| {
-                (!c.project().master_mute && !a.global::<Studio>().get_master_mute()).then_some(()).ok_or("still muted".into())
+                (!c.project().master.mute && !a.global::<Studio>().get_master_mute()).then_some(()).ok_or("still muted".into())
             }),
         ),
         Do("click the mixer's collapse button", Box::new(|a| click(a, win().0 - 5.0 - 29.0 + 10.5, mixer_y() + 3.0 + 10.5))),

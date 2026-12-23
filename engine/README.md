@@ -1588,6 +1588,11 @@ latency anywhere every delay is 0 and no edge line runs. Edge
 lines carry across republishes keyed by (track id, destination id). Sidechains reading a return are not
 compensated (as for every sidechain).
 
+**The master's inserts** (spec [041](../specs/041-master-effects/spec.md)). One track may be routed as `SE_ROUTE_MASTER`:
+it is a bus like a return, and every path that would end at the master ends at it instead. It plays its inserts, trim and
+pan into the master, whose fader, automation and mute come after. It has no fader, mute, solo or sends of its own, and
+it is left out of the mute and solo rules above: it is always heard. A session without one renders as before.
+
 **Cost** (`dstudio_engine_bench`, "Returns" table, 32 tracks, 64 sends into 2 returns): see the engine PR for
 numbers on the CI machine class. A session without returns pays nothing (one branch per track).
 

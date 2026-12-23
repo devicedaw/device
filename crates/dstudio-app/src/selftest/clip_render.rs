@@ -374,7 +374,7 @@ pub(super) fn clip_render_steps() -> Vec<Step> {
                 eprintln!("clip-render: export render {:.1} ms", c.clip_render.last_ms);
                 let same = c.doc.undo_label().map(str::to_string) == s14.borrow().undo_before_export;
                 // A stem goes through the master fader: the --self-test-audio run keeps it at -40 dB.
-                let floor = 0.02 * c.project().master_gain.min(1.0);
+                let floor = 0.02 * c.project().master.gain.min(1.0);
                 (rate == 48_000 && ch == 2 && p > floor && (96_000..=192_000).contains(&(s.len() / 2)) && same && !c.clip_render.busy())
                     .then_some(())
                     .ok_or(format!("rate {rate} ch {ch} frames {} peak {p} (floor {floor}) same {same}", s.len() / 2))

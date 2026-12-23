@@ -36,7 +36,7 @@ fn insert_chain_add_move_bypass_remove_with_undo() {
     assert_eq!(names(&d, a), ["filt", "dely"], "back on the original track and position");
     assert!(d.project().device(delay).unwrap().enabled);
     d.redo().unwrap();
-    assert_eq!(d.project().find_device(delay).unwrap().0, 1, "redo moves it again with the same id");
+    assert_eq!(d.project().find_device(delay).unwrap().0.id, i, "redo moves it again with the same id");
 }
 
 #[test]
@@ -260,7 +260,7 @@ fn switch_lanes_validate_their_device_and_reach_the_snapshot() {
             Origin::User
         )
         .is_err(),
-        "the master only has volume automation"
+        "the master has no mute lane"
     );
     let (snap, _) = snapshot::build(d.project(), 48_000.0, &HashMap::new());
     let targets: Vec<_> = snap.tracks[0].automation.iter().map(|l| l.target.clone()).collect();

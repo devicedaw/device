@@ -7,6 +7,7 @@
 //! positions. It only gets the map itself ([SessionSnapshot::tempo]) for the
 //! metronome and the tempo and song position devices and plugins see.
 
+use crate::automation::AutomationTarget;
 use crate::device::Device;
 use crate::model::{AssetId, Clip, Project};
 use crate::tempo::TempoMap;
@@ -71,9 +72,9 @@ pub struct LaneSnapshot {
     pub points: Vec<(i64, f32, f32)>,
 }
 
-fn lanes(map: &TempoMap, lanes: &[crate::automation::AutomationLane], rate: f64) -> Vec<LaneSnapshot> {
+fn lanes<'a>(map: &TempoMap, lanes: impl IntoIterator<Item = &'a crate::automation::AutomationLane>, rate: f64) -> Vec<LaneSnapshot> {
     lanes
-        .iter()
+        .into_iter()
         .filter(|l| l.enabled && !l.points.is_empty())
         .map(|l| LaneSnapshot {
             target: l.target.clone(),
@@ -117,6 +118,10 @@ pub struct TrackSnapshot {
     pub synth: Option<crate::instrument::SynthParams>,
     /// A return track: its source is what other tracks send to it (spec 002).
     pub is_return: bool,
+    /// The master's inserts, pan and trim (spec 041): its source is everything that plays on the
+    /// master. Last in the list, and only there when they do something; the master's volume
+    /// stays in [SessionSnapshot::master_gain].
+    pub is_master: bool,
     /// Where the track plays into: a return track's id, or the master (None).
     pub output: Option<u64>,
     /// Sends into return tracks.
@@ -211,16 +216,16 @@ pub fn build_full(
     let one_tempo = |t: crate::model::Ticks| crate::tempo::nearest(t as f64 / crate::PPQ as f64 * 60.0 / bpm * engine_rate);
     let on_map = |t: crate::model::Ticks| map.ticks_to_frames(t, engine_rate);
     let tracks = project
-        .tracks
-        .iter()
+        .with_master()
+        .filter(|t| !t.is_master() || has_master_bus(t))
         .map(|t| TrackSnapshot {
-            track_id: t.id.0,
-            gain: t.gain,
+            track_id: if t.is_master() { MASTER_BUS } else { t.id.0 },
+            gain: if t.is_master() { crate::render_plan::CENTRE_UNITY_GAIN } else { t.gain },
             pan: t.pan,
             trim: t.trim_gain(),
             width: t.width,
             mono: t.mono,
-            mute: t.mute,
+            mute: t.mute && !t.is_master(),
             solo: t.solo,
             clips: t
                 .clips
@@ -315,12 +320,13 @@ pub fn build_full(
                 })
                 .collect(),
             instrument_plugin: if t.kind == crate::model::TrackKind::Instrument { t.instrument_plugin.clone() } else { None },
-            automation: lanes(&map, &t.automation, engine_rate),
+            automation: lanes(&map, t.automation.iter().filter(|l| !t.is_master() || l.target != AutomationTarget::Volume), engine_rate),
             arm: t.arm,
             monitor: t.monitor,
             input: t.input,
             plugin_input: t.plugin_input.filter(|_| t.kind == crate::model::TrackKind::Audio).map(|p| (p.track.0, p.output)),
             is_return: t.is_bus(),
+            is_master: t.is_master(),
             output: t.output.map(|o| o.0),
             sends: t.sends.iter().map(|s| SendSnapshot { target: s.target.0, gain: s.level, pre_fader: s.pre_fader }).collect(),
             controllers: track_controllers(&t.midi_clips, |t| map.ticks_to_frames(t, engine_rate)),
@@ -328,18 +334,27 @@ pub fn build_full(
         })
         .collect();
     // A muted master is silent: no gain, and no volume lane to bring it back.
-    let master_automation = if project.master_mute { Vec::new() } else { lanes(&map, &project.master_automation, engine_rate) };
-    let master_gain = if project.master_mute { 0.0 } else { project.master_gain };
+    let m = &project.master;
+    let volume = m.automation.iter().filter(|l| l.target == AutomationTarget::Volume);
+    let master_automation = if m.mute { Vec::new() } else { lanes(&map, volume, engine_rate) };
+    let master_gain = if m.mute { 0.0 } else { m.gain };
     let device_assets = project
-        .tracks
-        .iter()
-        .flat_map(|t| t.devices.iter().chain(t.instrument_plugin.iter()))
+        .with_master()
+        .flat_map(crate::Track::all_devices)
         .flat_map(|d| d.samples.iter())
         .filter_map(|s| Some((s.asset, *engine_assets.get(&s.asset)?)))
         .collect();
     let tempo = tempo_segments(&map, engine_rate);
     let click_quarters = 4.0 / project.transport.time_signature.denominator.max(1) as f64;
     (SessionSnapshot { tracks, master_gain, master_automation, device_assets, tempo, click_quarters }, skipped)
+}
+
+/// Engine track id of the master's inserts (0 is the master itself there).
+pub const MASTER_BUS: u64 = u64::MAX;
+
+/// Whether the master has more to do than its volume.
+pub fn has_master_bus(m: &crate::Track) -> bool {
+    !m.devices.is_empty() || m.pan != 0.0 || m.trim_db != 0.0 || m.automation.iter().any(|l| l.target != AutomationTarget::Volume)
 }
 
 /// A track's playing notes in engine frames (`frames` converts ticks), sorted by start and pitch.

@@ -175,6 +175,12 @@ pub const VOLUME_MIN_DB: f32 = -60.0;
 pub const VOLUME_MAX_DB: f32 = 6.0;
 
 impl AutomationTarget {
+    /// The master has no mute lane (muting it is not automated), width, mono fold or synth.
+    pub fn fits_master(&self) -> bool {
+        use AutomationTarget::*;
+        matches!(self, Volume | Pan | Trim | Plugin { .. } | Builtin { .. } | DeviceOn { .. })
+    }
+
     pub fn range(&self) -> (f32, f32) {
         match self {
             AutomationTarget::Volume => (VOLUME_MIN_DB, VOLUME_MAX_DB),

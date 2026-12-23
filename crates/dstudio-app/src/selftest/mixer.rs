@@ -716,3 +716,101 @@ pub(super) fn return_send_steps() -> Vec<Step> {
         ),
     ]
 }
+
+/// The master (spec 041): selecting it from its row and its mixer strip, pan in the channel strip,
+/// and an effect on it.
+pub(super) fn master_steps() -> Vec<Step> {
+    use Step::*;
+    let master = dstudio_core::TrackId::MASTER;
+    vec![
+        DoC(
+            "master: click its row under the tracks",
+            Box::new(|a, ctl| {
+                let y = {
+                    let mut c = ctl.borrow_mut();
+                    c.mixer_open = false;
+                    c.set_bottom_tab(BottomTab::Clip);
+                    c.update_ui(a);
+                    // On its name at the top of the row, left of the pan knob: with automation shown,
+                    // the parameter picker fills the lower part.
+                    78.0 + c.layout().top_h() - a.global::<Studio>().get_master_h() + 10.0
+                };
+                click(a, tracks_x() + 50.0, y);
+            }),
+        ),
+        Check(
+            "master: selected, its devices in the bottom panel",
+            Box::new(move |c, a| {
+                let s = a.global::<Studio>();
+                (c.selected_track == Some(master) && s.get_sel_master() && s.get_master_selected() && s.get_bottom_tab() == 0)
+                    .then_some(())
+                    .ok_or(format!("selected {:?} tab {}", c.selected_track, s.get_bottom_tab()))
+            }),
+        ),
+        Do(
+            "master: drag Pan in the channel strip",
+            Box::new(|a| drag(a, bottom_x() + 71.7, bottom_y() + 152.5, bottom_x() + 71.7, bottom_y() + 122.5)),
+        ),
+        Check(
+            "master: panned right, shown on every pan knob",
+            Box::new(|c, a| {
+                let (pan, shown) = (c.project().master.pan, a.global::<Studio>().get_master_pan());
+                (pan > 0.1 && shown == pan && c.doc.undo_label() == Some("Master Pan Change"))
+                    .then_some(())
+                    .ok_or(format!("pan {pan} shown {shown} undo {:?}", c.doc.undo_label()))
+            }),
+        ),
+        DoC(
+            "master: add a compressor, then press Backspace with only the master selected",
+            Box::new(move |a, ctl| {
+                {
+                    let mut c = ctl.borrow_mut();
+                    let def = dstudio_core::builtin::find("compressor").expect("builtin");
+                    c.add_item_to_track(&crate::devices::Item::Builtin(def), master, None);
+                    c.select_track(master);
+                    c.update_ui(a);
+                }
+                key(a, Key::Backspace, false, false);
+            }),
+        ),
+        Check(
+            "master: the compressor's card shows, nothing was deleted",
+            Box::new(|c, a| {
+                let n = c.project().master.devices.len();
+                (n == 1 && card_named(a, "Compressor").is_some() && c.doc.undo_label() == Some("Add Compressor"))
+                    .then_some(())
+                    .ok_or(format!("{n} devices, undo {:?}", c.doc.undo_label()))
+            }),
+        ),
+        Do("master: open the mixer", Box::new(|a| a.global::<Studio>().invoke_toggle_mixer())),
+        Do("master: click the first track's strip", Box::new(|a| click(a, bottom_x() + 40.0, bottom_end() - 300.0 * 0.85 - 30.0))),
+        Check(
+            "master: no longer selected",
+            Box::new(move |c, _| (c.selected_track != Some(master)).then_some(()).ok_or("still selected".into())),
+        ),
+        Do("master: click the master's strip", Box::new(|a| click(a, win().0 - 50.0, bottom_end() - 300.0 * 0.85 - 30.0))),
+        Check(
+            "master: selected again",
+            Box::new(move |c, _| (c.selected_track == Some(master)).then_some(()).ok_or(format!("{:?}", c.selected_track))),
+        ),
+        DoC(
+            "master: clean up",
+            Box::new(|_, ctl| {
+                let mut c = ctl.borrow_mut();
+                c.mixer_open = false;
+                c.undo();
+                c.undo();
+                let t = c.project().tracks[0].id;
+                c.select_track(t);
+                c.ui_dirty = true;
+            }),
+        ),
+        Check(
+            "master: bare again",
+            Box::new(|c, _| {
+                let m = &c.project().master;
+                (m.devices.is_empty() && m.pan == 0.0).then_some(()).ok_or(format!("{} devices, pan {}", m.devices.len(), m.pan))
+            }),
+        ),
+    ]
+}

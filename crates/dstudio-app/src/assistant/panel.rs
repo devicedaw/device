@@ -323,7 +323,7 @@ impl Controller {
             ));
         }
         let id = self.selected_track?;
-        let i = p.track_index(id)?;
+        let Some(i) = p.track_index(id) else { return p.track(id).map(|_| "the master".to_string()) };
         Some(format!("track {} \"{}\" (id {})", i + 1, p.tracks[i].name, id.0))
     }
 

@@ -93,7 +93,7 @@ pub(super) fn automation_steps() -> Vec<Step> {
                 c.open_add_track_menu(0.0, 0.0); // a new project must close it
                 let mut p = dstudio_core::Project::default();
                 if c.engine.device_running() {
-                    p.master_gain = db_to_gain(-40.0); // the write pass plays through the device
+                    p.master.gain = db_to_gain(-40.0); // the write pass plays through the device
                 }
                 c.replace_project(p);
                 c.view.start_beats = 0.0;
@@ -135,7 +135,7 @@ pub(super) fn automation_steps() -> Vec<Step> {
                     && (s.get_master_h() - (crate::timeline::MASTER_H_AUTO - 0.5)).abs() < 1e-3
                     && labels.len() == 3
                     && labels[..2] == ["+0.0", "+0.0"]
-                    && labels[2] == crate::automation::volume_label(dstudio_core::gain_to_db(c.project().master_gain));
+                    && labels[2] == crate::automation::volume_label(dstudio_core::gain_to_db(c.project().master.gain));
                 ok.then_some(()).ok_or(format!(
                     "shown {} pill {:?} {:?} count {} master {} labels {labels:?}",
                     s.get_auto_shown(),

@@ -102,7 +102,8 @@ impl Rng {
 
     fn track_command(&mut self, p: &Project) -> Option<Command> {
         let ids: Vec<TrackId> = p.tracks.iter().map(|t| t.id).collect();
-        let track = self.pick(&ids)?;
+        // The master takes some of these edits and refuses the others.
+        let track = if self.below(8) == 0 { TrackId::MASTER } else { self.pick(&ids)? };
         Some(match self.below(15) {
             0 => {
                 let kind = self.pick(&[TrackKind::Audio, TrackKind::Instrument, TrackKind::Return, TrackKind::Group])?;
@@ -129,7 +130,7 @@ impl Rng {
                 let mut lane = AutomationLane::new(target.clone());
                 lane.points = (0..self.below(4)).map(|i| AutoPoint { time: i as Ticks * PPQ, value: 0.5, curve: 0.0 }).collect();
                 // The master or the first track, which so gets several lanes.
-                let track = (self.below(5) > 0).then_some(ids[0]);
+                let track = if self.below(5) > 0 { ids.first().copied() } else { None };
                 Command::SetAutomationLane { track, target, lane: (self.below(3) > 0).then_some(lane) }
             }
         })
@@ -259,8 +260,8 @@ impl Rng {
 
     fn device_command(&mut self, p: &Project) -> Option<Command> {
         const EFFECTS: [&str; 5] = ["compressor", "delay", "gate", modulation::LFO_ID, modulation::RACK_ID];
-        let tracks: Vec<TrackId> = p.tracks.iter().map(|t| t.id).collect();
-        let devices: Vec<Device> = p.tracks.iter().flat_map(|t| t.devices.iter().cloned()).collect();
+        let tracks: Vec<TrackId> = p.with_master().map(|t| t.id).collect();
+        let devices: Vec<Device> = p.with_master().flat_map(|t| t.devices.iter().cloned()).collect();
         let track = self.pick(&tracks)?;
         let kind = self.below(18);
         if kind < 5 {

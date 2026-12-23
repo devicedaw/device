@@ -291,7 +291,7 @@ impl Controller {
     /// return lists that return too (checked), so it can be moved back.
     pub fn open_out_menu(&mut self, x: f32, y: f32) {
         let p = self.project();
-        let Some(t) = self.selected_track.and_then(|id| p.track(id)).filter(|t| !t.is_bus()) else { return };
+        let Some(t) = self.selected_track.and_then(|id| p.track(id)).filter(|t| !t.is_bus() && !t.is_master()) else { return };
         let mut items = vec![("Master".to_string(), RouteItem::Out(None), t.output.is_none())];
         // Ordinary tracks can play into any group (and join it).
         if !t.is_group() {
@@ -402,7 +402,8 @@ impl Controller {
         let rows: Vec<SendRow> = p.tracks.iter().flat_map(|t| self.send_rows(t)).collect();
         s.set_strip_sends_max(p.returns().count() as i32);
         sync_model(&self.routing.strip_sends_model, rows);
-        let sel = self.selected_track.and_then(|id| p.track(id));
+        // The master plays into nothing.
+        let sel = self.selected_track.and_then(|id| p.track(id)).filter(|t| !t.is_master());
         s.set_sel_return(sel.is_some_and(|t| t.is_return()));
         s.set_sel_group(sel.is_some_and(|t| t.is_group()));
         let letter = sel.and_then(|t| p.return_index(t.id)).map(|i| return_letter(i).to_string()).unwrap_or_default();

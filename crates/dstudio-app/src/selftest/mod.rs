@@ -44,7 +44,7 @@ use devices::{
 use files::{browser_drop_steps, files_steps, live_convert_steps, live_import_steps, rename_project_steps};
 use harness::{APP, Ctl, Step};
 use instruments::{sampler_steps, synth_steps};
-use mixer::{return_send_steps, returns_steps, strip_steps};
+use mixer::{master_steps, return_send_steps, returns_steps, strip_steps};
 use modulation::modulation_steps;
 use patterns::{pattern_library_steps, step_sequencer_steps};
 use piano_roll::{key_change_steps, midi_steps, note_redraw_steps, velocity_lane_steps};
@@ -177,6 +177,7 @@ const SECTIONS: &[(usize, &str, fn() -> Vec<Step>)] = &[
     (3, "strip_steps", strip_steps),
     (3, "returns_steps", returns_steps),
     (3, "return_send_steps", return_send_steps),
+    (3, "master_steps", master_steps),
     (3, "plugin_folder_steps", plugin_folder_steps),
     (3, "default_instrument_steps", default_instrument_steps),
     (3, "settings_search_steps", settings_search_steps),

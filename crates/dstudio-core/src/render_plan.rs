@@ -63,7 +63,7 @@ pub fn consolidate_group(p: &Project, id: ClipId) -> Option<ClipSpan> {
     let ids: Vec<ClipId> = match span.kind {
         TrackKind::Audio => t.clips.iter().map(|c| c.id).collect(),
         TrackKind::Instrument => t.midi_clips.iter().map(|c| c.id).collect(),
-        TrackKind::Return | TrackKind::Group => Vec::new(),
+        TrackKind::Return | TrackKind::Group | TrackKind::Master => Vec::new(),
     };
     let all: Vec<(ClipId, Ticks, Ticks)> = ids.into_iter().filter_map(|c| one(p, c).map(|(_, _, s, e)| (c, s, e))).collect();
     let mut joined = vec![id];
@@ -138,9 +138,7 @@ pub fn render_project(p: &Project, span: &ClipSpan, mode: RenderMode) -> Project
     // A stem sounds as the stems export does (through a muted master too); the clip renders
     // that become clips again are taken before the master, mute included.
     if mode != RenderMode::Stem {
-        r.master_gain = 1.0;
-        r.master_mute = false;
-        r.master_automation.clear();
+        r.master = Track::master();
     }
     r
 }
@@ -163,7 +161,7 @@ pub fn track_span(p: &Project, track: TrackId) -> Option<ClipSpan> {
     let ids: Vec<ClipId> = match t.kind {
         TrackKind::Audio => t.clips.iter().map(|c| c.id).collect(),
         TrackKind::Instrument => t.midi_clips.iter().map(|c| c.id).collect(),
-        TrackKind::Return | TrackKind::Group => return None,
+        TrackKind::Return | TrackKind::Group | TrackKind::Master => return None,
     };
     let mut all: Vec<(ClipId, Ticks, Ticks)> = ids.into_iter().filter_map(|c| one(p, c).map(|(_, _, s, e)| (c, s, e))).collect();
     all.sort_by_key(|&(_, s, _)| s);

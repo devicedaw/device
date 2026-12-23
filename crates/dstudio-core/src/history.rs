@@ -169,12 +169,8 @@ impl Document {
     /// undo step and not a revision change: the engine already has the state.
     pub fn sync_device_states(&mut self, states: &[(crate::device::DeviceId, String)]) {
         for (id, st) in states {
-            for t in &mut self.project.tracks {
-                for d in t.devices.iter_mut().chain(t.instrument_plugin.iter_mut()) {
-                    if d.id == *id {
-                        d.state = Some(st.clone());
-                    }
-                }
+            if let Some(d) = self.project.device_mut(*id) {
+                d.state = Some(st.clone());
             }
         }
     }
@@ -231,10 +227,8 @@ impl Document {
     /// Record the modulation bases of plugin devices before saving (no undo
     /// step, like [Self::sync_device_states]); devices not listed get none.
     pub fn sync_mod_bases(&mut self, bases: &[(crate::device::DeviceId, Vec<(u32, f32)>)]) {
-        for t in &mut self.project.tracks {
-            for d in t.devices.iter_mut().chain(t.instrument_plugin.iter_mut()) {
-                d.mod_bases = bases.iter().find(|(id, _)| *id == d.id).map(|(_, b)| b.clone()).unwrap_or_default();
-            }
+        for d in self.project.with_master_mut().flat_map(crate::Track::all_devices_mut) {
+            d.mod_bases = bases.iter().find(|(id, _)| *id == d.id).map(|(_, b)| b.clone()).unwrap_or_default();
         }
     }
 

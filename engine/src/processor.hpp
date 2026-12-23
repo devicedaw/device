@@ -50,7 +50,7 @@ public:
     // Sidechain taps (SE_BUILTIN_MAX_SIDECHAINS stereo buffers).
     float* sc_l(uint32_t tap) noexcept { return sc_.data() + (2 * std::size_t{tap}) * max_block_; }
     float* sc_r(uint32_t tap) noexcept { return sc_.data() + (2 * std::size_t{tap} + 1) * max_block_; }
-    // Return track buses (SE_MAX_RETURNS stereo buffers) and whether each
+    // Track buses (kMaxBuses stereo buffers) and whether each
     // received anything in the current block; a stereo scratch for sends.
     // Left uninitialised (a bus is cleared by its first writer in a block,
     // the send scratch is written before it is read), so an engine without
@@ -71,7 +71,7 @@ private:
     std::vector<ParamEvent> param_events_;
     std::vector<float> sc_;
     std::unique_ptr<float[]> bus_;
-    bool bus_used_[SE_MAX_RETURNS] = {};
+    bool bus_used_[kMaxBuses] = {};
     std::unique_ptr<float[]> send_;
     uint32_t mod_points_;
     std::vector<float> mod_;

@@ -561,6 +561,8 @@ pub struct se_session_desc_v8 {
 
 // ---- return tracks, sends and output routing (se_session_publish_v9)
 pub const SE_MAX_RETURNS: usize = 16;
+/// `se_track_route::is_return` of the master's inserts.
+pub const SE_ROUTE_MASTER: u8 = 2;
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default, PartialEq)]

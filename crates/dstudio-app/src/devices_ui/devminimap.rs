@@ -7,7 +7,7 @@
 //! The metrics here are pure and work in 100%-zoom px (design units / 0.85); the
 //! Controller methods at the bottom convert and keep the drag, the pointer and the Slint model.
 
-use crate::controller::{BottomTab, Controller, card_color, sync_model};
+use crate::controller::{BottomTab, Controller, sync_model};
 use crate::devices::{CHAIN_AREA_X, CHAIN_X0};
 use crate::minimap::CSS;
 use crate::{AppWindow, DevTile, DeviceCard, Studio};
@@ -622,7 +622,7 @@ impl Controller {
             return;
         };
         self.dm.snap = 1.0 / (app.window().scale_factor() * CSS);
-        let accent = self.selected_track.and_then(|t| self.project().track(t)).map(|t| card_color(t.color)).unwrap_or_default();
+        let accent = self.selected_track.and_then(|t| self.project().track(t)).map(|t| self.panel_color(t.color)).unwrap_or_default();
         let ink = mix([accent.red(), accent.green(), accent.blue()]);
         let laid = tiles(chain, WIDTH, self.dm.snap);
         let targets: Vec<(u64, f32, f32)> = laid.iter().map(|t| (t.key, t.x, t.w)).collect();

@@ -248,6 +248,9 @@ struct TrackNode {
     uint32_t imod_count = 0;
 };
 
+// The return tracks and the master's inserts (SE_ROUTE_MASTER).
+inline constexpr uint32_t kMaxBuses = SE_MAX_RETURNS + 1;
+
 // One send of a track into a return's bus (se_send_desc).
 struct SendNode {
     uint64_t return_id = 0;
@@ -317,7 +320,7 @@ struct RenderGraph {
     std::vector<ControllerRanges> controller_sets;
     std::vector<FxSlot> fx; // insert chains, track after track
     std::vector<SendNode> sends; // per track, contiguous (TrackNode::send_begin)
-    uint32_t bus_count = 0;      // return tracks (buses in use, <= SE_MAX_RETURNS)
+    uint32_t bus_count = 0;      // return tracks and the master's inserts (buses in use, <= kMaxBuses)
     // Track processing order (sidechain sources first; identity without
     // sidechains) and the number of sidechain taps in use.
     std::vector<uint32_t> order;

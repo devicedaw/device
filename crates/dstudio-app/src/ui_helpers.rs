@@ -153,6 +153,9 @@ pub fn rgb(hex: u32) -> [f32; 3] {
 }
 
 pub fn track_color(c: ColorIndex) -> [f32; 3] {
+    if c == ColorIndex::MASTER {
+        return [1.0; 3];
+    }
     rgb(TRACK_PALETTE[c.0 as usize % TRACK_PALETTE.len()])
 }
 

@@ -1494,6 +1494,18 @@ fn mixer(args: &Args, app: &AppWindow, ctl: &Ctl) {
             c.select_track(g);
         }
     }
+    if args.master_review {
+        let mut c = ctl.borrow_mut();
+        let master = dstudio_core::TrackId::MASTER;
+        for id in ["compressor", "reverb"] {
+            if let Some(def) = dstudio_core::builtin::find(id) {
+                c.add_item_to_track(&crate::devices::Item::Builtin(def), master, None);
+            }
+        }
+        c.set_track_pan(master, -0.3);
+        c.select_track(master);
+        c.auto_toggle_shown();
+    }
     if args.strip_review {
         let mut c = ctl.borrow_mut();
         let audio = c.project().tracks[0].id;
