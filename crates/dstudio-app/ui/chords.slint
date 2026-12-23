@@ -1,0 +1,280 @@
+// The Tempo and Chords rows of the timeline and the chord editor (src/song_rows.rs,
+// src/chord_editor.rs). The rows' line, points and blocks are in the timeline texture; the labels,
+// the tempo field and the editor are here.
+import { Tokens } from "tokens.slint";
+import { Icon, Icons, Raised, Field, Pill } from "widgets.slint";
+import { ChoiceItem } from "studio.slint";
+import { ChoiceList } from "settings.slint";
+
+// A chord's block in the row (lane points); lit = selected (dark text on a light block).
+export struct ChordLabel { x: length, w: length, text: string, lit: bool }
+// A note name under the editor's keyboard; at = the middle of its key, in white keys.
+export struct KeyName { at: float, text: string }
+
+export global SongUi {
+    in property <bool> shown;
+    in property <length> rows-h: 0px;
+    in property <string> tempo-hi;
+    in property <string> tempo-lo;
+    in property <[ChordLabel]> chords;
+    // The dragged tempo point's BPM.
+    in property <string> readout;
+    in property <length> readout-x;
+    // The number field over the Tempo row (Set tempo…, Flatten tempo map…).
+    in property <bool> field-open;
+    in property <length> field-x;
+    in-out property <string> field-text;
+    in-out property <int> field-serial;
+    callback toggle();
+    callback field-commit(string);
+    callback field-cancel();
+
+    // ---- chord editor ----
+    in property <bool> ed-open;
+    in property <length> ed-x;              // middle of the chord, in the lanes
+    in property <bool> ed-adding;
+    in property <bool> ed-flats: true;
+    in property <bool> ed-builder;
+    in property <[bool]> ed-keys;
+    in property <[KeyName]> ed-names;
+    in-out property <string> ed-text;
+    in property <int> ed-root;
+    in property <int> ed-list;              // 0 none, 1 Root, 2 Chord, 3 Quality, 4 Modifier, 5 Extensions, 6 Slash bass
+    in property <[ChoiceItem]> ed-items;
+    in property <length> ed-items-h;
+    in property <string> ed-root-text;
+    in property <string> ed-chord-text;
+    in property <string> ed-quality-text;
+    in property <string> ed-modifier-text;
+    in property <string> ed-extension-text;
+    in property <string> ed-bass-text;
+    callback ed-type(string);
+    callback ed-set-flats(bool);
+    callback ed-clear();
+    callback ed-toggle-builder();
+    callback ed-open-list(int);
+    callback ed-pick(int);
+    callback ed-write();
+    callback ed-cancel();
+    callback ed-accept();
+}
+
+// Shows and hides the two rows: a frame with an arrow up to its first line.
+export component SongRowsButton inherits Raised {
+    width: 25.5px; height: 20.4px; border-radius: 5.1px;
+    fill: SongUi.shown ? Tokens.ink(#3a3b3e) : ta.has-hover ? Tokens.ink(#2b2c2f) : transparent;
+    rim: SongUi.shown ? Tokens.raised-rim : transparent;
+    lifted: SongUi.shown;
+    accessible-role: checkbox;
+    accessible-label: SongUi.shown ? "Hide tempo and chords" : "Show tempo and chords";
+    accessible-checked: SongUi.shown;
+    accessible-action-default => { SongUi.toggle(); }
+    Icon {
+        width: 13px; height: 13px; stroke-width: 1.25px;
+        d: "M2 3.5h12v9h-12z M2 5.9h12 M8 11v-3.2 M6.5 9.1L8 7.6l1.5 1.5";
+        ink: SongUi.shown ? Tokens.ink(#f0f0f2) : Tokens.ink(#a0a1a5);
+    }
+    ta := TouchArea { clicked => { SongUi.toggle(); } }
+}
+
+component RowName inherits Text {
+    x: 6px; height: 24px; color: Tokens.ink(#8e8f93); font-size: 10.2px; font-weight: 700; letter-spacing: -0.34px; vertical-alignment: center;
+}
+component RangeText inherits Text {
+    x: 0; width: Tokens.lane-x - 5.5px; height: 9px; color: Tokens.ink(#8e8f93); font-size: 8.5px; font-weight: 500; horizontal-alignment: right; vertical-alignment: center;
+}
+
+// The rows' headers in the track header column.
+export component SongRowHeaders inherits Rectangle {
+    clip: true;
+    RowName { y: 0.3px; text: "Tempo"; }
+    RangeText { y: 3px; text: SongUi.tempo-hi; }
+    RangeText { y: 12.9px; text: SongUi.tempo-lo; }
+    Rectangle { x: 0; y: 24.15px; width: parent.width; height: 0.5px; background: Tokens.line-separator; }
+    RowName { y: 24px; text: "Chords"; }
+    Rectangle { x: 0; y: parent.height - 0.5px; width: parent.width; height: 0.5px; background: Tokens.line-separator; }
+}
+
+// Texts over the rows in the lanes; y 0 is the top of the Tempo row.
+export component SongRowLabels inherits Rectangle {
+    for c in SongUi.chords: Text {
+        x: c.x + 5px; y: 25.4px; width: max(0px, c.w - 8px); height: 20px;
+        text: c.text; color: c.lit ? Tokens.ink(#1a1b1e) : Tokens.ink(#ffffff);
+        font-size: 9.35px; font-weight: 700; letter-spacing: -0.2px; vertical-alignment: center; overflow: elide;
+    }
+    if SongUi.readout != "": Text {
+        x: SongUi.readout-x + 6px; y: 1px; height: 10px; text: SongUi.readout; color: Tokens.ink(#f0f0f2);
+        font-size: 8.5px; font-weight: 600; vertical-alignment: center;
+    }
+}
+
+// The BPM field over the Tempo row.
+export component TempoField inherits Rectangle {
+    callback done();
+    width: 44px; height: 19px; border-radius: 5.1px;
+    background: Tokens.bg-input; border-width: 1px; border-color: Tokens.accent;
+    TouchArea { }
+    input := TextInput {
+        x: 6px; width: parent.width - 10px; height: parent.height;
+        text <=> SongUi.field-text;
+        color: Tokens.text-primary; font-size: 9.35px; font-weight: 600; vertical-alignment: center; single-line: true;
+        accessible-label: "Tempo";
+        init => { self.focus(); self.select-all(); }
+        accepted => { SongUi.field-commit(self.text); root.done(); }
+        key-pressed(e) => {
+            if (e.text == Key.Escape) { SongUi.field-cancel(); root.done(); return accept; }
+            reject
+        }
+    }
+}
+
+component EditorSelect inherits Raised {
+    in property <string> label;
+    in property <string> value;
+    in property <int> list;
+    border-radius: self.height / 2;
+    fill: ta.has-hover || SongUi.ed-list == root.list ? Tokens.ink(#38393d) : Tokens.bg-control;
+    accessible-role: combobox;
+    accessible-label: root.label;
+    accessible-value: root.value;
+    accessible-action-default => { SongUi.ed-open-list(root.list); }
+    name := Text { x: 8px; text: root.label; color: Tokens.ink(#a0a1a5); font-size: 10.2px; font-weight: 600; letter-spacing: -0.3px; vertical-alignment: center; }
+    Text {
+        x: name.x + name.width + 5px; width: root.width - self.x - 18px;
+        text: root.value; color: Tokens.ink(#ffffff); font-size: 10.2px; font-weight: 700; letter-spacing: -0.3px; vertical-alignment: center; overflow: elide;
+    }
+    Icon { x: root.width - 17px; width: 9.5px; height: 9.5px; d: Icons.chevron-down; ink: Tokens.ink(#a0a1a5); }
+    ta := TouchArea { clicked => { SongUi.ed-open-list(root.list); } }
+}
+
+component SpellTab inherits Rectangle {
+    in property <string> text;
+    in property <bool> on;
+    in property <string> name;
+    callback clicked();
+    width: 27.2px; border-radius: self.height / 2;
+    background: root.on ? Tokens.accent : transparent;
+    accessible-role: radio-button;
+    accessible-label: root.name;
+    accessible-checked: root.on;
+    accessible-action-default => { root.clicked(); }
+    Text { text: root.text; color: root.on ? Tokens.on-accent : Tokens.ink(#c9c9cc); font-size: 11px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+    TouchArea { clicked => { root.clicked(); } }
+}
+
+export component ChordEditorPopup inherits Rectangle {
+    callback done();
+    property <length> pad: 11px;
+    property <length> col-w: 117.3px;
+    property <length> col2: root.width - root.pad - root.col-w;
+    property <length> white: (root.width - 2 * root.pad) / 21;
+    property <length> foot: SongUi.ed-builder ? 191.3px : 139.4px;
+    width: 264px; height: root.foot + 28.05px;
+    border-radius: 8.5px;
+    background: Tokens.ink(#1f2024);
+    border-width: 0.85px; border-color: Tokens.ink(#ffffff2e);
+    drop-shadow-blur: 20px; drop-shadow-offset-y: 6.8px; drop-shadow-color: Tokens.ink(#00000066);
+    accessible-role: groupbox;
+    accessible-label: "Chord editor";
+    // A click beside an open list closes it.
+    TouchArea { clicked => { SongUi.ed-open-list(0); } }
+
+    // Keyboard, three octaves from C.
+    Rectangle {
+        x: root.pad; y: 10.2px; width: 21 * root.white; height: 34px; border-radius: 1.7px; clip: true;
+        background: Tokens.ink(#0f1012);
+        for semi[i] in [0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17, 19, 21, 23, 24, 26, 28, 29, 31, 33, 35]: Rectangle {
+            x: i * root.white; width: root.white - 0.85px; height: parent.height;
+            background: SongUi.ed-keys[semi] ? Tokens.accent : #e6e6e8;
+        }
+        for semi[i] in [1, 3, 6, 8, 10, 13, 15, 18, 20, 22, 25, 27, 30, 32, 34]: Rectangle {
+            property <int> o: floor(i / 5);
+            property <int> k: i - self.o * 5;
+            x: (self.o * 7 + (self.k < 2 ? self.k + 1 : self.k + 2)) * root.white - self.width / 2 - 0.4px;
+            width: root.white * 0.72; height: 21.25px;
+            background: SongUi.ed-keys[semi] ? Tokens.accent : #151619;
+            border-width: SongUi.ed-keys[semi] ? 0.85px : 0; border-color: #151619;
+        }
+    }
+    for n in SongUi.ed-names: Text {
+        x: root.pad + n.at * root.white - self.width / 2; y: 50px; width: 20px; height: 13px; text: n.text;
+        color: Tokens.ink(#d6d6d9); font-size: 9.35px; font-weight: 500; horizontal-alignment: center; vertical-alignment: center;
+    }
+
+    Field {
+        x: root.pad; y: 68.4px; width: 176.8px; height: 20.4px; border-radius: 5.1px;
+        border-color: symbol.has-focus ? Tokens.ink(#ffffff40) : Tokens.field-rim;
+        symbol := TextInput {
+            x: 7px; width: parent.width - 14px; height: parent.height;
+            text <=> SongUi.ed-text;
+            color: Tokens.ink(#ffffff); font-size: 11px; font-weight: 600; vertical-alignment: center; single-line: true;
+            accessible-label: "Chord symbol";
+            init => { self.focus(); self.select-all(); }
+            edited => { SongUi.ed-type(self.text); }
+            accepted => { SongUi.ed-accept(); root.done(); }
+            key-pressed(e) => {
+                if (e.text == Key.Escape) { SongUi.ed-cancel(); if (!SongUi.ed-open) { root.done(); } return accept; }
+                reject
+            }
+        }
+    }
+    Raised {
+        x: root.width - root.pad - self.width; y: 68.4px; width: 57.8px; height: 20.4px; border-radius: 10.2px; lifted: false;
+        SpellTab { x: 1.7px; y: 1.7px; height: 17px; text: "♭"; name: "Flats"; on: SongUi.ed-flats; clicked => { SongUi.ed-set-flats(true); } }
+        SpellTab { x: 28.9px; y: 1.7px; height: 17px; text: "♯"; name: "Sharps"; on: !SongUi.ed-flats; clicked => { SongUi.ed-set-flats(false); } }
+    }
+
+    EditorSelect { x: root.pad; y: 96px; width: root.col-w; height: 18.7px; label: "Root"; value: SongUi.ed-root-text; list: 1; }
+    EditorSelect { x: root.col2; y: 96px; width: root.col-w; height: 18.7px; label: "Chord"; value: SongUi.ed-chord-text; list: 2; }
+
+    Rectangle {
+        x: root.pad; y: 118px; width: 80px; height: 16px;
+        accessible-role: button; accessible-label: "Chord builder"; accessible-expanded: SongUi.ed-builder;
+        accessible-action-default => { SongUi.ed-toggle-builder(); }
+        Icon { x: 0; width: 8.5px; height: 8.5px; d: SongUi.ed-builder ? Icons.chevron-down : "M6 3.5l4.5 4.5L6 12.5"; ink: Tokens.ink(#c9c9cc); }
+        Text { x: 13.6px; text: "Chord builder"; color: Tokens.ink(#e5e5e8); font-size: 9.35px; font-weight: 600; letter-spacing: -0.2px; vertical-alignment: center; }
+        TouchArea { clicked => { SongUi.ed-toggle-builder(); } }
+    }
+    Text {
+        x: root.width - root.pad - self.width; y: 118px; height: 16px; text: "Clear"; color: clear-ta.has-hover ? Tokens.ink(#ffffff) : Tokens.ink(#d6d6d9);
+        font-size: 9.35px; font-weight: 600; letter-spacing: -0.2px; vertical-alignment: center;
+        accessible-role: button; accessible-label: "Clear";
+        accessible-action-default => { SongUi.ed-clear(); }
+        clear-ta := TouchArea { clicked => { SongUi.ed-clear(); } }
+    }
+    if SongUi.ed-builder: Rectangle {
+        x: 0; y: 138px; width: root.width; height: 45px;
+        EditorSelect { x: root.pad; y: 0; width: root.col-w; height: 18.7px; label: "Quality"; value: SongUi.ed-quality-text; list: 3; }
+        EditorSelect { x: root.col2; y: 0; width: root.col-w; height: 18.7px; label: "Modifier"; value: SongUi.ed-modifier-text; list: 4; }
+        EditorSelect { x: root.pad; y: 25.5px; width: root.col-w; height: 18.7px; label: "Extensions"; value: SongUi.ed-extension-text; list: 5; }
+        EditorSelect { x: root.col2; y: 25.5px; width: root.col-w; height: 18.7px; label: "Slash bass"; value: SongUi.ed-bass-text; list: 6; }
+    }
+
+    if SongUi.ed-adding: Pill { x: root.pad; y: root.foot; width: 76px; height: 18.7px; text: "Write chords"; font-size: 9.35px; clicked => { SongUi.ed-write(); root.done(); } }
+    Pill { x: ok.x - 6.8px - self.width; y: root.foot; width: 55.25px; height: 18.7px; text: "Cancel"; font-size: 9.35px; clicked => { SongUi.ed-open-list(0); SongUi.ed-cancel(); root.done(); } }
+    ok := Pill { x: root.width - root.pad - self.width; y: root.foot; width: SongUi.ed-adding ? 70px : 87.5px; height: 18.7px; active: true; text: SongUi.ed-adding ? "Add chord" : "Update chord"; font-size: 9.35px; clicked => { SongUi.ed-accept(); root.done(); } }
+
+    // Root: two rows of six notes.
+    if SongUi.ed-list == 1: Rectangle {
+        x: root.pad; y: 116.5px; width: 6 * 25.5px + 7px; height: 2 * 20.4px + 8.7px; border-radius: 6px;
+        background: Tokens.bg-raised; border-width: 0.5px; border-color: Tokens.popup-border;
+        drop-shadow-blur: 10px; drop-shadow-color: Tokens.ink(#00000070); drop-shadow-offset-y: 2px;
+        TouchArea { }
+        for name[i] in SongUi.ed-flats ? ["C", "D♭", "D", "E♭", "E", "F", "G♭", "G", "A♭", "A", "B♭", "B"] : ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"]: Rectangle {
+            x: 3.5px + mod(i, 6) * 25.5px; y: 3.5px + floor(i / 6) * 22.1px; width: 24px; height: 20.4px; border-radius: 4.25px;
+            background: SongUi.ed-root == i ? Tokens.accent : cell.has-hover ? Tokens.ink(#ffffff14) : transparent;
+            accessible-role: button; accessible-label: name; accessible-checked: SongUi.ed-root == i;
+            accessible-action-default => { SongUi.ed-pick(i); }
+            Text { text: name; color: SongUi.ed-root == i ? Tokens.on-accent : Tokens.ink(#ffffff); font-size: 9.35px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+            cell := TouchArea { clicked => { SongUi.ed-pick(i); } }
+        }
+    }
+    if SongUi.ed-list > 1: ChoiceList {
+        x: SongUi.ed-list == 2 || SongUi.ed-list == 4 || SongUi.ed-list == 6 ? root.col2 : root.pad;
+        // Under its button; higher when the window ends first.
+        property <length> under: SongUi.ed-list == 2 ? 116.5px : SongUi.ed-list <= 4 ? 158.5px : 184px;
+        y: self.under; width: root.col-w; height: SongUi.ed-items-h;
+        items: SongUi.ed-items; font-size: 9.35px;
+        picked(i) => { SongUi.ed-pick(i); }
+    }
+}

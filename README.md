@@ -71,6 +71,9 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   For a song that changes tempo, pick Song › Tempo on the master row's lane: click the line to add a tempo change,
   drag it, and right-click a point to ramp smoothly to the next one. The ruler marks every change, and the transport
   bar shows and edits the tempo at the playhead. Exports, MIDI files and Live sets carry the tempo changes.
+  The button beside **Add track** shows a Tempo row and a Chords row above the tracks: double-click the tempo line to
+  add a change, double-click the Chords row to write a chord by its symbol or in the chord editor, and right-click it to
+  read the chords from your MIDI clips. The chords follow a change of key.
   A new key for a project with MIDI clips offers to transpose them with it.
   Markers label the parts of a song on the ruler; right-click one to cut, copy, paste, colour or rename it, or to insert
   a marker before or after it. Turn on Settings › General › Sections move clips and moving, resizing, copying or
@@ -293,6 +296,7 @@ decisions behind rendering, recording, plugins, delay compensation and automatio
 | Delay compensation | ✅ | |
 | Export | ✅ | |
 | Tempo changes | ✅ | |
+| Chord track | ✅ | Reads chords from MIDI clips, not from audio yet |
 | Assistant | ✅ | Passes a live test against the Anthropic API (tracks, MIDI, built-in effects and their settings, tempo and volume, Point mode); needs your own Anthropic API key |
 | AI apps (MCP) | ✅ | Claude Code on macOS wrote a bassline, added a Reverb and set the tempo through it in one undo step; not yet tried in Claude Desktop or Cursor. ChatGPT can't connect (it only supports MCP servers on the internet) |
 | Windows and Linux audio | 🚧 | Windows: playback, recording, buffer sizes down to 128 samples and switching outputs checked on one PC's built-in sound card (WASAPI shared mode); ASIO drivers play and record, checked with FlexASIO only (no hardware ASIO driver yet); no exclusive mode. Linux plays through PipeWire or straight through ALSA in CI on a headless PipeWire server, but has not run on a physical sound card |

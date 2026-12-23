@@ -266,6 +266,10 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         bpm: Option<f64>,
     },
+    /// Replace the chord track: chords sorted by time, none overlapping (see [crate::chord]).
+    SetChords {
+        chords: Vec<crate::chord::ChordEvent>,
+    },
     SetTimeSignature {
         numerator: u8,
         denominator: u8,
@@ -589,6 +593,7 @@ impl Command {
             Command::SetTempoMap { points, .. } => {
                 (if points.is_empty() { "Delete Tempo Automation" } else { "Edit Tempo Automation" }).into()
             }
+            Command::SetChords { .. } => "Edit Chords".into(),
             Command::SetTimeSignature { .. } => "Time Signature Change".into(),
             Command::SetLoop { .. } => "Loop Change".into(),
             Command::SetProjectKey { .. } => "Key Change".into(),
@@ -713,6 +718,7 @@ impl Command {
             Command::SetClipWarp { clip, warp, label } => set_clip_warp(p, clip, warp, label),
             Command::SetTempo { bpm, at } => set_tempo(p, bpm, at),
             Command::SetTempoMap { points, bpm } => set_tempo_map(p, points, bpm),
+            Command::SetChords { chords } => set_chords(p, chords),
             Command::SetTimeSignature { numerator, denominator } => set_time_signature(p, numerator, denominator),
             Command::SetProjectKey { key } => set_project_key(p, key),
             Command::SetLoop { enabled, start, end } => set_loop(p, enabled, start, end),
@@ -1087,6 +1093,11 @@ fn set_tempo_map(p: &mut Project, points: Vec<crate::tempo::TempoPoint>, bpm: Op
     };
     // Without changes before, the inverse has to put the single tempo back too.
     Ok(Command::SetTempoMap { bpm: old.is_empty().then_some(old_bpm), points: old })
+}
+
+fn set_chords(p: &mut Project, chords: Vec<crate::chord::ChordEvent>) -> Result<Command, EditError> {
+    crate::chord::validate(&chords).map_err(|e| invalid("chords", e))?;
+    Ok(Command::SetChords { chords: std::mem::replace(&mut p.chords, chords) })
 }
 
 fn set_time_signature(p: &mut Project, numerator: u8, denominator: u8) -> Result<Command, EditError> {

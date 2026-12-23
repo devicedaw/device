@@ -35,7 +35,9 @@ import { BuiltinCard, FoldedStrip } from "device_panel.slint";
 import { DeviceWindowFace } from "device_window.slint";
 import { TrackHeaderRow, MasterHeaderRow, AutoPill, TrackName } from "track_header.slint";
 import { KeyPicker } from "transport.slint";
+import { SongUi, ChordLabel, KeyName, SongRowsButton, SongRowHeaders, SongRowLabels, TempoField, ChordEditorPopup } from "chords.slint";
 
+export { SongUi, ChordLabel, KeyName }
 export { Studio, TrackRow, TrackLevel, AutoLabel, AutoExtra, RulerLabel, SectionLabel, ClipLabel, TreeRow, FileRow, FileGuide, MixerStrip, StripMeter, ChatEntry, HighlightRect, YLabel, MenuItem, SynthParam, SynthDisplay, SynthLabel, SynthArc, SynthKnobItem, SynthFaderItem, SynthPillItem, SynthTextItem, SynthSegItem, SynthScopeItem, SynthLatchItem, SynthRouteRow, SynthMapRow, ChoiceItem, MidiInputRow, DeviceCard, PluginRow, ShortcutKey, ShortcutRow }
 
 // ------------------------------------------------------------------ header
@@ -755,6 +757,7 @@ component Timeline inherits Panel {
             x: l.x; y: l.y + 0.75px; height: 13px; text: l.text; font-size: 9.25px; font-weight: 600; vertical-alignment: center;
             color: l.state == 1 ? l.accent : l.state == 2 ? Tokens.ink(#6a6b6f) : Tokens.ink(l.dim);
         }
+        if SongUi.shown: SongRowLabels { x: 0; y: 39px; width: parent.width; height: SongUi.rows-h; }
         // Marquee tool range and the Scissors cut line (src/tools.rs).
         if Studio.range-on: Rectangle {
             x: Studio.range-x; y: Studio.range-y; width: Studio.range-w; height: Studio.range-h;
@@ -793,13 +796,16 @@ component Timeline inherits Panel {
                 accept
             }
         }
+        if SongUi.field-open: TempoField { x: SongUi.field-x; y: 41.8px; done => { root.focus-main(); } }
     }
 
     // ---- track header column ----
     AddTrackButton { x: 0; y: 27.5px; width: 184px; height: 39px; }
+    SongRowsButton { x: 156px; y: 36.8px; }
+    if SongUi.shown: SongRowHeaders { x: 0; y: 66.5px; width: Tokens.lane-x - 0.5px; height: SongUi.rows-h; }
     Rectangle { x: 0; y: 66px; width: Tokens.lane-x; height: 0.5px; background: Tokens.line-separator; }
     track-area := Rectangle {
-        x: 0; y: 66.5px; width: Tokens.lane-x - 0.5px; height: root.height - 66.5px - Studio.master-h - 0.5px - Studio.pinned-h;
+        x: 0; y: 66.5px + SongUi.rows-h; width: Tokens.lane-x - 0.5px; height: root.height - self.y - Studio.master-h - 0.5px - Studio.pinned-h;
         clip: true;
         TouchArea {
             scroll-event(e) => { Studio.lane-scroll(0, e.delta-y / 1px, 0, 0); accept }
@@ -1894,6 +1900,16 @@ export component AppWindow inherits Window {
                         accepted => { Studio.rename-commit(self.text); fs.focus(); }
                     }
                 }
+            }
+        }
+        // Chord editor: under the Chords row, centred on its chord.
+        if SongUi.ed-open: Rectangle {
+            x: 0; y: 0; width: root.width; height: root.height;
+            TouchArea { clicked => { SongUi.ed-open-list(0); SongUi.ed-cancel(); fs.focus(); } }
+            ChordEditorPopup {
+                x: clamp(root.anchors.lanes-x + SongUi.ed-x - self.width / 2, 5px, root.width - 5px - self.width);
+                y: min(root.anchors.lanes-y + 39px + SongUi.rows-h + 11.5px, root.height - 5px - self.height);
+                done => { fs.focus(); }
             }
         }
         // Settings window (in-app modal panel at the settings window rect; outside click closes).

@@ -50,6 +50,14 @@ pub fn transpose_commands(p: &Project, new: ProjectKey) -> Vec<Command> {
             out.push(Command::SetClipScale { clip: c.id, scale: Some(ClipScale { key: Some(ScaleKey { root: new_root, ..k }), ..s }) });
         }
     }
+    // The chord track follows the music.
+    if let Some(old) = old
+        && !p.chords.is_empty()
+    {
+        let shift = key_shift(old.root % 12, new.root % 12);
+        let chords = p.chords.iter().map(|c| crate::chord::ChordEvent { chord: c.chord.transposed(shift), ..*c }).collect();
+        out.push(Command::SetChords { chords });
+    }
     out.push(Command::SetProjectKey { key: Some(new) });
     out
 }

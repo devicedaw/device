@@ -212,6 +212,7 @@ impl Controller {
         if pieces.is_empty() {
             return false;
         }
+        self.song_rows.clipboard.clear();
         self.tools.clipboard = Some((pieces, r.start));
         true
     }

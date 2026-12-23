@@ -1015,3 +1015,12 @@ that take them as input (`Track.plugin_input`, command `SetTrackPluginInput`, AB
 source's instrument latency. App: plugin outputs in the **In** popup, **Create Tracks for Outputs** in the instrument
 menu (`plugin_outputs.rs`). Test plugin `DStudioTestMultiOut.clap`; engine tests in `test_plugins.cpp`, core tests in
 `tests/plugin_inputs.rs`, self-test section `plugin_output_steps`, bench table "Plugin outputs".
+
+### 2026-12-23: tempo and chords rows (spec 035)
+
+A Tempo row and a Chords row between the ruler and the first track (`src/song_rows.rs`, button beside Add track, hidden
+at first). Chords are `Project::chords` (`dstudio_core::chord`, command `SetChords`): parsing and writing symbols,
+finding the chords MIDI clips play, transposing with the key. The chord editor is `src/chord_editor.rs` with
+`ui/chords.slint` (its own `SongUi` global). Code that means "where the tracks start" now asks `View::tracks_top()`
+instead of using `RULER_H`. Self-test section `song_row_steps`; review states `review-song-rows` and
+`review-chord-editor(-builder)`. Next: devices that follow the chords, chords from audio.

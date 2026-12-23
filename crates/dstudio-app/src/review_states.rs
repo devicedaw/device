@@ -1106,6 +1106,34 @@ fn timeline_edits(args: &Args, app: &AppWindow, ctl: &Ctl) {
         c.auto_choose(None, dstudio_core::AutomationTarget::Tempo);
         c.seek_beats(12.0);
     }
+    if args.song_rows_review > 0 {
+        let mut c = ctl.borrow_mut();
+        let ppq = dstudio_core::PPQ;
+        let tp = |beat: i64, bpm: f64, ramp: bool| dstudio_core::TempoPoint { time: beat * ppq, bpm, ramp };
+        c.execute(dstudio_core::Command::SetTempoMap {
+            points: vec![tp(0, 120.0, true), tp(24, 132.0, false), tp(40, 124.0, false)],
+            bpm: None,
+        });
+        let chords = ["Cm9", "A♭maj7", "E♭", "B♭7sus4", "Cm9", "G♭m7♭5/B"];
+        c.execute(dstudio_core::Command::SetChords {
+            chords: chords
+                .iter()
+                .enumerate()
+                .filter_map(|(i, s)| {
+                    let chord = dstudio_core::chord::parse(s, true)?;
+                    Some(dstudio_core::ChordEvent { start: i as i64 * 8 * ppq, length: if i == 5 { 4 } else { 8 } * ppq, chord })
+                })
+                .collect(),
+        });
+        c.song_rows_toggle();
+        c.view.px_per_beat = 12.0;
+        if args.song_rows_review > 1 {
+            c.open_chord_editor(if args.song_rows_review == 2 { 0 } else { 5 });
+        }
+        if args.song_rows_review == 3 {
+            c.chord_editor_builder();
+        }
+    }
     if args.count_in_menu_review {
         // Opened just below the record button of the default 1440 x 820 window (layout anchors are not
         // measured yet at this point).

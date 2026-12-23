@@ -803,7 +803,7 @@ impl Controller {
         // In a short timeline the pinned band leaves half a track row of scrolling lanes; return
         // rows that don't fit are cut off (the mixer still shows them, the pill hides the band).
         let full: f32 = (pinned_from..n).map(|i| self.view.pitch(i)).sum();
-        let room = (self.lanes_size.1 - timeline::RULER_H - self.view.master_h - timeline::TRACK_PITCH * 0.5).max(0.0);
+        let room = (self.lanes_size.1 - self.view.tracks_top() - self.view.master_h - timeline::TRACK_PITCH * 0.5).max(0.0);
         self.view.pinned_h = full.min(room);
         self.view.height = self.lanes_size.1;
     }
@@ -946,13 +946,13 @@ impl Controller {
         let t0 = (v.beat_at(0.0) * PPQ as f64).round() as Ticks;
         self.auto_rows()
             .into_iter()
-            .filter(|r| r.master || r.pinned || (r.y0 >= timeline::RULER_H - 1.0 && r.y0 + 12.0 <= bottom))
+            .filter(|r| r.master || r.pinned || (r.y0 >= self.view.tracks_top() - 1.0 && r.y0 + 12.0 <= bottom))
             .filter_map(|r| {
                 let val = self.lane(r.key, &r.target).and_then(|l| l.value_at(t0)).unwrap_or_else(|| self.static_value(r.key, &r.target));
                 let ly = r.y_of(norm_of(&r.target, val));
                 let y = label_top(ly, &r);
                 // A row cut off by the pinned rows keeps its label only while the label is in view.
-                if !Self::label_visible(&r, y, bottom) {
+                if !Self::label_visible(&r, y, self.view.tracks_top(), bottom) {
                     return None;
                 }
                 let hue = self.lane_hue(&r.target);
@@ -965,13 +965,13 @@ impl Controller {
                     dim: hue.slint_dim(),
                 })
             })
-            .chain(self.point_readout().filter(|(r, l)| Self::label_visible(r, l.y, bottom)).map(|(_, l)| l))
+            .chain(self.point_readout().filter(|(r, l)| Self::label_visible(r, l.y, self.view.tracks_top(), bottom)).map(|(_, l)| l))
             .collect()
     }
 
-    /// A label at `y` on a scrolling row is drawn only between the ruler and the pinned rows.
-    fn label_visible(r: &Row, y: f32, bottom: f32) -> bool {
-        r.master || r.pinned || (y >= timeline::RULER_H - 1.0 && y + 13.0 <= bottom)
+    /// A label at `y` on a scrolling row is drawn only between the first track's `top` and the pinned rows.
+    fn label_visible(r: &Row, y: f32, top: f32, bottom: f32) -> bool {
+        r.master || r.pinned || (y >= top - 1.0 && y + 13.0 <= bottom)
     }
 
     /// The point being dragged (one point) or hovered: (row, lane, index).
@@ -1244,7 +1244,7 @@ impl Controller {
     }
 
     fn row_at(&self, y: f32) -> Option<Row> {
-        if y < timeline::RULER_H {
+        if y < self.view.tracks_top() {
             return None;
         }
         let rows = self.auto_rows();
@@ -2221,10 +2221,10 @@ mod tests {
         let row =
             |master: bool| Row { key: None, target: AutomationTarget::Volume, y0: 300.0, h: 60.0, master, extra: false, pinned: false };
         let bottom = 330.0;
-        assert!(Controller::label_visible(&row(false), 310.0, bottom), "in view above the pinned rows");
-        assert!(!Controller::label_visible(&row(false), 340.0, bottom), "covered by the pinned rows");
-        assert!(!Controller::label_visible(&row(false), 2.0, bottom), "under the ruler");
-        assert!(Controller::label_visible(&row(true), 340.0, bottom), "the master row is never covered");
+        assert!(Controller::label_visible(&row(false), 310.0, timeline::RULER_H, bottom), "in view above the pinned rows");
+        assert!(!Controller::label_visible(&row(false), 340.0, timeline::RULER_H, bottom), "covered by the pinned rows");
+        assert!(!Controller::label_visible(&row(false), 2.0, timeline::RULER_H, bottom), "under the ruler");
+        assert!(Controller::label_visible(&row(true), 340.0, timeline::RULER_H, bottom), "the master row is never covered");
     }
 
     #[test]

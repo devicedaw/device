@@ -264,6 +264,17 @@ pub enum MenuAction {
     CountInOff,
     CountIn1,
     CountIn2,
+    /// The Tempo row (src/song_rows.rs).
+    TempoSet,
+    TempoDelete,
+    TempoFlatten,
+    /// The Chords row.
+    ChordEdit,
+    ChordWrite,
+    ChordSplit,
+    ChordsClear,
+    /// MIDI clips: their chords on the chord track.
+    ClipChords,
 }
 
 #[derive(Debug, Default)]
@@ -536,6 +547,8 @@ pub struct Controller {
     pub(crate) plugin_failed_model: Rc<VecModel<PluginRow>>,
     // ---- automation (src/automation.rs) ----
     pub auto: crate::automation::AutoUi,
+    /// The Tempo and Chords rows and the chord editor.
+    pub song_rows: crate::song_rows::SongRows,
     pub(crate) auto_labels_model: Rc<VecModel<AutoLabel>>,
     pub(crate) auto_extras_model: Rc<VecModel<AutoExtra>>,
     pub(crate) picker_model: Rc<VecModel<MenuItem>>,
@@ -706,6 +719,7 @@ impl Controller {
             plugin_rows_model: Rc::new(VecModel::default()),
             plugin_failed_model: Rc::new(VecModel::default()),
             auto: Default::default(),
+            song_rows: Default::default(),
             auto_labels_model: Rc::new(VecModel::default()),
             auto_extras_model: Rc::new(VecModel::default()),
             picker_model: Rc::new(VecModel::default()),
@@ -777,6 +791,7 @@ impl Controller {
         s.set_auto_extras(ModelRc::from(self.auto_extras_model.clone()));
         s.set_picker_items(ModelRc::from(self.picker_model.clone()));
         s.set_picker_sub_items(ModelRc::from(self.picker_sub_model.clone()));
+        self.bind_song_rows(app);
         let pages: Vec<SharedString> = crate::settings::PAGES.iter().map(|p| SharedString::from(*p)).collect();
         s.set_settings_pages(ModelRc::new(VecModel::from(pages)));
     }
@@ -1197,6 +1212,7 @@ impl Controller {
     pub fn select_track(&mut self, id: TrackId) {
         // A track (header, strip, a new track) takes the selection from the chain's effects.
         self.devices.fx_sel.clear();
+        self.song_rows_deselect();
         if self.selected_track != Some(id) {
             self.selected_section = None;
             self.selected_track = Some(id);
@@ -1321,7 +1337,7 @@ impl Controller {
         }
         let (top, h) = (self.view.track_offset(i), self.view.pitch(i));
         // The scrolling lanes end at the pinned band (return rows and master).
-        let visible = self.lanes_size.1 - timeline::RULER_H - self.view.footer_h();
+        let visible = self.lanes_size.1 - self.view.tracks_top() - self.view.footer_h();
         let y = self.view.scroll_y as f32;
         if h > visible {
             // Taller than the lanes: the header's controls (the name field with them) sit around
@@ -1902,7 +1918,7 @@ impl Controller {
                 Zone::Body => 2,
             };
         }
-        if self.auto.shown && y >= timeline::RULER_H {
+        if self.auto.shown && y >= self.view.tracks_top() {
             return 0;
         }
         if self.fade_drag.is_some() || timeline::fade_hit(&self.view, &self.clip_vis, x, y).is_some() {
@@ -2345,6 +2361,7 @@ impl Controller {
     /// Rebuild the clip/track visuals (positions include in-progress drag previews).
     pub fn rebuild_vis(&mut self) {
         self.auto_sync_view();
+        self.rebuild_song_rows();
         let p = self.doc.project();
         self.track_vis = p.tracks.iter().map(|t| TrackVis { selected: Some(t.id) == self.selected_track }).collect();
         self.section_vis = self.build_section_vis();
@@ -2470,6 +2487,7 @@ impl Controller {
         if id.is_some() {
             self.selected_section = None;
             self.devices.fx_sel.clear();
+            self.song_rows_deselect();
         }
         if id.is_some_and(|c| self.project().find_midi_clip(c).is_some()) {
             self.bottom_tab = BottomTab::Clip;
@@ -2502,6 +2520,7 @@ impl Controller {
             steps: self.ruler_steps(),
             auto: None,
             sections: &self.section_vis,
+            song: self.song_rows.draw.as_ref(),
         }
     }
 
@@ -2675,6 +2694,7 @@ impl Controller {
         self.update_minimap(app);
         self.update_devmm(app);
         self.push_snap(&s);
+        self.push_song_rows(app);
         self.push_tools(&s);
         self.push_smart_fill(&s);
         self.push_transport_fields(&s);
@@ -2944,7 +2964,7 @@ impl Controller {
             .chain(self.rec.live_vis.iter())
             .filter_map(|c| {
                 let (x, y, cw, _) = c.rect(&v);
-                if x > w || x + cw < 0.0 || y < timeline::RULER_H - 1.0 || y + timeline::CLIP_HEADER > bottom {
+                if x > w || x + cw < 0.0 || y < v.tracks_top() - 1.0 || y + timeline::CLIP_HEADER > bottom {
                     return None;
                 }
                 let x0 = x.max(0.0);
