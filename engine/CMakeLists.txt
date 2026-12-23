@@ -227,6 +227,7 @@ add_library(dstudio_engine STATIC
   src/devices/transient_shaper.cpp
   src/devices/character_compressor.cpp
   src/devices/multiband_compressor.cpp
+  src/devices/arpeggiator.cpp
   src/devices/lfo.cpp
   src/devices/rack.cpp
   src/devices/distortion.cpp
@@ -581,6 +582,7 @@ if(DSTUDIO_ENGINE_BUILD_TESTS)
     tests/devices/test_spectrum.cpp
     tests/devices/test_tuner.cpp
     tests/devices/test_shaper.cpp
+    tests/devices/test_arpeggiator.cpp
     tests/devices/test_trance_gate.cpp)
   target_include_directories(dstudio_engine_tests PRIVATE src tests)
   target_link_libraries(dstudio_engine_tests PRIVATE dstudio_engine dstudio_engine_warnings)

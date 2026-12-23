@@ -15,6 +15,8 @@
 #include "../spsc_queue.hpp"
 #include "../synth.hpp" // NoteEvent, ControllerEvent
 #include "../tempo_map.hpp"
+#include "midi_event.hpp"
+#include "note_gate.hpp"
 #include "param_bus.hpp"
 
 #include <algorithm>
@@ -50,15 +52,6 @@ struct PluginSpec {
     bool same_plugin(const PluginSpec& o) const noexcept {
         return format == o.format && plugin_id == o.plugin_id && path == o.path && instrument == o.instrument;
     }
-};
-
-// A short MIDI channel message at a sample offset inside the block.
-struct MidiEvent {
-    uint32_t offset = 0;
-    uint8_t status = 0;
-    uint8_t data1 = 0;
-    uint8_t data2 = 0;
-    uint8_t _pad = 0;
 };
 
 // Transport as seen by plugins for one processed segment.
@@ -301,6 +294,8 @@ public:
     NoteFeeder& feeder() noexcept { return feeder_; }
     ControllerFeeder& controller_feeder() noexcept { return controller_feeder_; }
     MidiEvent* event_scratch() noexcept { return events_; }
+    // RT: the instrument slot's bookkeeping for note effects in front of it.
+    NoteGate& note_gate() noexcept { return note_gate_; }
 
     // ---- live notes (se_builtin_note, se_preview_note), played at the first
     // frame of the next block on top of the track's notes.
@@ -452,6 +447,7 @@ private:
     SpscQueue<MidiEvent, kLiveEvents> live_;
     NoteFeeder feeder_;
     ControllerFeeder controller_feeder_;
+    NoteGate note_gate_;
     MidiEvent events_[kMaxEvents];
 };
 

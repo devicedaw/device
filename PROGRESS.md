@@ -1078,3 +1078,12 @@ when the master has devices, trim, pan or lanes other than volume. The engine ge
 `MASTER_BUS`) that every main output plays through, before the master fader. In the app `selected_track` can be the
 master; lanes keep `None` as its key (`lane_key`). Stems leave the master's effects out. Self-test section `master_steps`;
 review states `review-master(-mixer)`.
+
+### 2026-12-23: note effects and the Arpeggiator (spec 042)
+
+A built-in in the category `MIDI_CATEGORY` is a note effect: `chain_slot` in `command.rs` keeps them at the start of an
+instrument track's `devices`, and the app draws those cards before the instrument (`chain_layout_unscrolled`). In the
+engine `run_note_effects` (processor.cpp) passes a block's notes through them before the instrument runs, and
+`NoteGate` ends their notes when the running effects change. The Arpeggiator is `engine/src/devices/arpeggiator.cpp`,
+`builtin/arpeggiator.rs` and `devices_ui/editors/arp.rs`; the core works out its `notes` parameter from the scale. Self-test
+section `note_effect_steps`; review state `reference-arpeggiator`; bench table "Controllers in clips and note effects".

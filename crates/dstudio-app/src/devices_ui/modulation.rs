@@ -657,15 +657,21 @@ impl Controller {
         }
     }
 
-    /// Built-in effects and effect plugins as menu rows, each turned into an action.
-    fn effect_rows(&self, pick: impl Fn(Item) -> MenuPick, checked: impl Fn(&Item) -> bool) -> MenuRows {
+    /// Built-in effects and effect plugins as menu rows, each turned into an action; the note
+    /// effects instead when `notes`.
+    fn effect_rows(&self, notes: bool, pick: impl Fn(Item) -> MenuPick, checked: impl Fn(&Item) -> bool) -> MenuRows {
         let mark = |it: &Item, right: String| {
             if checked(it) { "✓".to_string() } else { right }
         };
         let mut rows: MenuRows = vec![("Built-in".to_string(), String::new(), None, false)];
-        for def in builtin::all().iter().copied().filter(|def| def.kind == PluginKind::Effect && builtin::listed(def)) {
+        for def in
+            builtin::all().iter().copied().filter(|d| d.kind == PluginKind::Effect && builtin::listed(d) && d.is_note_effect() == notes)
+        {
             let it = Item::Builtin(def);
             rows.push((def.name.to_string(), mark(&it, def.category.to_string()), Some(pick(it)), false));
+        }
+        if notes {
+            return rows;
         }
         let plugins: Vec<_> = self.devices.catalog.of_kind(PluginKind::Effect).into_iter().map(|p| p.plugin.clone()).collect();
         if !plugins.is_empty() {
@@ -692,6 +698,7 @@ impl Controller {
         }
         let cur = d.plugin.clone();
         let mut rows = self.effect_rows(
+            builtin::is_note_effect(d),
             |it| MenuPick::Swap(id, it),
             |it| match it {
                 Item::Builtin(def) => cur.format == PluginFormat::Builtin && cur.id == def.id,
@@ -1194,7 +1201,7 @@ impl Controller {
 
     /// Empty chain "Add effect": the effect lists, added into the chain.
     pub fn chain_add_effect(&mut self, head: DeviceId, x: f32, y: f32) {
-        let rows = self.effect_rows(|it| MenuPick::AddToChain(head, it), |_| false);
+        let rows = self.effect_rows(false, |it| MenuPick::AddToChain(head, it), |_| false);
         self.devices.menu = Some(DevMenu { pos: (x, y), w: 220.0, rows });
         self.ui_dirty = true;
     }

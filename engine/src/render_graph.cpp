@@ -1151,6 +1151,9 @@ static int32_t build_graph(const se_session_desc_v11& desc11, const AssetLookup&
                 parse_builtin_state(dd.state, dd.state_len, values, count, slot.sc_source); // validated above
                 slot.sc_wanted = slot.sc_source != 0;
                 if (slot.sc_source == td.track_id) slot.sc_source = 0;
+                const BuiltinDescriptor* const bd = dd.plugin_id != nullptr ? find_builtin(dd.plugin_id) : nullptr;
+                slot.note_effect = bd != nullptr && bd->note_effect;
+                node.note_fx_count += slot.note_effect ? 1u : 0u;
             }
             g->fx.push_back(slot);
         }

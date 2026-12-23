@@ -211,6 +211,15 @@ specific to one effect.
   (`Device::card_params`, `SetCardParams`) plus any a source or automation moves,
   nine per page.
 
+## Note effects
+
+A device in the category `MIDI_CATEGORY` changes notes instead of sound. It is an ordinary `Device`, but it stands at the
+start of an instrument track's chain, and its card before the instrument's: `add_device` and `move_device` keep it there
+(`chain_slot` in `command.rs`), and other tracks and chains refuse it. In the engine it sets `note_effect` in its
+`BuiltinDescriptor` and gets the block's notes in time order in `ctx.events`; its `process` writes what the instrument
+should play to `ctx.notes_out` and leaves the (silent) audio alone. Notes a device has started when it is
+switched off, removed or moved are ended for it (`NoteGate`), so it never has to.
+
 ## Instruments and sample slots
 
 The Sampler, Drum Rack and Pad Sampler added two general features to the

@@ -1217,8 +1217,8 @@ component BottomPanel inherits Panel {
         TouchArea {
             scroll-event(e) => { Studio.chain-scroll-by(e.delta-x != 0 ? e.delta-x / 1px : e.delta-y / 1px); accept }
         }
-        if Studio.synth-visible && !Studio.synth-card.folded: SynthDevice { x: 263.5px - 255px - Studio.chain-scroll; y: 34px - 27px; }
-        if Studio.synth-visible && Studio.synth-card.folded: FoldedStrip { x: 263.5px - 255px - Studio.chain-scroll; y: 34px - 27px; card: Studio.synth-card; }
+        if Studio.synth-visible && !Studio.synth-card.folded: SynthDevice { x: Studio.synth-x - 255px; y: 34px - 27px; }
+        if Studio.synth-visible && Studio.synth-card.folded: FoldedStrip { x: Studio.synth-x - 255px; y: 34px - 27px; card: Studio.synth-card; }
         // Chain heads frame their members; an empty chain offers "Add effect".
         for f in Studio.chain-frames: Rectangle {
             x: f.x - 255px; y: 34px - 27px - 5px; width: f.w; height: 265px + 10px; border-radius: 9px;

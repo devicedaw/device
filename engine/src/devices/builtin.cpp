@@ -19,6 +19,7 @@ extern const BuiltinDescriptor kMasteringLimiterDescriptor;
 extern const BuiltinDescriptor kGateDescriptor;
 extern const BuiltinDescriptor kTransientShaperDescriptor;
 extern const BuiltinDescriptor kLfoDescriptor;
+extern const BuiltinDescriptor kArpeggiatorDescriptor;
 extern const BuiltinDescriptor kRackDescriptor;
 extern const BuiltinDescriptor kSamplerDescriptor;
 extern const BuiltinDescriptor kDrumRackDescriptor;
@@ -67,6 +68,7 @@ const BuiltinDescriptor* const kBuiltinRegistry[] = {
     &kGateDescriptor,
     &kTransientShaperDescriptor,
     &kLfoDescriptor,
+    &kArpeggiatorDescriptor,
     &kRackDescriptor,
     &kSamplerDescriptor,
     &kDrumRackDescriptor,
@@ -261,8 +263,9 @@ BuiltinInstance::BuiltinInstance(PluginSpec spec, const BuiltinDescriptor& desc,
       target_(new std::atomic<float>[std::max<std::size_t>(1, desc.params.size())]), current_(desc.params.size(), 0.0f),
       readout_atomic_(new std::atomic<float>[std::max<std::size_t>(1, desc.readouts.size())]),
       readout_scratch_(desc.readouts.size(), 0.0f), readout_segment_(desc.readouts.size(), 0.0f),
-      midi_scratch_(desc.instrument ? kMaxEvents + kLiveEvents : 0) {
+      midi_scratch_(desc.instrument ? kMaxEvents + kLiveEvents : desc.note_effect ? kMaxEvents : 0) {
     if (desc_.instrument) merged_.resize(kMaxEvents + kLiveEvents);
+    if (desc_.note_effect) notes_out_.resize(kMaxEvents);
     for (std::size_t i = 0; i < desc_.params.size(); ++i) target_[i].store(0.0f, std::memory_order_relaxed);
     for (std::size_t i = 0; i < desc_.readouts.size(); ++i)
         readout_atomic_[i].store(i < desc_.idle_readouts.size() ? desc_.idle_readouts[i] : 0.0f, std::memory_order_relaxed);
@@ -477,6 +480,17 @@ void accumulate_correlation(std::atomic<float>* slot, const float* l, const floa
 }
 } // namespace
 
+uint32_t BuiltinInstance::run_notes(MidiEvent* events, uint32_t count, uint32_t cap, float* l, float* r, uint32_t frames,
+                                    const RtTransport& transport, const ParamEvent* params,
+                                    uint32_t param_count) noexcept {
+    sink_ = NoteSink{notes_out_.data(), 0, std::min(cap, static_cast<uint32_t>(notes_out_.size())), 0};
+    ran_notes_ = false;
+    run(l, r, frames, events, count, transport, params, param_count);
+    if (!ran_notes_) return count; // suspended: the notes pass
+    std::memcpy(events, sink_.events, sizeof(MidiEvent) * sink_.count);
+    return sink_.count;
+}
+
 void BuiltinInstance::process(float* l, float* r, uint32_t frames, const MidiEvent* events, uint32_t event_count,
                               const RtTransport& transport,
                               const ParamEvent* params, uint32_t param_count) noexcept {
@@ -563,6 +577,11 @@ void BuiltinInstance::process(float* l, float* r, uint32_t frames, const MidiEve
         }
         seg.events = nm > 0 ? seg_events : nullptr;
         seg.event_count = nm;
+        if (desc_.note_effect) {
+            sink_.base = pos;
+            seg.notes_out = &sink_;
+            ran_notes_ = true;
+        }
         if (pos == 0) {
             proc_->process(l, r, end, run_params, seg, ro);
         } else {

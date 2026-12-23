@@ -8,7 +8,7 @@
 //! Controller methods at the bottom convert and keep the drag, the pointer and the Slint model.
 
 use crate::controller::{BottomTab, Controller, sync_model};
-use crate::devices::{CHAIN_AREA_X, CHAIN_X0};
+use crate::devices::CHAIN_AREA_X;
 use crate::minimap::CSS;
 use crate::{AppWindow, DevTile, DeviceCard, Studio};
 use dstudio_core::builtin::Control;
@@ -466,19 +466,19 @@ fn mix(accent: [u8; 3]) -> slint::Color {
 
 impl Controller {
     /// The chain of the selected track from the cards just laid out (called when the device view models are rebuilt).
-    pub(crate) fn devmm_sync_chain(&mut self, cards: &[(f32, DeviceCard)], add_x: f32) {
-        self.dm.chain = self.devmm_chain(cards, add_x);
+    pub(crate) fn devmm_sync_chain(&mut self, cards: &[(f32, DeviceCard)], add_x: f32, synth: Option<f32>) {
+        self.dm.chain = self.devmm_chain(cards, add_x, synth);
     }
 
-    fn devmm_chain(&self, cards: &[(f32, DeviceCard)], add_x: f32) -> Option<Chain> {
+    fn devmm_chain(&self, cards: &[(f32, DeviceCard)], add_x: f32, synth_x: Option<f32>) -> Option<Chain> {
         let t = self.selected_track.and_then(|t| self.project().track(t))?;
         let r = |v: f32| v / CSS;
         let left = |x: f32| r(x - CHAIN_AREA_X);
         let mut blocks = Vec::new();
-        if let Some(synth) = self.synth_device().and_then(|id| self.project().device(id)) {
+        if let Some((synth, x)) = self.synth_device().and_then(|id| self.project().device(id)).zip(synth_x) {
             let w = if synth.folded { crate::devices_ui::modulation::FOLDED_W } else { crate::devices::SYNTH_W };
             blocks.push(Block {
-                left: left(CHAIN_X0),
+                left: left(x),
                 width: r(w),
                 bypassed: !synth.enabled,
                 art: Art::SYNTH,
@@ -523,6 +523,8 @@ impl Controller {
             b.children = children;
             blocks.push(b);
         }
+        // The Synth stands after the note effects.
+        blocks.sort_by(|a, b| a.left.total_cmp(&b.left));
         Some(Chain { content_w: r(add_x + crate::devices::ADD_W + 8.0 - CHAIN_AREA_X), view_w: r(self.chain_view_w()), blocks })
     }
 

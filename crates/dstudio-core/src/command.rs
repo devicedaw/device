@@ -1512,10 +1512,24 @@ fn set_midi_content(p: &mut Project, clip: ClipId, mut notes: Vec<Note>, pattern
 
 // ---------------------------------------------------------------- edits: devices
 
-fn add_device(p: &mut Project, track: TrackId, index: Option<usize>, mut device: Device) -> Result<Command, EditError> {
-    if p.track(track).is_none() {
-        return Err(EditError::TrackNotFound(track));
+/// Note effects work on the way to the instrument, so they stand at the start of the chain and only
+/// on instrument tracks: the place `device` gets for a wanted `index` among `devs`.
+fn chain_slot(kind: TrackKind, devs: &[Device], device: &Device, index: usize) -> Result<usize, EditError> {
+    let notes = crate::builtin::note_effects(devs);
+    if !crate::builtin::is_note_effect(device) {
+        return Ok(index.max(notes));
     }
+    if kind != TrackKind::Instrument {
+        return Err(invalid("device", "MIDI effects go on instrument tracks"));
+    }
+    if device.chain.is_some() {
+        return Err(invalid("chain", "chains don't hold MIDI effects"));
+    }
+    Ok(index.min(notes))
+}
+
+fn add_device(p: &mut Project, track: TrackId, index: Option<usize>, mut device: Device) -> Result<Command, EditError> {
+    let kind = p.track(track).ok_or(EditError::TrackNotFound(track))?.kind;
     if device.plugin.kind != PluginKind::Effect {
         return Err(invalid("device", "only effect plugins go in the insert chain"));
     }
@@ -1535,6 +1549,7 @@ fn add_device(p: &mut Project, track: TrackId, index: Option<usize>, mut device:
     if idx > n {
         return Err(invalid("index", format!("{idx} > {n}")));
     }
+    let idx = chain_slot(kind, devs, &device, idx)?;
     if let Some(h) = device.chain {
         let hi = devs.iter().position(|d| d.id == h && crate::modulation::is_rack(d));
         let run = hi.map(|hi| crate::modulation::members(devs, hi));
@@ -1589,7 +1604,14 @@ fn move_device(p: &mut Project, device: DeviceId, track: TrackId, index: usize) 
         return Err(invalid("index", "out of range"));
     }
     let d = p.track_mut(old_track).ok_or(EditError::TrackNotFound(old_track))?.devices.remove(from);
-    p.track_mut(track).ok_or(EditError::TrackNotFound(track))?.devices.insert(index, d);
+    let there = p.track_mut(track).ok_or(EditError::TrackNotFound(track))?;
+    match chain_slot(there.kind, &there.devices, &d, index) {
+        Ok(index) => there.devices.insert(index, d),
+        Err(e) => {
+            p.track_mut(old_track).ok_or(EditError::TrackNotFound(old_track))?.devices.insert(from, d);
+            return Err(e);
+        }
+    }
     Ok(Command::MoveDevice { device, track: old_track, index: from })
 }
 
@@ -1616,6 +1638,9 @@ fn replace_device(p: &mut Project, device: DeviceId, mut with: Device) -> Result
     }
     if crate::modulation::is_rack(old) || crate::modulation::is_rack(&with) {
         return Err(invalid("device", "a chain head can't be swapped"));
+    }
+    if crate::builtin::is_note_effect(old) != crate::builtin::is_note_effect(&with) {
+        return Err(invalid("with", "MIDI effects and audio effects don't take each other's place"));
     }
     with.chain = old.chain;
     let new_id = with.id;
@@ -1805,6 +1830,9 @@ fn set_device_chain(p: &mut Project, device: DeviceId, chain: Option<DeviceId>) 
     if let Some(h) = chain {
         if crate::modulation::outputs(&devs[i]) > 0 {
             return Err(invalid("device", "chains don't hold LFOs or other chains"));
+        }
+        if crate::builtin::is_note_effect(&devs[i]) {
+            return Err(invalid("device", "chains don't hold MIDI effects"));
         }
         let hi = devs.iter().position(|d| d.id == h).ok_or_else(|| invalid("chain", "the chain head must be on the same track"))?;
         if !crate::modulation::is_rack(&devs[hi]) {

@@ -69,6 +69,8 @@ struct FxSlot {
     uint32_t mod_begin = 0;
     uint32_t mod_count = 0;
     bool mod_source = false;
+    // A note effect: it runs ahead of the instrument, on its notes, and audio skips the slot.
+    bool note_effect = false;
 };
 
 // One modulation route into a ModTarget (se_mod_route): the source slot
@@ -244,6 +246,8 @@ struct TrackNode {
     // the instrument plugin's modulated parameters (RenderGraph::mod_targets).
     uint32_t msrc_begin = 0;
     uint32_t msrc_count = 0;
+    // Note effects among the track's fx slots (switched off ones too).
+    uint32_t note_fx_count = 0;
     uint32_t imod_begin = 0;
     uint32_t imod_count = 0;
 };

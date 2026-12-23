@@ -578,8 +578,8 @@ std::vector<uint8_t> default_state(const char* id) {
 }
 
 // Controllers: `tracks` synth-v2 tracks holding a 4-note chord, with `lanes` controllers that
-// each move every `interval` frames.
-Result run_controllers(uint32_t tracks, uint32_t blocks, uint32_t lanes, uint32_t interval) {
+// each move every `interval` frames, or with an Arpeggiator playing the chord in sixteenths.
+Result run_controllers(uint32_t tracks, uint32_t blocks, uint32_t lanes, uint32_t interval, bool arpeggio) {
     se_engine* e = create_engine();
     const int64_t total = static_cast<int64_t>(blocks) * kBlock;
     se_device_desc inst{};
@@ -590,6 +590,8 @@ Result run_controllers(uint32_t tracks, uint32_t blocks, uint32_t lanes, uint32_
     inst.state = synth.data();
     inst.state_len = synth.size();
     std::vector<se_device_desc> insts(tracks, inst);
+    const std::vector<uint8_t> arpeggiator = default_state("arpeggiator");
+    std::vector<se_device_desc> arps(tracks, inst);
     std::vector<se_note_desc> chord;
     for (const uint8_t pitch : std::initializer_list<uint8_t>{48, 55, 60, 64}) chord.push_back(se_note_desc{0, total + 48000, pitch, 90, {}});
     std::vector<se_track_desc_v6> tds(tracks);
@@ -602,6 +604,14 @@ Result run_controllers(uint32_t tracks, uint32_t blocks, uint32_t lanes, uint32_
         tds[t].notes = chord.data();
         tds[t].note_count = static_cast<uint32_t>(chord.size());
         tds[t].instrument_plugin = &insts[t];
+        if (arpeggio) {
+            arps[t].device_id = 2000 + t;
+            arps[t].plugin_id = "arpeggiator";
+            arps[t].state = arpeggiator.data();
+            arps[t].state_len = arpeggiator.size();
+            tds[t].devices = &arps[t];
+            tds[t].device_count = 1;
+        }
         for (uint32_t c = 0; c < lanes; ++c)
             for (int64_t at = 0; at < total; at += interval)
                 controllers.push_back(se_controller_desc{t + 1, at, static_cast<uint16_t>((at / interval * 7 + c * 20) % 128),
@@ -1018,15 +1028,19 @@ int main(int argc, char** argv) {
         }
     }
 
-    std::printf("\nControllers in clips: synth-v2 tracks holding 4 notes\n");
-    std::printf("%8s %22s %14s %14s %14s %16s\n", "tracks", "controllers", "avg us/block", "p99 us/block",
+    std::printf("\nControllers in clips and note effects: synth-v2 tracks holding 4 notes\n");
+    std::printf("%8s %22s %14s %14s %14s %16s\n", "tracks", "playing", "avg us/block", "p99 us/block",
                 "max us/block", "realtime ratio");
     const struct {
         const char* name;
         uint32_t lanes, interval;
-    } moves[] = {{"none", 0, 1}, {"1, every 1/16", 1, 6000}, {"5, every 1/32", 5, 3000}};
+        bool arpeggio;
+    } moves[] = {{"the notes", 0, 1, false},
+                 {"1 lane, every 1/16", 1, 6000, false},
+                 {"5 lanes, every 1/32", 5, 3000, false},
+                 {"an Arpeggiator", 0, 1, true}};
     for (const auto& m : moves) {
-        const Result r = run_controllers(16, blocks, m.lanes, m.interval);
+        const Result r = run_controllers(16, blocks, m.lanes, m.interval, m.arpeggio);
         std::printf("%8u %22s %14.2f %14.2f %14.2f %15.1fx\n", 16u, m.name, r.us_per_block_avg, r.us_per_block_p99,
                     r.us_per_block_max, r.rt_ratio);
     }

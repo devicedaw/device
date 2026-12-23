@@ -1550,9 +1550,11 @@ export component CardHeader inherits Rectangle {
     property <bool> chain: root.card.modv.kind == 2;
     // Chain cards rename in place (double-click, Rename…, Save as…; src/devices_ui/chain_presets.rs).
     property <bool> renaming: Studio.renaming-device == root.card.id;
-    property <bool> menu: root.card.swappable || root.chain;
+    // Note effects have neither a swap menu nor a preset nav here (src/devices_ui/editors/arp.rs draws its own).
+    property <bool> note: root.card.kind == "MIDI effect";
+    property <bool> menu: root.chain || (root.card.swappable && !root.note);
     // Effect cards carry the preset nav and the assistant spark; the rule follows them.
-    property <bool> fx: root.card.builtin && root.card.modv.kind == 0 && !root.card.sampler.visible;
+    property <bool> fx: root.card.builtin && root.card.modv.kind == 0 && !root.card.sampler.visible && !root.note;
     // Cards up to 256 pt show the preset icon instead of the label and the step arrows.
     property <bool> narrow: root.card.width < 256px * zm;
     // Every card folds (instruments too). Built-ins show the window button only when they have

@@ -85,6 +85,21 @@ struct BuiltinSample {
     const BuiltinSlice* slices = nullptr;
 };
 
+// Where a note effect writes its events, in time order. The end of the list is kept for
+// note-offs: a block too full for a note drops the whole note and never leaves one hanging.
+struct NoteSink {
+    static constexpr uint32_t kKeptForOffs = 256;
+    MidiEvent* events = nullptr;
+    uint32_t count = 0;
+    uint32_t cap = 0;
+    // Added to every offset: the segment's first frame inside the block.
+    uint32_t base = 0;
+    void emit(uint32_t offset, uint8_t status, uint8_t data1, uint8_t data2) noexcept {
+        const uint32_t room = (status & 0xF0) == 0x90 ? kKeptForOffs : 0;
+        if (count + room < cap) events[count++] = MidiEvent{base + offset, status, data1, data2, 0};
+    }
+};
+
 // Per-call context of BuiltinProcessor::process().
 struct BuiltinContext {
     // Sidechain input (post-fader output of the source track), or null.
@@ -102,6 +117,8 @@ struct BuiltinContext {
     // se_builtin_note events, offsets relative to l/r[0], sorted by offset.
     const MidiEvent* events = nullptr;
     uint32_t event_count = 0;
+    // Note effects: what replaces `events` on the way to the instrument.
+    NoteSink* notes_out = nullptr;
     // Analysis output, when the processor asked for one (analysis_capacity()).
     AnalysisChannel* analysis = nullptr;
 };
@@ -191,6 +208,9 @@ struct BuiltinDescriptor {
     // string), not meters: when automation splits a block the last
     // segment's values are kept together.
     bool state_readouts = false;
+    // A note effect (arpeggiator): it rewrites the notes on their way to the
+    // track's instrument (BuiltinContext::events to ::notes_out) and leaves audio alone.
+    bool note_effect = false;
 };
 
 std::span<const BuiltinDescriptor> builtin_registry() noexcept;
@@ -290,6 +310,16 @@ public:
     // (value, gain) of output `o` at grid point `k` of the last evaluated block.
     const float* mod_point(uint32_t k, uint32_t o) const noexcept { return mod_out_.data() + 2 * (std::size_t{k} * mod_outputs_ + o); }
 
+    // ---- note effects
+    bool note_effect() const noexcept { return desc_.note_effect; }
+    // RT: forget every held and sounding note (the effect chain changed: NoteGate
+    // releases what sounds and presses the held keys again).
+    void reset_notes() noexcept { proc_->reset(); }
+    // RT: rewrites the block's `count` events in place (at most `cap`); returns the new
+    // count. l/r: silent scratch buffers.
+    uint32_t run_notes(MidiEvent* events, uint32_t count, uint32_t cap, float* l, float* r, uint32_t frames,
+                       const RtTransport& transport, const ParamEvent* params, uint32_t param_count) noexcept;
+
     void process(float* l, float* r, uint32_t frames, const MidiEvent* events, uint32_t event_count,
                  const RtTransport& transport, const ParamEvent* params, uint32_t param_count) noexcept override;
     void on_non_finite_output() noexcept override;
@@ -326,6 +356,9 @@ private:
     std::atomic<SampleSet*> retired_{nullptr};
     SampleSet* active_ = nullptr; // RT owned
     std::vector<MidiEvent> merged_;  // RT scratch: live + sequenced events
+    std::vector<MidiEvent> notes_out_; // RT scratch: a note effect's output
+    NoteSink sink_;                    // set while run_notes() runs
+    bool ran_notes_ = false;           // process() rewrote the notes
     const BuiltinDescriptor& desc_;
     std::unique_ptr<BuiltinProcessor> proc_;
     std::unique_ptr<std::atomic<float>[]> target_; // written by the main thread

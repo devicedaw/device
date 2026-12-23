@@ -1,7 +1,7 @@
 //! Custom device views (layout `View::Custom`): the Trance Gate's step ring and
-//! envelope, and the Shaper's lane tabs and curve editor.
+//! envelope, the Shaper's lane tabs and curve editor, and the Arpeggiator (arp.rs).
 //!
-//! Both are drawn on the shared custom-body canvas (PanelCanvas, painted by
+//! All are drawn on the shared custom-body canvas (PanelCanvas, painted by
 //! DeviceCanvas in ui/device_panel.slint) with `interactive` set: Rust builds
 //! paths and texts in canvas coordinates and the canvas sends every pointer
 //! event back to [Controller::panel_editor], where hit testing, gestures and
@@ -13,6 +13,8 @@
 //! step (a batch when several parameters move); Escape or a cancelled pointer
 //! restores the values from before the gesture. Single clicks (toggles, menu
 //! picks) are single commands.
+
+mod arp;
 
 use crate::controller::Controller;
 use crate::devices::{DevMenu, MenuPick};
@@ -101,6 +103,7 @@ enum Hit {
     Threshold,
     FilterHigh,
     FilterLow,
+    Arp(arp::ArpHit),
 }
 
 #[derive(Debug, Clone)]
@@ -114,6 +117,9 @@ enum Gesture {
     Env { device: DeviceId, handle: Hit, span: f32, gate_ms: f32 },
     /// Shaper point (or bend handle when `mid`).
     Curve { device: DeviceId, lane: usize, k: usize, mid: bool, pts: Vec<Point>, raw: (f32, f32), last: (f32, f32) },
+    /// Arpeggiator steps, ties or range: what is dragged (its last step), the value a tie drag
+    /// paints or the key a range drag started on, and the values from before.
+    Arp { device: DeviceId, hit: arp::ArpHit, start: f32, from: Vec<f32> },
 }
 
 /// Custom view state (lives in the panel state).
@@ -123,7 +129,7 @@ pub struct ViewState {
     gesture: Option<Gesture>,
     /// Values a running gesture has sent to the engine but not committed.
     live: HashMap<(DeviceId, usize), f32>,
-    /// Shaper: selected lane and grid divisions per device (UI state).
+    /// Selected lane (Shaper, Arpeggiator) and the Shaper's grid divisions per device (UI state).
     lane: HashMap<DeviceId, usize>,
     grid: HashMap<DeviceId, u32>,
     /// Trance Gate pattern clipboard (mask, steps) and Shaper shape clipboard,
@@ -713,6 +719,7 @@ impl Controller {
         match name {
             "trance-gate" => self.trance_gate_card(d, def, card),
             "shaper" => self.shaper_card(d, def, card),
+            "arpeggiator" => self.arp_card(d, def, card),
             _ => {}
         }
     }
@@ -1504,7 +1511,9 @@ impl Controller {
             Gesture::Param { .. } => {
                 self.panel_cancel_drag();
             }
-            Gesture::Paint { device, .. } | Gesture::Env { device, .. } | Gesture::Curve { device, .. } => self.live_cancel(device),
+            Gesture::Paint { device, .. } | Gesture::Env { device, .. } | Gesture::Curve { device, .. } | Gesture::Arp { device, .. } => {
+                self.live_cancel(device)
+            }
         }
         true
     }
@@ -1526,6 +1535,7 @@ impl Controller {
         let hit = match name {
             "trance-gate" => self.tg_hit(d, def, p),
             "shaper" => self.sh_hit(d, def, p),
+            "arpeggiator" => self.arp_hit(d, def, p),
             _ => Hit::None,
         };
         if e.kind == HOVER || e.kind == LEAVE {
@@ -1545,6 +1555,7 @@ impl Controller {
             }
             _ => match name {
                 "trance-gate" => self.tg_event(device, def, e, hit),
+                "arpeggiator" => self.arp_event(device, def, e, hit),
                 _ => self.sh_event(device, def, e, hit),
             },
         }
@@ -1620,6 +1631,7 @@ impl Controller {
                 self.sh_write_live(device, def, lane, &pts);
                 self.devices.panel.editors.gesture = Some(Gesture::Curve { device, lane, k, mid, pts, raw, last: p });
             }
+            Gesture::Arp { device, .. } => self.arp_drag(device, def, p),
         }
     }
 
@@ -1638,6 +1650,7 @@ impl Controller {
             Gesture::Paint { .. } => self.live_commit(device, "Edit Pattern"),
             Gesture::Env { .. } => self.live_commit(device, "Edit Envelope"),
             Gesture::Curve { .. } => self.live_commit(device, "Edit Shape"),
+            Gesture::Arp { .. } => self.live_commit(device, "Edit Arpeggiator"),
         }
     }
 }

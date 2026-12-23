@@ -68,11 +68,12 @@ pub fn duplicate(p: &Project, track: TrackId, sel: &[DeviceId]) -> Option<Comman
 }
 
 /// A new chain holding the selected effects, in their order, where the first one was. Only
-/// effects outside a chain go in; chain heads and LFOs never do. Labelled "Create Chain".
+/// effects outside a chain go in; chain heads, LFOs and MIDI effects never do. Labelled "Create Chain".
 pub fn group(p: &Project, track: TrackId, sel: &[DeviceId]) -> Option<Command> {
     let devs = &p.track(track)?.devices;
     let picked: Vec<usize> = (0..devs.len()).filter(|&i| sel.contains(&devs[i].id)).collect();
-    if picked.is_empty() || picked.iter().any(|&i| devs[i].chain.is_some() || outputs(&devs[i]) > 0) {
+    let stays = |d: &Device| d.chain.is_some() || outputs(d) > 0 || crate::builtin::is_note_effect(d);
+    if picked.is_empty() || picked.iter().any(|&i| stays(&devs[i])) {
         return None;
     }
     let mut head = rack::RACK.instantiate();
