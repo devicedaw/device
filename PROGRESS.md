@@ -1061,3 +1061,11 @@ the swing's grid writes it into the notes (`with_swing_written`). The lane lives
 note grid's texture. The Shape rack is two controls to a row with `ShapeTools` under it. Recording controllers is not done.
 Self-test section `piano_roll_steps` ("lanes:", "swing:"); review states `review-pr-lane(-menu)`; bench table "Controllers in
 clips" and `--bench steps`.
+
+### 2026-12-23: remove silence, pitch in cents, record options (spec 040)
+
+`dstudio_core::silence` finds the audible parts of a clip in the peaks the app draws with and replaces the clip with one
+copy per part (they can be warped or reversed, which a split can't). `ClipWarp.cents` sits beside `transpose`;
+`pitch_cents()` is the whole shift. A recorded pass stays `midi_record::Recorded` until `land` writes it into the clips it
+was played over (`RecordMode`), or into new ones between them. `ui/transport.slint` › `RecordOptions` replaced the count-in
+menu. Self-test steps "silence:", "cents:", "count-in:"; review states `review-count-in-menu`, `review-warp`.

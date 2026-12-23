@@ -116,7 +116,7 @@ pub enum JobResult {
     Recorded {
         doc_epoch: u64,
         takes: Vec<(dstudio_engine::RecordedTake, Result<(AssetInfo, Pyramid), String>)>,
-        midi: Vec<dstudio_core::Command>,
+        midi: Vec<dstudio_core::midi_record::Recorded>,
         /// The pass's punch-in frame after a count-in.
         punch: Option<i64>,
         /// The loop that was on for the whole pass (its passes become takes).
@@ -282,6 +282,8 @@ pub enum MenuAction {
     Rename,
     /// Audio clips: rendered to a new track below (the clip editor's Resample).
     Resample,
+    /// Audio clips: cut out what can't be heard.
+    RemoveSilence,
     /// Audio clips: a new instrument track whose Sampler plays the clip (src/send_to_sampler.rs).
     SendToSampler,
     /// MIDI clips: the clip as a Standard MIDI File (src/midi_export.rs).
@@ -337,10 +339,6 @@ pub enum MenuAction {
     /// The audio clip editor's transient menu (src/clip_editor/warpedit.rs).
     InsertTransient,
     DeleteTransient,
-    /// Record button menu (src/count_in.rs): count-in off, one bar, two bars.
-    CountInOff,
-    CountIn1,
-    CountIn2,
     /// The Tempo row (src/song_rows.rs).
     TempoSet,
     TempoDelete,
@@ -366,8 +364,6 @@ pub struct MenuState {
     pub track: Option<TrackId>,
     /// The Add track menu (the timeline's and mixer's Add track buttons) is open.
     pub add_track: bool,
-    /// The record button's count-in menu is open.
-    pub count_in: bool,
     /// An expanded automation row's menu: the track and row index.
     pub auto_lane: Option<(TrackId, usize)>,
     /// A tempo point's menu: the point's index in the tempo map.
@@ -2547,7 +2543,7 @@ impl Controller {
     }
 
     /// Engine asset a clip plays (the reversed copy when it plays back to front).
-    fn clip_engine_asset(&self, clip: &Clip) -> Option<u64> {
+    pub(crate) fn clip_engine_asset(&self, clip: &Clip) -> Option<u64> {
         let assets = if clip.warp.reverse { &self.reversed_assets } else { &self.asset_map };
         assets.get(&clip.asset).copied()
     }
@@ -2913,6 +2909,7 @@ impl Controller {
         self.update_minimap(app);
         self.update_devmm(app);
         self.push_snap(&s);
+        self.push_record_options(&s);
         self.push_song_rows(app);
         self.push_tools(&s);
         self.push_smart_fill(&s);

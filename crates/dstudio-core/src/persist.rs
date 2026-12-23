@@ -270,13 +270,14 @@ fn repair_lanes(lanes: &mut Vec<crate::automation::AutomationLane>, master: bool
 }
 
 fn repair_warp(warp: &mut crate::warp::ClipWarp, asset_frames: Option<u64>) {
-    use crate::warp::{MAX_ORIGINAL_BPM, MAX_SPEED, MAX_TRANSPOSE, MIN_ORIGINAL_BPM, MIN_SPEED};
+    use crate::warp::{MAX_CENTS, MAX_ORIGINAL_BPM, MAX_SPEED, MAX_TRANSPOSE, MIN_ORIGINAL_BPM, MIN_SPEED};
     if warp.is_default() {
         return;
     }
     warp.original_bpm = if warp.original_bpm.is_finite() { warp.original_bpm.clamp(MIN_ORIGINAL_BPM, MAX_ORIGINAL_BPM) } else { 120.0 };
     warp.speed = if warp.speed.is_finite() { warp.speed.clamp(MIN_SPEED, MAX_SPEED) } else { 1.0 };
     warp.transpose = warp.transpose.clamp(-MAX_TRANSPOSE, MAX_TRANSPOSE);
+    warp.cents = warp.cents.clamp(-MAX_CENTS, MAX_CENTS);
     let cap = asset_frames.unwrap_or(MAX_ASSET_FRAMES);
     let bad_markers = warp.markers.iter().any(|m| !m.beat.is_finite() || m.source > cap)
         || warp.markers.windows(2).any(|w| w[1].source <= w[0].source || w[1].beat <= w[0].beat);

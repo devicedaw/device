@@ -10,8 +10,8 @@
 
 use crate::MidiInputRow;
 use crate::controller::Controller;
+use dstudio_core::TrackId;
 use dstudio_core::midi_record::{self, CapturedEvent, Pass};
-use dstudio_core::{Command, TrackId};
 use std::time::{Duration, Instant};
 
 /// How often the port list is rescanned (new keyboards show up within this).
@@ -223,9 +223,9 @@ impl Controller {
         pass_bounds(pass, stop, self.loop_frames().or(pass.last_loop))
     }
 
-    /// End the MIDI side of the pass: one `AddMidiClip` per armed instrument track that
-    /// received notes (for the pass's "Record" batch).
-    pub(crate) fn midi_pass_finish(&mut self) -> Vec<Command> {
+    /// End the MIDI side of the pass: what each armed instrument track that received notes
+    /// recorded (for the pass's "Record" batch).
+    pub(crate) fn midi_pass_finish(&mut self) -> Vec<midi_record::Recorded> {
         if self.midi_in.pass.is_none() {
             return Vec::new();
         }
@@ -234,7 +234,7 @@ impl Controller {
         let Some(pass) = self.midi_in.pass.take() else { return Vec::new() };
         let stop = self.audible_frames();
         let bounds = self.midi_pass_bounds(&pass, stop);
-        midi_record::record_commands(self.project(), self.rate, &pass.tracks, &pass.events, &bounds)
+        midi_record::recordings(self.project(), self.rate, &pass.tracks, &pass.events, &bounds)
     }
 
     pub(crate) fn push_midi_settings(&self) {

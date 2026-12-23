@@ -145,6 +145,9 @@ pub struct Preferences {
     /// Record button menu: bars of metronome before a recording starts (0 = no count-in).
     #[serde(default, skip_serializing_if = "is_zero_u8")]
     pub count_in_bars: u8,
+    /// Record options: what MIDI recorded over a clip does to it.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub midi_record: dstudio_core::midi_record::RecordMode,
     /// Settings › Shortcuts: actions whose keys the user changed, action id -> chords in
     /// `Chord::parse` form (an empty list = unmapped). Actions not listed keep their defaults.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -165,6 +168,10 @@ pub struct Preferences {
 
 fn is_zero_u8(v: &u8) -> bool {
     *v == 0
+}
+
+fn is_default<T: Default + PartialEq>(v: &T) -> bool {
+    *v == T::default()
 }
 
 /// Settings › MIDI: MIDI inputs are on by default, including ones plugged in
@@ -437,6 +444,7 @@ mod tests {
             hide_returns: true,
             plugin_folders: vec!["/opt/plugins".into()],
             count_in_bars: 2,
+            midi_record: dstudio_core::midi_record::RecordMode::Replace,
             shortcuts: [("transport.record".to_string(), vec!["primary+shift+r".to_string()])].into_iter().collect(),
             shortcut_preset: "Logic Pro".into(),
             crash_reports_off: true,

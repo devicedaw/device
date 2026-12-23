@@ -5,7 +5,7 @@ use crate::controller::Controller;
 use crate::{AppWindow, Studio};
 use dstudio_core::{PPQ, TrackKind};
 use slint::platform::{Key, PointerEventButton, WindowEvent};
-use slint::{ComponentHandle, LogicalPosition, Model};
+use slint::{ComponentHandle, LogicalPosition};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -28,7 +28,7 @@ fn in_row0() -> (f32, f32) {
     (60.0, bottom_y() + 59.0 + crate::recording::IN_PAD + crate::recording::IN_ROW / 2.0)
 }
 fn record_btn() -> (f32, f32) {
-    (geo().transport_x + 423.0 + 14.0, 38.0 + 14.0)
+    (geo().transport_x + 414.0 + 14.0, 38.0 + 14.0)
 }
 
 /// Injected test input: 1 s of a 440 Hz sine at -6 dBFS, mono.
@@ -1046,7 +1046,7 @@ fn midi_recording_steps() -> Vec<Step> {
     ]
 }
 
-/// Count-in (src/count_in.rs): the record button's menu, one bar of click before a MIDI pass,
+/// Count-in (src/count_in.rs): the record button's options, one bar of click before a MIDI pass,
 /// and the notes played during the count-in left out of the take.
 fn count_in_steps() -> Vec<Step> {
     use Step::*;
@@ -1067,38 +1067,28 @@ fn count_in_steps() -> Vec<Step> {
         dispatch(w, WindowEvent::PointerPressed { position: p, button: PointerEventButton::Right });
         dispatch(w, WindowEvent::PointerReleased { position: p, button: PointerEventButton::Right });
     }
-    fn menu_row(a: &AppWindow, label: &str) -> Option<(f32, f32)> {
-        let s = a.global::<Studio>();
-        let items = s.get_menu_items();
-        (0..items.row_count())
-            .filter_map(|i| items.row_data(i))
-            .find(|m| m.label == label)
-            .map(|m| (s.get_menu_x() + 40.0, s.get_menu_y() + m.y + crate::clip_editor::clipedit::MENU_ROW / 2.0))
+    // Record options: they open 14 left of the record button's centre, at y 77.
+    fn option(x: f32, y: f32) -> (f32, f32) {
+        (record_btn().0 - 14.0 + x, 77.0 + y)
     }
     let clips = Rc::new(Cell::new(0usize));
     let (k1, k2) = (clips.clone(), clips.clone());
     vec![
         Do("count-in: right-click the record button", Box::new(|a| right_click(a, record_btn().0, record_btn().1))),
         Check(
-            "count-in: the menu lists no count-in (ticked), 1 bar and 2 bars",
+            "count-in: the record options show no count-in and Overdub",
             Box::new(|c, a| {
-                let items = a.global::<Studio>().get_menu_items();
-                let rows: Vec<(String, String)> = (0..items.row_count())
-                    .filter_map(|i| items.row_data(i))
-                    .map(|m| (m.label.to_string(), m.shortcut.to_string()))
-                    .collect();
-                let want = [("No count-in", "✓"), ("Count-in: 1 bar", ""), ("Count-in: 2 bars", "")];
-                (c.menu.open && rows.iter().map(|(l, s)| (l.as_str(), s.as_str())).eq(want.iter().copied()))
-                    .then_some(())
-                    .ok_or(format!("open {} rows {rows:?}", c.menu.open))
+                let s = a.global::<Studio>();
+                let got = (c.rec.options, s.get_record_options_open(), s.get_count_in_bars(), s.get_midi_record_replace());
+                (got == (true, true, 0, false)).then_some(()).ok_or(format!("{got:?}"))
             }),
         ),
         Do(
-            "count-in: choose 1 bar",
+            "count-in: choose 1 bar, then click outside",
             Box::new(|a| {
-                if let Some((x, y)) = menu_row(a, "Count-in: 1 bar") {
-                    click(a, x, y);
-                }
+                let (x, y) = option(85.0, 38.0);
+                click(a, x, y);
+                click(a, x + 200.0, y + 200.0);
             }),
         ),
         DoC(
@@ -1121,12 +1111,12 @@ fn count_in_steps() -> Vec<Step> {
             }),
         ),
         Check(
-            "count-in: set to 1 bar and saved in the preferences, menu closed",
+            "count-in: set to 1 bar and saved in the preferences, options closed",
             Box::new(|c, _| {
-                (c.count_in_bars() == 1 && c.settings.prefs.count_in_bars == 1 && !c.menu.open).then_some(()).ok_or(format!(
+                (c.count_in_bars() == 1 && c.settings.prefs.count_in_bars == 1 && !c.rec.options).then_some(()).ok_or(format!(
                     "bars {} open {}",
                     c.count_in_bars(),
-                    c.menu.open
+                    c.rec.options
                 ))
             }),
         ),

@@ -57,8 +57,10 @@ pub enum AcDragKind {
     Bpm {
         start: f64,
     },
-    Transpose {
+    /// Semitones, or `cents`; `start` is the whole shift in cents.
+    Pitch {
         start: i32,
+        cents: bool,
     },
 }
 
@@ -66,20 +68,31 @@ pub enum AcDragKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AcEdit {
     OriginalBpm,
+    /// Pitch: whole semitones.
     Transpose,
+    /// Pitch: cents around the semitone.
+    Cents,
 }
 
-/// Semitones per point of Transpose drag (48 st over 200 pt).
-const TRANSPOSE_PER_PT: f32 = 48.0 / 200.0;
-
-/// "0 st", "+3 st", "-1.5 st" (whole semitones bare, others to one decimal).
-pub fn format_semitones(st: f64) -> String {
-    let st = (st * 10.0).round() / 10.0;
-    if st == 0.0 {
-        return "0 st".into();
+impl AcEdit {
+    /// The field's number in ui/pianoroll.slint.
+    pub fn from_index(i: i32) -> Self {
+        match i {
+            0 => AcEdit::OriginalBpm,
+            1 => AcEdit::Transpose,
+            _ => AcEdit::Cents,
+        }
     }
-    let sign = if st > 0.0 { "+" } else { "" };
-    if st.fract() == 0.0 { format!("{sign}{st:.0} st") } else { format!("{sign}{st:.1} st") }
+}
+
+/// Semitones per point of a Semitones drag (48 st over 200 pt).
+const TRANSPOSE_PER_PT: f32 = 48.0 / 200.0;
+/// Cents per point of a Cents drag.
+const CENTS_PER_PT: f32 = 1.0;
+
+/// "0", "+3", "-14".
+pub fn format_shift(v: i32) -> String {
+    if v == 0 { "0".into() } else { format!("{v:+}") }
 }
 
 /// "2x", "0.75x", "1.33x" (the speed format).
@@ -318,51 +331,53 @@ impl Controller {
         self.set_clip_warp(c.id, ClipWarp { mode, ..c.warp.clone() }, "Set clip mode");
     }
 
-    /// Transpose can be edited except in Re-pitch, where the pitch follows the speed.
+    /// The pitch can be edited except in Re-pitch, where it follows the speed.
     pub fn ac_transpose_editable(c: &Clip) -> bool {
         !(c.warp.enabled && c.warp.mode == WarpMode::Repitch)
     }
 
-    /// Transpose readout: the clip's semitones, or in Re-pitch the shift its tempo ratio makes.
-    pub fn ac_transpose_text(&self, c: &Clip) -> String {
+    /// The clip's pitch shift as (semitones, cents); in Re-pitch the shift its tempo ratio makes.
+    pub fn ac_pitch(&self, c: &Clip) -> (i32, i32) {
         if Self::ac_transpose_editable(c) {
-            return format_semitones(c.warp.transpose as f64);
+            return (c.warp.transpose, c.warp.cents);
         }
-        format_semitones(12.0 * (self.project().bpm_at(c.start) * c.warp.speed / c.warp.original_bpm).log2())
+        let cents = (1200.0 * (self.project().bpm_at(c.start) * c.warp.speed / c.warp.original_bpm).log2()).round() as i32;
+        let semitones = (cents as f64 / 100.0).round() as i32;
+        (semitones, cents - semitones * 100)
     }
 
-    /// Transpose drag (phase 0 press, 1 move, 2 release): right or up raises,
-    /// 48 st per 200 pt, clamped to -24..=24, one undo step.
-    pub fn ac_transpose_drag(&mut self, phase: i32, dx: f32, dy: f32) {
+    /// Drag of Semitones or Cents (phase 0 press, 1 move, 2 release): right or up raises, one undo
+    /// step. Cents carry over into semitones.
+    pub fn ac_pitch_drag(&mut self, field: AcEdit, phase: i32, dx: f32, dy: f32) {
+        use dstudio_core::warp::MAX_TRANSPOSE;
         let Some(c) = self.ac_clip().cloned() else { return };
         self.ui_dirty = true;
         match phase {
             0 if Self::ac_transpose_editable(&c) => {
                 self.doc.seal_coalescing();
-                let start = c.warp.transpose;
-                self.pr.ac_drag = Some(AcDrag {
-                    view: self.pr_view(),
-                    clip: c.id,
-                    warp: c.warp.clone(),
-                    kind: AcDragKind::Transpose { start },
-                    moved: false,
-                });
+                let kind = AcDragKind::Pitch { start: c.warp.pitch_cents(), cents: field == AcEdit::Cents };
+                self.pr.ac_drag = Some(AcDrag { view: self.pr_view(), clip: c.id, warp: c.warp.clone(), kind, moved: false });
             }
             1 => {
                 let Some(d) = self.pr.ac_drag.as_mut() else { return };
-                let AcDragKind::Transpose { start } = d.kind else { return };
-                let st = (start + ((dx - dy) * TRANSPOSE_PER_PT).round() as i32)
-                    .clamp(-dstudio_core::warp::MAX_TRANSPOSE, dstudio_core::warp::MAX_TRANSPOSE);
-                if st == d.warp.transpose {
+                let AcDragKind::Pitch { start, cents } = d.kind else { return };
+                let by = dx - dy;
+                let to = if cents {
+                    ClipWarp::split_cents(start + (by * CENTS_PER_PT).round() as i32)
+                } else {
+                    let (semitones, fine) = ClipWarp::split_cents(start);
+                    ((semitones + (by * TRANSPOSE_PER_PT).round() as i32).clamp(-MAX_TRANSPOSE, MAX_TRANSPOSE), fine)
+                };
+                if to == (d.warp.transpose, d.warp.cents) {
                     return;
                 }
                 d.moved = true;
-                d.warp.transpose = st;
+                (d.warp.transpose, d.warp.cents) = to;
                 let (clip, w) = (d.clip, d.warp.clone());
-                self.set_clip_warp(clip, w, "Adjust clip transpose");
+                self.set_clip_warp(clip, w, "Adjust clip pitch");
             }
             _ => {
-                if matches!(self.pr.ac_drag, Some(AcDrag { kind: AcDragKind::Transpose { .. }, .. })) {
+                if matches!(self.pr.ac_drag, Some(AcDrag { kind: AcDragKind::Pitch { .. }, .. })) {
                     self.pr.ac_drag = None;
                 }
             }
@@ -377,10 +392,10 @@ impl Controller {
         if c.warp.tempo_is_default() { self.default_original_bpm(c) } else { c.warp.original_bpm }
     }
 
-    /// Double-click on Original BPM or Transpose: type a value.
+    /// Double-click on Original BPM, Semitones or Cents: type a value.
     pub fn ac_edit_start(&mut self, field: AcEdit) {
         let Some(c) = self.ac_clip() else { return };
-        if field == AcEdit::Transpose && !Self::ac_transpose_editable(c) {
+        if field != AcEdit::OriginalBpm && !Self::ac_transpose_editable(c) {
             return;
         }
         self.pr.ac_edit = Some((field, c.id));
@@ -392,6 +407,7 @@ impl Controller {
         match self.pr.ac_edit.map(|e| e.0) {
             Some(AcEdit::OriginalBpm) => format!("{}", self.ac_original_bpm(c).round()),
             Some(AcEdit::Transpose) => c.warp.transpose.to_string(),
+            Some(AcEdit::Cents) => c.warp.cents.to_string(),
             None => String::new(),
         }
     }
@@ -404,8 +420,8 @@ impl Controller {
     /// Enter or focus loss. Original BPM: 20..300, two decimals; it turns
     /// warp on, and an empty (or unreadable) value turns warp off ("Clear
     /// original BPM"). The shown BPM is rounded, so committing it unchanged on a
-    /// warped clip keeps the stored value. Transpose: whole semitones, -24..24;
-    /// unreadable is ignored.
+    /// warped clip keeps the stored value. Semitones: whole, -24..24. Cents: whole, more than
+    /// 50 carry over into semitones. Unreadable is ignored.
     pub fn ac_edit_commit(&mut self, text: &str) {
         let unchanged = self.ac_clip().is_some_and(|c| text.trim() == self.ac_edit_initial(c));
         let (Some((field, id)), Some(c)) = (self.pr.ac_edit.take(), self.ac_clip().cloned()) else { return };
@@ -429,7 +445,11 @@ impl Controller {
                 let st = (v.round() as i32).clamp(-dstudio_core::warp::MAX_TRANSPOSE, dstudio_core::warp::MAX_TRANSPOSE);
                 self.set_clip_warp(c.id, ClipWarp { transpose: st, ..c.warp.clone() }, "Set clip pitch shift");
             }
-            AcEdit::Transpose => {}
+            AcEdit::Cents if v.is_finite() && Self::ac_transpose_editable(&c) => {
+                let (transpose, cents) = ClipWarp::split_cents(c.warp.transpose * 100 + v.clamp(-9999.0, 9999.0).round() as i32);
+                self.set_clip_warp(c.id, ClipWarp { transpose, cents, ..c.warp.clone() }, "Set clip pitch shift");
+            }
+            AcEdit::Transpose | AcEdit::Cents => {}
         }
     }
 
@@ -838,7 +858,7 @@ impl Controller {
                         d.moved = d.moved || to != from;
                         d.kind = AcDragKind::Transient { from, to };
                     }
-                    AcDragKind::Pin { .. } | AcDragKind::Bpm { .. } | AcDragKind::Transpose { .. } => {}
+                    AcDragKind::Pin { .. } | AcDragKind::Bpm { .. } | AcDragKind::Pitch { .. } => {}
                 }
             }
             _ => {
@@ -883,23 +903,12 @@ mod tests {
     use super::format_speed;
 
     #[test]
-    fn speeds_format_like_create() {
+    fn speeds_format() {
         assert_eq!(format_speed(2.0), "2x");
         assert_eq!(format_speed(0.5), "0.5x");
         assert_eq!(format_speed(0.75), "0.75x");
         assert_eq!(format_speed(1.333), "1.33x");
         assert_eq!(format_speed(1.0), "1x");
-    }
-
-    #[test]
-    fn semitones_format_like_create() {
-        use super::format_semitones;
-        assert_eq!(format_semitones(0.0), "0 st");
-        assert_eq!(format_semitones(-0.04), "0 st");
-        assert_eq!(format_semitones(3.0), "+3 st");
-        assert_eq!(format_semitones(-12.0), "-12 st");
-        assert_eq!(format_semitones(4.98), "+5 st");
-        assert_eq!(format_semitones(-1.53), "-1.5 st");
     }
 
     fn reversed_clip(markers: &[(u64, f64)]) -> dstudio_core::Clip {

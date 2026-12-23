@@ -373,6 +373,24 @@ component AcField inherits Rectangle {
 }
 
 
+// An audio clip's Semitones or Cents: drag, or double-click to type.
+component PitchValue inherits Rectangle {
+    in property <int> field;
+    in property <string> text;
+    width: 36px; height: 14px;
+    FooterValue { x: 0; y: 0; text: root.text; ink: Studio.ac-transpose-enabled ? Studio.clip-color : Tokens.ink(#3c3d43); }
+    if Studio.ac-transpose-enabled: TouchArea {
+        x: -2px; mouse-cursor: MouseCursor.ew-resize;
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { Studio.ac-pitch-drag(root.field, 0, 0, 0); }
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) { Studio.ac-pitch-drag(root.field, 2, 0, 0); }
+        }
+        moved => { Studio.ac-pitch-drag(root.field, 1, self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y); }
+        double-clicked => { Studio.ac-edit-start(root.field); }
+    }
+    if Studio.ac-edit-field == root.field: AcEditBox { x: -3px; y: -2px; font-size: 10px; }
+}
+
 // Clip editor dropdown (Studio.clip-menu-items). A toolbar menu: #212227, 8 px radius,
 // 4 px padding, 11 px semibold rows with 4 / 12 px padding, the active row tinted (ink 7 %);
 // the Grid list instead marks the active row with a check and has a rule before the triplets.
@@ -443,7 +461,7 @@ export component LaneToolMenu inherits Rectangle {
 
 // Clip editor: x 255 / y 27 inside the bottom panel (window 260, 452 at the design size).
 // The piano roll for MIDI clips; for audio clips (Studio.ac-visible) the same grid texture
-// without keyboard, the audio toolbar and the Mix / Tune footer.
+// without keyboard, the audio toolbar and the Mix / Pitch footer.
 export component PianoRoll inherits Rectangle {
     // ---- toolbar (y 0..27) ----
     if !Studio.ac-visible: Rectangle {
@@ -612,25 +630,16 @@ export component PianoRoll inherits Rectangle {
     FooterValue { x: 216.5px; y: root.r2; text: Studio.pr-position-text; field: Studio.pr-loop-on ? 5 : -1; ink: Studio.pr-loop-on ? Studio.clip-color : Tokens.ink(#4a4b50); }
     FooterLabel { x: 260px; y: root.r2; text: "Length"; }
     FooterValue { x: 298px; y: root.r2; text: Studio.pr-length-text; field: 4; }
-    // Mix / Tune (audio): Gain is the clip gain; Transpose drags (disabled in Re-pitch).
+    // Mix / Pitch (audio): Gain is the clip gain; Semitones and Cents drag (disabled in Re-pitch).
     if Studio.ac-visible: Rectangle {
         FooterTitle { x: 361.25px; y: root.r1; text: "Mix"; }
         FooterLabel { x: 361.25px; y: root.r2; text: "Gain"; }
         FooterValue { x: 388.45px; y: root.r2; text: Studio.ac-gain-text; }
-        FooterTitle { x: 464.95px; y: root.r1; text: "Tune"; }
-        FooterLabel { x: 464.95px; y: root.r2; text: "Transpose"; }
-        FooterValue { x: 518.5px; y: root.r2; text: Studio.ac-transpose-text; ink: Studio.ac-transpose-enabled ? Studio.clip-color : Tokens.ink(#3c3d43); }
-        if Studio.ac-transpose-enabled: TouchArea {
-            x: 516.5px; y: root.r2; width: 36px; height: 14px;
-            mouse-cursor: MouseCursor.ew-resize;
-            pointer-event(e) => {
-                if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { Studio.ac-transpose-drag(0, 0, 0); }
-                if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) { Studio.ac-transpose-drag(2, 0, 0); }
-            }
-            moved => { Studio.ac-transpose-drag(1, self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y); }
-            double-clicked => { Studio.ac-edit-start(1); }
-        }
-        if Studio.ac-edit-field == 1: AcEditBox { x: 515.5px; y: root.r2 - 2px; font-size: 10px; }
+        FooterTitle { x: 464.95px; y: root.r1; text: "Pitch"; }
+        FooterLabel { x: 464.95px; y: root.r2; text: "Semitones"; }
+        PitchValue { x: 518.5px; y: root.r2; field: 1; text: Studio.ac-transpose-text; }
+        FooterLabel { x: 561px; y: root.r2; text: "Cents"; }
+        PitchValue { x: 593px; y: root.r2; field: 2; text: Studio.ac-cents-text; }
     }
     if !Studio.ac-visible: Rectangle {
     // Swing (off for pattern clips, which swing by their pattern): the grid whose every second

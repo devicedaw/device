@@ -1,10 +1,11 @@
-//! Count-in: the record button's menu sets one or two bars of metronome before a recording.
+//! Count-in: the record options set one or two bars of metronome before a recording.
 //! Recording starts that many bars early with the click on, and what is recorded before the
 //! punch-in point (where the playhead was) is dropped: audio takes are trimmed to it and MIDI
 //! notes played before it are left out. Sample-accurate, since the takes themselves are cut.
 
-use crate::controller::{Controller, MenuAction};
-use dstudio_core::midi_record::CapturedEvent;
+use crate::Studio;
+use crate::controller::Controller;
+use dstudio_core::midi_record::{CapturedEvent, RecordMode};
 
 /// Bars a count-in can last.
 pub const MAX_BARS: u8 = 2;
@@ -56,33 +57,23 @@ impl Controller {
         self.ui_dirty = true;
     }
 
-    /// Right-click on the record button (window x, y): the count-in menu.
-    pub fn open_count_in_menu(&mut self, wx: f32, wy: f32) {
-        use MenuAction::*;
-        let win = self.devices.win;
-        self.open_menu(vec![(CountInOff, true), (CountIn1, true), (CountIn2, true)], wx, wy, win);
-        self.menu.count_in = true;
+    /// Open or close the record options (the chevron by the record button, or a right-click on it).
+    pub fn record_options(&mut self, open: bool) {
+        self.rec.options = open;
+        self.ui_dirty = true;
     }
 
-    pub(crate) fn count_in_menu_activate(&mut self, action: MenuAction) {
-        self.menu_close();
-        match action {
-            MenuAction::CountInOff => self.set_count_in_bars(0),
-            MenuAction::CountIn1 => self.set_count_in_bars(1),
-            MenuAction::CountIn2 => self.set_count_in_bars(2),
-            _ => {}
-        }
+    /// Record options: what MIDI recorded over a clip does to the notes there.
+    pub fn set_midi_record_replace(&mut self, replace: bool) {
+        self.settings.prefs.midi_record = if replace { RecordMode::Replace } else { RecordMode::Overdub };
+        self.save_prefs();
+        self.ui_dirty = true;
     }
 
-    /// The menu's right column: a tick on the current count-in, shortcuts elsewhere.
-    pub(crate) fn menu_shortcut(&self, a: MenuAction) -> String {
-        let bars = match a {
-            MenuAction::CountInOff => 0,
-            MenuAction::CountIn1 => 1,
-            MenuAction::CountIn2 => 2,
-            _ => return a.shortcut().to_string(),
-        };
-        if bars == self.count_in_bars() { "✓".into() } else { String::new() }
+    pub(crate) fn push_record_options(&self, s: &Studio) {
+        s.set_record_options_open(self.rec.options);
+        s.set_count_in_bars(self.count_in_bars() as i32);
+        s.set_midi_record_replace(self.settings.prefs.midi_record == RecordMode::Replace);
     }
 
     /// Before a recording pass starts: with a count-in on and the transport stopped, move the

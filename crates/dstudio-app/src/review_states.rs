@@ -1233,11 +1233,9 @@ fn timeline_edits(args: &Args, app: &AppWindow, ctl: &Ctl) {
         }
     }
     if args.count_in_menu_review {
-        // Opened just below the record button of the default 1440 x 820 window (layout anchors are not
-        // measured yet at this point).
         let mut c = ctl.borrow_mut();
         c.set_count_in_bars(1);
-        c.open_count_in_menu(306.0, 51.0);
+        c.record_options(true);
     }
 }
 
@@ -1821,6 +1819,7 @@ pub(crate) fn audio_clip(args: &Args, ctl: &Ctl) -> Result<slint::Timer, Box<dyn
                     original_bpm: 120.0,
                     reverse,
                     transpose: 3,
+                    cents: -14,
                     ..Default::default()
                 };
                 w.set_marker(0, 0.0);
@@ -1861,7 +1860,7 @@ pub(crate) fn audio_clip(args: &Args, ctl: &Ctl) -> Result<slint::Timer, Box<dyn
             if c.ac_clip().is_some_and(|cl| cl.warp.enabled)
                 && let Some(f) = edit.take()
             {
-                c.ac_edit_start(if f == 0 { clip_editor::warpedit::AcEdit::OriginalBpm } else { clip_editor::warpedit::AcEdit::Transpose });
+                c.ac_edit_start(clip_editor::warpedit::AcEdit::from_index(f));
             }
         });
     }

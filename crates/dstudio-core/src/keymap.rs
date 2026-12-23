@@ -316,6 +316,8 @@ impl Keymap {
                 b("clip.split_at_range", &["primary+e"], RangeSelected),
                 b("clip.split_at_marker", &["primary+e"], ClipSelected),
                 b("clip.reverse", &["primary+r"], ClipSelected),
+                // No keys until the user gives it some.
+                b("clip.remove_silence", &[], ClipSelected),
                 b("clip.consolidate", &["primary+j"], ClipsSelected),
                 b("clip.bounce_to_track", &["primary+b"], ClipsSelected),
                 b("fx.duplicate", &["primary+d"], FxSlotSelected),

@@ -5,8 +5,9 @@
 //! I = `SetTrackMonitor` (audio and instrument tracks), the inspector "In"
 //! popup = `SetTrackInput` (audio tracks), and a finished recording pass = ONE
 //! `Batch` "Record": `AddAsset` + `AddClip` per audio take (with one armed
-//! track that is exactly one take), then one `AddMidiClip` per armed
-//! instrument track that received notes (`midi_in.rs`, spec 003). Device I/O
+//! track that is exactly one take), then the notes each
+//! armed instrument track received (`midi_in.rs`, spec 003), in new clips or in the ones
+//! they were played over. Device I/O
 //! goes through the engine's recording API; every engine error is shown as a
 //! status message.
 //!
@@ -19,6 +20,7 @@ use crate::controller::{Controller, JobResult, load_and_analyse, sync_model};
 use crate::peaks::Pyramid;
 use crate::timeline::ClipVis;
 use crate::{ChoiceItem, Studio};
+use dstudio_core::midi_record::Recorded;
 use dstudio_core::{Asset, AssetId, Clip, ClipId, Command, InputSource, PPQ, PluginInput, TrackId, TrackKind};
 use dstudio_engine::{AssetInfo, AudioDeviceInfo, RecordedTake};
 use std::path::PathBuf;
@@ -50,6 +52,8 @@ pub struct RecState {
     pub last_pass: Option<String>,
     /// The engine is recording audio takes in this pass (MIDI-only passes don't).
     pub audio: bool,
+    /// The record options (src/count_in.rs) are open.
+    pub options: bool,
     /// Counting in: the frame the recording starts at, while the playhead is still before it.
     pub count_in: Option<i64>,
     /// The pass's punch-in frame after a count-in: what was recorded before it is dropped.
@@ -506,8 +510,8 @@ impl Controller {
 
     /// A pass without usable audio takes: its MIDI clips are the "Record" step.
     /// `skipped` names audio takes that were lost, so the status still reports them.
-    fn finish_midi_only(&mut self, midi: Vec<Command>, skipped: &[String]) {
-        let midi = dstudio_core::midi_record::still_valid(self.project(), midi);
+    fn finish_midi_only(&mut self, midi: Vec<Recorded>, skipped: &[String]) {
+        let midi = dstudio_core::midi_record::land(self.project(), midi, self.settings.prefs.midi_record);
         let skipped = if skipped.is_empty() { String::new() } else { format!("; skipped: {}", skipped.join("; ")) };
         if midi.is_empty() {
             let secs = if skipped.is_empty() { 3 } else { 6 };
@@ -528,7 +532,7 @@ impl Controller {
         &mut self,
         doc_epoch: u64,
         takes: Vec<(RecordedTake, Result<(AssetInfo, Pyramid), String>)>,
-        midi: Vec<Command>,
+        midi: Vec<Recorded>,
         punch: Option<i64>,
         rec_loop: Option<(i64, i64)>,
     ) {
@@ -649,7 +653,7 @@ impl Controller {
         // MIDI clips last: they take their ids when the batch runs, after the takes' ids.
         // A MIDI clip whose track was deleted while the takes loaded is dropped, so it
         // can't fail the batch and lose the audio takes with it.
-        let midi = dstudio_core::midi_record::still_valid(self.project(), midi);
+        let midi = dstudio_core::midi_record::land(self.project(), midi, self.settings.prefs.midi_record);
         let midi_clips = midi.len();
         cmds.extend(midi);
         for (asset_id, ea, pyr) in &loaded {
@@ -840,6 +844,16 @@ impl Controller {
     }
 }
 
+/// One note on the default project's instrument track, sixteen beats in, as a pass delivers it.
+#[cfg(test)]
+pub(crate) fn recorded_note(c: &Controller) -> Vec<Recorded> {
+    use dstudio_core::{MidiClip, Note, PPQ};
+    let start = 16 * PPQ;
+    let note = Note { id: 1, pitch: 60, start: 0, length: PPQ, velocity: 100, muted: false };
+    let clip = MidiClip { notes: vec![note], ..MidiClip::empty(start, 4 * PPQ) };
+    vec![Recorded { track: c.project().tracks[1].id, clip, span: (start, start + 4 * PPQ) }]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -861,7 +875,7 @@ mod tests {
         assert!(cut_short_note(3).contains("3 takes were cut short"));
     }
     /// A controller whose last recording pass has stopped and is still loading its takes: the
-    /// pass sets the tempo to 97 BPM when it joins the project.
+    /// pass brings one MIDI clip when it joins the project.
     fn pass_still_loading() -> crate::controller::Controller {
         use std::sync::Arc;
         let engine = Arc::new(dstudio_engine::Engine::new(dstudio_engine::Config::default()).unwrap());
@@ -869,7 +883,7 @@ mod tests {
         assert!(!c.doc.is_dirty());
         c.rec.loading_takes += 1;
         c.pending_jobs += 1;
-        let midi = vec![dstudio_core::Command::SetTempo { bpm: 97.0, at: None }];
+        let midi = recorded_note(&c);
         let done = crate::controller::JobResult::Recorded { doc_epoch: c.doc_epoch, takes: Vec::new(), midi, punch: None, rec_loop: None };
         c.jobs_tx.send(done).unwrap();
         c
@@ -880,7 +894,7 @@ mod tests {
         let mut c = pass_still_loading();
         assert!(!c.close_request(), "the window stays open");
         assert!(c.unsaved_open, "the unsaved-changes prompt asks");
-        assert_eq!(c.project().transport.bpm, 97.0, "the take joined the project first");
+        assert_eq!(c.project().tracks[1].midi_clips.len(), 1, "the take joined the project first");
         assert!(!c.takes_in_flight());
     }
 
@@ -889,11 +903,11 @@ mod tests {
         let mut c = pass_still_loading();
         c.open_request(std::path::PathBuf::from("/nowhere/Other.dsproj"));
         assert!(c.unsaved_open && matches!(c.after_unsaved, Some(crate::dialogs::AfterUnsaved::Open(_))));
-        assert_eq!(c.project().transport.bpm, 97.0, "not thrown away by the project change");
+        assert_eq!(c.project().tracks[1].midi_clips.len(), 1, "not thrown away by the project change");
         let mut c = pass_still_loading();
         c.new_project_request();
         assert!(c.unsaved_open);
-        assert_eq!(c.project().transport.bpm, 97.0);
+        assert_eq!(c.project().tracks[1].midi_clips.len(), 1);
     }
 
     #[test]

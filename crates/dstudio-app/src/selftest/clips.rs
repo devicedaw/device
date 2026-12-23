@@ -38,8 +38,8 @@ pub(super) fn clip_fade_steps() -> Vec<Step> {
         c.project().clip(ClipId(id)).map(|k| k.fades).unwrap_or_default()
     }
     let ids = Rc::new(Cell::new((0u64, 0u64)));
-    let (i1, i2, i3, i4, i5, i6, i7, i8, i9) =
-        (ids.clone(), ids.clone(), ids.clone(), ids.clone(), ids.clone(), ids.clone(), ids.clone(), ids.clone(), ids.clone());
+    let (i1, i2, i3, i4, i5, i6, i7, i8, i9, i10) =
+        (ids.clone(), ids.clone(), ids.clone(), ids.clone(), ids.clone(), ids.clone(), ids.clone(), ids.clone(), ids.clone(), ids.clone());
     vec![
         DoC(
             "fades: import a 2 s sine at beat 4 on a new track and select it (its fade handles show)",
@@ -133,6 +133,44 @@ pub(super) fn clip_fade_steps() -> Vec<Step> {
             Box::new(move |c, _| {
                 let f = fades(c, i7.get().1);
                 (f.fade_out == 0 && f.fade_in > 0).then_some(()).ok_or(format!("{f:?}"))
+            }),
+        ),
+        DoC(
+            "silence: import a sine with a second of silence in it on the test track",
+            Box::new(move |_, ctl| {
+                let mut c = ctl.borrow_mut();
+                let s: Vec<f32> = (0..96_000)
+                    .map(|i| {
+                        if (24_000..72_000).contains(&i) { 0.0 } else { 0.3 * (std::f32::consts::TAU * 440.0 * i as f32 / 48_000.0).sin() }
+                    })
+                    .collect();
+                let path = dir().join("gap.wav");
+                crate::wavgen::write_wav_pcm(&path, 48_000, 1, 24, &s).unwrap();
+                c.import_files(vec![path], crate::controller::ImportTarget::Track(TrackId(i10.get().0)), Some(16 * PPQ));
+            }),
+        ),
+        DoC(
+            "silence: Remove silence",
+            Box::new(|_, ctl| {
+                let mut c = ctl.borrow_mut();
+                let gap = c.project().tracks.iter().flat_map(|t| &t.clips).find(|k| k.name == "gap").map(|k| k.id);
+                if let Some(id) = gap {
+                    c.remove_silence(id);
+                }
+            }),
+        ),
+        Check(
+            "silence: two half-second clips where the sine plays, both selected, one undo step",
+            Box::new(|c, _| {
+                let p = c.project();
+                let parts: Vec<_> = p.tracks.iter().flat_map(|t| &t.clips).filter(|k| k.name == "gap").collect();
+                let secs: Vec<_> = parts.iter().map(|k| (k.start, k.source_length as f64 / 48_000.0)).collect();
+                // The first keeps 50 ms after it, the second 10 ms before: 3 beats in, less that.
+                let ok = matches!(secs[..], [(a, la), (b, lb)] if a == 16 * PPQ && (b - 19 * PPQ + PPQ / 50).abs() < PPQ / 100
+                    && (la - 0.55).abs() < 0.002 && (lb - 0.51).abs() < 0.002);
+                (ok && c.selected_clips().len() == 2 && c.doc.undo_label() == Some("Remove Silence"))
+                    .then_some(())
+                    .ok_or(format!("{secs:?}"))
             }),
         ),
         DoC(

@@ -240,7 +240,7 @@ pub fn build_full(
                             return None;
                         }
                     };
-                    let varispeed = !c.warp.enabled && c.warp.transpose != 0;
+                    let varispeed = !c.warp.enabled && c.warp.pitch_cents() != 0;
                     let start = map.ticks_to_frames(c.start, engine_rate);
                     let frames_at = |t| map.ticks_to_frames(c.start + t, engine_rate) - start;
                     let cs = ClipSnapshot {

@@ -38,6 +38,7 @@ pub mod render_plan;
 pub mod scale;
 pub mod section_follow;
 pub mod shape;
+pub mod silence;
 pub mod smart_quantize;
 pub mod smf;
 pub mod snapshot;

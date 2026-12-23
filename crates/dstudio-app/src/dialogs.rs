@@ -1731,16 +1731,16 @@ mod tests {
         assert_eq!(status.as_deref(), Some("Stop recording before exporting"));
         assert!(c.export.open, "the dialog stays for another try");
 
-        // A stopped pass whose take is still loading (it sets the tempo when it lands).
+        // A stopped pass whose take is still loading.
         c.rec.loading_takes += 1;
         c.pending_jobs += 1;
-        let midi = vec![dstudio_core::Command::SetTempo { bpm: 97.0, at: None }];
+        let midi = crate::recording::recorded_note(&c);
         let done = crate::controller::JobResult::Recorded { doc_epoch: c.doc_epoch, takes: Vec::new(), midi, punch: None, rec_loop: None };
         c.jobs_tx.send(done).unwrap();
         c.export_run();
         let exported = dir.join("Untitled.wav").exists();
         let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!((c.project().transport.bpm, exported), (97.0, true), "{:?}", c.status_message());
+        assert_eq!((c.project().tracks[1].midi_clips.len(), exported), (2, true), "{:?}", c.status_message());
     }
 
     #[test]

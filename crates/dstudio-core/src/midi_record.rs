@@ -10,7 +10,7 @@
 
 use crate::Command;
 use crate::midi::{MidiClip, Note};
-use crate::model::{Project, TrackId, TrackKind};
+use crate::model::{Project, Ticks, TrackId, TrackKind};
 
 /// One captured note event at a timeline frame (engine rate).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -128,31 +128,115 @@ pub fn recorded_clip(project: &Project, rate: f64, name: &str, notes: &[FrameNot
     Some(clip)
 }
 
-/// One `AddMidiClip` per recording track (in track order), each holding every
-/// note of the pass. `tracks` are the instrument tracks that were armed when the
-/// pass started (the ones that received its notes); tracks deleted or no longer
-/// instrument tracks since are skipped. Empty when nothing was played. Clip ids
-/// are left at 0 so the batch assigns them.
-pub fn record_commands(project: &Project, rate: f64, tracks: &[TrackId], events: &[CapturedEvent], pass: &Pass) -> Vec<Command> {
+/// What recording does with the MIDI clips already on the track.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RecordMode {
+    /// Notes played over a clip join it.
+    #[default]
+    Overdub,
+    /// The same, and the clip's own notes in the time that was recorded go.
+    Replace,
+}
+
+/// What one track recorded in a pass, before it joins the project (see [`land`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Recorded {
+    pub track: TrackId,
+    /// Every note of the pass in a clip of its own.
+    pub clip: MidiClip,
+    /// The time that was recorded over, in ticks.
+    pub span: (Ticks, Ticks),
+}
+
+/// The recording of each track (in track order), each holding every note of the pass. `tracks`
+/// are the instrument tracks that were armed when the pass started (the ones that received its
+/// notes); tracks deleted or no longer instrument tracks since are skipped. Empty when nothing
+/// was played.
+pub fn recordings(project: &Project, rate: f64, tracks: &[TrackId], events: &[CapturedEvent], pass: &Pass) -> Vec<Recorded> {
     let notes = pair_notes(events, pass);
+    let (from, to) = pass.wrapped_loop.map_or((pass.start, pass.stop), |(ls, le)| (pass.start.min(ls), pass.stop.max(le)));
+    let t = |f: i64| project.frames_to_ticks(f.max(0), rate);
     project
         .tracks
         .iter()
         .filter(|t| t.kind == TrackKind::Instrument && tracks.contains(&t.id))
-        .filter_map(|t| recorded_clip(project, rate, &t.name, &notes, pass).map(|clip| Command::AddMidiClip { track: t.id, clip }))
+        .filter_map(|tr| {
+            recorded_clip(project, rate, &tr.name, &notes, pass).map(|clip| Recorded { track: tr.id, clip, span: (t(from), t(to)) })
+        })
         .collect()
 }
 
-/// The `AddMidiClip` commands whose track still exists as an instrument track
-/// (a track can be deleted while a pass's audio takes load).
-pub fn still_valid(project: &Project, commands: Vec<Command>) -> Vec<Command> {
-    commands
-        .into_iter()
-        .filter(|c| match c {
-            Command::AddMidiClip { track, .. } => project.track(*track).is_some_and(|t| t.kind == TrackKind::Instrument),
-            _ => true,
-        })
-        .collect()
+/// The part of a clip's content that repeats until its end: a loop, a step pattern, or none.
+fn repeating(c: &MidiClip) -> Option<(Ticks, Ticks)> {
+    match (&c.pattern, c.clip_loop.filter(|l| l.on)) {
+        (Some(p), _) => Some((0, p.length())),
+        (None, Some(l)) => Some((l.start, l.end)),
+        (None, None) => None,
+    }
+    .filter(|r| r.1 > r.0)
+}
+
+/// Whether a note `at` ticks into the content plays in `span` (ticks into the clip).
+fn plays_in(c: &MidiClip, at: Ticks, span: (Ticks, Ticks)) -> bool {
+    let (from, to) = (span.0.max(0), span.1.min(c.length));
+    match repeating(c) {
+        Some((_, end)) if at >= end => false,
+        // The first repeat at or after the span's start.
+        Some((start, end)) if at >= start && at < from => {
+            let period = end - start;
+            at + (from - at + period - 1) / period * period < to
+        }
+        _ => at >= from && at < to,
+    }
+}
+
+/// `clip` with the recorded `notes` (relative to it) written in, without its own notes in `span`
+/// when they are replaced.
+fn merged(clip: &MidiClip, notes: &[Note], span: (Ticks, Ticks), mode: RecordMode) -> Vec<Note> {
+    let mut out: Vec<Note> = clip.notes.iter().filter(|n| mode == RecordMode::Overdub || !plays_in(clip, n.start, span)).copied().collect();
+    let first = clip.notes.iter().map(|n| n.id).max().unwrap_or(0) + 1;
+    for (id, n) in (first..).zip(notes) {
+        let (start, end) = match repeating(clip) {
+            Some((from, to)) if n.start >= to => (from + (n.start - from) % (to - from), to),
+            Some((_, to)) => (n.start, to),
+            None => (n.start, clip.length),
+        };
+        out.push(Note { id, start, length: n.length.min(end - start).max(1), ..*n });
+    }
+    crate::midi::sort_notes(&mut out);
+    out
+}
+
+/// The commands that put recordings into the project: notes played over a clip go into it, the
+/// others into new clips that end where the next clip starts. A recording whose track is gone (it
+/// can be deleted while the pass's audio takes load) is dropped. New clips have id 0, so a batch
+/// assigns them when it runs.
+pub fn land(project: &Project, recorded: Vec<Recorded>, mode: RecordMode) -> Vec<Command> {
+    let mut out = Vec::new();
+    for r in recorded {
+        let Some(track) = project.track(r.track).filter(|t| t.kind == TrackKind::Instrument) else { continue };
+        let mut rest: Vec<Note> = r.clip.notes.iter().map(|n| Note { start: n.start + r.clip.start, ..*n }).collect();
+        for c in &track.midi_clips {
+            let over = |n: &Note| n.start >= c.start && n.start < c.end();
+            let here: Vec<Note> = rest.iter().filter(|n| over(n)).map(|n| Note { start: n.start - c.start, ..*n }).collect();
+            rest.retain(|n| !over(n));
+            let notes = merged(c, &here, (r.span.0 - c.start, r.span.1 - c.start), mode);
+            if notes != c.notes {
+                out.push(Command::SetMidiNotes { clip: c.id, notes });
+            }
+        }
+        // What was played between the clips: a new clip for each gap.
+        while let Some(first) = rest.first().map(|n| n.start) {
+            let from = track.midi_clips.iter().map(|c| c.end()).filter(|&e| e <= first).max().unwrap_or(0).max(r.clip.start);
+            let to = track.midi_clips.iter().map(|c| c.start).filter(|&s| s > first).min().unwrap_or(Ticks::MAX).min(r.clip.end());
+            let (here, later): (Vec<Note>, Vec<Note>) = rest.into_iter().partition(|n| n.start < to);
+            let notes = here.iter().map(|n| Note { start: n.start - from, length: n.length.min(to - n.start).max(1), ..*n }).collect();
+            out.push(Command::AddMidiClip { track: r.track, clip: MidiClip { start: from, length: to - from, notes, ..r.clip.clone() } });
+            rest = later;
+        }
+    }
+    out
 }
 
 /// Armed instrument tracks (the tracks a recording pass records MIDI on).
@@ -254,16 +338,16 @@ mod tests {
         assert_eq!(armed_instrument_tracks(doc.project()), vec![inst]);
         let pa = pass(0, 2 * BAR);
         let armed = armed_instrument_tracks(doc.project());
-        let cmds = record_commands(doc.project(), RATE, &armed, &[on(BEAT, 60, 100), off(2 * BEAT, 60)], &pa);
-        assert_eq!(cmds.len(), 1);
-        assert!(record_commands(doc.project(), RATE, &armed, &[], &pa).is_empty());
+        let got = recordings(doc.project(), RATE, &armed, &[on(BEAT, 60, 100), off(2 * BEAT, 60)], &pa);
+        assert_eq!(got.len(), 1);
+        assert!(recordings(doc.project(), RATE, &armed, &[], &pa).is_empty());
         // The tracks armed at the start record, even if disarmed since; audio tracks never do.
-        assert_eq!(record_commands(doc.project(), RATE, &[inst, audio], &[on(BEAT, 60, 100)], &pa).len(), 1);
-        assert!(record_commands(doc.project(), RATE, &[audio], &[on(BEAT, 60, 100)], &pa).is_empty());
-        // A track deleted before the commands run is dropped from them.
-        assert_eq!(still_valid(doc.project(), cmds.clone()).len(), 1);
-        let gone = still_valid(&Project { tracks: vec![], ..doc.project().clone() }, cmds.clone());
-        assert!(gone.is_empty());
+        assert_eq!(recordings(doc.project(), RATE, &[inst, audio], &[on(BEAT, 60, 100)], &pa).len(), 1);
+        assert!(recordings(doc.project(), RATE, &[audio], &[on(BEAT, 60, 100)], &pa).is_empty());
+        // A track deleted before the recording lands is dropped.
+        let gone = Project { tracks: vec![], ..doc.project().clone() };
+        assert!(land(&gone, got.clone(), RecordMode::Overdub).is_empty());
+        let cmds = land(doc.project(), got, RecordMode::Overdub);
         let before = doc.project().track(inst).unwrap().midi_clips.len();
         doc.execute(Command::Batch { label: "Record".into(), commands: cmds }, Origin::User).unwrap();
         let t = doc.project().track(inst).unwrap();
@@ -273,5 +357,39 @@ mod tests {
         assert_eq!(doc.undo_label(), Some("Record"));
         assert!(doc.undo().unwrap());
         assert_eq!(doc.project().track(inst).unwrap().midi_clips.len(), before);
+    }
+
+    #[test]
+    fn notes_over_a_clip_join_it_or_replace_its_own() {
+        use crate::midi::ClipLoop;
+        use crate::{ClipId, Document, Origin};
+        let mut doc = Document::new(Project::default());
+        let inst = doc.project().tracks.iter().find(|t| t.kind == TrackKind::Instrument).unwrap().id;
+        let note = |id: u32, start: i64| Note { id, pitch: 40, start, length: PPQ / 2, velocity: 80, muted: false };
+        // Bars 2 and 3 play a one-bar loop with a note on each beat.
+        let mut clip = MidiClip::empty(4 * PPQ, 8 * PPQ);
+        clip.id = ClipId(77);
+        clip.notes = (0..4).map(|b| note(b as u32 + 1, b * PPQ)).collect();
+        clip.clip_loop = Some(ClipLoop { on: true, start: 0, end: 4 * PPQ, span: 0 });
+        doc.execute(Command::AddMidiClip { track: inst, clip }, Origin::User).unwrap();
+        // Recorded from bar 1 to the second beat of bar 3: a note before the clip, one in its repeat.
+        let pa = pass(0, 2 * BAR + 2 * BEAT);
+        let ev = [on(0, 60, 100), off(BEAT, 60), on(2 * BAR + BEAT, 62, 100), off(2 * BAR + 2 * BEAT, 62)];
+        let got = recordings(doc.project(), RATE, &[inst], &ev, &pa);
+        let written = |cmds: &[Command]| match &cmds[0] {
+            Command::SetMidiNotes { clip: ClipId(77), notes } => notes.iter().map(|n| (n.pitch, n.start / PPQ)).collect::<Vec<_>>(),
+            other => panic!("{other:?}"),
+        };
+        let cmds = land(doc.project(), got.clone(), RecordMode::Overdub);
+        assert_eq!(written(&cmds), [(40, 0), (40, 1), (62, 1), (40, 2), (40, 3)]);
+        // The first note went into a clip that ends where the looping one starts.
+        assert!(matches!(&cmds[1], Command::AddMidiClip { clip, .. } if (clip.start, clip.length, clip.notes.len()) == (0, 4 * PPQ, 1)));
+        assert_eq!(cmds.len(), 2);
+        // Every beat of the loop was recorded over once.
+        assert_eq!(written(&land(doc.project(), got, RecordMode::Replace)), [(62, 1)]);
+        // Recording only the second beat of the repeat replaces that one.
+        let pa = pass(2 * BAR + BEAT, 2 * BAR + 2 * BEAT);
+        let got = recordings(doc.project(), RATE, &[inst], &ev[2..], &pa);
+        assert_eq!(written(&land(doc.project(), got, RecordMode::Replace)), [(40, 0), (62, 1), (40, 2), (40, 3)]);
     }
 }
