@@ -294,6 +294,10 @@ pub fn start(app: &AppWindow, ctl: Ctl, part: Option<usize>) {
                 c.poll_jobs();
                 return;
             }
+            // The whole script makes more undo steps than a project keeps, and once the oldest
+            // are dropped the number of steps no longer says how far to undo. Set here because
+            // opening a project starts a new document.
+            c.doc.max_history = usize::MAX;
         }
         let i = idx.get();
         if i >= steps.len() {
