@@ -329,10 +329,14 @@ pub(super) fn modulation_steps() -> Vec<Step> {
             "chain: ✕ on the chain head",
             Box::new(|a, ctl| {
                 let Some(head) = chain_head(&ctl.borrow()).map(|d| d.id) else { return };
+                // A row wider than the view has the Add device panel over it: folded, on the last
+                // 48 pt; open, a click beside it only folds it.
+                let s = a.global::<Studio>();
+                let open_to = if s.get_add_over() { 0.0 } else { win().0 - 5.0 - if s.get_add_strip() { 48.0 } else { 0.0 } };
                 match cards(a).into_iter().find(|cd| cd.id as u64 == head.0) {
-                    // Click the ✕ when the card is on screen; otherwise (a smaller
-                    // window, or a longer device row) press it through its callback.
-                    Some(cd) if bottom_x() + cd.x + cd.width <= win().0 - 5.0 => {
+                    // Click the ✕ when it is in the open; otherwise (a smaller window, or a
+                    // longer device row) press it through its callback.
+                    Some(cd) if bottom_x() + cd.x + cd.width <= open_to => {
                         let (x, y) = card_xy(&cd, cd.width - 14.5, 13.5);
                         click(a, x, y);
                     }
