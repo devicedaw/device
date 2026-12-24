@@ -619,6 +619,11 @@ fn mix(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
 
 pub(crate) const LANE: [u32; 2] = [0x131417, 0x16171a];
 const LANE_SEL: [u32; 2] = [0x1a1b1e, 0x1d1e21];
+/// How much of the lane covers a clip's body while automation is shown.
+const CLIP_FADE: f32 = 0.82;
+/// Dash and gap of the line of an automation lane without points.
+const DASH: f32 = 3.4;
+const DASH_GAP: f32 = 2.55;
 const WHITE: [f32; 3] = [1.0, 1.0, 1.0];
 const BLACK: [f32; 3] = [0.0, 0.0, 0.0];
 
@@ -889,6 +894,15 @@ pub fn build(dl: &mut DrawList, sc: &Scene) {
 
     // ---- automation: track rows over the clips (scissored), master row over its lane ----
     if let Some(a) = sc.auto {
+        // A clip's body fades into the lane under the lines; its title strip stays bright.
+        for c in sc.clips {
+            let (x, y, cw, ch) = c.rect(v);
+            if x > w || x + cw < 0.0 || y > lanes_bottom || y + ch < tracks_top {
+                continue;
+            }
+            let lane = if sc.tracks.get(c.track_index).is_some_and(|t| t.selected) { LANE_SEL } else { LANE };
+            dl.top.push(px.rect(x, y + CLIP_HEADER, cw, ch - CLIP_HEADER, rgba(rgb(lane[0]), CLIP_FADE)));
+        }
         for row in &a.rows {
             let out = if row.master { &mut dl.over } else { &mut dl.top };
             automation_row(out, &px, w, row);
@@ -908,18 +922,13 @@ pub fn build(dl: &mut DrawList, sc: &Scene) {
     }
 }
 
-/// One automation row: the dimming overlay (track lanes: clips and grid are dimmed under the
-/// line), a separator under expanded rows, the curve as merged
-/// per-column rects (1 pt line) and the point handles.
+/// One automation row: a separator under expanded rows, the curve as merged per-column rects
+/// (1 pt line, dashed while the lane has no points) and the point handles.
 fn automation_row(out: &mut Vec<RectInst>, px: &Px, w: f32, row: &crate::automation::RowDraw) {
-    use crate::automation::OVERLAY;
-    if row.overlay {
-        out.push(px.rect(0.0, row.y0, w, row.h, OVERLAY));
-    }
     if row.extra {
         out.push(px.rect(0.0, row.y0 + row.h - 0.5, w, 0.5, rgba(rgb(0x26272a), 1.0)));
     }
-    let color = row.style.line(row.hue);
+    let color = row.color;
     // Curve: consecutive samples become one rect per run of equal y (flat lines are one rect).
     let half = 0.5;
     let mut i = 0;
@@ -931,7 +940,15 @@ fn automation_row(out: &mut Vec<RectInst>, px: &Px, w: f32, row: &crate::automat
             while j + 1 < p.len() && (p[j + 1].1 - y0).abs() < 1e-3 {
                 j += 1;
             }
-            out.push(px.rect(x0, y0 - half, p[j].0 - x0, 2.0 * half, color));
+            if row.dashed {
+                let mut x = x0;
+                while x < p[j].0 {
+                    out.push(px.rect(x, y0 - half, DASH.min(p[j].0 - x), 2.0 * half, color));
+                    x += DASH + DASH_GAP;
+                }
+            } else {
+                out.push(px.rect(x0, y0 - half, p[j].0 - x0, 2.0 * half, color));
+            }
         } else {
             let (lo, hi) = (y0.min(p[j].1), y0.max(p[j].1));
             out.push(px.rect(x0, lo - half, (p[j].0 - x0).max(1.0 / px.s), hi - lo + 2.0 * half, color));
@@ -939,9 +956,6 @@ fn automation_row(out: &mut Vec<RectInst>, px: &Px, w: f32, row: &crate::automat
         i = j;
     }
     let r = 2.5;
-    if let Some((x, y)) = row.start_dot {
-        out.push(px.rounded(x - r, y - r, 2.0 * r, 2.0 * r, r, color));
-    }
     for &(x, y, selected) in &row.handles {
         if selected {
             out.push(px.rounded(x - r - 1.0, y - r - 1.0, 2.0 * r + 2.0, 2.0 * r + 2.0, r + 1.0, color));

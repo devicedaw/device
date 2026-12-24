@@ -40,6 +40,8 @@ pub enum InputPolicy {
 pub struct RecState {
     pub recording: bool,
     pub policy: InputPolicy,
+    /// `Controller::auto_armed` as the engine last heard it.
+    pub auto_armed: Option<TrackId>,
     /// Overrides `recording_dir()` (self-test scratch directory).
     pub dir_override: Option<PathBuf>,
     /// The "In" popup, while open: its entries (label, source).
@@ -201,6 +203,31 @@ impl Controller {
         }
     }
 
+    /// The track that is armed because it is selected: an audio or instrument track, while no
+    /// track is armed by its R button. A pass keeps the one it started with.
+    pub fn auto_armed(&self) -> Option<TrackId> {
+        if self.rec.recording {
+            return self.rec.auto_armed;
+        }
+        let p = self.project();
+        let t = p.track(self.selected_track?).filter(|t| matches!(t.kind, TrackKind::Audio | TrackKind::Instrument))?;
+        (!p.tracks.iter().any(|t| t.arm)).then_some(t.id)
+    }
+
+    /// Armed by its R button or by being selected.
+    pub fn is_armed(&self, t: &dstudio_core::Track) -> bool {
+        t.arm || self.auto_armed() == Some(t.id)
+    }
+
+    /// The engine learns of a track armed by selection with the session: publish it again when
+    /// the selection arms another one.
+    pub(crate) fn auto_arm_tick(&mut self) {
+        if self.auto_armed() != self.rec.auto_armed {
+            self.publish();
+            self.ui_dirty = true;
+        }
+    }
+
     /// I button: `SetTrackMonitor`. On an instrument track: plays the MIDI keyboard
     /// without arming it.
     pub fn toggle_monitor(&mut self, id: TrackId) {
@@ -266,7 +293,7 @@ impl Controller {
 
     /// Armed audio tracks that have an input (the ones a recording captures).
     pub fn armed_with_input(&self) -> Vec<TrackId> {
-        self.project().tracks.iter().filter(|t| t.kind == TrackKind::Audio && t.arm && t.input.is_some()).map(|t| t.id).collect()
+        self.project().tracks.iter().filter(|t| t.kind == TrackKind::Audio && self.is_armed(t) && t.input.is_some()).map(|t| t.id).collect()
     }
 
     /// Takes go to `<project>/media/` once saved, else to "Unsaved recordings" in the app's data
@@ -282,11 +309,11 @@ impl Controller {
     }
 
     /// Guide the user when they press Record with nothing ready to capture: point directly at
-    /// the track's `R` arm button, the inspector's `In` selector, or Settings › Audio.
+    /// a track's `R` arm button, the inspector's `In` selector, or Settings › Audio.
     fn guide_record_setup(&mut self) {
         use crate::assistant::panel::Highlight;
         let until = std::time::Instant::now() + std::time::Duration::from_secs(8);
-        let armed_audio = self.project().tracks.iter().find(|t| t.kind == TrackKind::Audio && t.arm).map(|t| t.id);
+        let armed_audio = self.project().tracks.iter().find(|t| t.kind == TrackKind::Audio && self.is_armed(t)).map(|t| t.id);
         if let Some(track_id) = armed_audio {
             // An audio track is already armed, so only its input is missing.
             let has_device = matches!(self.current_input_device(), Ok(Some(_)));
@@ -312,35 +339,19 @@ impl Controller {
             self.ui_dirty = true;
             return;
         }
-        let target_track = self
-            .selected_track
-            .and_then(|id| self.project().track(id))
-            .filter(|t| matches!(t.kind, TrackKind::Audio | TrackKind::Instrument))
-            .or_else(|| self.project().tracks.iter().find(|t| matches!(t.kind, TrackKind::Audio | TrackKind::Instrument)))
-            .map(|t| (t.id, t.kind));
-        match target_track {
-            Some((id, TrackKind::Instrument)) => {
+        match self.project().tracks.iter().find(|t| matches!(t.kind, TrackKind::Audio | TrackKind::Instrument)) {
+            Some(t) => {
                 self.assistant.highlights = vec![Highlight {
-                    target: format!("track:{}:arm", id.0),
-                    note: "Click this R button (or press ⇧R) to arm the track, then press Record.".into(),
-                    until,
-                }];
-                self.set_status("Nothing to record: click R on a track header (or press ⇧R) to arm it", 7);
-            }
-            Some((id, TrackKind::Audio)) => {
-                self.assistant.highlights = vec![Highlight {
-                    target: format!("track:{}:arm", id.0),
-                    note: "Click this R button (or press ⇧R) to arm the track, then pick an input under In below.".into(),
+                    target: format!("track:{}:arm", t.id.0),
+                    note: "Select this track, or click its R button (⇧R) to arm it, then press Record.".into(),
                     until,
                 }];
                 self.set_status(
-                    "Nothing to record: click R on a track header (or press ⇧R) to arm it; audio tracks also need an input (In)",
+                    "Nothing to record: select an audio or instrument track, or click R on its header (or press ⇧R) to arm it",
                     7,
                 );
             }
-            _ => {
-                self.set_status("Nothing to record: add an audio or instrument track and click its R button (or press ⇧R) to arm it", 7);
-            }
+            None => self.set_status("Nothing to record: add an audio or instrument track", 7),
         }
         self.ui_dirty = true;
     }
@@ -353,6 +364,7 @@ impl Controller {
     /// Starts a pass: audio takes on armed audio tracks with an input, MIDI on armed
     /// instrument tracks. When audio can't be recorded but MIDI can, records MIDI only.
     pub fn start_recording(&mut self) {
+        self.auto_arm_tick();
         let audio = !self.armed_with_input().is_empty();
         let midi = !self.armed_midi().is_empty();
         if !audio && !midi {
@@ -794,6 +806,7 @@ impl Controller {
         s.set_record_ready(!self.armed_with_input().is_empty() || !self.armed_midi().is_empty());
         let sel = self.selected_track.and_then(|t| self.project().track(t));
         s.set_sel_arm(sel.is_some_and(|t| t.arm));
+        s.set_sel_auto_arm(self.selected_track.is_some() && self.auto_armed() == self.selected_track);
         s.set_sel_monitor(sel.is_some_and(|t| t.monitor));
         let plugin_in = sel.and_then(|t| t.plugin_input);
         let text = match plugin_in {

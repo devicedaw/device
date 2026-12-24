@@ -10,8 +10,8 @@
 
 use crate::MidiInputRow;
 use crate::controller::Controller;
-use dstudio_core::TrackId;
 use dstudio_core::midi_record::{self, CapturedEvent, Pass};
+use dstudio_core::{TrackId, TrackKind};
 use std::time::{Duration, Instant};
 
 /// How often the port list is rescanned (new keyboards show up within this).
@@ -86,6 +86,7 @@ pub fn wanted_ports(ports: &[PortRow], disabled: &[String]) -> Vec<String> {
 impl Controller {
     /// Called every UI tick: port rescans and the recording pass.
     pub fn midi_tick(&mut self) {
+        self.auto_arm_tick();
         self.midi_scan(false);
         self.midi_poll_pass();
         self.count_in_tick();
@@ -177,7 +178,7 @@ impl Controller {
 
     /// Armed instrument tracks: the tracks a recording pass records MIDI on.
     pub fn armed_midi(&self) -> Vec<TrackId> {
-        midi_record::armed_instrument_tracks(self.project())
+        self.project().tracks.iter().filter(|t| t.kind == TrackKind::Instrument && self.is_armed(t)).map(|t| t.id).collect()
     }
 
     /// Start capturing what the armed instrument tracks hear (the transport is started

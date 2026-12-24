@@ -827,7 +827,6 @@ impl Controller {
         s.set_sig_menu_items(ModelRc::from(self.tf.sig_model.clone()));
         s.set_section_labels(ModelRc::from(self.section_label_model.clone()));
         s.set_tempo_marks(ModelRc::from(self.tempo_mark_model.clone()));
-        s.set_tempo_mark_color(crate::automation::Hue::key("Song", "Tempo").slint_bright());
         s.set_clip_labels(ModelRc::from(self.clip_ids_model()));
         s.set_strips(ModelRc::from(self.strips_model.clone()));
         s.set_strip_meters(ModelRc::from(self.strip_meters_model.clone()));
@@ -1041,7 +1040,6 @@ impl Controller {
     /// Publish a new engine snapshot if the document changed.
     pub fn after_change(&mut self) {
         self.reload_moved_assets();
-        self.remember_device_names();
         self.refresh_tempo_lane();
         let p = self.doc.project();
         if let Some(t) = self.selected_track
@@ -1092,6 +1090,12 @@ impl Controller {
         }
         let (mut snap, _skipped) =
             snapshot::build_full(self.doc.project(), self.rate, &self.asset_map, &self.reversed_assets, &self.transients_by_asset());
+        // The track armed by selection plays and records like one armed by its R button.
+        if let Some(id) = self.auto_armed()
+            && let Some(t) = snap.tracks.iter_mut().find(|t| t.track_id == id.0)
+        {
+            t.arm = true;
+        }
         // Automation drag / write preview: the pending lane replaces the model lane.
         if let Some((key, lane)) = &self.auto.pending {
             let p = self.doc.project();
@@ -1119,6 +1123,7 @@ impl Controller {
         self.request_onsets();
         self.ensure_reversed_assets();
         let snap = self.current_snapshot();
+        self.rec.auto_armed = self.auto_armed();
         match self.engine.publish(&snap) {
             Ok(()) => self.published_rev = Some(self.doc.revision()),
             Err(e) => self.set_status(format!("Engine rejected the session: {e}"), 6),
@@ -3013,7 +3018,8 @@ impl Controller {
         // Each strip's range in the strip-sends model (push_routing: every track in order, one
         // send slot per return it can send into).
         let mut send_first = 0;
-        let mut column = 0;
+        // Strips shown so far: the ordinary ones, then the returns, which stand beside the master.
+        let mut shown = [0, 0];
         // The group a strip belongs to (a group strip belongs to itself).
         fn group_of<'a>(p: &'a dstudio_core::Project, t: &'a dstudio_core::Track) -> Option<&'a dstudio_core::Track> {
             if t.is_group() { Some(t) } else { t.output.and_then(|g| p.track(g)).filter(|g| g.is_group()) }
@@ -3031,8 +3037,9 @@ impl Controller {
                 let group = group_of(p, t);
                 let next_group = p.tracks.get(i + 1).and_then(|n| group_of(p, n)).map(|g| g.id);
                 let hidden = self.hidden_by_fold(t);
-                let col = column;
-                column += i32::from(!hidden);
+                let count = &mut shown[usize::from(t.is_return())];
+                let col = *count;
+                *count += i32::from(!hidden);
                 (i, t, first, n, group, next_group, hidden, col)
             })
             .map(|(i, t, first, n, group, next_group, hidden, col)| MixerStrip {
@@ -3061,7 +3068,8 @@ impl Controller {
                 gain_text: mixer::fmt_gain(gain_to_db(t.gain)).into(),
             })
             .collect();
-        s.set_strip_columns(strips.iter().filter(|st| !st.hidden).count() as i32);
+        s.set_strip_columns(shown[0]);
+        s.set_strip_returns(shown[1]);
         s.set_mixer_group_lanes(i32::from(strips.iter().any(|st| st.bar)));
         sync_model(&self.strips_model, strips);
         s.set_master_gain_text(mixer::fmt_gain(gain_to_db(p.master.gain)).into());

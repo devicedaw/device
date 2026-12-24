@@ -239,11 +239,6 @@ pub fn land(project: &Project, recorded: Vec<Recorded>, mode: RecordMode) -> Vec
     out
 }
 
-/// Armed instrument tracks (the tracks a recording pass records MIDI on).
-pub fn armed_instrument_tracks(project: &Project) -> Vec<TrackId> {
-    project.tracks.iter().filter(|t| t.kind == TrackKind::Instrument && t.arm).map(|t| t.id).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -328,20 +323,16 @@ mod tests {
     }
 
     #[test]
-    fn one_clip_per_armed_instrument_track_in_one_undo_step() {
+    fn one_clip_per_recorded_instrument_track() {
         use crate::{Document, Origin};
         let mut doc = Document::new(Project::default());
         let inst = doc.project().tracks.iter().find(|t| t.kind == TrackKind::Instrument).unwrap().id;
         let audio = doc.project().tracks.iter().find(|t| t.kind == TrackKind::Audio).unwrap().id;
-        doc.execute(Command::SetTrackArm { track: inst, arm: true }, Origin::User).unwrap();
-        doc.execute(Command::SetTrackArm { track: audio, arm: true }, Origin::User).unwrap();
-        assert_eq!(armed_instrument_tracks(doc.project()), vec![inst]);
         let pa = pass(0, 2 * BAR);
-        let armed = armed_instrument_tracks(doc.project());
-        let got = recordings(doc.project(), RATE, &armed, &[on(BEAT, 60, 100), off(2 * BEAT, 60)], &pa);
+        let got = recordings(doc.project(), RATE, &[inst], &[on(BEAT, 60, 100), off(2 * BEAT, 60)], &pa);
         assert_eq!(got.len(), 1);
-        assert!(recordings(doc.project(), RATE, &armed, &[], &pa).is_empty());
-        // The tracks armed at the start record, even if disarmed since; audio tracks never do.
+        assert!(recordings(doc.project(), RATE, &[inst], &[], &pa).is_empty());
+        // Audio tracks never record notes.
         assert_eq!(recordings(doc.project(), RATE, &[inst, audio], &[on(BEAT, 60, 100)], &pa).len(), 1);
         assert!(recordings(doc.project(), RATE, &[audio], &[on(BEAT, 60, 100)], &pa).is_empty());
         // A track deleted before the recording lands is dropped.

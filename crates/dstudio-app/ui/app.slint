@@ -778,12 +778,12 @@ component Timeline inherits Panel {
         }
         for c in Studio.clip-labels: Text {
             x: c.x + 5px; y: c.y; width: max(0px, c.w - 8px); height: 17px;
-            text: c.text; color: Studio.auto-shown ? #191b24 : #15161a; font-size: 7.75px; font-weight: 500; vertical-alignment: center; overflow: elide;
+            text: c.text; color: #15161a; font-size: 7.75px; font-weight: 500; vertical-alignment: center; overflow: elide;
         }
-        // Automation value labels in the parameter's hue (dim while the lane has no points, grey while off).
+        // Automation value labels in the track's colour (grey while the lane is off).
         for l in Studio.auto-labels: Text {
             x: l.x; y: l.y + 0.75px; height: 13px; text: l.text; font-size: 9.25px; font-weight: 600; vertical-alignment: center;
-            color: l.state == 1 ? l.accent : l.state == 2 ? Tokens.ink(#6a6b6f) : Tokens.ink(l.dim);
+            color: l.state == 2 ? Tokens.ink(#6a6b6f) : Tokens.text-ink(l.accent);
         }
         if SongUi.shown: SongRowLabels { x: 0; y: 39px; width: parent.width; height: SongUi.rows-h; }
         // Marquee tool range and the Scissors cut line (src/tools.rs).
@@ -1156,6 +1156,7 @@ component Inspector inherits Rectangle {
     // instrument tracks). 22 x 20 pt, 4 pt apart, on the peak box's row.
     for b[i] in [ {t: "M", on: Studio.sel-mute}, {t: "S", on: Studio.sel-solo}, {t: "R", on: Studio.sel-arm}, {t: "I", on: Studio.sel-monitor} ]: StripButton {
         x: (Studio.sel-master ? 73.4 : 50 + i * 26) * StripMetrics.u; y: 324 * StripMetrics.u; big: true; text: b.t; kind: i; on: b.on;
+        lit: Studio.sel-auto-arm && (i == 2 || (i == 3 && Studio.sel-instrument));
         // Return and group tracks: M / S only. The master: M only.
         visible: i == 0 || (!Studio.sel-master && (i == 1 || !(Studio.sel-return || Studio.sel-group)));
         clicked => {

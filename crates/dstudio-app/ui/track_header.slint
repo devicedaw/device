@@ -80,6 +80,7 @@ export component TrackButton inherits Rectangle {
     in property <string> text;
     in property <string> label;
     in property <bool> on;
+    in property <bool> lit;   // on by the selection, not by the button: the letter alone is coloured
     in property <color> on-color;
     in property <color> on-text: #ffffff;   // on the coloured on-fill: not themed
     callback pressed();
@@ -94,7 +95,7 @@ export component TrackButton inherits Rectangle {
     accessible-checked: root.on;
     Text {
         text: root.text; font-size: 6.375px; font-weight: 700;
-        color: root.on ? root.on-text : ta.has-hover ? Tokens.ink(#ffffff) : Tokens.ink(#ffffff99);
+        color: root.on ? root.on-text : root.lit ? Tokens.track-arm-on : ta.has-hover ? Tokens.ink(#ffffff) : Tokens.ink(#ffffff99);
         horizontal-alignment: center; vertical-alignment: center;
     }
     ta := TouchArea {
@@ -237,12 +238,12 @@ export component TrackVolume inherits Rectangle {
 }
 
 // Automation pill: power toggle, "Category Parameter", chevron. 20 px high, raised; 45 %
-// opacity while the lane is off or has no points (80 % on hover).
+// opacity while the lane is off (80 % on hover).
 export component AutoPill inherits Rectangle {
     in property <string> cat;
     in property <string> param;
     in property <int> state;              // 0 inactive, 1 active, 2 disabled
-    in property <color> accent: Tokens.ink(#ebc542);
+    in property <color> accent: Tokens.ink(#ffffff);
     in property <bool> chevron: true;
     in property <bool> open-state;
     callback power();
@@ -252,7 +253,7 @@ export component AutoPill inherits Rectangle {
     property <bool> hot: ta.has-hover || root.open-state;
     height: 17px;
     border-radius: 8.5px;
-    opacity: root.state == 1 ? 1 : ta.has-hover ? 0.8 : 0.45;
+    opacity: root.state != 2 ? 1 : ta.has-hover ? 0.8 : 0.45;
     background: Tokens.ink(#ffffff26);
     drop-shadow-offset-y: 0.64px; drop-shadow-blur: 2.55px; drop-shadow-color: Tokens.ink(#00000040);
     accessible-role: combobox;
@@ -446,12 +447,12 @@ export component TrackHeaderRow inherits Rectangle {
         // Return and group tracks record nothing: no R.
         if !root.minimal && !root.t.is-return && !root.t.is-group: TrackButton {
             x: 55.25px; y: root.bottom-y + 1.7px; text: "R"; label: root.t.arm ? "Disarm track for recording" : "Arm track for recording";
-            on: root.t.arm; on-color: Tokens.track-arm-on; pressed => { Studio.track-arm(root.t.id); }
+            on: root.t.arm; lit: root.t.auto-arm; on-color: Tokens.track-arm-on; pressed => { Studio.track-arm(root.t.id); }
         }
         // Every recordable track has input monitoring, audio and instrument alike.
         if !root.minimal && !root.t.is-return && !root.t.is-group: TrackButton {
             x: 68.85px; y: root.bottom-y + 1.7px; text: "I"; label: root.t.monitor ? "Disable input monitoring" : "Enable input monitoring";
-            on: root.t.monitor; on-color: Tokens.track-monitor-on; on-text: #1a1a1a; pressed => { Studio.track-monitor(root.t.id); }
+            on: root.t.monitor; lit: root.t.auto-arm && root.t.instrument; on-color: Tokens.track-monitor-on; on-text: #1a1a1a; pressed => { Studio.track-monitor(root.t.id); }
         }
         if !root.minimal: ChannelControls {
             edit-done => { root.edit-done(); }
@@ -502,7 +503,7 @@ export component MasterHeaderRow inherits Rectangle {
     in property <int> auto-state;
     in property <string> auto-cat: "Track";
     in property <string> auto-param: "Volume";
-    in property <color> auto-accent: Tokens.ink(#ebc542);
+    in property <color> auto-accent: Tokens.ink(#ffffff);
     /// Master muted from the mixer: the colour tab and name dim so a silent mix is visible here too.
     in property <bool> muted;
     property <length> top-c: root.automation ? 20.4px : 15.3px;

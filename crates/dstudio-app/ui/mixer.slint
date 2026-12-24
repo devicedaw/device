@@ -216,25 +216,26 @@ export component MixerPanel inherits Panel {
         tooltip: Studio.bottom-collapsed ? "Expand the bottom panel" : "Collapse the bottom panel"; clicked => { Studio.bottom-collapse-toggle(); } }
     Rectangle { x: 0; y: 26.5px; width: root.width; height: 0.5px; background: Tokens.line-separator; }
 
-    // Strips + "Add track" column, scrolled horizontally when they don't fit.
+    // Strips, then the "Add track" column, scrolled horizontally when they don't fit. The return
+    // strips stand beside the master, over the scrolled ones; in a panel too narrow to leave room
+    // for two more strips they follow "Add track" and scroll along.
     strips := Rectangle {
         x: 0; y: 26.5px; width: root.width - root.strip-w; height: root.height - 26.5px;
         clip: true;
-        property <length> content-w: Studio.strip-columns * root.strip-w + root.strip-w;
-        property <length> max-scroll: max(0px, self.content-w - self.width);
+        property <length> returns-w: Studio.strip-returns * root.strip-w;
+        property <bool> pinned: self.returns-w + 2 * root.strip-w <= self.width;
+        property <length> add-end: (Studio.strip-columns + 1) * root.strip-w;
+        property <length> view-w: self.width - (self.pinned ? self.returns-w : 0px);
+        property <length> content-w: self.add-end + (self.pinned ? 0px : self.returns-w);
+        property <length> max-scroll: max(0px, self.content-w - self.view-w);
         property <length> scroll: 0px;
-        TouchArea {
-            scroll-event(e) => {
-                parent.scroll = max(0px, min(parent.max-scroll, parent.scroll - e.delta-x - e.delta-y));
-                accept
-            }
-        }
-        for st[i] in Studio.strips: Strip {
-            visible: !st.hidden;
+        function scroll-by(d: length) { self.scroll = max(0px, min(self.max-scroll, self.scroll - d)); }
+        TouchArea { scroll-event(e) => { strips.scroll-by(e.delta-x + e.delta-y); accept } }
+        for st[i] in Studio.strips: Rectangle {
+            x: st.column * root.strip-w - strips.scroll; y: 0; width: root.strip-w; height: parent.height;
             // A muted group dims its tracks' strips.
             opacity: st.group-muted ? (st.selected ? 0.55 : 0.4) : 1;
-            x: st.column * root.strip-w - parent.scroll; y: 0; height: parent.height;
-            s: st; m: Studio.strip-meters[i]; gain-text: st.gain-text;
+            if !st.hidden && !st.is-return: Strip { x: 0; height: parent.height; s: st; m: Studio.strip-meters[i]; gain-text: st.gain-text; }
         }
         add-col := Rectangle {
             x: Studio.strip-columns * root.strip-w - parent.scroll; y: 0; width: root.strip-w; height: parent.height;
@@ -244,10 +245,19 @@ export component MixerPanel inherits Panel {
                 letter-spacing: -0.48 * root.u; horizontal-alignment: center; vertical-alignment: center; }
             add-ta := TouchArea { clicked => { Studio.open-add-track-menu(self.absolute-position.x + (parent.width - 120px) / 2, (self.absolute-position.y - Studio.menu-dy) + parent.height / 2 + 18 * root.u); } }
         }
+        if Studio.strip-returns > 0: Rectangle {
+            x: strips.pinned ? strips.view-w : strips.add-end - strips.scroll; y: 0; width: strips.returns-w; height: parent.height;
+            background: Tokens.bg-panel;
+            TouchArea { scroll-event(e) => { strips.scroll-by(e.delta-x + e.delta-y); accept } }
+            for st[i] in Studio.strips: Rectangle {
+                x: st.column * root.strip-w; y: 0; width: root.strip-w; height: parent.height;
+                if st.is-return: Strip { x: 0; height: parent.height; s: st; m: Studio.strip-meters[i]; gain-text: st.gain-text; }
+            }
+        }
         // Horizontal scroll indicator (only when strips overflow)
         if strips.max-scroll > 0: Rectangle {
-            x: strips.scroll / strips.content-w * strips.width; y: strips.height - 4px;
-            width: strips.width * strips.width / strips.content-w; height: 2.5px; border-radius: 1.25px; background: Tokens.ink(#3a3b3f);
+            x: strips.scroll / strips.content-w * strips.view-w; y: strips.height - 4px;
+            width: strips.view-w * strips.view-w / strips.content-w; height: 2.5px; border-radius: 1.25px; background: Tokens.ink(#3a3b3f);
         }
     }
     // Not while the panel is shut to its tab row: the strip's controls would spill over the header

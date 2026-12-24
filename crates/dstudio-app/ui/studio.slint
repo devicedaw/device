@@ -24,12 +24,13 @@ export struct TrackRow {
     mute: bool,
     solo: bool,
     arm: bool,
+    auto-arm: bool,       // armed by being selected (src/recording.rs)
     monitor: bool,
     volume-pos: float,
     pan: float,
     // Automation (src/automation.rs): content y and total height (expanded lanes add rows),
     // the shown parameter (category + name), its lane state (0 none/inactive, 1 active,
-    // 2 disabled) and colour (the parameter's bright hue, Hue in src/automation.rs),
+    // 2 disabled) and colour (the track's, `lane_color` in src/automation.rs),
     // the "Show N automated lanes" count, and controls following automation.
     y: length,
     h: length,
@@ -50,7 +51,7 @@ export struct RelinkRow { name: string, was: string }
 export struct TrackLevel { l: float, r: float, clip: bool }
 
 // Value label at the left of an automation row (lane-local). state, accent, dim: as TrackRow.auto-*.
-export struct AutoLabel { x: length, y: length, text: string, state: int, accent: color, dim: color }
+export struct AutoLabel { x: length, y: length, text: string, state: int, accent: color }
 // Expanded automation row in the track header column (content y).
 export struct AutoExtra { track-id: int, index: int, y: length, cat: string, param: string, state: int, accent: color }
 
@@ -362,7 +363,7 @@ export struct MixerStrip {
     gain-text: string, // gain readout: "0.0", "+1.5", "−12.0", "−∞" at or below -60 dB
     send-first: int,   // this strip's rows in Studio.strip-sends: send-first .. send-first + send-count
     send-count: int,
-    // Groups (src/groups.rs): the strip's column (folded tracks have none and are hidden), the
+    // Groups (src/groups.rs): the strip's column, counted apart for returns (folded tracks have none and are hidden), the
     // group bar across the top of a group's strips (its colour, and whether this strip ends it),
     // whether the group is folded, and a muted group dims its tracks.
     column: int,
@@ -502,7 +503,7 @@ export global Studio {
     in property <image> timeline-image;
     in property <[RulerLabel]> ruler-labels;
     in property <[TempoMark]> tempo-marks;
-    in property <color> tempo-mark-color: Tokens.ink(#65c9b8);
+    out property <color> tempo-mark-color: Tokens.ink(#dd9336);
     in property <[SectionLabel]> section-labels;
     in property <length> section-add-x: 8.5px;     // centre of the section lane's "+"
     in property <[ClipLabel]> clip-labels;
@@ -716,7 +717,8 @@ export global Studio {
     callback toggle-assistant();
     // ---- mixer ----
     in property <[MixerStrip]> strips;
-    in property <int> strip-columns;                // strips shown (a folded group's tracks have none)
+    in property <int> strip-columns;                // strips shown before "Add track" (a folded group's tracks have none)
+    in property <int> strip-returns;                // return strips, beside the master
     in property <int> mixer-group-lanes;            // 1 while any strip has a group bar (4 px lane on top)
     in property <[StripMeter]> strip-meters;
     in property <float> master-fader: 0.2;
@@ -1013,6 +1015,7 @@ export global Studio {
     in property <bool> counting-in;             // a count-in is clicking before the recording point
     in property <bool> record-ready;            // some audio track is armed with an input
     in property <bool> sel-arm;
+    in property <bool> sel-auto-arm;
     in property <bool> sel-monitor;
     in property <string> sel-input-text: "Select audio input";
     // Timeline snap: the readout ("Off", "Auto", "1/16" ...), its menu (Off, grid sizes) and where it opens.
@@ -1457,7 +1460,7 @@ export global Studio {
     // The master row's lane pill: "Track › Volume", "Song › Tempo" (spec 015) or a device's parameter.
     in property <string> master-auto-cat: "Track";
     in property <string> master-auto-param: "Volume";
-    in property <color> master-auto-accent: Tokens.ink(#ebc542);
+    in property <color> master-auto-accent: Tokens.ink(#ffffff);
     in property <bool> master-vol-auto;
     in property <bool> sel-vol-auto;
     in property <bool> sel-pan-auto;

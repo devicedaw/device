@@ -19,11 +19,11 @@
 //! is linear, synth parameters linear (geometric for cutoff / LFO rate) and plugin
 //! parameters their normalized value.
 
-use crate::controller::{Controller, fmt_db, fmt_pan, slider_from_gain, sync_model};
+use crate::controller::{Controller, fmt_db, fmt_pan, slider_from_gain, slint_color, sync_model, track_color};
 use crate::timeline;
 use crate::{AutoExtra, AutoLabel, MenuItem, Studio, TrackRow};
 use dstudio_core::automation::{AutoPoint, AutomationLane, AutomationTarget, SynthParam, VOLUME_MAX_DB, VOLUME_MIN_DB};
-use dstudio_core::{Command, PPQ, Ticks, TrackId, TrackKind, db_to_gain, gain_to_db};
+use dstudio_core::{ColorIndex, Command, PPQ, Ticks, TrackId, TrackKind, db_to_gain, gain_to_db};
 use slint::Model;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -54,135 +54,32 @@ pub const THIN_TOLERANCE: f32 = 0.004;
 /// Plugin parameter changes without gesture boundaries end a write gesture after this idle time.
 const PLUGIN_IDLE: Duration = Duration::from_millis(400);
 
-/// Dimming over track lanes while automation is shown (fitted per channel to 60-*.png: lane
-/// #16171a → #171819, MIDI clip body #8092eb → #3a405d).
-pub const OVERLAY: [f32; 4] = [23.5 / 255.0, 24.4 / 255.0, 24.5 / 255.0, 0.672];
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LineStyle {
-    /// Enabled lane with points: the parameter's bright hue.
+    /// Enabled lane with points: a solid line in the lane's colour.
     Active,
-    /// No lane / no points yet: the parameter's dim hue.
+    /// No lane / no points yet: a thin dashed line at the parameter's value.
     Inactive,
     /// Lane switched off with the power toggle (grey).
     Disabled,
 }
 
-fn hex(h: u32, a: f32) -> [f32; 4] {
-    let c = timeline::rgb(h);
-    [c[0], c[1], c[2], a]
-}
-
-/// Lane colour of an automated parameter.
-/// Every parameter is keyed as "<device>/<parameter>" (track parameters use the device
-/// "Channel"): a few track keys have fixed colours (Volume gold), everything else takes
-/// `PALETTE[fnv1a32(key) % 8]`. Each hue has a bright form (lane enabled) and a dim form (no
-/// points / power off).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Hue {
-    Gold,
-    Blue,
-    Magenta,
-    Green,
-    Purple,
-    Orange,
-    Coral,
-    Teal,
-    Indigo,
-}
-
-impl Hue {
-    /// The hashed palette, in order (Gold is reserved for Volume).
-    pub const PALETTE: [Hue; 8] = [Hue::Blue, Hue::Magenta, Hue::Green, Hue::Purple, Hue::Orange, Hue::Coral, Hue::Teal, Hue::Indigo];
-
-    /// (bright, dim) as 0xRRGGBB.
-    pub fn hex(self) -> (u32, u32) {
-        match self {
-            Hue::Gold => (0xebc542, 0x61551f),
-            Hue::Blue => (0x65bce3, 0x30525f),
-            Hue::Magenta => (0xcb62b3, 0x55314e),
-            Hue::Green => (0x7aca8a, 0x395641),
-            Hue::Purple => (0x8f78e4, 0x41395f),
-            Hue::Orange => (0xdd9336, 0x5c431d),
-            Hue::Indigo => (0x6285ec, 0x313f62),
-            Hue::Teal => (0x65c9b8, 0x2f5651),
-            Hue::Coral => (0xd56e5f, 0x593531),
-        }
-    }
-
-    /// Hue of a parameter. `device` is the display name of the plugin that owns a `Plugin`
-    /// target (ignored otherwise); the same device + parameter name is the same colour on every
-    /// track.
-    pub fn of(target: &AutomationTarget, device: &str) -> Hue {
-        match target {
-            AutomationTarget::Volume => Hue::key("Channel", "Volume"),
-            AutomationTarget::Pan => Hue::key("Channel", "Pan"),
-            AutomationTarget::Mute => Hue::key("Channel", "Mute"),
-            AutomationTarget::Trim => Hue::key("Channel", "Trim"),
-            AutomationTarget::Width => Hue::key("Channel", "Width"),
-            AutomationTarget::Mono => Hue::key("Channel", "Mono"),
-            AutomationTarget::DeviceOn { name, .. } => Hue::key(name, "On"),
-            AutomationTarget::Synth { param } => Hue::key("Synth", param.name()),
-            AutomationTarget::Plugin { name, .. } => Hue::key(device, name),
-            AutomationTarget::Builtin { .. } => {
-                let (device, param) = target.labels();
-                Hue::key(&device, &param)
-            }
-            AutomationTarget::Tempo => Hue::key("Song", "Tempo"),
-        }
-    }
-
-    /// Colour of the key "<device>/<parameter>".
-    pub fn key(device: &str, param: &str) -> Hue {
-        if device == "Channel" {
-            // Fixed track-parameter colours (Polarity: coral, we have no polarity parameter).
-            match param {
-                "Volume" => return Hue::Gold,
-                "Pan" => return Hue::Blue,
-                "Mute" => return Hue::Magenta,
-                "Trim" => return Hue::Green,
-                "Width" => return Hue::Purple,
-                "Mono" => return Hue::Orange,
-                "Polarity" => return Hue::Coral,
-                _ => {}
-            }
-        }
-        // 32-bit FNV-1a over the UTF-16 code units.
-        let key = format!("{device}/{param}");
-        let h = key.encode_utf16().fold(0x811c_9dc5u32, |h, u| (h ^ u as u32).wrapping_mul(0x0100_0193));
-        Hue::PALETTE[(h % Hue::PALETTE.len() as u32) as usize]
-    }
-
-    /// Bright form (enabled lane with points) as linear RGBA for the renderer.
-    pub fn bright(self) -> [f32; 4] {
-        hex(self.hex().0, 1.0)
-    }
-
-    /// Dim form (no points yet) as linear RGBA for the renderer.
-    pub fn dim(self) -> [f32; 4] {
-        hex(self.hex().1, 1.0)
-    }
-
-    /// Bright form for Slint (labels, header pill, power icon).
-    pub fn slint_bright(self) -> slint::Color {
-        let h = self.hex().0;
-        slint::Color::from_rgb_u8((h >> 16) as u8, (h >> 8) as u8, h as u8)
-    }
-
-    /// Dim form for Slint (value labels of lanes without points).
-    pub fn slint_dim(self) -> slint::Color {
-        let h = self.hex().1;
-        slint::Color::from_rgb_u8((h >> 16) as u8, (h >> 8) as u8, h as u8)
-    }
+/// Colour of a track's automation (lines, points, the parameter's name in the header): the
+/// track's own, a little lighter so that it stands out from the clips it runs over.
+fn lane_color(track: [f32; 3]) -> [f32; 3] {
+    track.map(|c| c + (1.0 - c) * 0.22)
 }
 
 impl LineStyle {
-    /// Line colour of a lane in this state with the parameter's hue (grey while disabled).
-    pub fn line(self, hue: Hue) -> [f32; 4] {
+    /// Line colour of a lane in this state (`color`: `lane_color`; grey while disabled).
+    fn line(self, [r, g, b]: [f32; 3]) -> [f32; 4] {
         match self {
-            LineStyle::Active => hue.bright(),
-            LineStyle::Inactive => hue.dim(),
-            LineStyle::Disabled => hex(0x55565a, 1.0),
+            LineStyle::Active => [r, g, b, 1.0],
+            LineStyle::Inactive => [r, g, b, 0.6],
+            LineStyle::Disabled => {
+                let [r, g, b] = timeline::rgb(0x55565a);
+                [r, g, b, 1.0]
+            }
         }
     }
     /// State code for Slint (`TrackRow.auto-state`: 0 inactive, 1 active, 2 disabled).
@@ -227,13 +124,12 @@ pub struct RowDraw {
     pub h: f32,
     /// Master or pinned row: drawn in the unscissored layer over the lanes.
     pub master: bool,
-    pub overlay: bool,
     pub extra: bool,
-    pub style: LineStyle,
-    pub hue: Hue,
+    pub color: [f32; 4],
+    /// The lane has no points: its line is dashed.
+    pub dashed: bool,
     pub poly: Vec<(f32, f32)>,
     pub handles: Vec<(f32, f32, bool)>,
-    pub start_dot: Option<(f32, f32)>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -523,17 +419,12 @@ pub struct AutoUi {
     /// The song's tempo map as a lane (None without tempo changes), refreshed after every change
     /// (`Controller::refresh_tempo_lane`).
     pub tempo_lane: Option<AutomationLane>,
-    /// Display names of every plugin device the project has had (`remember_device_names`, after
-    /// each change), so a lane whose plugin was removed (its lanes stay in the project) keeps the
-    /// colour it had. Device ids are not reused within a project; cleared with the project.
-    device_names: std::cell::RefCell<HashMap<dstudio_core::DeviceId, String>>,
 }
 
 impl AutoUi {
     /// A different project: per-track UI state no longer applies.
     pub fn reset_project_state(&mut self) {
         self.targets.clear();
-        self.device_names.borrow_mut().clear();
         self.expanded.clear();
         self.extra.clear();
         self.picker = None;
@@ -628,24 +519,10 @@ impl Controller {
         fit_tempo_scale(p);
     }
 
-    /// Record the display name of every plugin device in the project. Called after every change
-    /// (`Controller::after_change`, which also runs on load), so a device is always recorded
-    /// before any later edit can remove it.
-    pub fn remember_device_names(&self) {
-        let mut names = self.auto.device_names.borrow_mut();
-        for d in self.project().with_master().flat_map(|t| t.all_devices()) {
-            names.entry(d.id).or_insert_with(|| d.plugin.name.clone());
-        }
-    }
-
-    /// Lane colour of a target (`Hue::of` with the owning plugin's display name, which outlives
-    /// the plugin's removal, see `remember_device_names`).
-    pub fn lane_hue(&self, target: &AutomationTarget) -> Hue {
-        let AutomationTarget::Plugin { device: id, .. } = target else {
-            return Hue::of(target, "");
-        };
-        let names = self.auto.device_names.borrow();
-        Hue::of(target, names.get(id).map_or("", String::as_str))
+    /// Colour of a track's automation (`lane_color`).
+    fn track_lane_color(&self, key: LaneKey) -> [f32; 3] {
+        let track = self.project().with_master().find(|t| t.id == key.unwrap_or(TrackId::MASTER));
+        lane_color(track_color(track.map_or(ColorIndex::MASTER, |t| t.color)))
     }
 
     /// Drawing state of a lane: inactive without points, disabled when switched off, else active.
@@ -922,20 +799,15 @@ impl Controller {
                         .collect()
                 })
                 .unwrap_or_default();
-            let empty = lane.as_ref().is_none_or(|l| l.points.is_empty());
-            let x0 = v.x_of(0.0);
-            let start_dot = (empty && x0 > -3.0 && x0 < w).then(|| (x0, row.y_of(norm_of(&row.target, stat))));
             out.rows.push(RowDraw {
                 y0: row.y0,
                 h: row.h,
                 master: row.master || row.pinned,
-                overlay: !row.master,
                 extra: row.extra,
-                style,
-                hue: self.lane_hue(&row.target),
+                color: style.line(self.track_lane_color(row.key)),
+                dashed: style == LineStyle::Inactive,
                 poly,
                 handles,
-                start_dot,
             });
         }
         if let Some(Gesture::Marquee { x0, y0, x1, y1, .. }) = &self.auto.gesture {
@@ -944,7 +816,7 @@ impl Controller {
         Some(out)
     }
 
-    /// Value labels at the left of every visible row (Slint text over the texture).
+    /// Value labels at the left of every visible row whose lane has points (Slint text over the texture).
     pub fn auto_labels(&self) -> Vec<AutoLabel> {
         let v = &self.view;
         let bottom = self.lanes_size.1 - v.footer_h();
@@ -953,21 +825,19 @@ impl Controller {
             .into_iter()
             .filter(|r| r.master || r.pinned || (r.y0 >= self.view.tracks_top() - 1.0 && r.y0 + 12.0 <= bottom))
             .filter_map(|r| {
-                let val = self.lane(r.key, &r.target).and_then(|l| l.value_at(t0)).unwrap_or_else(|| self.static_value(r.key, &r.target));
+                let val = self.lane(r.key, &r.target)?.value_at(t0)?;
                 let ly = r.y_of(norm_of(&r.target, val));
                 let y = label_top(ly, &r);
                 // A row cut off by the pinned rows keeps its label only while the label is in view.
                 if !Self::label_visible(&r, y, self.view.tracks_top(), bottom) {
                     return None;
                 }
-                let hue = self.lane_hue(&r.target);
                 Some(AutoLabel {
                     x: 1.5,
                     y,
                     text: self.auto_label(r.key, &r.target, val).into(),
                     state: self.auto_style(r.key, &r.target).code(),
-                    accent: hue.slint_bright(),
-                    dim: hue.slint_dim(),
+                    accent: slint_color(self.track_lane_color(r.key)),
                 })
             })
             .chain(self.point_readout().filter(|(r, l)| Self::label_visible(r, l.y, self.view.tracks_top(), bottom)).map(|(_, l)| l))
@@ -997,7 +867,6 @@ impl Controller {
     fn point_readout(&self) -> Option<(Row, AutoLabel)> {
         let (row, lane, i) = self.readout_point()?;
         let p = lane.points.get(i)?;
-        let hue = self.lane_hue(&row.target);
         let py = row.y_of(norm_of(&row.target, p.value));
         // Above the point; below it when the point sits at the top of the row.
         let y = if py - 18.0 >= row.y0 { py - 18.0 } else { py + 5.0 };
@@ -1006,8 +875,7 @@ impl Controller {
             y: y.min(row.y0 + row.h - 14.0),
             text: self.auto_label(row.key, &row.target, p.value).into(),
             state: LineStyle::Active.code(),
-            accent: hue.slint_bright(),
-            dim: hue.slint_dim(),
+            accent: slint_color(self.track_lane_color(row.key)),
         };
         Some((row, label))
     }
@@ -1396,6 +1264,11 @@ impl Controller {
             let t = self.ticks_at(x, !alt);
             let v = base.value_at(t).unwrap_or_else(|| self.static_value(row.key, &row.target));
             let mut lane = base.clone();
+            // A lane's first point leaves the song before it as it was (the tempo lane does this
+            // itself, see `tempo_points`).
+            if lane.points.is_empty() && t > 0 && row.target != AutomationTarget::Tempo {
+                lane.points.push(AutoPoint { time: 0, value: v, curve: 0.0 });
+            }
             let i = lane.points.partition_point(|p| p.time <= t);
             lane.points.insert(i, AutoPoint { time: t, value: v, curve: 0.0 });
             self.auto.sel = Some((row.key, row.target.clone(), vec![i]));
@@ -1900,7 +1773,7 @@ impl Controller {
                     is_group: t.is_group(),
                     folded: self.collapsed.contains(&t.id),
                     in_group: group.is_some(),
-                    group_color: group.map(|g| crate::controller::slint_color(crate::controller::track_color(g.color))).unwrap_or_default(),
+                    group_color: group.map(|g| slint_color(track_color(g.color))).unwrap_or_default(),
                     group_muted: group.is_some_and(|g| g.mute),
                     letter: if t.is_return() {
                         dstudio_core::return_letter(i - first_return).to_string().into()
@@ -1909,11 +1782,12 @@ impl Controller {
                     },
                     name: t.name.clone().into(),
                     instrument: t.kind == TrackKind::Instrument,
-                    color: crate::controller::slint_color(crate::controller::track_color(t.color)),
+                    color: slint_color(track_color(t.color)),
                     selected: Some(t.id) == self.selected_track,
                     mute: self.switch_now(Some(t.id), &AutomationTarget::Mute, t.mute),
                     solo: t.solo,
                     arm: t.arm,
+                    auto_arm: self.auto_armed() == Some(t.id),
                     monitor: t.monitor,
                     volume_pos: slider_from_gain(gain),
                     pan,
@@ -1929,7 +1803,7 @@ impl Controller {
                     auto_cat: cat.into(),
                     auto_param: param.into(),
                     auto_state: self.auto_style(Some(t.id), &target).code(),
-                    auto_accent: self.lane_hue(&target).slint_bright(),
+                    auto_accent: slint_color(lane_color(track_color(t.color))),
                     auto_count: self.extra_targets(t.id).len() as i32 + 1,
                     auto_expanded: self.auto.expanded.contains(&t.id),
                     vol_auto: va,
@@ -1966,7 +1840,7 @@ impl Controller {
                         cat: cat.into(),
                         param: param.into(),
                         state: self.auto_style(Some(id), &t).code(),
-                        accent: self.lane_hue(&t).slint_bright(),
+                        accent: slint_color(self.track_lane_color(Some(id))),
                     });
                 }
             }
@@ -1977,7 +1851,7 @@ impl Controller {
         let (cat, param) = master.labels();
         s.set_master_auto_cat(cat.into());
         s.set_master_auto_param(param.into());
-        s.set_master_auto_accent(self.lane_hue(&master).slint_bright());
+        s.set_master_auto_accent(slint_color(self.track_lane_color(None)));
         self.push_picker(s);
         self.push_auto_feedback(s);
     }
@@ -2202,7 +2076,7 @@ mod tests {
         assert!(rows.iter().all(|r| r.key.is_none_or(|k| !members.contains(&k))), "hidden tracks have no rows (extra lanes included)");
         assert!(rows.iter().all(|r| r.h > 0.0));
         // Used to panic every frame: a hidden track's row was -0.5 pt high.
-        assert!(!c.auto_labels().is_empty());
+        assert!(c.auto_labels().is_empty(), "no lane has points");
     }
 
     #[test]
@@ -2338,30 +2212,27 @@ mod tests {
     }
 
     #[test]
-    fn lane_hue_follows_the_parameter() {
-        let none = "";
-        assert_eq!(Hue::of(&AutomationTarget::Volume, none), Hue::Gold);
-        assert_eq!(Hue::of(&AutomationTarget::Pan, none), Hue::Blue);
-        assert_eq!(LineStyle::Active.line(Hue::Gold), hex(0xebc542, 1.0));
-        assert_eq!(LineStyle::Inactive.line(Hue::Blue), hex(0x30525f, 1.0));
-        // The hashed rule gives these colours.
-        for (dev, param, hue) in [
-            ("Synth", "Cutoff", Hue::Indigo),
-            ("Synth", "Osc 1 Level", Hue::Orange),
-            ("Synth", "Osc 2 Octave", Hue::Coral),
-            ("Synth", "Resonance", Hue::Teal),
-            ("Synth", "LFO 1 Rate", Hue::Blue),
-            ("Synth", "Unison Detune", Hue::Magenta),
-            ("Synth", "Noise Level", Hue::Green),
-            ("Synth", "Glide", Hue::Purple),
-            ("Character EQ", "B1 Freq", Hue::Blue),
-        ] {
-            assert_eq!(Hue::key(dev, param), hue, "{dev}/{param}");
-        }
-        assert_eq!(Hue::of(&AutomationTarget::Synth { param: SynthParam::FilterCutoff }, none), Hue::Indigo);
-        // Plugin parameters: same device + parameter name → same hue on every track.
-        let p =
-            |device: u64, param: u32| AutomationTarget::Plugin { device: dstudio_core::DeviceId(device), param, name: "B1 Freq".into() };
-        assert_eq!(Hue::of(&p(1, 3), "Character EQ"), Hue::of(&p(7, 9), "Character EQ"));
+    fn a_lane_has_its_tracks_colour_and_is_dashed_until_it_has_points() {
+        let engine = std::sync::Arc::new(dstudio_engine::Engine::new(dstudio_engine::Config::default()).unwrap());
+        let mut c = Controller::new(engine, dstudio_core::Project::default());
+        c.lanes_size = (1200.0, 600.0);
+        let (id, color) =
+            c.project().tracks.iter().find(|t| c.lane(Some(t.id), &AutomationTarget::Volume).is_none()).map(|t| (t.id, t.color)).unwrap();
+        c.auto_toggle_shown();
+        let row = |c: &Controller| c.auto_rows().into_iter().find(|r| r.key == Some(id)).unwrap();
+        let drawn = |c: &Controller| {
+            let y0 = row(c).y0;
+            c.auto_scene(1.0).unwrap().rows.into_iter().find(|r| r.y0 == y0).unwrap()
+        };
+        let [r, g, b] = lane_color(track_color(color));
+        assert_eq!((drawn(&c).color, drawn(&c).dashed), ([r, g, b, 0.6], true));
+        // The first point, clicked on the line, keeps the value the track had from bar 1 on.
+        let (x, y) =
+            (c.view.x_of(4.0), row(&c).y_of(norm_of(&AutomationTarget::Volume, c.static_value(Some(id), &AutomationTarget::Volume))));
+        c.auto_pointer(0, x, y, false, false);
+        c.auto_pointer(2, x, y, false, false);
+        let lane = c.lane(Some(id), &AutomationTarget::Volume).unwrap();
+        assert_eq!(lane.points.iter().map(|p| p.time).collect::<Vec<_>>(), [0, 4 * PPQ]);
+        assert_eq!((drawn(&c).color, drawn(&c).dashed), ([r, g, b, 1.0], false));
     }
 }

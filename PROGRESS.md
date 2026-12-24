@@ -1145,3 +1145,9 @@ the preferences, so it must not change with where the row is listed. `Item::devi
 The bottom panel can show the clip editor above the devices (`splitters.rs`: `panels_stacked`, `stack_h`). Ask
 `clip_panel_shown` and `device_panel_shown` what is on screen, not `bottom_tab`, which is only the open tab.
 `Layout::devices_y` is the top of the devices' part in both arrangements. Review states: `review-stacked(-empty)`.
+
+### 2026-12-24: arming by selection, lanes in the track's colour (spec 051)
+
+`Controller::is_armed` is true for a track armed with R and, while there is none, for the selected one; `Track::arm` is only the
+R button. The engine gets the result in the snapshot (`auto_arm_tick`). Automation lanes take the track's colour
+(`lane_color` in `automation.rs`). Return strips stand in the master's block of the mixer.

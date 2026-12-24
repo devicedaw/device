@@ -245,6 +245,9 @@ pub const GESTURES: &[(&str, &str)] = &[
     ("Add clip to selection", "⇧ + click"),
 ];
 
+/// The key that starts and stops voice input (src/voice.rs), with the assistant's keys.
+const TALK: (&str, &str) = ("Talk", if cfg!(target_os = "macos") { "⌃⌥" } else { "Ctrl+Alt" });
+
 fn gesture_matches(query: &str, label: &str, gesture: &str) -> bool {
     let q = query.trim().to_lowercase();
     // The section's name finds them all ("mouse", "modifiers").
@@ -474,10 +477,12 @@ impl Controller {
                     },
                 ));
             }
-            if section_rows.is_empty() {
+            // The talk key is two modifiers alone, which no action can have: it is listed as it is.
+            let talk = *section == "Assistant" && matches(&keys.search, TALK.0, TALK.1, &[]);
+            if section_rows.is_empty() && !talk {
                 continue;
             }
-            let end = y + HEADER_H + section_rows.len() as f32 * ROW_H;
+            let end = y + HEADER_H + (section_rows.len() + usize::from(talk)) as f32 * ROW_H;
             rows.push(ShortcutRow { header: true, label: (*section).into(), y, h: HEADER_H, end, ..Default::default() });
             shown.push(None);
             y += HEADER_H;
@@ -486,6 +491,11 @@ impl Controller {
                 y += ROW_H;
                 rows.push(row);
                 shown.push(Some(action));
+            }
+            if talk {
+                rows.push(ShortcutRow { label: TALK.0.into(), gesture: TALK.1.into(), y, h: ROW_H, ..Default::default() });
+                shown.push(None);
+                y += ROW_H;
             }
         }
         // Mouse & modifiers: fixed gestures, listed after the keys.
