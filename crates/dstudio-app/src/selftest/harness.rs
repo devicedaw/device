@@ -293,7 +293,7 @@ pub(super) fn tree_labels(a: &AppWindow) -> Vec<(i32, String, String, bool)> {
     let m = a.global::<Studio>().get_tree();
     (0..slint::Model::row_count(&m))
         .filter_map(|i| slint::Model::row_data(&m, i))
-        .map(|r| (r.depth, r.label.to_string(), r.count.to_string(), r.leaf))
+        .map(|r| (r.depth, r.label.to_string(), r.place.to_string(), r.leaf))
         .collect()
 }
 
@@ -371,7 +371,6 @@ pub(super) fn with_shift(a: &AppWindow, f: impl FnOnce()) {
     dispatch(a.window(), WindowEvent::KeyReleased { text: Key::Shift.into() });
 }
 
-/// Opens Add device › Built-in on the first audio track and picks \`name\`.
 /// The Add device card's x in the bottom panel, after scrolling the chain until the whole card
 /// is on screen (a narrow window or a long chain can push it past the right edge).
 pub(super) fn add_card_x(a: &AppWindow, ctl: &Ctl) -> f32 {
@@ -387,6 +386,54 @@ pub(super) fn add_card_x(a: &AppWindow, ctl: &Ctl) -> f32 {
         refresh();
     }
     a.global::<Studio>().get_add_device_x()
+}
+
+/// Clicks through the Add device panel, a row's label at a time, scrolling to a row out of view.
+pub(super) fn add_panel_pick(a: &AppWindow, ctl: &Ctl, path: &[&str]) {
+    let refresh = || {
+        if let Ok(mut c) = ctl.try_borrow_mut() {
+            c.update_ui(a);
+        }
+    };
+    let x = bottom_x() + add_card_x(a, ctl) + 60.0;
+    for label in path {
+        let s = a.global::<Studio>();
+        // An effect can share its folder's name; it stands below it.
+        let Some(r) = s.get_add_rows().iter().filter(|r| r.label == *label).last() else { return };
+        s.invoke_add_scroll_by(s.get_add_scroll() + 100.0 - r.y);
+        refresh();
+        click(a, x, bottom_y() + 34.5 + 56.5 + r.y - s.get_add_scroll() + r.h / 2.0);
+        refresh();
+    }
+}
+
+/// Opens `page` of the Add device panel, from whatever page it stands on.
+pub(super) fn add_panel_page(a: &AppWindow, ctl: &Ctl, page: &str) {
+    let x = add_card_x(a, ctl);
+    if a.global::<Studio>().get_add_back() {
+        click(a, bottom_x() + x + 60.0, bottom_y() + 34.5 + 13.0);
+    }
+    add_panel_pick(a, ctl, &[page]);
+}
+
+/// Stands the Add device panel on the open folder `category` of the built-in devices.
+pub(super) fn add_panel_folder(a: &AppWindow, ctl: &Ctl, category: &str) {
+    add_panel_page(a, ctl, "Built-in");
+    // The page keeps the folder that was open on it, and a click would close it.
+    if !a.global::<Studio>().get_add_rows().iter().any(|r| r.label == category && r.open) {
+        add_panel_pick(a, ctl, &[category]);
+    }
+}
+
+/// Adds the effect `name` at the end of the chain through the Add device panel.
+pub(super) fn add_effect(a: &AppWindow, ctl: &Ctl, name: &str) {
+    let Some(def) = dstudio_core::builtin::all().iter().find(|d| d.name == name) else { return };
+    add_panel_folder(a, ctl, def.category);
+    add_panel_pick(a, ctl, &[name]);
+}
+
+pub(super) fn add_panel_labels(a: &AppWindow) -> Vec<String> {
+    a.global::<Studio>().get_add_rows().iter().map(|r| r.label.to_string()).collect()
 }
 
 /// Window centre of Browser › Files row `i` (rows as pushed to the UI).

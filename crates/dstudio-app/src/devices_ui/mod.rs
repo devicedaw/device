@@ -1,6 +1,8 @@
 //! Device cards and their windows: panels, custom views, analyzers, modulation, chains, and the Synth and sampler cards.
 
+pub(crate) mod add_panel;
 pub(crate) mod analyzer_views;
+pub(crate) mod browser_tree;
 pub(crate) mod canvas;
 pub(crate) mod chain_gaps;
 pub(crate) mod chain_presets;

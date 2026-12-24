@@ -61,7 +61,7 @@ pub static REVERB: DeviceDef = DeviceDef {
     id: "reverb",
     name: "Reverb",
     kind: PluginKind::Effect,
-    category: "Reverb",
+    category: "Reverb & Delay",
     purpose: "Places the sound in a space: rooms, halls, plates and springs, plus a pitch-shifted shimmer, a diffuse haze and a cloud of grains.",
     params: &[
         ParamDef::new("size", "Size", 0.0, 100.0, 50.0, LINEAR, "%", Format::Percent)

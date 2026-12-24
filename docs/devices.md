@@ -421,8 +421,8 @@ system. Any built-in device can use them.
    defaults. Render it with `--offscreen --screenshot <png>` (a hidden
    window, so it does not take over the screen) and check the
    result. Add the device to the app self-test (the dynamics,
-   modulation and restoration sections in `src/selftest/builtin_devices.rs` add each device
-   through Add device › Built-in).
+   modulation and restoration sections in `src/selftest/builtin_devices.rs` add each
+   device). Its `category` is one of `EFFECT_CATEGORIES` and decides its folder in the browser and in Add device.
    `--state review-analyzers` feeds a sung-like line through Pitch
    Corrector, Tuner and Spectrum so their views show live data.
 

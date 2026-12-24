@@ -199,22 +199,10 @@ pub(super) fn modulation_steps() -> Vec<Step> {
             }),
         ),
         DoC(
-            "chain: Add device › Chains",
+            "chain: Add device › Chains, its + ",
             Box::new(|a, ctl| {
-                // The Add device card is scrolled out of view by now: use its row callback.
-                a.global::<Studio>().invoke_add_category(4, 600.0, 300.0);
-                if let Ok(mut c) = ctl.try_borrow_mut() {
-                    c.update_ui(a);
-                }
-            }),
-        ),
-        Do(
-            "chain: pick Empty chain",
-            Box::new(|a| {
-                if let Some(i) = devmenu_labels(a).iter().position(|r| r.0 == "Empty chain") {
-                    let (x, y) = devmenu_row(a, i);
-                    click(a, x, y);
-                }
+                add_panel_page(a, ctl, "Chains");
+                click(a, bottom_x() + add_card_x(a, ctl) + 182.5 - 17.0, bottom_y() + 34.5 + 13.0);
             }),
         ),
         Check(

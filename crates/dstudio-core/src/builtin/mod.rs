@@ -1158,7 +1158,7 @@ pub struct DeviceDef {
     pub id: &'static str,
     pub name: &'static str,
     pub kind: PluginKind,
-    /// Browser category ("Dynamics", "EQ & Filter", ...).
+    /// Browser category: one of [EFFECT_CATEGORIES], [MIDI_CATEGORY] or [MODULATOR_CATEGORY] for an effect.
     pub category: &'static str,
     /// One-sentence purpose (browser, assistant).
     pub purpose: &'static str,
@@ -1176,6 +1176,10 @@ pub struct DeviceDef {
 
 /// Ids of the hidden switch that follows a device's sidechain picker.
 pub const SIDECHAIN_ENABLE_IDS: [&str; 3] = ["sidechainEnable", "sidechain", "sc_source"];
+
+/// Categories of the audio effects, in the order the browser and the Add device panel list them.
+pub const EFFECT_CATEGORIES: [&str; 8] =
+    ["EQ & Filter", "Dynamics", "Distortion", "Modulation", "Reverb & Delay", "Pitch", "Restoration", "Utility"];
 
 /// Category of the note effects: they change the notes on their way to the
 /// track's instrument, so they sit in front of it.

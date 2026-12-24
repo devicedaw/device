@@ -802,7 +802,7 @@ impl Controller {
             |it| match it {
                 Item::Builtin(def) => cur.format == PluginFormat::Builtin && cur.id == def.id,
                 Item::Plugin(p) => cur.format == p.format && cur.id == p.id,
-                Item::BuiltinSynth(_) | Item::Chain(_) => false,
+                Item::BuiltinSynth(_) | Item::Preset(..) | Item::Chain(_) => false,
             },
         );
         rows.push((builtin::MODULATOR_CATEGORY.to_string(), String::new(), None, true));
@@ -814,11 +814,7 @@ impl Controller {
     }
 
     pub(crate) fn device_swap(&mut self, id: DeviceId, item: Item) {
-        let mut with = match item {
-            Item::Builtin(def) => def.instantiate(),
-            Item::Plugin(p) => Device::new(p),
-            Item::BuiltinSynth(_) | Item::Chain(_) => return,
-        };
+        let Some(mut with) = item.device() else { return };
         let Some(d) = self.project().device(id) else {
             return;
         };
@@ -1316,11 +1312,7 @@ impl Controller {
             return;
         };
         let index = modu::members(&t.devices, hi).end.max(hi + 1);
-        let mut device = match item {
-            Item::Builtin(def) => def.instantiate(),
-            Item::Plugin(p) => Device::new(p),
-            Item::BuiltinSynth(_) | Item::Chain(_) => return,
-        };
+        let Some(mut device) = item.device() else { return };
         device.chain = Some(head);
         self.execute(Command::AddDevice { track, index: Some(index), device });
     }

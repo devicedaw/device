@@ -215,7 +215,7 @@ pub static WEAVE: DeviceDef = DeviceDef {
     id: "weave",
     name: "Weave",
     kind: PluginKind::Effect,
-    category: "Delay",
+    category: "Reverb & Delay",
     purpose: "Plays back what it has just heard in another order: loops, clouds, cuts and echoes, all in time with the song.",
     params: &[
         ParamDef::choice("style", "Style", STYLES, 0).help("How the last few steps come back."),

@@ -1133,3 +1133,9 @@ their paths by the stroke width. Review states `window-<id>`; tests in `window/t
 The Granular mode reads the Haze network's output back as grains (`start_grain` in `reverb.cpp`), so its decay law stays
 that of the network. `GRAINS_DRAWN` in `panel_fields.rs` sets how many dashes the picture has. Swell warps the position in a
 grain's window, Octaves comes after the scale, and Follow scales the grains by the input's level.
+
+### 2026-12-24: devices by category, likes, the Add device list (spec 049)
+
+`devices_ui/browser_tree.rs` builds Browser › Devices, `devices_ui/add_panel.rs` the Add device panel. A row's key
+(`b/echo`, `b/echo/Space Dub`, `p/vst3/<id>`, `c/Drums/<chain>`) is the same in the tree, a search and the likes in
+the preferences, so it must not change with where the row is listed. `Item::device` makes the device of any item.

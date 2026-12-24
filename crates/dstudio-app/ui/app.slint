@@ -21,7 +21,7 @@ import { Panel, Icon, Icons, Pill, IconButton, ZoomSlider, SmallButton, HSlider,
 
 export { Tokens }
 
-import { Studio, TrackRow, TrackLevel, AutoLabel, AutoExtra, RulerLabel, SectionLabel, ClipLabel, MiniBar, TreeRow, FileRow, FileGuide, MixerStrip, StripMeter, ChatEntry, HighlightRect, YLabel, MenuItem, SynthParam, SynthDisplay, SynthLabel, SynthArc, SynthKnobItem, SynthFaderItem, SynthPillItem, SynthTextItem, SynthSegItem, SynthScopeItem, SynthLatchItem, SynthRouteRow, SynthMapRow, ChoiceItem, MidiInputRow, DeviceCard, PluginRow, ShortcutKey, ShortcutRow } from "studio.slint";
+import { Studio, TrackRow, TrackLevel, AutoLabel, AutoExtra, RulerLabel, SectionLabel, ClipLabel, MiniBar, TreeRow, AddRow, FileRow, FileGuide, MixerStrip, StripMeter, ChatEntry, HighlightRect, YLabel, MenuItem, SynthParam, SynthDisplay, SynthLabel, SynthArc, SynthKnobItem, SynthFaderItem, SynthPillItem, SynthTextItem, SynthSegItem, SynthScopeItem, SynthLatchItem, SynthRouteRow, SynthMapRow, ChoiceItem, MidiInputRow, DeviceCard, PluginRow, ShortcutKey, ShortcutRow } from "studio.slint";
 import { ClipSidebar, PianoRoll, ClipEmpty, ContextMenu, DropMenu, LaneToolMenu } from "pianoroll.slint";
 import { StepSequencer } from "stepseq.slint";
 import { MixerPanel } from "mixer.slint";
@@ -30,7 +30,7 @@ import { AssistantPanel, HighlightOverlay, CoachMark } from "assistant.slint";
 import { SynthDevice, SynthMenuList } from "synth.slint";
 import { SettingsPanel, ChoiceList } from "settings.slint";
 import { AskPopup, ExportModal, UnsavedPrompt, UpdatesModal, UndoHistoryModal, KeyChangeModal, FeedbackModal, McpAskModal, RelinkModal } from "dialogs.slint";
-import { PluginCard, AddDeviceCard, DevMenuList } from "devices.slint";
+import { PluginCard, AddDeviceCard, AddDeviceOver, DevMenuList } from "devices.slint";
 import { BuiltinCard, FoldedStrip } from "device_panel.slint";
 import { DeviceWindowFace } from "device_window.slint";
 import { TrackHeaderRow, MasterHeaderRow, AutoPill, TrackName } from "track_header.slint";
@@ -38,7 +38,7 @@ import { KeyPicker, RecordOptions } from "transport.slint";
 import { SongUi, ChordLabel, KeyName, SongRowsButton, SongRowHeaders, SongRowLabels, TempoField, ChordEditorPopup } from "chords.slint";
 
 export { SongUi, ChordLabel, KeyName }
-export { Studio, TrackRow, TrackLevel, AutoLabel, AutoExtra, RulerLabel, SectionLabel, ClipLabel, TreeRow, FileRow, FileGuide, MixerStrip, StripMeter, ChatEntry, HighlightRect, YLabel, MenuItem, SynthParam, SynthDisplay, SynthLabel, SynthArc, SynthKnobItem, SynthFaderItem, SynthPillItem, SynthTextItem, SynthSegItem, SynthScopeItem, SynthLatchItem, SynthRouteRow, SynthMapRow, ChoiceItem, MidiInputRow, DeviceCard, PluginRow, ShortcutKey, ShortcutRow }
+export { Studio, TrackRow, TrackLevel, AutoLabel, AutoExtra, RulerLabel, SectionLabel, ClipLabel, TreeRow, AddRow, FileRow, FileGuide, MixerStrip, StripMeter, ChatEntry, HighlightRect, YLabel, MenuItem, SynthParam, SynthDisplay, SynthLabel, SynthArc, SynthKnobItem, SynthFaderItem, SynthPillItem, SynthTextItem, SynthSegItem, SynthScopeItem, SynthLatchItem, SynthRouteRow, SynthMapRow, ChoiceItem, MidiInputRow, DeviceCard, PluginRow, ShortcutKey, ShortcutRow }
 
 // ------------------------------------------------------------------ header
 component Header inherits Rectangle {
@@ -401,12 +401,12 @@ component Browser inherits Panel {
     Field {
         x: 8.5px; y: 34px; width: 235px; height: 20px; border-radius: 10px;
         Icon { x: 8px; width: 13px; height: 13px; d: Icons.search; ink: Tokens.ink(#b0b0b3); }
-        if Studio.browser-search == "": Text { x: 27px; text: Studio.browser-top == 2 ? (Studio.files-tab == 2 ? "Search templates" : "Search projects") : Studio.browser-section == 3 ? "Search files" : "Search devices"; color: Tokens.ink(#a5a5a8); font-size: 9px; vertical-alignment: center; }
+        if Studio.browser-search == "": Text { x: 27px; text: Studio.browser-top == 2 ? (Studio.files-tab == 2 ? "Search templates" : "Search projects") : Studio.browser-section == 3 ? "Search files" : Studio.tree-search-hint; color: Tokens.ink(#a5a5a8); font-size: 9px; vertical-alignment: center; }
         TextInput {
             x: 27px; width: parent.width - 34px; height: parent.height;
             text: Studio.browser-search; color: Tokens.text-primary; font-size: 9px; vertical-alignment: center;
             single-line: true;
-            accessible-label: Studio.browser-top == 2 ? (Studio.files-tab == 2 ? "Search templates" : "Search projects") : Studio.browser-section == 3 ? "Search files" : "Search devices";
+            accessible-label: Studio.browser-top == 2 ? (Studio.files-tab == 2 ? "Search templates" : "Search projects") : Studio.browser-section == 3 ? "Search files" : Studio.tree-search-hint;
             edited => { Studio.browser-search = self.text; Studio.browser-search-edited(self.text); }
             changed has-focus => { Studio.search-focused = self.has-focus; }
         }
@@ -415,7 +415,7 @@ component Browser inherits Panel {
     // a 2 px underline.
     if Studio.browser-section == 2: HorizontalLayout {
         x: 10.2px; y: 59px; width: self.preferred-width; height: 16.7px; spacing: 10.2px;
-        for t[i] in ["Instruments", "Effects", "Chains"]: Rectangle {
+        for t[i] in ["Instruments", "Effects", "MIDI", "Modulators"]: Rectangle {
             width: label.preferred-width;
             accessible-role: tab; accessible-label: t; accessible-checked: Studio.browser-tab == i;
             label := Text {
@@ -426,22 +426,32 @@ component Browser inherits Panel {
             TouchArea { clicked => { Studio.browser-tab-select(i); } }
         }
     }
-    if Studio.browser-section == 2: Rectangle { x: 0; y: 80px; width: root.width; height: 0.5px; background: Tokens.line-separator; }
+    if Studio.browser-section == 2: Text { x: 10.2px; y: 79px; height: 15px; text: Studio.tree-count; color: Tokens.ink(#8d8e92); font-size: 9px; font-weight: 500; vertical-alignment: center; }
+    if Studio.browser-section == 2: Rectangle {
+        x: root.width - 48px; y: 79px; width: 40px; height: 15px;
+        accessible-role: button; accessible-label: "Liked"; accessible-checked: Studio.liked-only;
+        property <color> ink: Studio.liked-only || liked-ta.has-hover ? Tokens.text-ink(#ffffff) : Tokens.text-ink(#8d8e92);
+        Icon { x: 0; width: 11px; height: 11px; d: Icons.heart; ink: parent.ink; stroke-width: 1.2px; filled: Studio.liked-only; }
+        Text { x: 15px; text: "Liked"; color: parent.ink; font-size: 9px; font-weight: 500; vertical-alignment: center; }
+        liked-ta := TouchArea { clicked => { Studio.liked-toggle(); } }
+    }
 
     // Tree (rows supplied by Rust; scrolls with the wheel).
     if Studio.browser-section == 2: Rectangle {
-        x: 0; y: 81px; width: root.width; height: root.height - 81px - 36px;
+        x: 0; y: 95px; width: root.width; height: root.height - 95px - 36px;
         clip: true;
         TouchArea { scroll-event(e) => { Studio.tree-scroll-by(e.delta-y / 1px); accept } }
-        if Studio.tree.length == 0 && Studio.tree-empty != "": Text {
-            x: 14px; y: 12px; width: parent.width - 28px; text: Studio.tree-empty; color: Tokens.text-tertiary; font-size: 9px; wrap: word-wrap;
+        if Studio.tree.length == 0: VerticalLayout {
+            x: 14px; width: parent.width - 28px; height: parent.height; alignment: center; spacing: 5px;
+            Text { text: Studio.tree-empty; color: Tokens.text-ink(#8d8e92); font-size: 10px; font-weight: 600; horizontal-alignment: center; wrap: word-wrap; }
+            Text { text: Studio.tree-empty-hint; color: Tokens.text-tertiary; font-size: 9px; horizontal-alignment: center; wrap: word-wrap; }
         }
         for row[i] in Studio.tree: Rectangle {
             x: 0; y: 4px + i * 22px - Studio.tree-scroll; width: parent.width; height: 21px;
             property <length> indent: row.depth * 6.75px;
             accessible-role: list-item;
             accessible-label: row.label;
-            if row.selected: Rectangle { x: 4px; width: parent.width - 8px; border-radius: 4px; background: Tokens.ink(#2a2b30); }
+            if row.selected: Rectangle { background: Tokens.ink(#2a2b2f); }
             for k in row.depth: Rectangle { x: 14px + k * 7px; y: -4px; width: 0.5px; height: 22px; background: Tokens.line-separator; }
             if row.expander != 0: Icon {
                 x: 10px + parent.indent; width: 11px; height: 11px;
@@ -449,18 +459,25 @@ component Browser inherits Panel {
             }
             Icon {
                 x: 24px + parent.indent; width: 14.5px; height: 14.5px;
-                d: row.icon == 1 ? Icons.keys : row.icon == 2 ? Icons.effect : row.icon == 3 ? Icons.presets : Icons.folder; ink: Tokens.ink(#d0d0d3); stroke-width: 1.3px; filled: row.icon == 3;
+                d: row.icon == 1 ? Icons.keys : row.icon == 2 ? Icons.device : row.icon == 3 ? Icons.presets : row.icon == 4 ? Icons.link : Icons.folder; ink: Tokens.ink(#d0d0d3); stroke-width: 1.3px; filled: row.icon == 3;
             }
-            Text { x: 42.5px + parent.indent; width: parent.width - 42.5px - parent.indent - 44px; text: row.label; color: Tokens.text-primary; font-size: 9.5px; font-weight: 500; vertical-alignment: center; overflow: elide; }
-            Text { x: parent.width - 60px; width: 52px; text: row.count; color: Tokens.ink(#8a8b8e); font-size: 9px; horizontal-alignment: right; vertical-alignment: center; }
-            TouchArea {
-                clicked => { Studio.tree-click(i); }
+            Text { x: 42.5px + parent.indent; width: parent.width - self.x - (row.place == "" ? 30px : 34px + place.width); text: row.label; color: Tokens.text-primary; font-size: 9.5px; font-weight: 500; vertical-alignment: center; overflow: elide; }
+            place := Text { x: parent.width - 30px - self.width; width: min(self.preferred-width, 95px); text: row.place; color: Tokens.text-ink(#8a8b8e); font-size: 9px; vertical-alignment: center; overflow: elide; }
+            row-ta := TouchArea {
+                // A device opens at its arrow; a click on its name selects it.
+                clicked => { Studio.tree-click(i, self.mouse-x < 23px + parent.indent); }
                 double-clicked => { Studio.tree-activate(i); }
                 pointer-event(e) => {
                     if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { Studio.tree-drag(i, 0, self.absolute-position.x + self.mouse-x, (self.absolute-position.y - Studio.menu-dy) + self.mouse-y); }
                     if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) { Studio.tree-drag(i, 2, self.absolute-position.x + self.mouse-x, (self.absolute-position.y - Studio.menu-dy) + self.mouse-y); }
                 }
                 moved => { Studio.tree-drag(i, 1, self.absolute-position.x + self.mouse-x, (self.absolute-position.y - Studio.menu-dy) + self.mouse-y); }
+            }
+            if row.leaf && (row.liked || row.selected || row-ta.has-hover): Rectangle {
+                x: parent.width - 25px; width: 20px;
+                accessible-role: button; accessible-label: "Like " + row.label; accessible-checked: row.liked;
+                Icon { width: 11px; height: 11px; d: Icons.heart; ink: row.liked ? Tokens.text-ink(#ffffff) : Tokens.text-ink(#8d8e92); stroke-width: 1.2px; filled: row.liked; }
+                TouchArea { clicked => { Studio.tree-like(i); } }
             }
         }
     }
@@ -1242,7 +1259,7 @@ component BottomPanel inherits Panel {
             if card.builtin: BuiltinCard { x: 0; y: 0; card: card; }
             if card.selected: Rectangle { border-radius: 8px; border-width: 1.5px; border-color: Tokens.accent; }
         }
-        AddDeviceCard { x: Studio.add-device-x - 255px; y: 34.5px - 27px; }
+        if !Studio.add-strip && !Studio.add-over: AddDeviceCard { x: Studio.add-device-x - 255px; y: 34.5px - 27px; }
         // Between the cards: the output meter of the device on the left (lower part of the gap)
         // and, before an effect, the "+" that opens the insert menu for that slot.
         for g[i] in Studio.chain-gaps: Rectangle {
@@ -1269,6 +1286,7 @@ component BottomPanel inherits Panel {
             }
         }
         if Studio.chain-marker-visible: Rectangle { x: Studio.chain-marker-x - 255px - 1px; y: 34px - 27px; width: 2px; height: 265px; border-radius: 1px; background: Tokens.accent; }
+        AddDeviceOver { width: parent.width; height: parent.height; }
     }
 }
 
@@ -1586,6 +1604,8 @@ export component AppWindow inherits Window {
     property <length> menu-dy: content-origin.absolute-position.y;
     changed menu-dy => { Studio.menu-dy = self.menu-dy; }
     init => { Studio.menu-dy = self.menu-dy; }
+    changed width => { Studio.window-resized(); }
+    changed height => { Studio.window-resized(); }
     // Content height (below the in-window menu bar on Linux; the whole window on macOS and
     // Windows, whose menu bars are native). The self-test adds the difference to its pointer events.
     out property <length> content-height: root.height;

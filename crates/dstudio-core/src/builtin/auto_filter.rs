@@ -24,7 +24,7 @@ pub static AUTO_FILTER: DeviceDef = DeviceDef {
     id: "auto-filter",
     name: "Auto Filter",
     kind: PluginKind::Effect,
-    category: "Filter",
+    category: "EQ & Filter",
     purpose: "A resonant filter that moves on its own: sweep it with an LFO, open it with the input's envelope, or ride one DJ-style control from low-pass to high-pass.",
     params: &[
         ParamDef::choice("filter_type", "Filter Type", TYPES, 0).label("Filter").help("Low-pass, high-pass, band-pass or notch."),

@@ -249,7 +249,7 @@ pub static CHARACTER_EQ: DeviceDef = DeviceDef {
     id: "character-eq",
     name: "Character EQ",
     kind: PluginKind::Effect,
-    category: "EQ",
+    category: "EQ & Filter",
     purpose: "A twelve-band EQ with the colour of classic hardware: stepped banks, Dual Low boost-and-cut, band drive, dynamic bands, warmth and a valve stage.",
     params: &[
         ParamDef::choice("band1_enabled", "B1 Enabled", OFF_ON, 0).label("On").help("Switches the band in or out."),

@@ -41,7 +41,7 @@ fn preview_project(index: usize) -> Project {
     p.tracks.clear();
     let track = TrackId(1);
     let mut t = Track::new(track, TrackKind::Instrument, "Preview", dstudio_core::ColorIndex(0));
-    let mut synth = crate::devices::synth_with(Some(index as u16));
+    let mut synth = crate::devices::with_preset(&dstudio_core::builtin::synth_v2::SYNTH_V2, Some(index as u16));
     synth.id = dstudio_core::DeviceId(2);
     t.instrument_plugin = Some(synth);
     let mut clip = MidiClip::empty(0, PPQ);

@@ -41,6 +41,17 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
             });
         }};
     }
+    // Panels that show only at some sizes are pushed as the size changes, not as the next frame is
+    // drawn: a clipped panel keeps its cached picture when its parts change during a frame.
+    {
+        let ctl = ctl.clone();
+        let aw = app.as_weak();
+        studio.on_window_resized(move || {
+            if let (Some(a), Ok(mut c)) = (aw.upgrade(), ctl.try_borrow_mut()) {
+                c.update_ui(&a);
+            }
+        });
+    }
     on!(on_play_toggle, |c| c.play_toggle());
     on!(on_stop_return, |c| c.stop_return());
     on!(on_toggle_loop, |c| c.toggle_loop());
@@ -686,7 +697,9 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
     // ---- plugin devices (src/devices.rs) ----
     on!(on_browser_tab_select, |c, i: i32| c.browser_tab(i.max(0) as usize));
     on!(on_browser_search_edited, |c, t: slint::SharedString| c.browser_search(t.as_str()));
-    on!(on_tree_click, |c, i: i32| c.tree_click(i.max(0) as usize));
+    on!(on_tree_click, |c, i: i32, arrow: bool| c.tree_click(i.max(0) as usize, arrow));
+    on!(on_tree_like, |c, i: i32| c.tree_like(i.max(0) as usize));
+    on!(on_liked_toggle, |c| c.liked_toggle());
     on!(on_tree_activate, |c, i: i32| c.tree_activate(i.max(0) as usize));
     on!(on_tree_drag, |c, i: i32, phase: i32, x: f32, y: f32| c.tree_drag(i.max(0) as usize, phase, x, y));
     on!(on_tree_scroll_by, |c, dy: f32| c.tree_scroll_by(dy));
@@ -919,9 +932,12 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
         });
     }
     on!(on_chain_scroll_by, |c, d: f32| c.chain_scroll_by(d));
-    on!(on_add_category, |c, i: i32, x: f32, y: f32| c.add_category(i.max(0) as usize, x, y));
-    on!(on_add_search_edited, |c, t: slint::SharedString| c.add_search(t.as_str()));
-    on!(on_add_result_pick, |c, i: i32| c.add_result_pick(i.max(0) as usize));
+    on!(on_add_search_edited, |c, t: slint::SharedString| c.add_panel_search(t.as_str()));
+    on!(on_add_row_click, |c, i: i32| c.add_panel_click(i.max(0) as usize));
+    on!(on_add_back_click, |c| c.add_panel_back());
+    on!(on_add_chain_click, |c| c.add_panel_new_chain());
+    on!(on_add_scroll_by, |c, dy: f32| c.add_panel_scroll(dy));
+    on!(on_add_show, |c, shown: bool| c.add_panel_show(shown));
     on!(on_open_inst_menu, |c, x: f32, y: f32| c.open_inst_menu(x, y));
     on!(on_devmenu_pick, |c, i: i32| c.devmenu_pick(i.max(0) as usize));
     on!(on_devmenu_dismiss, |c| c.devmenu_dismiss());

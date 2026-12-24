@@ -17,8 +17,9 @@
 //! engine's scanner is unavailable; it is not a feature.
 
 use crate::controller::{BottomTab, Controller, JobResult, sync_model};
+use crate::devices_ui::browser_tree;
 use crate::highlight::Layout;
-use crate::{DeviceCard, MenuItem, PluginRow, Studio, TreeRow};
+use crate::{DeviceCard, MenuItem, PluginRow, Studio};
 use dstudio_core::builtin::DeviceDef;
 use dstudio_core::{Command, Device, DeviceId, ModParam, PluginFormat, PluginKind, PluginRef, TrackId, TrackKind};
 use dstudio_engine::{PluginInfo, ScanReport};
@@ -45,8 +46,9 @@ const MODULATORS_ROW: usize = 5;
 /// Bottom panel x (window) and its device area start (after the inspector).
 pub(crate) const PANEL_X: f32 = 5.0;
 pub(crate) const CHAIN_AREA_X: f32 = 255.0;
-/// Browser tree: area top (window) and row pitch.
-pub const TREE_Y: f32 = 78.0 + 81.0;
+/// Browser tree: area top in the browser and in the window, and row pitch.
+const TREE_AREA: f32 = 95.0;
+pub const TREE_Y: f32 = 78.0 + TREE_AREA;
 pub const TREE_TOP: f32 = 4.0;
 pub const TREE_ROW: f32 = 22.0;
 /// Device popup list rows.
@@ -65,6 +67,8 @@ pub enum Item {
     BuiltinSynth(Option<u16>),
     /// A built-in device (dstudio_core::builtin), added as an insert.
     Builtin(&'static DeviceDef),
+    /// A built-in device with one of its factory presets loaded (index into its list).
+    Preset(&'static DeviceDef, u16),
     Plugin(PluginRef),
     /// A saved or factory device chain (src/devices_ui/chain_presets.rs), added as a whole.
     Chain(crate::devices_ui::chain_presets::ChainRef),
@@ -74,7 +78,7 @@ impl Item {
     pub fn name(&self) -> &str {
         match self {
             Item::BuiltinSynth(_) => "Synth",
-            Item::Builtin(d) => d.name,
+            Item::Builtin(d) | Item::Preset(d, _) => d.name,
             Item::Plugin(p) => &p.name,
             Item::Chain(c) => &c.name,
         }
@@ -82,33 +86,33 @@ impl Item {
     pub fn kind(&self) -> PluginKind {
         match self {
             Item::BuiltinSynth(_) => PluginKind::Instrument,
-            Item::Builtin(d) => d.kind,
+            Item::Builtin(d) | Item::Preset(d, _) => d.kind,
             Item::Plugin(p) => p.kind,
             Item::Chain(_) => PluginKind::Effect,
         }
     }
     /// A built-in that changes the notes on their way to the instrument.
     pub fn is_note_effect(&self) -> bool {
-        matches!(self, Item::Builtin(d) if d.is_note_effect())
+        matches!(self, Item::Builtin(d) | Item::Preset(d, _) if d.is_note_effect())
     }
     /// A built-in that only moves other parameters.
     pub fn is_modulator(&self) -> bool {
-        matches!(self, Item::Builtin(d) if d.is_modulator())
+        matches!(self, Item::Builtin(d) | Item::Preset(d, _) if d.is_modulator())
     }
-    /// Heading of its group in the device menus.
-    fn group(&self) -> &'static str {
-        match self.kind() {
-            PluginKind::Instrument => "Instruments",
-            _ if self.is_note_effect() => "MIDI effects",
-            _ if self.is_modulator() => dstudio_core::builtin::MODULATOR_CATEGORY,
-            _ => "Audio effects",
+    /// The device it adds; a chain is several.
+    pub fn device(&self) -> Option<Device> {
+        match self {
+            Item::BuiltinSynth(preset) => Some(with_preset(&dstudio_core::builtin::synth_v2::SYNTH_V2, *preset)),
+            Item::Builtin(d) => Some(d.instantiate()),
+            Item::Preset(d, preset) => Some(with_preset(d, Some(*preset))),
+            Item::Plugin(p) => Some(Device::new(p.clone())),
+            Item::Chain(_) => None,
         }
     }
 }
 
-/// A new Synth device, with factory sound `preset` loaded when given.
-pub fn synth_with(preset: Option<u16>) -> Device {
-    let def = &dstudio_core::builtin::synth_v2::SYNTH_V2;
+/// A new device, with factory preset `preset` loaded when given.
+pub fn with_preset(def: &DeviceDef, preset: Option<u16>) -> Device {
     let mut d = def.instantiate();
     if let Some(f) = preset.and_then(|i| def.factory.get(i as usize)) {
         d.params = def.factory_values(f);
@@ -467,7 +471,7 @@ pub enum DropTarget {
 #[derive(Debug)]
 pub struct DevicesUi {
     pub catalog: Catalog,
-    /// Browser Devices sub-tab: 0 Instruments, 1 Effects, 2 Chains.
+    /// Browser Devices sub-tab (`browser_tree::INSTRUMENTS` ...).
     pub tab: usize,
     /// Saved and factory chains (src/devices_ui/chain_presets.rs).
     pub chains: crate::devices_ui::chain_presets::ChainLib,
@@ -478,8 +482,9 @@ pub struct DevicesUi {
     pub selected: Option<String>,
     pub tree_scroll: f32,
     pub entries: Vec<TreeEntry>,
-    pub add_search: String,
-    pub add_results: Vec<Item>,
+    /// Browser Devices › Liked: only the liked rows.
+    pub liked_only: bool,
+    pub(crate) add: crate::devices_ui::add_panel::AddPanel,
     pub menu: Option<DevMenu>,
     pub dnd: Option<Dnd>,
     pub card_drag: Option<CardDrag>,
@@ -519,20 +524,18 @@ pub struct DevicesUi {
 
 impl Default for DevicesUi {
     fn default() -> Self {
-        let expanded =
-            ["i/builtin", "i/au", "i/vst3", "i/clap", "e/builtin", "e/au", "e/vst3", "e/clap"].iter().map(|s| s.to_string()).collect();
         DevicesUi {
             catalog: Catalog::default(),
             tab: 0,
             chains: Default::default(),
             renaming: None,
-            expanded,
+            expanded: ["p".to_string()].into(),
             search: String::new(),
             selected: None,
             tree_scroll: 0.0,
             entries: Vec::new(),
-            add_search: String::new(),
-            add_results: Vec::new(),
+            liked_only: false,
+            add: Default::default(),
             menu: None,
             dnd: None,
             card_drag: None,
@@ -560,221 +563,6 @@ impl Default for DevicesUi {
 
 fn matches(q: &str, p: &PluginRef) -> bool {
     q.is_empty() || p.name.to_lowercase().contains(q) || p.vendor.to_lowercase().contains(q)
-}
-
-fn count_text(n: usize) -> String {
-    n.to_string()
-}
-
-fn row(depth: i32, label: &str, count: String, icon: i32, expander: i32, leaf: bool) -> TreeRow {
-    TreeRow { depth, label: label.into(), count: count.into(), icon, expander, selected: false, leaf }
-}
-
-/// Browser tree rows for a tab: (entries, rows). Pure, for tests.
-pub fn build_tree(
-    cat: &Catalog,
-    chains: &crate::devices_ui::chain_presets::ChainLib,
-    tab: usize,
-    search: &str,
-    expanded: &HashSet<String>,
-) -> (Vec<TreeEntry>, Vec<TreeRow>) {
-    let q = search.trim().to_lowercase();
-    let mut entries = Vec::new();
-    let mut rows = Vec::new();
-    let mut push = |e: TreeEntry, r: TreeRow| {
-        entries.push(e);
-        rows.push(r);
-    };
-    if tab == 2 {
-        // Saved chains first ("My chains"), then the factory folders. A search opens every
-        // folder and keeps the chains whose name (or folder) matches.
-        for folder in chains.folders() {
-            let fit = |r: &crate::devices_ui::chain_presets::ChainRef| {
-                q.is_empty() || r.name.to_lowercase().contains(&q) || folder.to_lowercase().contains(&q)
-            };
-            let list: Vec<_> = chains.in_folder(folder).into_iter().filter(fit).collect();
-            if list.is_empty() {
-                continue;
-            }
-            let key = format!("c/{folder}");
-            let o = !q.is_empty() || expanded.contains(&key);
-            push(
-                TreeEntry { key: key.clone(), item: None, folder: true },
-                row(0, folder, count_text(list.len()), 0, if o { 2 } else { 1 }, false),
-            );
-            if o {
-                for r in list {
-                    let label = r.name.clone();
-                    push(
-                        TreeEntry { key: format!("c/{folder}/{}", r.name), item: Some(Item::Chain(r)), folder: false },
-                        row(1, &label, String::new(), 2, 0, true),
-                    );
-                }
-            }
-        }
-        return (entries, rows);
-    }
-    let kind = if tab == 0 { PluginKind::Instrument } else { PluginKind::Effect };
-    let tp = if tab == 0 { "i" } else { "e" };
-    let open = |key: &str| !q.is_empty() || expanded.contains(key);
-    let leaf_icon = if kind == PluginKind::Instrument { 1 } else { 2 };
-    // Built-in: our devices of this kind (dstudio_core::builtin) and, for instruments, the Synth
-    // (its own row, Item::BuiltinSynth).
-    let all: Vec<&'static DeviceDef> = dstudio_core::builtin::all()
-        .iter()
-        .copied()
-        .filter(|d| {
-            d.kind == kind
-                && dstudio_core::builtin::listed(d)
-                && d.id != dstudio_core::builtin::synth_v2::SYNTH_V2.id
-                && (q.is_empty() || d.name.to_lowercase().contains(&q) || d.category.to_lowercase().contains(&q))
-        })
-        .collect();
-    type Defs = Vec<&'static dstudio_core::builtin::DeviceDef>;
-    let (midi, rest): (Defs, Defs) = all.into_iter().partition(|d| d.is_note_effect());
-    let (modulators, builtins): (Defs, Defs) = rest.into_iter().partition(|d| d.is_modulator());
-    for (key, name, list) in [
-        ("builtin", "Built-in", &builtins),
-        ("midi", "MIDI", &midi),
-        ("modulators", dstudio_core::builtin::MODULATOR_CATEGORY, &modulators),
-    ] {
-        if kind != PluginKind::Effect || list.is_empty() {
-            continue;
-        }
-        let key = format!("{tp}/{key}");
-        let o = open(&key);
-        push(
-            TreeEntry { key: key.clone(), item: None, folder: true },
-            row(0, name, count_text(list.len()), 0, if o { 2 } else { 1 }, false),
-        );
-        if o {
-            for d in list {
-                push(
-                    TreeEntry { key: format!("{tp}/b/{}", d.id), item: Some(Item::Builtin(d)), folder: false },
-                    row(1, d.name, String::new(), leaf_icon, 0, true),
-                );
-            }
-        }
-    }
-    // A search lists the Synth's sounds whose name matches (and the Synth for its own name).
-    let sound = |name: &str| q.is_empty() || name.to_lowercase().contains(&q);
-    let sounds = dstudio_core::builtin::synth_v2::SYNTH_V2.factory.iter().any(|f| !q.is_empty() && sound(f.name));
-    let synth = q.is_empty() || "synth".contains(&q) || "built-in".contains(&q) || sounds;
-    if kind == PluginKind::Instrument && (synth || !builtins.is_empty()) {
-        let key = format!("{tp}/builtin");
-        let o = open(&key);
-        push(
-            TreeEntry { key: key.clone(), item: None, folder: true },
-            row(0, "Built-in", count_text(usize::from(synth) + builtins.len()), 0, if o { 2 } else { 1 }, false),
-        );
-        if o && synth {
-            // The Synth opens into its sound categories, each into its factory sounds; the row
-            // itself still adds the plain Synth when dragged.
-            let def = &dstudio_core::builtin::synth_v2::SYNTH_V2;
-            let skey = format!("{tp}/b/synth");
-            let so = if q.is_empty() { expanded.contains(&skey) } else { sounds };
-            push(
-                TreeEntry { key: skey.clone(), item: Some(Item::BuiltinSynth(None)), folder: true },
-                row(1, "Synth", count_text(def.factory.len()), 1, if so { 2 } else { 1 }, true),
-            );
-            if so {
-                for (cat, names) in dstudio_core::builtin::synth_v2::CATEGORIES {
-                    let names: Vec<&str> = names.iter().copied().filter(|n| sound(n)).collect();
-                    if names.is_empty() {
-                        continue;
-                    }
-                    let ckey = format!("{skey}/{cat}");
-                    let co = open(&ckey);
-                    push(
-                        TreeEntry { key: ckey.clone(), item: None, folder: true },
-                        row(2, cat, count_text(names.len()), 0, if co { 2 } else { 1 }, false),
-                    );
-                    if co {
-                        for name in names {
-                            let Some(i) = def.factory.iter().position(|f| f.name == name) else { continue };
-                            push(
-                                TreeEntry { key: format!("{ckey}/{name}"), item: Some(Item::BuiltinSynth(Some(i as u16))), folder: false },
-                                row(3, name, String::new(), 3, 0, true),
-                            );
-                        }
-                    }
-                }
-            }
-        }
-        if o {
-            for d in &builtins {
-                push(
-                    TreeEntry { key: format!("{tp}/b/{}", d.id), item: Some(Item::Builtin(d)), folder: false },
-                    row(1, d.name, String::new(), leaf_icon, 0, true),
-                );
-            }
-        }
-    }
-    let all = cat.of_kind(kind);
-    for (fmt, fkey, label) in
-        [(PluginFormat::AudioUnit, "au", "Audio Units"), (PluginFormat::Vst3, "vst3", "VST3"), (PluginFormat::Clap, "clap", "CLAP")]
-    {
-        let ps: Vec<&&PluginInfo> = all.iter().filter(|p| p.plugin.format == fmt && matches(&q, &p.plugin)).collect();
-        if ps.is_empty() && !q.is_empty() {
-            continue;
-        }
-        let key = format!("{tp}/{fkey}");
-        let o = open(&key) && !ps.is_empty();
-        push(
-            TreeEntry { key: key.clone(), item: None, folder: true },
-            row(
-                0,
-                label,
-                count_text(ps.len()),
-                0,
-                if ps.is_empty() {
-                    0
-                } else if o {
-                    2
-                } else {
-                    1
-                },
-                false,
-            ),
-        );
-        if !o {
-            continue;
-        }
-        let leaf = |p: &PluginInfo, depth: i32| {
-            (
-                TreeEntry { key: format!("{tp}/p/{fkey}/{}", p.plugin.id), item: Some(Item::Plugin(p.plugin.clone())), folder: false },
-                row(depth, &p.plugin.name, String::new(), leaf_icon, 0, true),
-            )
-        };
-        if fmt == PluginFormat::AudioUnit {
-            // Vendor subfolders.
-            let mut i = 0;
-            while i < ps.len() {
-                let vendor = ps[i].plugin.vendor.clone();
-                let j = ps[i..].iter().position(|p| p.plugin.vendor != vendor).map(|n| i + n).unwrap_or(ps.len());
-                let vkey = format!("{key}/{vendor}");
-                let vo = open(&vkey);
-                let vlabel = if vendor.is_empty() { "Unknown vendor" } else { vendor.as_str() };
-                push(
-                    TreeEntry { key: vkey, item: None, folder: true },
-                    row(1, vlabel, count_text(j - i), 0, if vo { 2 } else { 1 }, false),
-                );
-                if vo {
-                    for p in &ps[i..j] {
-                        let (e, r) = leaf(p, 2);
-                        push(e, r);
-                    }
-                }
-                i = j;
-            }
-        } else {
-            for p in &ps {
-                let (e, r) = leaf(p, 1);
-                push(e, r);
-            }
-        }
-    }
-    (entries, rows)
 }
 
 fn fmt_latency(frames: u32, rate: f64) -> String {
@@ -1044,12 +832,7 @@ impl Controller {
     /// A new instrument track playing `item`, added below the others in one undo step and
     /// named after the instrument.
     pub fn add_item_as_new_track(&mut self, item: &Item) -> bool {
-        let device = match item {
-            Item::BuiltinSynth(preset) => synth_with(*preset),
-            Item::Plugin(p) if p.kind == PluginKind::Instrument => Device::new(p.clone()),
-            Item::Builtin(d) if d.kind == PluginKind::Instrument => d.instantiate(),
-            _ => return false,
-        };
+        let Some(device) = item.device().filter(|_| item.kind() == PluginKind::Instrument) else { return false };
         let p = self.project();
         let id = TrackId(p.next_id);
         let track = dstudio_core::Track::new(id, TrackKind::Instrument, item.name(), crate::controller::next_track_color(p));
@@ -1068,17 +851,16 @@ impl Controller {
         let Some(t) = self.project().track(track) else { return false };
         let (kind, has_synth) = (t.kind, t.instrument_plugin.as_ref().is_some_and(is_builtin_synth));
         let ok = match (item.kind(), item) {
-            (PluginKind::Effect, Item::Builtin(d)) if d.is_note_effect() && kind != TrackKind::Instrument => {
+            (PluginKind::Effect, Item::Builtin(d) | Item::Preset(d, _)) if d.is_note_effect() && kind != TrackKind::Instrument => {
                 self.set_status(format!("{} works on notes: choose an instrument track", d.name), 4);
                 false
             }
             (PluginKind::Effect, Item::Chain(r)) => self.add_chain(r, track, index),
-            (PluginKind::Effect, Item::Plugin(p)) => self.execute(Command::AddDevice { track, index, device: Device::new(p.clone()) }),
-            (PluginKind::Effect, Item::Builtin(d)) => {
-                let mut device = d.instantiate();
-                if d.is_modulator() {
+            (PluginKind::Effect, _) => {
+                let Some(mut device) = item.device() else { return false };
+                if item.is_modulator() {
                     // Named apart, so the menus tell two of a kind.
-                    device.label = Some(dstudio_core::modulation::next_name(t, d.name)).filter(|n| n != d.name);
+                    device.label = Some(dstudio_core::modulation::next_name(t, item.name())).filter(|n| n != item.name());
                 }
                 self.execute(Command::AddDevice { track, index, device })
             }
@@ -1086,24 +868,24 @@ impl Controller {
                 self.set_status(format!("{} is an instrument: choose an instrument track", item.name()), 4);
                 false
             }
-            (PluginKind::Instrument, Item::BuiltinSynth(Some(i))) if has_synth => {
-                // A factory sound on a track that plays the Synth: load it there.
-                let def = &dstudio_core::builtin::synth_v2::SYNTH_V2;
-                let device = self.project().track(track).and_then(|t| t.instrument_plugin.as_ref()).map(|d| d.id);
-                match (device, def.factory.get(*i as usize)) {
-                    (Some(device), Some(f)) => {
-                        self.execute(Command::SetDeviceParams { device, params: def.factory_values(f), preset: Some(f.name.into()) })
+            (PluginKind::Instrument, Item::BuiltinSynth(Some(_)) | Item::Preset(..)) => {
+                let Some(new) = item.device() else { return false };
+                match t.instrument_plugin.as_ref().filter(|d| d.plugin.id == new.plugin.id).map(|d| d.id) {
+                    // The track plays this instrument already: load the sound there.
+                    Some(device) => self.execute(Command::SetDeviceParams { device, params: new.params, preset: new.preset }),
+                    None => {
+                        self.close_instrument_editor(track);
+                        self.execute(Command::SetInstrumentPlugin { track, device: Some(new) })
                     }
-                    _ => false,
                 }
             }
-            (PluginKind::Instrument, Item::BuiltinSynth(preset)) => {
+            (PluginKind::Instrument, Item::BuiltinSynth(None)) => {
                 if has_synth {
                     self.set_status("The built-in Synth is already this track's instrument", 3);
                     false
                 } else {
                     self.close_instrument_editor(track);
-                    self.execute(Command::SetInstrumentPlugin { track, device: Some(synth_with(*preset)) })
+                    self.execute(Command::SetInstrumentPlugin { track, device: item.device() })
                 }
             }
             (PluginKind::Instrument, Item::Plugin(p)) => {
@@ -1114,7 +896,7 @@ impl Controller {
                 self.close_instrument_editor(track);
                 self.swap_instrument(track, d.id, || d.instantiate())
             }
-            (PluginKind::Effect, Item::BuiltinSynth(_)) | (PluginKind::Instrument, Item::Chain(_)) => false,
+            (PluginKind::Instrument, Item::Chain(_)) => false,
         };
         if ok {
             self.added_to_chain(item, track, index);
@@ -1159,7 +941,7 @@ impl Controller {
     /// Recent rows of the insert menu: effects only, newest first, kept in the preferences.
     fn note_recent_device(&mut self, item: &Item) {
         let r = match item {
-            Item::Builtin(d) if d.kind == PluginKind::Effect && dstudio_core::builtin::listed(d) => d.plugin_ref(),
+            Item::Builtin(d) | Item::Preset(d, _) if d.kind == PluginKind::Effect && dstudio_core::builtin::listed(d) => d.plugin_ref(),
             Item::Plugin(p) if p.kind == PluginKind::Effect => p.clone(),
             _ => return,
         };
@@ -1298,11 +1080,7 @@ impl Controller {
         // Chains hold no modulators: one goes in front of the chain.
         let head = chain.filter(|_| item.is_modulator()).and_then(|h| t.devices.iter().position(|d| d.id == h));
         let (index, chain) = head.map_or((index, chain), |h| (h, None));
-        let device = match (&item, chain) {
-            (Item::Builtin(d), Some(_)) if d.id != dstudio_core::modulation::RACK_ID => Some(d.instantiate()),
-            (Item::Plugin(p), Some(_)) => Some(Device::new(p.clone())),
-            _ => None,
-        };
+        let device = item.device().filter(|d| chain.is_some() && d.plugin.id != dstudio_core::modulation::RACK_ID);
         let Some(mut device) = device else {
             // Not inside a chain (or a chain itself): the normal add path.
             return self.add_item_to_track(&item, at.track, Some(index));
@@ -1321,7 +1099,7 @@ impl Controller {
         let g = &self.settings.prefs.general;
         let show = match item {
             Item::Plugin(_) => g.show_plugin_windows && EDITORS_SUPPORTED && !self.settings.headless,
-            Item::Builtin(_) => g.show_builtin_windows,
+            Item::Builtin(_) | Item::Preset(..) => g.show_builtin_windows,
             Item::BuiltinSynth(_) | Item::Chain(_) => false,
         };
         if !show || item.kind() != PluginKind::Effect {
@@ -1331,7 +1109,7 @@ impl Controller {
         let Some(id) = index.and_then(|i| t.devices.get(i)).or(t.devices.last()).map(|d| d.id) else { return };
         match item {
             Item::Plugin(_) if !self.engine.plugin_editor_is_open(id) => self.device_edit(id),
-            Item::Builtin(_) => {
+            Item::Builtin(_) | Item::Preset(..) => {
                 self.devices.windows.insert(id);
             }
             _ => {}
@@ -1364,7 +1142,7 @@ impl Controller {
     // ---------------------------------------------------------------- browser tree
 
     pub fn browser_tab(&mut self, i: usize) {
-        self.browser_visit(crate::files::Loc { section: crate::files::SECTION_DEVICES, tab: i.min(2) });
+        self.browser_visit(crate::files::Loc { section: crate::files::SECTION_DEVICES, tab: i.min(browser_tree::MODULATORS) });
     }
 
     /// The search field filters the open section.
@@ -1379,9 +1157,31 @@ impl Controller {
         self.ui_dirty = true;
     }
 
-    pub fn tree_click(&mut self, i: usize) {
+    /// The Liked switch above the tree.
+    pub fn liked_toggle(&mut self) {
+        self.devices.liked_only = !self.devices.liked_only;
+        self.devices.tree_scroll = 0.0;
+        self.ui_dirty = true;
+    }
+
+    /// The heart of row `i`.
+    pub fn tree_like(&mut self, i: usize) {
+        let Some(e) = self.devices.entries.get(i).filter(|e| e.item.is_some()) else { return };
+        let liked = &mut self.settings.prefs.liked_devices;
+        match liked.iter().position(|k| *k == e.key) {
+            Some(at) => {
+                liked.remove(at);
+            }
+            None => liked.push(e.key.clone()),
+        }
+        self.save_prefs();
+        self.ui_dirty = true;
+    }
+
+    /// A click on row `i`: a folder opens anywhere, a device at its arrow.
+    pub fn tree_click(&mut self, i: usize, arrow: bool) {
         let Some(e) = self.devices.entries.get(i).cloned() else { return };
-        if e.folder && self.devices.search.trim().is_empty() && !self.devices.expanded.remove(&e.key) {
+        if e.folder && (arrow || e.item.is_none()) && !self.devices.expanded.remove(&e.key) {
             self.devices.expanded.insert(e.key.clone());
         }
         if let Some(Item::BuiltinSynth(Some(i))) = e.item {
@@ -1394,8 +1194,7 @@ impl Controller {
     /// Double-click: add the device to the selected track. An instrument replaces the selected
     /// instrument track's instrument; with no instrument track selected it gets a new track.
     pub fn tree_activate(&mut self, i: usize) {
-        // A folder row (the Synth's) opens and closes on its clicks; dragging it adds it.
-        let Some(item) = self.devices.entries.get(i).filter(|e| !e.folder).and_then(|e| e.item.clone()) else { return };
+        let Some(item) = self.devices.entries.get(i).and_then(|e| e.item.clone()) else { return };
         let selected = self.selected_track.filter(|t| self.project().track(*t).is_some());
         if item.kind() == PluginKind::Instrument
             && !selected.and_then(|t| self.project().track(t)).is_some_and(|t| t.kind == TrackKind::Instrument)
@@ -1412,7 +1211,7 @@ impl Controller {
 
     pub fn tree_scroll_by(&mut self, dy: f32) {
         let rows = self.devices.entries.len() as f32;
-        let view = self.devices.win.1 - 88.0 - self.bottom_h() - 81.0 - 36.0;
+        let view = self.devices.win.1 - 88.0 - self.bottom_h() - TREE_AREA - 36.0;
         let max = (TREE_TOP + rows * TREE_ROW + 8.0 - view).max(0.0);
         self.devices.tree_scroll = (self.devices.tree_scroll - dy).clamp(0.0, max);
         self.ui_dirty = true;
@@ -1827,7 +1626,7 @@ impl Controller {
 
     /// Items offered for the selected track: effects always, instruments on
     /// instrument tracks.
-    fn offered(&self, fmt: Option<PluginFormat>, q: &str) -> Vec<Item> {
+    pub(crate) fn offered(&self, fmt: Option<PluginFormat>, q: &str) -> Vec<Item> {
         let inst_track = self.selected_track.and_then(|t| self.project().track(t)).is_some_and(|t| t.kind == TrackKind::Instrument);
         let q = q.trim().to_lowercase();
         let mut v = Vec::new();
@@ -1859,56 +1658,6 @@ impl Controller {
             }
         }
         v
-    }
-
-    /// "Add device" row: 0 Built-in, 1 Audio Units, 2 VST3, 3 CLAP, 4 Chains, 5 Modulators, 6 MIDI effects.
-    pub fn add_category(&mut self, row: usize, x: f32, y: f32) {
-        if self.selected_track.is_none() {
-            self.set_status("Select a track first", 3);
-            return;
-        }
-        let (label, items): (&str, Vec<Item>) = match row {
-            0 => (
-                "built-in devices",
-                self.offered(None, "")
-                    .into_iter()
-                    .filter(|i| matches!(i, Item::BuiltinSynth(_) | Item::Builtin(_)) && !i.is_modulator() && !i.is_note_effect())
-                    .collect(),
-            ),
-            MODULATORS_ROW => ("modulators", self.offered(None, "").into_iter().filter(Item::is_modulator).collect()),
-            6 => ("MIDI effects on audio tracks", self.offered(None, "").into_iter().filter(Item::is_note_effect).collect()),
-            1 => ("Audio Units", self.offered(Some(PluginFormat::AudioUnit), "")),
-            2 => ("VST3 plugins", self.offered(Some(PluginFormat::Vst3), "")),
-            3 => ("CLAP plugins", self.offered(Some(PluginFormat::Clap), "")),
-            _ => return self.chain_folders_menu(None, x, y),
-        };
-        let mut rows = Vec::new();
-        let mut group = None;
-        let groups = items.iter().any(|i| i.group() != items[0].group());
-        for it in items {
-            if groups && group != Some(it.group()) {
-                group = Some(it.group());
-                rows.push((it.group().to_string(), String::new(), None, !rows.is_empty()));
-            }
-            let right = match &it {
-                Item::BuiltinSynth(_) => "Built-in".to_string(),
-                Item::Builtin(d) => d.category.to_string(),
-                Item::Plugin(p) => p.vendor.clone(),
-                Item::Chain(_) => "Chain".to_string(),
-            };
-            rows.push((it.name().to_string(), right, Some(MenuPick::Add(it)), false));
-        }
-        if rows.is_empty() {
-            let note = match &self.devices.catalog.state {
-                ScanState::Scanning => "Scanning plugins…".to_string(),
-                ScanState::Failed(_) => "Plugin scan unavailable".to_string(),
-                _ if row == 0 => "No built-in effects yet".to_string(),
-                _ => format!("No {label} found"),
-            };
-            rows.push((note, String::new(), None, false));
-        }
-        self.devices.menu = Some(DevMenu { pos: (x, y), w: 220.0, rows });
-        self.ui_dirty = true;
     }
 
     /// Instrument selector (inspector "Inst", Synth header ▾): Synth + instrument plugins.
@@ -2020,17 +1769,6 @@ impl Controller {
         self.ui_dirty = true;
     }
 
-    pub fn add_search(&mut self, text: &str) {
-        self.devices.add_search = text.to_string();
-        self.ui_dirty = true;
-    }
-
-    pub fn add_result_pick(&mut self, i: usize) {
-        let Some(item) = self.devices.add_results.get(i).cloned() else { return };
-        let Some(t) = self.selected_track else { return };
-        self.add_item_to_track(&item, t, None);
-    }
-
     // ---------------------------------------------------------------- view models
 
     /// Pushes the device browser, the drag-and-drop ghost, the device chain
@@ -2038,26 +1776,32 @@ impl Controller {
     /// folders, the found plugins) to the UI.
     pub(crate) fn push_devices(&mut self, s: &Studio) {
         // ---- browser tree ----
-        let (entries, mut rows) =
-            build_tree(&self.devices.catalog, &self.devices.chains, self.devices.tab, &self.devices.search, &self.devices.expanded);
-        for (e, r) in entries.iter().zip(rows.iter_mut()) {
+        let mut tree = browser_tree::build(
+            &self.devices.catalog,
+            &self.devices.chains,
+            &browser_tree::Query {
+                tab: self.devices.tab,
+                search: &self.devices.search,
+                liked_only: self.devices.liked_only,
+                expanded: &self.devices.expanded,
+                liked: &self.settings.prefs.liked_devices,
+            },
+        );
+        for (e, r) in tree.entries.iter().zip(tree.rows.iter_mut()) {
             r.selected = self.devices.selected.as_deref() == Some(e.key.as_str());
         }
-        let empty = if !rows.is_empty() {
-            String::new()
-        } else if !self.devices.search.trim().is_empty() {
-            format!("No devices match “{}”", self.devices.search.trim())
-        } else {
-            String::new()
-        };
-        self.devices.entries = entries;
-        sync_model(&self.tree_model, rows);
+        self.devices.entries = tree.entries;
+        sync_model(&self.tree_model, tree.rows);
+        s.set_tree_count(tree.count.into());
+        s.set_tree_empty(tree.empty.0.into());
+        s.set_tree_empty_hint(tree.empty.1.into());
+        s.set_tree_search_hint(browser_tree::search_hint(self.devices.tab).into());
+        s.set_liked_only(self.devices.liked_only);
         s.set_browser_tab(self.devices.tab as i32);
         if self.files.section == crate::files::SECTION_DEVICES && s.get_browser_search().as_str() != self.devices.search {
             s.set_browser_search(self.devices.search.clone().into());
         }
         s.set_tree_scroll(self.devices.tree_scroll);
-        s.set_tree_empty(empty.into());
 
         // Building the layout builds every card, so one layout serves the drop markers and the chain.
         let (cards, add_x, synth) = self.chain_layout_unscrolled();
@@ -2202,7 +1946,7 @@ impl Controller {
         }
         sync_model(&self.window_cards_model, wins);
         s.set_synth_x(synth.unwrap_or(CHAIN_X0) - scroll);
-        s.set_add_device_x(add_x - scroll);
+        self.push_add_panel(s, add_x - scroll);
         // Inspector instrument name.
         let sel = self.selected_track.and_then(|t| self.project().track(t));
         let inst = sel
@@ -2211,45 +1955,6 @@ impl Controller {
             .map(|d| d.plugin.name.clone())
             .unwrap_or_else(|| "Synth".into());
         s.set_sel_inst_text(inst.into());
-
-        // ---- Add device search ----
-        if s.get_add_search().as_str() != self.devices.add_search {
-            s.set_add_search(self.devices.add_search.clone().into());
-        }
-        self.devices.add_results =
-            if self.devices.add_search.trim().is_empty() { Vec::new() } else { self.offered(None, &self.devices.add_search.clone()) };
-        let mut results: Vec<MenuItem> = self
-            .devices
-            .add_results
-            .iter()
-            .take(9)
-            .enumerate()
-            .map(|(i, it)| MenuItem {
-                swatch: Default::default(),
-                label: it.name().into(),
-                shortcut: match it {
-                    Item::BuiltinSynth(_) | Item::Builtin(_) => "Built-in".into(),
-                    Item::Plugin(p) => format_badge(p.format).into(),
-                    Item::Chain(_) => "Chain".into(),
-                },
-                enabled: true,
-                separator: false,
-                submenu: false,
-                y: i as f32 * 22.0,
-            })
-            .collect();
-        if results.is_empty() && !self.devices.add_search.trim().is_empty() {
-            results.push(MenuItem {
-                swatch: Default::default(),
-                label: "No matches".into(),
-                shortcut: "".into(),
-                enabled: false,
-                separator: false,
-                submenu: false,
-                y: 0.0,
-            });
-        }
-        sync_model(&self.add_results_model, results);
 
         // ---- popup ----
         match &self.devices.menu {
@@ -2356,7 +2061,7 @@ impl Controller {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// Built-in cards show the window button exactly when the device has an expanded window:
@@ -2518,7 +2223,7 @@ mod tests {
         }
     }
 
-    fn catalog() -> Catalog {
+    pub(crate) fn catalog() -> Catalog {
         Catalog {
             plugins: vec![
                 info("AULowpass", "Apple", PluginFormat::AudioUnit, PluginKind::Effect),
@@ -2531,106 +2236,6 @@ mod tests {
             state: ScanState::Done,
             ..Default::default()
         }
-    }
-
-    fn labels(rows: &[TreeRow]) -> Vec<(i32, String, String)> {
-        rows.iter().map(|r| (r.depth, r.label.to_string(), r.count.to_string())).collect()
-    }
-
-    #[test]
-    fn effects_tree_groups_by_format_and_au_vendor() {
-        let c = catalog();
-        let mut open: HashSet<String> = ["e/au", "e/vst3", "e/clap"].iter().map(|s| s.to_string()).collect();
-        let (_, rows) = build_tree(&c, &Default::default(), 1, "", &open);
-        let l = |d: i32, s: &str, n: &str| (d, s.to_string(), n.to_string());
-        // Every built-in effect is listed under Built-in (more arrive with each device family).
-        let effects = || dstudio_core::builtin::all().iter().filter(|d| d.kind == PluginKind::Effect && dstudio_core::builtin::listed(d));
-        let count = |of: fn(&DeviceDef) -> bool| effects().filter(|d| of(d)).count().to_string();
-        let (midi, modulators) = (count(DeviceDef::is_note_effect), count(DeviceDef::is_modulator));
-        let built_in = count(|d| !d.is_note_effect() && !d.is_modulator());
-        assert_eq!(
-            labels(&rows),
-            vec![
-                l(0, "Built-in", &built_in),
-                l(0, "MIDI", &midi),
-                l(0, "Modulators", &modulators),
-                l(0, "Audio Units", "3"),
-                l(1, "Acme", "1"),
-                l(1, "Apple", "2"),
-                l(0, "VST3", "1"),
-                l(1, "Gain", ""),
-                l(0, "CLAP", "0")
-            ]
-        );
-        assert_eq!(rows[8].expander, 0, "empty folder has no expander");
-        open.insert("e/au/Apple".into());
-        open.insert("e/builtin".into());
-        let (entries, rows) = build_tree(&c, &Default::default(), 1, "", &open);
-        assert!(matches!(&entries[1].item, Some(Item::Builtin(d)) if d.id == "compressor"));
-        // One row per built-in effect under the open Built-in folder.
-        let n: usize = built_in.parse().unwrap();
-        assert_eq!(rows[6 + n].label, "AUDelay");
-        assert_eq!(rows[7 + n].label, "AULowpass");
-        assert!(rows[7 + n].leaf && rows[7 + n].icon == 2);
-        assert!(matches!(&entries[7 + n].item, Some(Item::Plugin(p)) if p.name == "AULowpass"));
-    }
-
-    #[test]
-    fn instruments_tree_has_builtin_synth_first() {
-        let c = catalog();
-        let open: HashSet<String> = ["i/builtin", "i/au", "i/au/Apple"].iter().map(|s| s.to_string()).collect();
-        let (entries, rows) = build_tree(&c, &Default::default(), 0, "", &open);
-        assert_eq!(rows[0].label, "Built-in");
-        assert_eq!(entries[1].item, Some(Item::BuiltinSynth(None)));
-        assert_eq!(rows[0].count, "4");
-        assert_eq!((rows[1].label.as_str(), rows[1].count.as_str(), rows[1].expander), ("Synth", "100", 1));
-        assert_eq!([rows[2].label.as_str(), rows[3].label.as_str(), rows[4].label.as_str()], ["Sampler", "Drum Rack", "Pad Sampler"]);
-        assert!(matches!(&entries[3].item, Some(Item::Builtin(d)) if d.id == "drum-rack"));
-        assert_eq!(rows[5].label, "Audio Units");
-        assert_eq!(rows[7].label, "DLSMusicDevice");
-    }
-
-    #[test]
-    fn synth_folder_opens_into_categories_and_sounds() {
-        let c = catalog();
-        let open: HashSet<String> = ["i/builtin", "i/b/synth", "i/b/synth/Bass"].iter().map(|s| s.to_string()).collect();
-        let (entries, rows) = build_tree(&c, &Default::default(), 0, "", &open);
-        assert_eq!((rows[2].label.as_str(), rows[2].count.as_str(), rows[2].depth), ("Bass", "17", 2));
-        assert!(matches!(entries[3].item, Some(Item::BuiltinSynth(Some(_)))) && rows[3].depth == 3);
-        assert_eq!(rows[20].label, "Keys", "Bass holds 17 sounds");
-        // A search finds sounds by name inside their category.
-        let (entries, rows) = build_tree(&c, &Default::default(), 0, "analog kick", &HashSet::new());
-        assert_eq!(labels(&rows).iter().map(|r| r.1.as_str()).collect::<Vec<_>>(), ["Built-in", "Synth", "Drums", "Analog Kick"]);
-        assert!(matches!(entries[3].item, Some(Item::BuiltinSynth(Some(_)))));
-    }
-
-    #[test]
-    fn search_filters_and_expands() {
-        let c = catalog();
-        let (entries, rows) = build_tree(&c, &Default::default(), 1, "lowp", &HashSet::new());
-        assert_eq!(labels(&rows).iter().map(|r| r.1.as_str()).collect::<Vec<_>>(), ["Audio Units", "Apple", "AULowpass"]);
-        assert_eq!(rows[0].count, "1");
-        assert!(entries[2].item.is_some());
-        let (_, rows) = build_tree(&c, &Default::default(), 1, "nothing-matches", &HashSet::new());
-        assert!(rows.is_empty());
-        // Vendor matches too.
-        let (_, rows) = build_tree(&c, &Default::default(), 1, "acme", &HashSet::new());
-        assert_eq!(rows.last().unwrap().label, "Crusher");
-    }
-
-    #[test]
-    fn chains_tab_lists_folders_and_opens_them() {
-        let lib = crate::devices_ui::chain_presets::ChainLib::default();
-        let (entries, rows) = build_tree(&catalog(), &lib, 2, "", &HashSet::new());
-        assert_eq!(rows.len(), dstudio_core::chains::FOLDERS.len(), "closed folders only");
-        assert!(entries.iter().all(|e| e.folder));
-        let open: HashSet<String> = ["c/Drums".to_string()].into();
-        let (entries, _) = build_tree(&catalog(), &lib, 2, "", &open);
-        assert!(entries.iter().any(|e| matches!(&e.item, Some(Item::Chain(r)) if r.name == "Punchy Kit")));
-        // A search opens every folder and keeps only matching chains.
-        let (entries, _) = build_tree(&catalog(), &lib, 2, "glue", &HashSet::new());
-        let names: Vec<_> = entries.iter().filter_map(|e| e.item.as_ref().map(|i| i.name().to_string())).collect();
-        assert_eq!(names, vec!["Bus Glue".to_string()]);
     }
 
     #[test]

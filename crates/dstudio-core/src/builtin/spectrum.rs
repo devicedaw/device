@@ -17,7 +17,7 @@ pub static SPECTRUM: DeviceDef = DeviceDef {
     id: "spectrum",
     name: "Spectrum",
     kind: PluginKind::Effect,
-    category: "Analyzer",
+    category: "Utility",
     purpose: "A real-time frequency analyser; audio passes through unchanged.",
     params: &[
         ParamDef::choice("fft_size", "FFT Size", FFT_SIZES, 3)

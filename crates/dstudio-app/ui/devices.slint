@@ -87,8 +87,8 @@ export component PluginCard inherits Rectangle {
     if !root.card.folded: PluginFace { card: root.card; }
 }
 
-// "Add device" card (182.5 x 264, rows 22 pt from y 56.5).
-// Rows are Built-in / Audio Units / VST3 / CLAP / Chains / Modulators / MIDI effects.
+// "Add device" panel: a title that goes back from an open page, a search over that page and the list
+// (src/devices_ui/add_panel.rs).
 export component AddDeviceCard inherits Rectangle {
     width: 182.5px;
     height: 264px;
@@ -96,47 +96,97 @@ export component AddDeviceCard inherits Rectangle {
     background: Tokens.bg-raised;
     border-width: 0.5px;
     border-color: Tokens.ink(#313236);
-    Text { x: 11.5px; y: 6.5px; height: 14px; text: "Add device"; color: Tokens.ink(#a0a0a3); font-size: 10px; font-weight: 600; vertical-alignment: center; }
+    // Clicks between the rows stay in the panel.
+    TouchArea { scroll-event(e) => { Studio.add-scroll-by(e.delta-y / 1px); accept } }
+    Rectangle {
+        y: 0; height: 26.5px;
+        property <color> ink: back-ta.has-hover ? Tokens.text-ink(#d5d5d8) : Tokens.text-ink(#a0a0a3);
+        accessible-role: button; accessible-enabled: Studio.add-back;
+        accessible-label: Studio.add-back ? "Back from " + Studio.add-title : Studio.add-title;
+        if Studio.add-back: Icon { x: 10.5px; width: 10px; height: 10px; d: Icons.chevron-left; ink: parent.ink; }
+        Text { x: Studio.add-back ? 23.5px : 11.5px; text: Studio.add-title; color: parent.ink; font-size: 10px; font-weight: 600; vertical-alignment: center; }
+        back-ta := TouchArea { enabled: Studio.add-back; clicked => { Studio.add-back-click(); } }
+        if Studio.add-new-chain: Rectangle {
+            x: parent.width - 28px; width: 22px;
+            accessible-role: button; accessible-label: "New chain";
+            Icon { width: 12px; height: 12px; d: Icons.plus; ink: chain-ta.has-hover ? Tokens.text-ink(#ffffff) : Tokens.text-ink(#a0a0a3); }
+            chain-ta := TouchArea { clicked => { Studio.add-chain-click(); } }
+        }
+    }
     Rectangle { x: 0; y: 26.5px; width: parent.width; height: 0.5px; background: Tokens.ink(#313236); }
+    Rectangle {
+        x: 0.5px; y: 56.5px; width: root.width - 1px; height: root.height - 60px;
+        clip: true;
+        for it[i] in Studio.add-rows: Rectangle {
+            x: 0; y: it.y - Studio.add-scroll; width: parent.width; height: it.h;
+            accessible-role: button; accessible-label: it.label; accessible-expanded: it.open; accessible-expandable: it.folder;
+            background: row-ta.has-hover && it.enabled ? Tokens.ink(#2e2f33) : transparent;
+            if it.inside: Rectangle { x: 16.5px; width: 0.5px; background: Tokens.ink(#3a3b40); }
+            if it.folder: Icon { x: 11.5px; width: 10px; height: 10px; d: it.open ? Icons.chevron-down : Icons.chevron-right; ink: Tokens.ink(#c5c5c8); }
+            Text {
+                x: it.folder ? 25.5px : it.inside ? 32.5px : 11.5px; width: parent.width - self.x - (it.right == "" ? 18px : 16px + right.width);
+                text: it.label; color: it.enabled ? (row-ta.has-hover ? Tokens.text-ink(#ffffff) : Tokens.text-primary) : Tokens.text-ink(#a0a0a3);
+                font-size: 9.5px; font-weight: 600; vertical-alignment: center; overflow: elide;
+            }
+            right := Text { x: parent.width - 11px - self.width; width: self.preferred-width; text: it.right; color: Tokens.text-ink(#8a8b8e); font-size: 9.5px; font-weight: 500; vertical-alignment: center; }
+            if it.page: Icon { x: parent.width - 18px; width: 10px; height: 10px; d: Icons.chevron-right; ink: Tokens.ink(#a0a0a3); }
+            row-ta := TouchArea { enabled: it.enabled; clicked => { Studio.add-row-click(i); } }
+        }
+        if Studio.add-content-h > parent.height: Rectangle {
+            x: parent.width - 5px; y: Studio.add-scroll / Studio.add-content-h * parent.height;
+            width: 3.5px; height: parent.height * parent.height / Studio.add-content-h; border-radius: 1.75px; background: Tokens.ink(#46474c);
+        }
+        // Rows fade under the search field.
+        if Studio.add-scroll > 0: Rectangle { x: 0; y: 0; width: parent.width - 6px; height: 7px; background: @linear-gradient(180deg, Tokens.bg-raised 0%, transparent 100%); }
+    }
     Field {
         x: 5.5px; y: 31.5px; width: 171px; height: 20px; border-radius: 10px;
         Icon { x: 8.5px; width: 13px; height: 13px; d: Icons.search; ink: Tokens.ink(#b0b0b3); }
-        if Studio.add-search == "": Text { x: 26px; text: "Search devices"; color: Tokens.ink(#a5a5a8); font-size: 9px; vertical-alignment: center; }
+        if Studio.add-search == "": Text { x: 26px; text: Studio.add-hint; color: Tokens.ink(#a5a5a8); font-size: 9px; vertical-alignment: center; }
         TextInput {
-            x: 26px; width: parent.width - 32px; height: parent.height;
+            x: 26px; width: parent.width - 48px; height: parent.height;
             text: Studio.add-search; color: Tokens.text-primary; font-size: 9px; vertical-alignment: center;
             single-line: true;
-            accessible-label: "Search devices";
+            accessible-label: Studio.add-hint;
             edited => { Studio.add-search = self.text; Studio.add-search-edited(self.text); }
             changed has-focus => { Studio.search-focused = self.has-focus; }
         }
-    }
-    if Studio.add-search == "": Rectangle {
-        x: 0; y: 56.5px; width: root.width; height: 7 * 22px;
-        for name[i] in ["Built-in", "Audio Units", "VST3", "CLAP", "Chains", "Modulators", "MIDI effects"]: Rectangle {
-            x: 0; y: i * 22px; width: parent.width; height: 22px;
-            accessible-role: button; accessible-label: name;
-            Rectangle { x: 4px; width: parent.width - 8px; border-radius: 4px; background: row-ta.has-hover ? Tokens.ink(#2a2b30) : transparent; }
-            Text { x: 11.5px; text: name; color: Tokens.text-primary; font-size: 9.5px; font-weight: 600; vertical-alignment: center; }
-            Icon { x: parent.width - 18px; width: 10px; height: 10px; d: Icons.chevron-right; ink: Tokens.ink(#a0a0a3); }
-            row-ta := TouchArea { clicked => { Studio.add-category(i, root.absolute-position.x + root.width - 4px, (parent.absolute-position.y - Studio.menu-dy) + parent.y); } }
-        }
-    }
-    if Studio.add-search != "": Rectangle {
-        x: 0; y: 56.5px; width: root.width; height: root.height - 60px;
-        clip: true;
-        for it[i] in Studio.add-results: Rectangle {
-            x: 0; y: i * 22px; width: parent.width; height: 22px;
-            accessible-role: button; accessible-label: it.label;
-            Rectangle { x: 4px; width: parent.width - 8px; border-radius: 4px; background: res-ta.has-hover && it.enabled ? Tokens.ink(#2a2b30) : transparent; }
-            Text { x: 11.5px; width: parent.width - 52px; text: it.label; color: it.enabled ? Tokens.text-primary : Tokens.text-tertiary; font-size: 9.5px; font-weight: 600; vertical-alignment: center; overflow: elide; }
-            Text { x: parent.width - 10px - self.preferred-width; text: it.shortcut; color: Tokens.ink(#8a8b8e); font-size: 8.5px; font-weight: 600; vertical-alignment: center; }
-            res-ta := TouchArea { enabled: it.enabled; clicked => { Studio.add-result-pick(i); } }
+        if Studio.add-search != "": Rectangle {
+            x: parent.width - 21px; width: 18px;
+            accessible-role: button; accessible-label: "Clear the search";
+            Icon { width: 9px; height: 9px; d: Icons.close; ink: Tokens.ink(#c5c5c8); }
+            TouchArea { clicked => { Studio.add-search = ""; Studio.add-search-edited(""); } }
         }
     }
 }
 
-// Device popup list (Add device submenus, instrument selector). Disabled rows are section
+// The panel over the cards while the chain is wider than the view: a strip at the right edge, or
+// the whole panel after a click on it.
+export component AddDeviceOver inherits Rectangle {
+    if Studio.add-over: TouchArea { clicked => { Studio.add-show(false); } }
+    if Studio.add-over: Rectangle {
+        x: Studio.add-over-x - 255px; y: 7.5px; width: card.width; height: card.height; border-radius: 6px;
+        drop-shadow-blur: 14px; drop-shadow-color: Tokens.ink(#00000090);
+        card := AddDeviceCard { x: 0; y: 0; }
+    }
+    if Studio.add-strip: Rectangle {
+        x: Studio.add-over-x - 255px + 182.5px - 36px; y: 7.5px; width: 36px; height: 264px; border-radius: 6px;
+        background: strip-ta.has-hover ? Tokens.ink(#292a2e) : Tokens.bg-raised; border-width: 0.5px; border-color: Tokens.ink(#3a3b40);
+        drop-shadow-blur: 14px; drop-shadow-color: Tokens.ink(#00000090);
+        accessible-role: button; accessible-label: "Add device";
+        Rectangle {
+            width: 90px; height: 14px; transform-rotation: -90deg;
+            HorizontalLayout {
+                alignment: center; spacing: 9px;
+                Text { text: "Add device"; color: Tokens.text-primary; font-size: 10px; font-weight: 600; vertical-alignment: center; }
+                VerticalLayout { alignment: center; Icon { width: 11px; height: 11px; d: Icons.plus; ink: Tokens.ink(#e0e0e2); } }
+            }
+        }
+        strip-ta := TouchArea { clicked => { Studio.add-show(true); } }
+    }
+}
+
+// Device popup list (the "+" between cards, instrument selector). Disabled rows are section
 // headers / empty notes. Scrolls when taller than the window.
 export component DevMenuList inherits Rectangle {
     in property <[MenuItem]> items;
