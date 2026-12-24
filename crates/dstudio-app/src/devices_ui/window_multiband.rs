@@ -128,11 +128,12 @@ impl Controller {
                 2 => paths.push(stroke(dashed(&[(x, ly), (x + glyph, ly)], 6.0 * Z, 5.0 * Z), handle, 1.5 * Z)),
                 _ => paths.push(stroke(dashed(&[(x, ly), (x + glyph, ly)], 2.0 * Z, 3.0 * Z), handle, 1.5 * Z)),
             }
-            texts.push(text(x + glyph + gap, ly, 90.0 * Z, label, white(0.7), 9.0 * Z, 0));
-            x += glyph + gap + crate::text_measure::value_width(label) * 0.9 * Z + entry;
+            texts.push(text(x + glyph + gap, ly, 90.0 * Z, label, white(0.7), 10.5 * Z, 0));
+            x += glyph + gap + crate::text_measure::value_width(label) * 1.05 * Z + entry;
         }
 
         // Handles: each band's two thresholds across its own slice, then the crossovers.
+        // Their values show while the pointer is over the picture.
         let mut grips = Vec::new();
         let mut zones = Vec::new();
         let pill_w = |v: &str| (16.0 + crate::text_measure::value_width(v) * 1.1) * Z;
@@ -177,8 +178,12 @@ impl Controller {
             let rate = def.param(id).map_or(0.0, |p| (F_HI / F_LO).ln() / pw / (p.max / p.min).ln());
             zones.push(PanelZone { x: x - 6.0 * Z, y: 0.0, w: 12.0 * Z, h: ph, param_x: idx(id), param_y: -1, rate_x: rate, rate_y: 0.0 });
         }
+        if self.win_probe(d.id).is_none() {
+            grips.clear();
+        }
         PanelCanvas {
             visible: true,
+            probe: true,
             w: pw,
             h: ph,
             paths: model(paths),

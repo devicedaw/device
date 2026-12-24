@@ -4,11 +4,11 @@
 //! full-scale sine (dashed) and what the device makes of it. A vertical drag on the wave
 //! moves the device's first parameter (Drive, or the Soft Clipper's Input), as on the card.
 //! The Bit Crusher's display is one cycle of a sine through its sample-and-hold and
-//! quantiser, under a caption of the held rate and the number of levels.
+//! quantiser, under a caption of the held rate.
 
 use crate::PanelCanvas;
 use crate::controller::Controller;
-use crate::devices_ui::canvas::{dashed, fill, rgba, stroke, text, white};
+use crate::devices_ui::canvas::{dashed, fill, rgba, stroke, text, white, window_caption};
 use crate::devices_ui::model;
 use crate::devices_ui::panel::Z;
 use crate::devices_ui::window::Kit;
@@ -18,10 +18,8 @@ use dstudio_core::builtin::{self, DeviceDef};
 use slint::Color;
 use std::f32::consts::TAU;
 
-/// The square's range: input and output peak level (dBFS).
-const DB_LO: f32 = -36.0;
+/// Top of the square's range: input and output peak level (dBFS).
 const DB_HI: f32 = 12.0;
-const TICKS: [f32; 4] = [-24.0, -12.0, 0.0, 12.0];
 /// Gap between the square and the wave panel (pt).
 const GAP: f32 = 40.0;
 const FILL: f32 = 0.30;
@@ -104,7 +102,7 @@ fn tick_label(db: f32) -> String {
 }
 
 impl Controller {
-    /// The waveshaper's caption: ("Transfer", its gain at 0 dBFS) or ("Clipping", how far
+    /// The waveshaper's caption: ("Transfer", what it adds to a tone at -12 dBFS) or ("Clipping", how far
     /// the clipper holds a full-scale sine under the open path).
     pub(crate) fn wave_caption(&self, d: &Device, def: &'static DeviceDef) -> (&'static str, String) {
         let v = |id: &str| def.param(id).map_or(0.0, |p| self.panel_value(d, def, p));
@@ -112,7 +110,7 @@ impl Controller {
         if l.clipper {
             ("Clipping", db_text(peak_db(&*l.curve, 0.0) - peak_db(&*l.open, 0.0)))
         } else {
-            ("Transfer", db_text(peak_db(&*l.curve, 0.0)))
+            ("Transfer", db_text(peak_db(&*l.curve, -12.0) + 12.0))
         }
     }
 
@@ -123,9 +121,11 @@ impl Controller {
         let (pl, pt, pr, pb) = k.plot;
         let (pw, ph) = ((dw - pl - pr) * Z, (dh - pt - pb) * Z);
         let side = ph;
-        let per_db = side / (DB_HI - DB_LO);
-        let x_of = |db: f32| (db.clamp(DB_LO, DB_HI) - DB_LO) * per_db;
-        let y_of = |db: f32| (DB_HI - db.clamp(DB_LO, DB_HI)) * per_db;
+        // De-Clipper works near full scale: its ladder ends earlier.
+        let lo = if def.id == "declipper" { -24.0 } else { -36.0 };
+        let per_db = side / (DB_HI - lo);
+        let x_of = |db: f32| (db.clamp(lo, DB_HI) - lo) * per_db;
+        let y_of = |db: f32| (DB_HI - db.clamp(lo, DB_HI)) * per_db;
         let mut paths: Vec<PanelPath> = Vec::new();
         let mut texts: Vec<PanelText> = Vec::new();
         let dim = white(0.3);
@@ -133,7 +133,7 @@ impl Controller {
         // The square: grid every 6 dB, the 0 dB lines a step brighter, the ladder and axis.
         let mut grid = String::new();
         let mut zero = String::new();
-        let mut db = DB_LO + 6.0;
+        let mut db = lo + 6.0;
         while db < DB_HI - 0.1 {
             let (x, y) = (x_of(db).round() + 0.5, y_of(db).round() + 0.5);
             let s = if db == 0.0 { &mut zero } else { &mut grid };
@@ -142,19 +142,18 @@ impl Controller {
         }
         paths.push(stroke(grid, white(0.05), 1.0));
         paths.push(stroke(zero, white(0.14), 1.0));
-        for db in [DB_HI, 0.0, -12.0, -24.0, DB_LO] {
+        for db in [DB_HI, 0.0, -12.0, -24.0, -36.0].into_iter().filter(|db| *db >= lo) {
             texts.push(text(-8.0 * Z, y_of(db), 40.0 * Z, tick_label(db), dim, 11.0 * Z, 2));
         }
-        let axis_y = side + 12.0 * Z;
-        for db in TICKS.iter().take(3) {
-            texts.push(text(x_of(*db), axis_y, 40.0 * Z, tick_label(*db), dim, 10.0 * Z, 1));
+        let axis_y = side + 14.5 * Z;
+        for db in [-24.0, -12.0, 0.0].into_iter().filter(|db| *db > lo) {
+            texts.push(text(x_of(db), axis_y, 40.0 * Z, tick_label(db), dim, 10.0 * Z, 1));
         }
         texts.push(text(-8.0 * Z, axis_y, 44.0 * Z, "dBFS", dim, 10.0 * Z, 2));
-        texts.push(text(side, axis_y, 60.0 * Z, "dBFS in", dim, 10.0 * Z, 2));
 
         // Transfer, unity and the band between them (gain, or what the clipper takes off).
         let n = 48;
-        let ins: Vec<f32> = (0..=n).map(|i| DB_LO + (DB_HI - DB_LO) * i as f32 / n as f32).collect();
+        let ins: Vec<f32> = (0..=n).map(|i| lo + (DB_HI - lo) * i as f32 / n as f32).collect();
         let out: Vec<(f32, f32)> = ins.iter().map(|&x| (x_of(x), y_of(peak_db(&*l.curve, x)))).collect();
         let open: Vec<(f32, f32)> = ins.iter().map(|&x| (x_of(x), y_of(if l.clipper { peak_db(&*l.open, x) } else { x }))).collect();
         let mut band = crate::devices_ui::canvas::path(&out);
@@ -183,7 +182,7 @@ impl Controller {
         paths.push(stroke(dashed(&input, 3.0 * Z, 3.0 * Z), white(0.3), 1.0));
         let mut wave = crate::devices_ui::canvas::path(&shaped);
         wave.push_str(&format!(" L{wx1:.1} {mid:.1} L{wx0:.1} {mid:.1} Z"));
-        paths.push(fill(wave, rgba(accent, FILL)));
+        paths.push(fill(wave, rgba(accent, 0.6 * FILL)));
         paths.push(stroke(crate::devices_ui::canvas::path(&shaped), accent, 1.5 * Z));
         texts.push(text(wx1, 6.0 * Z, 80.0 * Z, "Wave", dim, 10.0 * Z, 2));
 
@@ -207,16 +206,14 @@ impl Controller {
                     rgba(accent, FILL + 0.05),
                 )),
             }
-            texts.push(text(x + glyph + gap, ly, 90.0 * Z, label, white(0.7), 9.0 * Z, 0));
-            x += glyph + gap + crate::text_measure::value_width(label) * 0.9 * Z + 16.0 * Z;
+            texts.push(text(x + glyph + gap, ly, 90.0 * Z, label, white(0.7), 10.5 * Z, 0));
+            x += glyph + gap + crate::text_measure::value_width(label) * 1.05 * Z + 16.0 * Z;
         }
 
         // Caption above the plot.
         let (caption, value) = self.wave_caption(d, def);
         let cy = -(pt - 12.0) * Z;
-        texts.push(text(0.0, cy, 120.0 * Z, caption, white(0.55), 12.0 * Z, 0));
-        let at = (crate::text_measure::value_width(caption) + 12.0) * Z;
-        texts.push(text(at, cy, 160.0 * Z, value, white(0.92), 13.0 * Z, 0));
+        texts.extend(window_caption(2.0 * Z, cy, caption, &value, accent));
 
         // A vertical drag on the wave moves the first parameter, as on the card.
         let p0 = &def.params[0];
@@ -243,7 +240,7 @@ impl Controller {
     }
 
     /// Bit Crusher: one cycle through the crusher, filled to the zero line, the dry sine
-    /// dashed beneath; "Rate 24.0 kHz and 256 levels" above. Right drag lowers Downsample,
+    /// dashed beneath; "Rate 24.0 kHz" above. Right drag lowers Downsample,
     /// up raises Bit Depth, as on the card.
     pub(crate) fn crush_window_canvas(&self, d: &Device, def: &'static DeviceDef, k: &Kit, accent: Color) -> PanelCanvas {
         let v = |id: &str| def.param(id).map_or(0.0, |p| self.panel_value(d, def, p));
@@ -253,8 +250,8 @@ impl Controller {
         let bits = v("bitdepth");
         let pic = builtin::crush_picture(bits, v("downsample"), v("mix"), v("dither"), v("jitter"));
         let mid = ph / 2.0;
-        let amp = (mid - 12.0 * Z) / 1.15;
-        let y_of = |s: f32| mid - s.clamp(-1.15, 1.15) * amp;
+        let amp = mid - 9.5 * Z;
+        let y_of = |s: f32| (mid - s * amp).clamp(0.0, ph);
         let n = pic.len();
         let x_of = |i: usize| pw * i as f32 / n as f32;
         let mut paths: Vec<PanelPath> = Vec::new();
@@ -270,15 +267,7 @@ impl Controller {
         paths.push(stroke(dashed(&dry, 3.0 * Z, 3.0 * Z), white(0.25), 1.0));
         paths.push(fill(format!("{line} L{pw:.1} {mid:.1} L0 {mid:.1} Z"), rgba(accent, FILL)));
         paths.push(stroke(line, white(0.95), 1.5 * Z));
-        let (rate, levels) = crush_caption(bits, v("downsample"));
-        let cy = -(pt - 12.0) * Z;
-        let at = (crate::text_measure::value_width("Rate") + 12.0) * Z;
-        let at2 = at + (crate::text_measure::value_width(&rate) * 1.15 + 16.0) * Z;
-        let texts = vec![
-            text(0.0, cy, 60.0 * Z, "Rate", white(0.55), 12.0 * Z, 0),
-            text(at, cy, 120.0 * Z, rate, white(0.92), 13.0 * Z, 0),
-            text(at2, cy, 200.0 * Z, levels, white(0.5), 11.0 * Z, 0),
-        ];
+        let texts = window_caption(2.0 * Z, -(pt - 12.0) * Z, "Rate", &crush_rate(v("downsample")), accent).to_vec();
         let idx = |id: &str| def.index_of(id).map_or(-1, |i| i as i32);
         let zones = vec![PanelZone {
             x: 0.0,
@@ -303,24 +292,10 @@ impl Controller {
     }
 }
 
-/// The crusher's held rate at 48 kHz and its number of levels: ("24.0 kHz", "and 256 levels").
-pub(crate) fn crush_caption(bits: f32, downsample: f32) -> (String, String) {
+/// The crusher's held rate at 48 kHz: "24.0 kHz".
+fn crush_rate(downsample: f32) -> String {
     let khz = 48.0 / downsample.max(1.0);
-    let rate = if khz >= 10.0 { format!("{khz:.1} kHz") } else { format!("{:.0} Hz", khz * 1000.0) };
-    let b = bits.round().clamp(1.0, 32.0) as u32;
-    let levels = if b <= 20 {
-        let n = 1u64 << b;
-        let mut s = n.to_string();
-        let mut i = s.len() as i32 - 3;
-        while i > 0 {
-            s.insert(i as usize, ',');
-            i -= 3;
-        }
-        s
-    } else {
-        format!("2^{b}")
-    };
-    (rate, format!("and {levels} levels"))
+    if khz >= 10.0 { format!("{khz:.1} kHz") } else { format!("{:.0} Hz", khz * 1000.0) }
 }
 
 #[cfg(test)]
@@ -374,9 +349,7 @@ mod tests {
     }
 
     #[test]
-    fn crush_caption_reads_rate_and_levels() {
-        assert_eq!(crush_caption(1.0, 1.0), ("48.0 kHz".to_string(), "and 2 levels".to_string()));
-        assert_eq!(crush_caption(16.0, 2.0), ("24.0 kHz".to_string(), "and 65,536 levels".to_string()));
-        assert_eq!(crush_caption(8.0, 12.0).0, "4000 Hz");
+    fn crush_caption_reads_the_held_rate() {
+        assert_eq!((crush_rate(1.0), crush_rate(2.0), crush_rate(12.0)), ("48.0 kHz".into(), "24.0 kHz".into(), "4000 Hz".to_string()));
     }
 }

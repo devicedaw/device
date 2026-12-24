@@ -12,7 +12,7 @@ pub static FLANGER: DeviceDef = DeviceDef {
     params: &[
         ParamDef::new("rate", "Rate", 0.01, 10.0, 0.3, Taper::Log, "Hz", Format::Freq).help("Speed of the sweep while the timebase is Free."),
         ParamDef::new("depth", "Depth", 0.0, 10.0, 3.0, LINEAR, "ms", Format::Time).help("Range of the delay sweep."),
-        ParamDef::new("feedback", "Feedback", -90.0, 90.0, 60.0, LINEAR, "%", Format::Percent).help("Resonance of the comb; negative values move the peaks to odd positions for a hollow tone."),
+        ParamDef::new("feedback", "Feedback", -90.0, 90.0, 60.0, LINEAR, "%", Format::SignedPercent).help("Resonance of the comb; negative values move the peaks to odd positions for a hollow tone."),
         ParamDef::new("mix", "Mix", 0.0, 100.0, 50.0, LINEAR, "%", Format::Percent).help("Balance of the dry signal and the swept copy."),
         ParamDef::new("width", "Width", 0.0, 100.0, 50.0, LINEAR, "%", Format::Percent).help("Offset between the left and right sweep."),
         ParamDef::choice("mode", "Mode", &["Classic", "Jet", "Thru-Zero"], 0).help("Classic tape-style flanging, a brighter more resonant Jet, or Thru-Zero where the copy passes the dry signal for a deep cancellation."),

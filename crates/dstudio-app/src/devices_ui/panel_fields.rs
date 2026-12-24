@@ -143,6 +143,10 @@ impl Canvas {
         let width = pill_width(label, value);
         self.pills.push(PanelGrip { x: x.min(w - width - 2.0).max(2.0), y, label: s(label), value: s(value), hot, ..Default::default() });
     }
+    /// Grip pill that hangs from x by its left edge (0), centre (1) or right edge (2).
+    fn pill_at(&mut self, x: f32, y: f32, anchor: i32, label: &str, value: &str, hot: bool) {
+        self.pills.push(PanelGrip { x, y, label: s(label), value: s(value), hot, anchor, ..Default::default() });
+    }
 }
 
 fn pill_width(label: &str, value: &str) -> f32 {
@@ -281,9 +285,9 @@ fn is_filter(b: usize) -> bool {
     DELAY_BAND_KIND[b] == 0 || DELAY_BAND_KIND[b] == 4
 }
 
-/// Delay EQ plot: dB axis +15 .. -30 over the well height minus the label strip.
-fn delay_eq_y(db: f32, h: f32) -> f32 {
-    let (top, bottom) = (6.0 * Z, h - 14.0 * Z);
+/// Delay EQ plot: dB axis +15 .. -30 over the height of its box.
+fn delay_eq_y(db: f32, well: Well) -> f32 {
+    let (_, _, top, bottom) = well.delay_eq();
     top + (15.0 - db) / 45.0 * (bottom - top)
 }
 
@@ -293,10 +297,15 @@ fn delay_response(band: &dyn Fn(usize, usize) -> f32, f: f32) -> f32 {
 }
 
 /// Handle of a delay EQ band: (freq, gain) for shelves and peaks, on the curve for the filters.
-fn delay_handle(b: usize, band: &dyn Fn(usize, usize) -> f32, w: f32, h: f32) -> (f32, f32) {
+fn delay_handle(b: usize, band: &dyn Fn(usize, usize) -> f32, well: Well) -> (f32, f32) {
     let f = band(b, 0);
+    let (left, right, _, bottom) = well.delay_eq();
+    // A window keeps the filters that are off in the corners they cut from.
+    if well.window && is_filter(b) && band(b, 3) < 0.5 {
+        return (if DELAY_BAND_KIND[b] == 0 { left + 6.0 * Z } else { right - 6.0 * Z }, bottom - 6.0 * Z);
+    }
     let db = if is_filter(b) { if band(b, 3) >= 0.5 { delay_response(band, f) } else { 0.0 } } else { band(b, 1) };
-    (log_x(f, 20.0, 20000.0, 0.0, w).clamp(6.0 * Z, w - 6.0 * Z), delay_eq_y(db.clamp(-30.0, 15.0), h))
+    (log_x(f, 20.0, 20000.0, left, right).clamp(left + 6.0 * Z, right - 6.0 * Z), delay_eq_y(db.clamp(-30.0, 15.0), well))
 }
 
 /// Reverb tail model constants per mode (Room, Hall, Plate, Spring, Shimmer, Haze).
@@ -323,7 +332,7 @@ fn band_hz(i: f32) -> f32 {
 }
 
 /// Delay times (s) of the left and right sides.
-fn delay_times(v: &dyn Fn(&str) -> f32, bpm: f32) -> (f32, f32) {
+pub(super) fn delay_times(v: &dyn Fn(&str) -> f32, bpm: f32) -> (f32, f32) {
     let beat = 60.0 / bpm.max(1.0);
     let synced = v("sync") >= 0.5;
     let side = |ms: &str, div: &str| {
@@ -384,18 +393,53 @@ fn echo_span(pic: &echo::Picture) -> f32 {
     pick_span(&[0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0, 16.0], 8.0 * longest)
 }
 
-/// Echo plot box (left, right, top, bottom) in the well.
-fn echo_box(w: f32, h: f32) -> (f32, f32, f32, f32) {
-    (40.0 * Z, w - 6.0 * Z, 22.0 * Z, h - 6.0 * Z)
+/// The size of a field and where it draws: in a card's well, or as the plot of a device window,
+/// whose rulers and captions stand around it.
+#[derive(Debug, Clone, Copy)]
+struct Well {
+    w: f32,
+    h: f32,
+    window: bool,
+}
+
+impl Well {
+    /// Plot box (left, right, top, bottom): inset by these pt in a card, all of a window's plot.
+    fn inset(self, left: f32, right: f32, top: f32, bottom: f32) -> (f32, f32, f32, f32) {
+        if self.window { (0.0, self.w, 0.0, self.h) } else { (left * Z, self.w - right * Z, top * Z, self.h - bottom * Z) }
+    }
+    fn delay(self) -> (f32, f32, f32, f32) {
+        self.inset(18.0, 8.0, 8.0, 16.0)
+    }
+    fn echo(self) -> (f32, f32, f32, f32) {
+        self.inset(40.0, 6.0, 22.0, 6.0)
+    }
+    fn reverb(self) -> (f32, f32, f32, f32) {
+        self.inset(26.0, 8.0, 8.0, 16.0)
+    }
+    fn grains(self) -> (f32, f32, f32, f32) {
+        self.inset(4.0, 5.0, 0.0, 0.0)
+    }
+    /// The EQ views share a window's display with the views above and need other margins.
+    fn delay_eq(self) -> (f32, f32, f32, f32) {
+        if self.window { (36.0 * Z, self.w - 25.0 * Z, -7.0 * Z, self.h - 24.0 * Z) } else { (0.0, self.w, 6.0 * Z, self.h - 14.0 * Z) }
+    }
+    fn reverb_eq(self) -> (f32, f32, f32, f32) {
+        if self.window { (13.0 * Z, self.w - 32.0 * Z, 6.0 * Z, self.h - 6.0 * Z) } else { (0.0, self.w, 4.0 * Z, self.h - 14.0 * Z) }
+    }
+}
+
+/// Where the reverb's filter band lies below the top of its EQ (px).
+fn reverb_filter_y(window: bool) -> f32 {
+    if window { 8.0 * Z } else { 11.0 * Z }
+}
+
+/// Level range of a delay's repeats: how much of its lane the first one fills.
+fn delay_bar(window: bool) -> f32 {
+    if window { 0.957 } else { 0.9 }
 }
 
 fn reverb_span(decay: f32, damping: f32, pre: f32) -> f32 {
     pick_span(&[0.5, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 10.0], 0.25 + pre + reverb_t60(decay, damping, 1000.0).min(20.0) * 1.1)
-}
-
-/// Reverb tail plot box (left, right, top, bottom).
-fn reverb_box(w: f32, h: f32) -> (f32, f32, f32, f32) {
-    (26.0 * Z, w - 8.0 * Z, 8.0 * Z, h - 16.0 * Z)
 }
 
 fn reverb_y(hz: f32, top: f32, bottom: f32) -> f32 {
@@ -413,7 +457,7 @@ struct Reach {
     span: f32,
 }
 
-fn grains_reach(v: &dyn Fn(&str) -> f32, bpm: f32) -> Reach {
+fn grains_reach(v: &dyn Fn(&str) -> f32, bpm: f32, window: bool) -> Reach {
     let beat = 60.0 / bpm.max(1.0);
     let rhythm = v("mode").round() as u32 == grains::RHYTHM;
     let frozen = v("freeze") >= 0.5;
@@ -432,18 +476,20 @@ fn grains_reach(v: &dyn Fn(&str) -> f32, bpm: f32) -> Reach {
     let ratio = 2f32.powf(v("pitch") / 12.0);
     let travel = if frozen { length * ratio } else { length * (ratio - 1.0).max(0.0) };
     let shown = position.max(if !frozen && ratio > 1.0 { travel + 0.025 * ratio } else { travel });
-    let span = pick_span(&[0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 20.0], shown + spray + travel * 1.2 + 0.05);
+    let spans = [0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 20.0];
+    // The window is wide enough for a whole second.
+    let span = pick_span(&spans[usize::from(window)..], shown + spray + travel * 1.2 + 0.05);
     Reach { rhythm, step, position: shown, spray, length, travel, span }
 }
 
 /// Grains plot: x of a time back from now.
-fn grains_x(back: f32, span: f32, w: f32) -> f32 {
-    let (left, right) = (4.0 * Z, w - 5.0 * Z);
+fn grains_x(back: f32, span: f32, well: Well) -> f32 {
+    let (left, right, ..) = well.grains();
     right - back / span * (right - left)
 }
 
-fn grains_back(x: f32, span: f32, w: f32) -> f32 {
-    let (left, right) = (4.0 * Z, w - 5.0 * Z);
+fn grains_back(x: f32, span: f32, well: Well) -> f32 {
+    let (left, right, ..) = well.grains();
     (right - x) / (right - left) * span
 }
 
@@ -493,7 +539,7 @@ pub(crate) fn well_size(def: &DeviceDef) -> (f32, f32) {
 }
 
 impl Controller {
-    fn bpm(&self) -> f32 {
+    pub(super) fn bpm(&self) -> f32 {
         self.bpm_now() as f32
     }
 
@@ -509,11 +555,9 @@ impl Controller {
 
     /// Size of the well a field pointer event comes from: the window's plot while the
     /// event comes from a device window, else the card's well.
-    pub(crate) fn field_size(&self, def: &DeviceDef) -> (f32, f32) {
-        if self.devices.panel.canvas.window
-            && let Some(size) = crate::devices_ui::window::plot_size(def)
-        {
-            return size;
+    pub(crate) fn field_size(&self, d: &Device, def: &'static DeviceDef) -> (f32, f32) {
+        if self.devices.panel.canvas.window && crate::devices_ui::window::has_window(def) {
+            return self.win_kit(d, def).plot_size();
         }
         well_size(def)
     }
@@ -522,6 +566,7 @@ impl Controller {
     pub(crate) fn field_canvas(&self, d: &Device, def: &'static DeviceDef, w: f32, wh: f32, window: bool) -> PanelCanvas {
         let Some(name) = field_name(def) else { return PanelCanvas::default() };
         let mut c = Canvas { window, ..Canvas::default() };
+        let well = Well { w, h: wh, window };
         let fields = &self.devices.panel.fields;
         let view = self.card_view(d.id);
         let drag = fields.drag.as_ref().filter(|g| g.device == d.id && g.active);
@@ -540,12 +585,12 @@ impl Controller {
             }
             "delay" if view == 1 => {
                 let selected = self.delay_band(d.id);
-                draw_delay_eq(&mut c, &v, live, accent, w, wh, hot, selected);
+                draw_delay_eq(&mut c, &v, live, accent, well, hot, selected);
             }
-            "delay" => self.draw_delay_echoes(&mut c, d, def, live, accent, w, wh, drag),
-            "echo" => draw_echo(&mut c, &self.echo_picture(d, def), v("swell") / 100.0, accent, w, wh, drag, hot),
-            "reverb" if view == 1 => draw_reverb_eq(&mut c, &v, live, accent, w, wh, hot),
-            "reverb" => self.draw_reverb_tail(&mut c, d, def, live, accent, w, wh, drag, hot),
+            "delay" => self.draw_delay_echoes(&mut c, d, def, live, accent, well, drag),
+            "echo" => draw_echo(&mut c, &self.echo_picture(d, def), v("swell") / 100.0, accent, well, drag, hot),
+            "reverb" if view == 1 => draw_reverb_eq(&mut c, &v, live, accent, well, hot),
+            "reverb" => self.draw_reverb_tail(&mut c, d, def, live, accent, well, drag, hot),
             "grains" => {
                 caption = "Capture".into();
                 value = if v("mode").round() as u32 == grains::RHYTHM {
@@ -553,9 +598,9 @@ impl Controller {
                 } else {
                     grains::ms_text(v("position"))
                 };
-                draw_grains(&mut c, &v, live, accent, self.bpm(), w, wh, drag, hot);
+                draw_grains(&mut c, &v, live, accent, self.bpm(), well, drag, hot);
             }
-            "weave" => weave::draw(&mut c, &v, live, accent, self.bpm(), w, wh),
+            "weave" => weave::draw(&mut c, &v, live, accent, self.bpm(), well),
             _ => {}
         }
         let cursor = match (hot, name) {
@@ -595,12 +640,14 @@ impl Controller {
         def: &DeviceDef,
         live: &Live,
         accent: Color,
-        w: f32,
-        h: f32,
+        well: Well,
         drag: Option<&FieldDrag>,
     ) {
         let v = |id: &str| self.fv_named(d, def, id);
-        let (left, right, top, bottom) = (18.0 * Z, w - 8.0 * Z, 8.0 * Z, h - 16.0 * Z);
+        let (left, right, top, bottom) = well.delay();
+        let fill = delay_bar(well.window);
+        // The window writes a size larger, further from its lanes.
+        let (size, below) = if well.window { (10.5 * Z, bottom + 11.5 * Z) } else { (10.0 * Z, bottom + 8.0 * Z) };
         let pw = right - left;
         let bpm = self.bpm();
         let (tl, tr) = delay_times(&v, bpm);
@@ -620,7 +667,7 @@ impl Controller {
                 if b % 4 == 0 {
                     seg(&mut bars, x, top, x, bottom);
                     if x < right - 12.0 * Z {
-                        c.text(x + 2.0 * Z, bottom + 8.0 * Z, 30.0 * Z, format!("{}", b / 4 + 1), ink(0.5), 10.0 * Z, 0);
+                        c.text(x + 2.0 * Z, below, 30.0 * Z, format!("{}", b / 4 + 1), ink(0.5), size, 0);
                     }
                 } else {
                     seg(&mut grid, x, top, x, bottom);
@@ -635,11 +682,11 @@ impl Controller {
                 if x_of(t) < right - 30.0 * Z {
                     c.text(
                         x_of(t) + 2.0 * Z,
-                        bottom + 8.0 * Z,
+                        below,
                         40.0 * Z,
                         if t == 0.0 { "0".into() } else { format!("{} s", seconds_label(t)) },
                         ink(0.5),
-                        10.0 * Z,
+                        size,
                         0,
                     );
                 }
@@ -651,19 +698,19 @@ impl Controller {
         let mut lanes = String::new();
         for (i, y) in cy.iter().enumerate() {
             seg(&mut lanes, left, *y, right, *y);
-            c.text(4.0 * Z, *y, 12.0 * Z, if i == 0 { "L" } else { "R" }, ink(0.5), 10.0 * Z, 0);
+            c.text(left - if well.window { 13.0 } else { 14.0 } * Z, *y, 12.0 * Z, if i == 0 { "L" } else { "R" }, ink(0.5), size, 0);
         }
         c.stroke(lanes, ink(0.06), 1.0);
         let mut ticks = String::new();
         for y in cy {
-            rect(&mut ticks, left - 1.5 * Z, y - lane * 0.45, 3.0 * Z, lane * 0.9);
+            rect(&mut ticks, left - 1.5 * Z, y - lane * fill / 2.0, 3.0 * Z, lane * fill);
         }
         c.fill(ticks, ink(0.5));
 
         // Echo bars, grouped by alpha step.
         let mut groups: Vec<String> = vec![String::new(); 8];
         for (t, side, level) in delay_taps(tl, tr, v("feedback") / 100.0, v("stereoWidth"), span) {
-            let bh = lane * 0.9 * level;
+            let bh = lane * fill * level;
             rect(&mut groups[((0.3 + 0.7 * level) * 8.0).min(7.0) as usize], x_of(t) - 1.5 * Z, cy[side as usize] - bh / 2.0, 3.0 * Z, bh);
         }
         for (i, g) in groups.into_iter().enumerate() {
@@ -673,9 +720,9 @@ impl Controller {
         if live.ro.first().is_some_and(|db| *db > -80.0) {
             let (ml, mr) = (live.ro.get(1).copied().unwrap_or(0.0) / 1000.0, live.ro.get(2).copied().unwrap_or(0.0) / 1000.0);
             let mut m = String::new();
-            rect(&mut m, x_of(ml) - 1.0, 0.0, 2.0, 3.0 * Z);
+            rect(&mut m, x_of(ml) - 1.0, top - 8.0 * Z, 2.0, 3.0 * Z);
             if (mr - ml).abs() > 1e-3 {
-                rect(&mut m, x_of(mr) - 1.0, h - 3.0 * Z, 2.0, 3.0 * Z);
+                rect(&mut m, x_of(mr) - 1.0, bottom + 13.0 * Z, 2.0, 3.0 * Z);
             }
             c.fill(m, accent);
         }
@@ -690,9 +737,9 @@ impl Controller {
         if let Some(p) = def.param(id) {
             let t = if right_side { tr } else { tl };
             c.pill(
-                x_of(t) - 9.0 * Z,
-                cy[right_side as usize] - lane * 0.45 + 2.0 * Z,
-                w,
+                x_of(t) - if well.window { 13.5 } else { 9.0 } * Z,
+                cy[right_side as usize] - lane * fill / 2.0 + if well.window { 7.0 } else { 2.0 } * Z,
+                well.w,
                 def.label_of(d, p),
                 &def.text(d, p, v(id)),
                 drag.is_some(),
@@ -721,13 +768,12 @@ impl Controller {
         def: &DeviceDef,
         live: &Live,
         accent: Color,
-        w: f32,
-        h: f32,
+        well: Well,
         drag: Option<&FieldDrag>,
         hot: Option<Grab>,
     ) {
         let v = |id: &str| self.fv_named(d, def, id);
-        let (left, right, top, bottom) = reverb_box(w, h);
+        let (left, right, top, bottom) = well.reverb();
         let (decay, damping, pre) = (v("decay"), v("damping") / 100.0, v("predelay") / 1000.0);
         let mode = (v("mode2").round() as usize).min(5);
         let size = v("size") / 100.0;
@@ -741,9 +787,10 @@ impl Controller {
             .collect();
         let first = arrivals[0];
 
-        // Wash: WASH_COLS columns x 24 bands of accent at the tail's intensity, drawn smoothed
-        // (bilinear) over the plot, a low-resolution reverb field.
-        const WASH_COLS: usize = 128;
+        // Wash: WASH_COLS columns x 24 bands of accent at the tail's intensity from its first arrival
+        // on. The image is stretched smoothly, so each band has a few rows to keep its edges.
+        const WASH_COLS: usize = 512;
+        const BAND_ROWS: usize = 6;
         let key: Vec<u32> = [decay, damping, pre, mode as f32, size, span, low, high, left, top, right, bottom, shimmer]
             .iter()
             .map(|v| v.to_bits())
@@ -753,7 +800,7 @@ impl Controller {
             c.wash = Some(w.clone());
         }
         if c.wash.is_none() {
-            let mut px = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(WASH_COLS as u32, BANDS as u32);
+            let mut px = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(WASH_COLS as u32, (BANDS * BAND_ROWS) as u32);
             let (ar, ag, ab) = (accent.red(), accent.green(), accent.blue());
             let pixels = px.make_mut_slice();
             for b in 0..BANDS {
@@ -762,11 +809,8 @@ impl Controller {
                 let filt = 10f32.powf(reverb_filter_db(low, high, f) / 20.0);
                 let level_at = |ci: usize| -> f32 {
                     let t = (ci as f32 + 0.5) / WASH_COLS as f32 * span;
-                    let intensity = if t < pre {
+                    let intensity = if t < pre + first {
                         0.0
-                    } else if t < pre + first {
-                        let u = (t - pre) / first.max(1e-4);
-                        0.25 + 0.75 * u * u * (3.0 - 2.0 * u)
                     } else {
                         let k = (1.0 - (t - pre - first) / t60).max(0.0).powi(2);
                         if k < 0.01 { 0.0 } else { k }
@@ -774,28 +818,34 @@ impl Controller {
                     let x2 = (ci as f32 + 0.5) * (right - left) / WASH_COLS as f32 / (2.0 * Z);
                     (intensity * 0.85 * (1.0 + shimmer * 0.3 * (0.45 * x2 + 1.3 * b as f32).sin()) * filt).clamp(0.0, 0.9)
                 };
-                let row = &mut pixels[(BANDS - 1 - b) * WASH_COLS..][..WASH_COLS];
+                let rows = &mut pixels[(BANDS - 1 - b) * BAND_ROWS * WASH_COLS..][..BAND_ROWS * WASH_COLS];
+                let (row, copies) = rows.split_at_mut(WASH_COLS);
                 for (ci, p) in row.iter_mut().enumerate() {
                     *p = slint::Rgba8Pixel { r: ar, g: ag, b: ab, a: (level_at(ci) * 255.0).round() as u8 };
                 }
+                copies.chunks_exact_mut(WASH_COLS).for_each(|copy| copy.copy_from_slice(row));
             }
             c.wash = Some(Wash { img: slint::Image::from_rgba8(px), rect: [left, top, right - left, bottom - top], key });
         }
 
         // Axes.
+        let (label_x, size) = if well.window { (left - 21.5 * Z, 10.5 * Z) } else { (3.0 * Z, 10.0 * Z) };
         let mut grid = String::new();
         for (hz, t) in [(100.0, "100"), (1000.0, "1k"), (10000.0, "10k")] {
             seg(&mut grid, left, y_of(hz), right, y_of(hz));
-            c.text(3.0 * Z, y_of(hz), 22.0 * Z, t, ink(0.6), 10.0 * Z, 0);
+            c.text(label_x, y_of(hz), 22.0 * Z, t, ink(0.6), size, 0);
         }
-        c.text(3.0 * Z, bottom + 9.0 * Z, 22.0 * Z, "Hz", ink(0.6), 10.0 * Z, 0);
+        c.text(label_x, bottom + if well.window { 7.5 } else { 9.0 } * Z, 22.0 * Z, "Hz", ink(0.6), size, 0);
         let step = ruler_step(span, right - left, 56.0 * Z);
         let mut t = 0.0;
         while t <= span + 1e-4 {
             if t > 0.0 {
                 seg(&mut grid, x_of(t), top, x_of(t), bottom);
             }
-            c.text(x_of(t) - 4.0 * Z, bottom + 9.0 * Z, 30.0 * Z, seconds_label(t), ink(0.6), 10.0 * Z, 0);
+            let (dx, dy) = if well.window { (2.7, 11.0) } else { (-4.0, 9.0) };
+            if !well.window || t < span - 1e-4 {
+                c.text(x_of(t) + dx * Z, bottom + dy * Z, 30.0 * Z, seconds_label(t), ink(0.6), size, 0);
+            }
             t += step;
         }
         c.stroke(grid, ink(0.06), 1.0);
@@ -818,9 +868,9 @@ impl Controller {
         let px = x_of(pre);
         let mut pl = String::new();
         seg(&mut pl, px, top, px, bottom);
-        c.stroke(pl, ink(0.95), if hot == Some(Grab::ReverbPre) { 2.0 } else { 1.5 } * Z);
+        c.stroke(pl, if well.window { accent } else { ink(0.95) }, if hot == Some(Grab::ReverbPre) { 2.0 } else { 1.5 } * Z);
         let text = |id: &str| def.param(id).map(|p| def.text(d, p, v(id))).unwrap_or_default();
-        c.pill(px, top + 9.0 * Z, w, "Pre-Delay", &text("predelay"), hot == Some(Grab::ReverbPre));
+        c.pill(px, top + if well.window { 11.0 } else { 9.0 } * Z, well.w, "Pre-Delay", &text("predelay"), hot == Some(Grab::ReverbPre));
         for (high_cut, id, label) in [(true, "highcut2", "High Cut"), (false, "lowcut2", "Low Cut")] {
             let y = y_of(v(id)).clamp(top, bottom);
             let is_hot = hot == Some(Grab::ReverbCut { high: high_cut });
@@ -828,13 +878,18 @@ impl Controller {
             dashed_h(&mut dash, left, right, y, 4.0 * Z, 3.0 * Z);
             c.stroke(dash, ink(if is_hot { 0.7 } else { 0.45 }), if is_hot { 1.5 } else { 1.0 } * Z);
             let value = text(id);
-            c.pill(right - pill_width(label, &value) - 4.0 * Z, y.clamp(top + 9.0 * Z, bottom - 9.0 * Z), w, label, &value, is_hot);
+            if well.window {
+                c.pill_at(right, y.clamp(top + 10.0 * Z, bottom - 10.0 * Z), 2, label, &value, is_hot);
+            } else {
+                let x = right - pill_width(label, &value) - 4.0 * Z;
+                c.pill(x, y.clamp(top + 9.0 * Z, bottom - 9.0 * Z), well.w, label, &value, is_hot);
+            }
         }
         // Live tail level bar at the right edge.
         if let Some(db) = live.ro.first().filter(|db| **db > -60.0) {
             let lv = ((db + 60.0) / 60.0).clamp(0.0, 1.0) * (bottom - top);
             let mut bar = String::new();
-            rect(&mut bar, w - 3.0 * Z, bottom - lv, 3.0 * Z, lv);
+            rect(&mut bar, well.w - 3.0 * Z, bottom - lv, 3.0 * Z, lv);
             c.fill(bar, accent);
         }
     }
@@ -843,6 +898,7 @@ impl Controller {
 
     /// What a press at (x, y) in the well of device d grabs.
     fn field_hit(&self, d: &Device, def: &DeviceDef, name: &str, w: f32, h: f32, x: f32, y: f32) -> Option<Grab> {
+        let well = Well { w, h, window: self.devices.panel.canvas.window };
         let v = |id: &str| self.fv_named(d, def, id);
         let view = self.card_view(d.id);
         match name {
@@ -851,7 +907,7 @@ impl Controller {
                 let band = |b: usize, f: usize| v(DELAY_BAND_IDS[b][f]);
                 (0..6)
                     .map(|b| {
-                        let (cx, cy) = delay_handle(b, &band, w, h);
+                        let (cx, cy) = delay_handle(b, &band, well);
                         (b, (cx - x).hypot(cy - y))
                     })
                     .filter(|(_, dist)| *dist <= 10.0 * Z)
@@ -862,7 +918,7 @@ impl Controller {
             "echo" => {
                 let pic = self.echo_picture(d, def);
                 let span = echo_span(&pic);
-                let (left, right, _, _) = echo_box(w, h);
+                let (left, right, _, _) = well.echo();
                 let best = echo_repeats(&pic, span)
                     .into_iter()
                     .map(|(head, n, t, _)| (head, n, (left + t / span * (right - left) - x).abs()))
@@ -871,9 +927,10 @@ impl Controller {
                 Some(best.map_or(Grab::EchoIntensity, |(head, n, _)| Grab::EchoHead { head, generation: n as f32 }))
             }
             "reverb" if view == 1 => {
-                let x_of = |hz: f32| log_x(hz, 20.0, 20000.0, 0.0, w);
+                let (left, right, top, _) = well.reverb_eq();
+                let x_of = |hz: f32| log_x(hz, 20.0, 20000.0, left, right);
                 let (xl, xh) = (x_of(v("lowcut2")), x_of(v("highcut2")));
-                let by = 4.0 * Z + 11.0 * Z;
+                let by = top + reverb_filter_y(well.window);
                 if (x - xh).abs() <= 9.0 * Z && y < by + 10.0 * Z {
                     Some(Grab::ReverbEdge { high: true })
                 } else if (x - xl).abs() <= 9.0 * Z && y < by + 10.0 * Z {
@@ -885,7 +942,7 @@ impl Controller {
                 }
             }
             "reverb" => {
-                let (left, right, top, bottom) = reverb_box(w, h);
+                let (left, right, top, bottom) = well.reverb();
                 let span = reverb_span(v("decay"), v("damping") / 100.0, v("predelay") / 1000.0);
                 let px = left + v("predelay") / 1000.0 / span * (right - left);
                 let cut_y = |id: &str| reverb_y(v(id), top, bottom).clamp(top, bottom);
@@ -900,8 +957,8 @@ impl Controller {
                 }
             }
             "grains" => {
-                let r = grains_reach(&v, self.bpm());
-                let (xp, xs) = (grains_x(r.position, r.span, w), grains_x(r.position + r.spray, r.span, w));
+                let r = grains_reach(&v, self.bpm(), well.window);
+                let (xp, xs) = (grains_x(r.position, r.span, well), grains_x(r.position + r.spray, r.span, well));
                 if r.spray > 0.0 && (x - xs).abs() <= 7.0 * Z {
                     Some(Grab::GrainsSpray)
                 } else if (x - xp).abs() <= 7.0 * Z {
@@ -954,6 +1011,7 @@ impl Controller {
 
     /// Values a drag writes for the pointer at its current position, from the start values.
     fn drag_values(&self, def: &DeviceDef, d: &Device, g: &FieldDrag, w: f32, h: f32) -> Vec<(&'static str, f32)> {
+        let well = Well { w, h, window: self.devices.panel.canvas.window };
         let start = |id: &str| def.param(id).map_or(0.0, |p| def.value(d, p));
         let (dx, dy) = (g.x - g.x0, g.y - g.y0);
         let fine = if g.fine { 0.2 } else { 1.0 };
@@ -962,13 +1020,16 @@ impl Controller {
             Some((id, p.from_normalized((p.to_normalized(start(id)) + delta * fine).clamp(0.0, 1.0))))
         };
         let bpm = self.bpm();
+        let (_, _, echo_top, echo_bottom) = well.echo();
+        let echo_h = echo_bottom - echo_top;
         let beat = 60.0 / bpm.max(1.0);
         match g.grab {
             Grab::Pitch if g.fine => vec![("cents", (start("cents") + dx * 0.5).clamp(-100.0, 100.0).round())],
             Grab::Pitch => vec![("semitones", (g.x / w * 49.0 - 24.5).round().clamp(-24.0, 24.0))],
             Grab::DelayTime { .. } => {
                 let time_id = self.grab_params(def, d, g.grab)[0];
-                let (pw, lanes) = (w - 26.0 * Z, h - 24.0 * Z);
+                let (left, right, top, bottom) = well.delay();
+                let (pw, lanes) = (right - left, bottom - top);
                 let synced = start("sync") >= 0.5;
                 let t0 =
                     if synced { delay::DIVISION_BEATS[(start(time_id).round() as usize).min(14)] * beat } else { start(time_id) / 1000.0 };
@@ -983,17 +1044,17 @@ impl Controller {
             }
             Grab::DelayBand(b) => {
                 let ids = DELAY_BAND_IDS[b];
-                let f = log_hz(g.x, 20.0, 20000.0, 0.0, w).clamp(20.0, 20000.0);
-                let (top, bottom) = (6.0 * Z, h - 14.0 * Z);
+                let (left, right, top, bottom) = well.delay_eq();
+                let f = log_hz(g.x, 20.0, 20000.0, left, right).clamp(20.0, 20000.0);
                 let gain = if is_filter(b) { start(ids[1]) } else { (15.0 - (g.y - top) / (bottom - top) * 45.0).clamp(-30.0, 15.0) };
                 vec![(ids[0], f), (ids[1], gain), (ids[3], 1.0)]
             }
-            Grab::EchoIntensity => vec![("intensity", (start("intensity") - dy / (h - 28.0 * Z) * 10.0 * fine).clamp(0.0, 10.0))],
+            Grab::EchoIntensity => vec![("intensity", (start("intensity") - dy / echo_h * 10.0 * fine).clamp(0.0, 10.0))],
             Grab::EchoHead { head, generation } => {
                 let pic = echo::picture(def, d, bpm as f64);
-                let intensity = ("intensity", (start("intensity") - dy / (h - 28.0 * Z) * 10.0 * fine).clamp(0.0, 10.0));
+                let intensity = ("intensity", (start("intensity") - dy / echo_h * 10.0 * fine).clamp(0.0, 10.0));
                 let Some(hd) = pic.heads.get(head) else { return vec![intensity] };
-                let (left, right, _, _) = echo_box(w, h);
+                let (left, right, _, _) = well.echo();
                 let ms = (hd.ms + dx / (right - left) * g.span * 1000.0 * fine / generation.max(1.0)).max(1.0);
                 let side = hd.pan > 0.0;
                 let first = pic.heads.iter().filter(|h| h.on && (h.pan > 0.0) == side).map(|h| h.mm).fold(f32::INFINITY, f32::min);
@@ -1012,29 +1073,31 @@ impl Controller {
                 out
             }
             Grab::ReverbPre => {
-                let (left, right, _, _) = reverb_box(w, h);
+                let (left, right, _, _) = well.reverb();
                 vec![("predelay", (start("predelay") + dx / (right - left) * g.span * 1000.0 * fine).clamp(0.0, 100.0))]
             }
             Grab::ReverbCut { high } => {
-                let (_, _, top, bottom) = reverb_box(w, h);
+                let (_, _, top, bottom) = well.reverb();
                 let id = if high { "highcut2" } else { "lowcut2" };
                 vec![(id, (start(id) * (-dy * fine / ((bottom - top) / 400f32.ln())).exp()).clamp(20.0, 20000.0))]
             }
             Grab::ReverbDecay => {
-                let (left, right, top, bottom) = reverb_box(w, h);
+                let (left, right, top, bottom) = well.reverb();
                 norm_shift("decay", dx / (right - left)).into_iter().chain(norm_shift("damping", -dy / (bottom - top))).collect()
             }
             Grab::ReverbEdge { high } => {
-                let f = log_hz(g.x0 + dx * fine, 20.0, 20000.0, 0.0, w).clamp(20.0, 20000.0);
+                let (left, right, ..) = well.reverb_eq();
+                let f = log_hz(g.x0 + dx * fine, 20.0, 20000.0, left, right).clamp(20.0, 20000.0);
                 if high { vec![("highcut2", f.max(start("lowcut2") * 1.25))] } else { vec![("lowcut2", f.min(start("highcut2") / 1.25))] }
             }
             Grab::ReverbBand => {
                 let (lo, hi) = (start("lowcut2"), start("highcut2"));
-                let ratio = (dx * fine / w * 1000f32.ln()).exp().clamp(20.0 / lo, 20000.0 / hi);
+                let (left, right, ..) = well.reverb_eq();
+                let ratio = (dx * fine / (right - left) * 1000f32.ln()).exp().clamp(20.0 / lo, 20000.0 / hi);
                 vec![("lowcut2", lo * ratio), ("highcut2", hi * ratio)]
             }
             Grab::GrainsPosition { offset } => {
-                let back = grains_back(g.x + offset, g.span, w).max(0.0);
+                let back = grains_back(g.x + offset, g.span, well).max(0.0);
                 if start("mode").round() as u32 == grains::RHYTHM {
                     let near = |i: &usize| (grains::POSITION_BEATS[*i] - back / beat).abs();
                     vec![("position_note", (0..10).min_by(|a, b| near(a).total_cmp(&near(b))).unwrap_or(3) as f32)]
@@ -1044,8 +1107,8 @@ impl Controller {
             }
             Grab::GrainsSpray => {
                 let v = |id: &str| self.fv_named(d, def, id);
-                let r = grains_reach(&v, bpm);
-                vec![("spray", ((grains_back(g.x, g.span, w) - r.position) * 1000.0).clamp(0.0, 2000.0))]
+                let r = grains_reach(&v, bpm, well.window);
+                vec![("spray", ((grains_back(g.x, g.span, well) - r.position) * 1000.0).clamp(0.0, 2000.0))]
             }
         }
     }
@@ -1065,7 +1128,7 @@ impl Controller {
         let Some(d) = self.project().device(device).cloned() else { return };
         let Some(def) = dstudio_core::builtin::def_of(&d) else { return };
         let Some(name) = field_name(def) else { return };
-        let (w, h) = self.field_size(def);
+        let (w, h) = self.field_size(&d, def);
         match phase {
             0 => {
                 let Some(grab) = self.field_hit(&d, def, name, w, h, x, y) else { return };
@@ -1093,7 +1156,7 @@ impl Controller {
                     }
                     "echo" => echo_span(&echo::picture(def, &d, self.bpm() as f64)),
                     "reverb" => reverb_span(v("decay"), v("damping") / 100.0, v("predelay") / 1000.0),
-                    "grains" => grains_reach(&v, self.bpm()).span,
+                    "grains" => grains_reach(&v, self.bpm(), self.devices.panel.canvas.window).span,
                     _ => 1.0,
                 };
                 self.devices.panel.fields.drag =
@@ -1308,13 +1371,17 @@ impl Controller {
 fn draw_pitch(c: &mut Canvas, v: &dyn Fn(&str) -> f32, accent: Color, w: f32, h: f32, hot: bool) {
     let x_of = |st: f32| (st + 24.5) / 49.0 * w;
     // The window keeps a band under the field for the axis, the formant strip and the legend.
-    let main = if c.window { h - 96.0 * Z } else { h * 0.72 };
+    let main = if c.window { h - 70.5 * Z } else { h * 0.72 };
     let (mut major, mut minor) = (String::new(), String::new());
     for st in -24..=24 {
         let x = x_of(st as f32);
-        if st % 12 == 0 { seg(&mut major, x, 0.0, x, main) } else { seg(&mut minor, x, main - 6.0 * Z, x, main) }
+        if st % 12 == 0 {
+            seg(&mut major, x, 0.0, x, main)
+        } else {
+            seg(&mut minor, x, main - if c.window { 10.0 } else { 6.0 } * Z, x, main)
+        }
     }
-    c.stroke(major, ink(0.14), 1.0);
+    c.stroke(major, ink(if c.window { 0.2 } else { 0.14 }), 1.0);
     c.stroke(minor, ink(0.06), 1.0);
     let mix = v("mix") / 100.0;
     let (x0, x1) = (x_of(0.0), x_of(v("semitones") + v("cents") / 100.0));
@@ -1347,11 +1414,13 @@ fn draw_pitch(c: &mut Canvas, v: &dyn Fn(&str) -> f32, accent: Color, w: f32, h:
         dashed_h(&mut dash, x0.min(x1), x0.max(x1), base_y, 3.0 * Z, 3.0 * Z);
         c.stroke(dash, accent.with_alpha(0.3), 1.0);
     }
+    // The window's stands across the line.
+    let (half, rise, foot) = if c.window { (6.0 * Z, 10.0 * Z, base_y + 4.0 * Z) } else { (5.0 * Z, 8.0 * Z, base_y) };
     let mut tri = String::new();
-    let _ = write!(tri, "M{:.2} {:.2} L{:.2} {:.2} L{:.2} {:.2} Z", fx, base_y - 8.0 * Z, fx + 5.0 * Z, base_y, fx - 5.0 * Z, base_y);
+    let _ = write!(tri, "M{:.2} {:.2} L{:.2} {:.2} L{:.2} {:.2} Z", fx, foot - rise, fx + half, foot, fx - half, foot);
     c.fill(tri, accent.with_alpha(if held { 0.9 } else { 0.5 }));
     if c.window {
-        pitch_window_marks(c, accent, x0, x1, v("semitones") + v("cents") / 100.0, held, w, main);
+        pitch_window_marks(c, accent, x0, x1, v("semitones") + v("cents") / 100.0, w, main);
     }
 }
 
@@ -1362,19 +1431,16 @@ fn note_name(hz: f32) -> String {
     format!("{}{}", NAMES[midi.rem_euclid(12) as usize], midi.div_euclid(12) - 1)
 }
 
-/// The Pitch Shifter window's labels: the In / Out notes on their lines (against the A4
-/// reference), the semitone axis, the formant caption and the legend.
-fn pitch_window_marks(c: &mut Canvas, accent: Color, x0: f32, x1: f32, shift: f32, held: bool, w: f32, main: f32) {
-    let (dim, faint) = (ink(0.55), ink(0.4));
-    let note = |c: &mut Canvas, x: f32, hz: f32, tag: &str, color: Color| {
-        let right = x > w - 150.0 * Z;
-        let (tx, align) = if right { (x - 8.0 * Z - 150.0 * Z, 2) } else { (x + 8.0 * Z, 0) };
-        c.text(tx, 11.0 * Z, 150.0 * Z, note_name(hz), color, 11.0 * Z, align);
-        c.text(tx, 25.0 * Z, 150.0 * Z, format!("{tag}  {hz:.1} Hz"), faint, 9.5 * Z, align);
+/// The Pitch Shifter window's labels: the notes an A4 comes in and goes out at, on their
+/// lines, the semitone axis and the legend.
+fn pitch_window_marks(c: &mut Canvas, accent: Color, x0: f32, x1: f32, shift: f32, w: f32, main: f32) {
+    let note = |c: &mut Canvas, x: f32, hz: f32, color: Color| {
+        let (tx, align) = if x > w - 50.0 * Z { (x - 48.0 * Z, 2) } else { (x + 8.0 * Z, 0) };
+        c.text(tx, 11.0 * Z, 40.0 * Z, note_name(hz), color, 11.0 * Z, align);
     };
-    note(c, x0, 440.0, "In (ref)", dim);
+    note(c, x0, 440.0, ink(0.95));
     if (x1 - x0).abs() > 0.5 {
-        note(c, x1, 440.0 * 2f32.powf(shift / 12.0), "Out", accent);
+        note(c, x1, 440.0 * 2f32.powf(shift / 12.0), accent);
     }
     for st in [-24, -12, 0, 12, 24] {
         let x = (st as f32 + 24.5) / 49.0 * w;
@@ -1384,79 +1450,72 @@ fn pitch_window_marks(c: &mut Canvas, accent: Color, x0: f32, x1: f32, shift: f3
             s if s > 0 => format!("+{s}"),
             s => format!("{MINUS}{}", -s),
         };
-        c.text(x - 30.0 * Z, main + 10.0 * Z, 60.0 * Z, t, faint, 9.5 * Z, 1);
+        // The last one ends with the plot.
+        let (tx, align) = if st == 24 { (w - 60.0 * Z, 2) } else { (x - 30.0 * Z, 1) };
+        c.text(tx, main + 12.5 * Z, 60.0 * Z, t, ink(0.4), 10.5 * Z, align);
     }
-    let fy = main + 61.0 * Z;
-    c.text(0.0, fy, 60.0 * Z, "Formant", ink(0.6), 10.5 * Z, 0);
-    let follow = if held { "Held in place" } else { "Follows the shift" };
-    c.text(58.0 * Z, fy, 200.0 * Z, follow, if held { accent } else { ink(0.75) }, 12.0 * Z, 0);
     // Legend: In, Out, Interval, Formant.
-    let ly = main + 85.0 * Z;
-    let mut x = 6.0 * Z;
-    let mut marks = |c: &mut Canvas, label: &str, draw: &dyn Fn(&mut Canvas, f32)| {
-        draw(c, x);
-        c.text(x + 14.0 * Z, ly, 80.0 * Z, label.to_string(), dim, 9.5 * Z, 0);
-        x += (crate::text_measure::value_width(label) * 0.8 + 38.0) * Z;
+    let ly = main + 60.5 * Z;
+    let line = |x: f32| {
+        let mut l = String::new();
+        seg(&mut l, x + 7.0 * Z, ly - 6.0 * Z, x + 7.0 * Z, ly + 6.0 * Z);
+        l
     };
-    marks(c, "In", &|c, x| {
-        let mut l = String::new();
-        seg(&mut l, x + 3.0 * Z, ly - 5.0 * Z, x + 3.0 * Z, ly + 5.0 * Z);
-        c.stroke(l, ink(0.5), 1.0);
-    });
-    marks(c, "Out", &|c, x| {
-        let mut l = String::new();
-        seg(&mut l, x + 3.0 * Z, ly - 5.0 * Z, x + 3.0 * Z, ly + 5.0 * Z);
-        c.stroke(l, accent, 1.6 * Z);
-    });
-    marks(c, "Interval", &|c, x| {
-        let mut r = String::new();
-        rect(&mut r, x - 2.0 * Z, ly - 4.0 * Z, 14.0 * Z, 8.0 * Z);
-        c.fill(r, accent.with_alpha(0.18));
-    });
-    marks(c, "Formant", &|c, x| {
-        let mut t = String::new();
-        let _ = write!(
-            t,
-            "M{:.2} {:.2} L{:.2} {:.2} L{:.2} {:.2} Z",
-            x + 4.0 * Z,
-            ly - 5.0 * Z,
-            x + 9.0 * Z,
-            ly + 4.0 * Z,
-            x - 1.0 * Z,
-            ly + 4.0 * Z
-        );
-        c.fill(t, accent.with_alpha(0.9));
-    });
+    let mut x = 0.0;
+    for name in ["In", "Out", "Interval", "Formant"] {
+        match name {
+            "In" => c.stroke(line(x), ink(0.45), 1.4 * Z),
+            "Out" => c.stroke(line(x), accent, 1.6 * Z),
+            "Interval" => {
+                let mut r = String::new();
+                rect(&mut r, x, ly - 5.0 * Z, 14.0 * Z, 10.0 * Z);
+                c.fill(r, accent.with_alpha(0.18));
+            }
+            _ => {
+                let mut t = String::new();
+                let _ = write!(t, "M{:.2} {:.2} l{:.2} {:.2} h{:.2} Z", x + 7.0 * Z, ly - 4.5 * Z, 5.0 * Z, 8.0 * Z, -10.0 * Z);
+                c.fill(t, accent.with_alpha(0.9));
+            }
+        }
+        c.text(x + 20.0 * Z, ly, 80.0 * Z, name, ink(0.7), 10.5 * Z, 0);
+        x += (crate::text_measure::value_width(name) * 1.05 + 36.0) * Z;
+    }
 }
 
-fn draw_delay_eq(c: &mut Canvas, v: &dyn Fn(&str) -> f32, live: &Live, accent: Color, w: f32, h: f32, hot: Option<Grab>, selected: usize) {
-    let bottom = h - 14.0 * Z;
-    let y_of = |db: f32| delay_eq_y(db, h);
-    let x_of = |hz: f32| log_x(hz, 20.0, 20000.0, 0.0, w);
-    let mut rungs = String::new();
-    for db in [12.0, 0.0, -12.0, -24.0] {
-        seg(&mut rungs, 26.0 * Z, y_of(db), w, y_of(db));
-        c.text(4.0 * Z, y_of(db), 22.0 * Z, db_label(db), ink(0.5), 9.5 * Z, 0);
+fn draw_delay_eq(c: &mut Canvas, v: &dyn Fn(&str) -> f32, live: &Live, accent: Color, well: Well, hot: Option<Grab>, selected: usize) {
+    let (left, right, top, bottom) = well.delay_eq();
+    let w = right - left;
+    let y_of = |db: f32| delay_eq_y(db, well);
+    let x_of = |hz: f32| log_x(hz, 20.0, 20000.0, left, right);
+    if well.window {
+        window_ladder(c, (left, right, top, bottom), &[15.0, 6.0, 0.0, -6.0, -12.0, -18.0, -24.0, -30.0], &y_of);
+        window_hz_axis(c, (left, right, top, bottom), &[50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0], &x_of);
+    } else {
+        let mut rungs = String::new();
+        for db in [12.0, 0.0, -12.0, -24.0] {
+            seg(&mut rungs, 26.0 * Z, y_of(db), w, y_of(db));
+            c.text(4.0 * Z, y_of(db), 22.0 * Z, db_label(db), ink(0.5), 9.5 * Z, 0);
+        }
+        for (hz, t) in [(100.0, "100"), (1000.0, "1k"), (10000.0, "10k")] {
+            seg(&mut rungs, x_of(hz), top, x_of(hz), bottom);
+            c.text(x_of(hz) - 15.0 * Z, bottom + 7.0 * Z, 30.0 * Z, t, ink(0.5), 9.5 * Z, 1);
+        }
+        c.text(4.0 * Z, bottom + 7.0 * Z, 20.0 * Z, "Hz", ink(0.5), 9.5 * Z, 0);
+        c.stroke(rungs, ink(0.05), 1.0);
     }
-    for (hz, t) in [(100.0, "100"), (1000.0, "1k"), (10000.0, "10k")] {
-        seg(&mut rungs, x_of(hz), 6.0 * Z, x_of(hz), bottom);
-        c.text(x_of(hz) - 15.0 * Z, bottom + 7.0 * Z, 30.0 * Z, t, ink(0.5), 9.5 * Z, 1);
-    }
-    c.text(4.0 * Z, bottom + 7.0 * Z, 20.0 * Z, "Hz", ink(0.5), 9.5 * Z, 0);
-    c.stroke(rungs, ink(0.05), 1.0);
-    wash(c, live, accent.with_alpha(0.25), &x_of, bottom, bottom - 6.0 * Z);
+    wash(c, live, accent.with_alpha(0.25), &x_of, bottom, bottom - top);
 
     let band = |b: usize, f: usize| v(DELAY_BAND_IDS[b][f]);
     let n = (w / 2.0).max(2.0) as usize;
     let pts: Vec<(f32, f32)> = (0..=n)
         .map(|i| {
-            let x = w * i as f32 / n as f32;
-            (x, y_of(delay_response(&band, log_hz(x, 20.0, 20000.0, 0.0, w)).clamp(-32.0, 17.0)))
+            let x = left + w * i as f32 / n as f32;
+            (x, y_of(delay_response(&band, log_hz(x, 20.0, 20000.0, left, right)).clamp(-32.0, 17.0)))
         })
         .collect();
     let mut area = String::new();
     polyline(&mut area, &pts);
-    let _ = write!(area, "L{w:.1} {:.1} L0 {:.1} Z", y_of(0.0), y_of(0.0));
+    let _ = write!(area, "L{right:.1} {:.1} L{left:.1} {:.1} Z", y_of(0.0), y_of(0.0));
     c.fill(area, accent.with_alpha(0.12));
     let mut line = String::new();
     polyline(&mut line, &pts);
@@ -1467,7 +1526,7 @@ fn draw_delay_eq(c: &mut Canvas, v: &dyn Fn(&str) -> f32, live: &Live, accent: C
         _ => selected,
     };
     for b in 0..6 {
-        let (cx, cy) = delay_handle(b, &band, w, h);
+        let (cx, cy) = delay_handle(b, &band, well);
         let on = band(b, 3) >= 0.5;
         let mut dot = String::new();
         circle(&mut dot, cx, cy, if b == focus { 5.5 } else { 4.5 } * Z);
@@ -1476,7 +1535,12 @@ fn draw_delay_eq(c: &mut Canvas, v: &dyn Fn(&str) -> f32, live: &Live, accent: C
         }
         c.stroke(dot, if b == focus { ink(0.95) } else { ink(if on { 0.6 } else { 0.35 }) }, if b == focus { 1.5 } else { 1.0 } * Z);
     }
-    let (cx, cy) = delay_handle(focus, &band, w, h);
+    if well.window {
+        // The window's caption names the band and its dials have the values.
+        window_legend(c, left, bottom, &[("Response", accent, 1.0), ("Wet spectrum", accent, 0.25)]);
+        return;
+    }
+    let (cx, cy) = delay_handle(focus, &band, well);
     let gain = if is_filter(focus) {
         String::new()
     } else {
@@ -1493,16 +1557,20 @@ fn draw_delay_eq(c: &mut Canvas, v: &dyn Fn(&str) -> f32, live: &Live, accent: C
     );
 }
 
-fn draw_echo(c: &mut Canvas, pic: &echo::Picture, smear: f32, accent: Color, w: f32, h: f32, drag: Option<&FieldDrag>, hot: Option<Grab>) {
-    let (left, right, top, bottom) = echo_box(w, h);
+fn draw_echo(c: &mut Canvas, pic: &echo::Picture, smear: f32, accent: Color, well: Well, drag: Option<&FieldDrag>, hot: Option<Grab>) {
+    let (left, right, top, bottom) = well.echo();
     let span = drag.map_or_else(|| echo_span(pic), |g| g.span);
     let x_of = |t: f32| left + t / span * (right - left);
     let y_of = |db: f32| top + (6.0 - db) / 42.0 * (bottom - top);
     let mut grid = String::new();
-    for db in [6.0, 0.0, -12.0, -24.0, -36.0] {
-        seg(&mut grid, left, y_of(db), right, y_of(db));
-        if db < 6.0 {
-            c.text(8.0 * Z, y_of(db), 28.0 * Z, db_label(db), ink(0.6), 10.0 * Z, 0);
+    if well.window {
+        window_ladder(c, (left, right, top, bottom), &[6.0, 0.0, -6.0, -12.0, -18.0, -24.0, -30.0, -36.0], &y_of);
+    } else {
+        for db in [6.0, 0.0, -12.0, -24.0, -36.0] {
+            seg(&mut grid, left, y_of(db), right, y_of(db));
+            if db < 6.0 {
+                c.text(8.0 * Z, y_of(db), 28.0 * Z, db_label(db), ink(0.6), 10.0 * Z, 0);
+            }
         }
     }
     let step = if span <= 1.0 {
@@ -1517,9 +1585,18 @@ fn draw_echo(c: &mut Canvas, pic: &echo::Picture, smear: f32, accent: Color, w: 
     let mut t = step;
     while t < span - 1e-4 {
         seg(&mut grid, x_of(t), top, x_of(t), bottom);
+        if well.window {
+            c.text(x_of(t) - 20.0 * Z, bottom + 14.0 * Z, 40.0 * Z, seconds_label(t), ink(0.6), 10.5 * Z, 1);
+        }
         t += step;
     }
     c.stroke(grid, ink(0.06), 1.0);
+    if well.window {
+        c.text(left, bottom + 14.0 * Z, 20.0 * Z, "0", ink(0.6), 10.5 * Z, 0);
+        c.text(right - 20.0 * Z, bottom + 14.0 * Z, 20.0 * Z, "s", ink(0.35), 10.5 * Z, 2);
+        draw_echo_window_marks(c, pic, accent, span, (left, right, top, bottom), &y_of);
+    }
+    let bar_w = if well.window { 4.0 } else { 2.0 };
 
     let hot_head = match hot {
         Some(Grab::EchoHead { head, .. }) => Some(head),
@@ -1527,7 +1604,7 @@ fn draw_echo(c: &mut Canvas, pic: &echo::Picture, smear: f32, accent: Color, w: 
     };
     let (mut l_bars, mut r_bars, mut tails) = (String::new(), String::new(), String::new());
     for (i, n, t, db) in echo_repeats(pic, span) {
-        let bw = if hot_head == Some(i) { 3.0 } else { 2.0 } * Z;
+        let bw = if hot_head == Some(i) { bar_w + 1.0 } else { bar_w } * Z;
         let (x, y) = (x_of(t), y_of(db.min(6.0)));
         rect(if pic.heads[i].pan > 0.0 { &mut r_bars } else { &mut l_bars }, x - bw / 2.0, y, bw, bottom - y);
         if smear > 0.0 {
@@ -1541,35 +1618,122 @@ fn draw_echo(c: &mut Canvas, pic: &echo::Picture, smear: f32, accent: Color, w: 
     if let Some(i) = hot_head
         && let Some(hd) = pic.heads.get(i)
     {
-        c.pill(x_of(hd.ms / 1000.0) + 6.0 * Z, top + 2.0 * Z, w, &format!("Head {}", i + 1), &delay::ms_text(hd.ms), drag.is_some());
+        c.pill(x_of(hd.ms / 1000.0) + 6.0 * Z, top + 2.0 * Z, well.w, &format!("Head {}", i + 1), &delay::ms_text(hd.ms), drag.is_some());
     }
 }
 
-fn draw_reverb_eq(c: &mut Canvas, v: &dyn Fn(&str) -> f32, live: &Live, accent: Color, w: f32, h: f32, hot: Option<Grab>) {
-    let (top, bottom) = (4.0 * Z, h - 14.0 * Z);
-    let x_of = |hz: f32| log_x(hz, 20.0, 20000.0, 0.0, w);
-    let y_of = |db: f32| top + (12.0 - db) / 60.0 * (bottom - top);
-    let mut grid = String::new();
-    for (hz, t) in [(100.0, "100"), (1000.0, "1k"), (10000.0, "10k")] {
-        seg(&mut grid, x_of(hz), top, x_of(hz), bottom);
-        c.text(x_of(hz) - 15.0 * Z, bottom + 7.0 * Z, 30.0 * Z, t, ink(0.5), 9.5 * Z, 1);
+/// What Echo's window says beside its bars: which side each colour is, and the line the
+/// repeats of its farthest head fall along.
+fn draw_echo_window_marks(
+    c: &mut Canvas,
+    pic: &echo::Picture,
+    accent: Color,
+    span: f32,
+    (left, right, top, bottom): (f32, f32, f32, f32),
+    y_of: &dyn Fn(f32) -> f32,
+) {
+    let y = top - 12.5 * Z;
+    let mut x = left + 31.0 * Z;
+    for (name, color) in [("Left", accent), ("Right", ink(1.0))] {
+        let mut mark = String::new();
+        rect(&mut mark, x, y - 4.5 * Z, 4.0 * Z, 9.0 * Z);
+        c.fill(mark, color);
+        c.text(x + 10.0 * Z, y, 60.0 * Z, name, ink(0.7), 10.5 * Z, 0);
+        x += (crate::text_measure::value_width(name) * 1.05 + 24.0) * Z;
     }
-    c.text(4.0 * Z, bottom + 7.0 * Z, 20.0 * Z, "Hz", ink(0.5), 9.5 * Z, 0);
-    seg(&mut grid, 0.0, y_of(0.0), w, y_of(0.0));
-    c.stroke(grid, ink(0.05), 1.0);
+    let mut mark = String::new();
+    dashed_h(&mut mark, x + 4.0 * Z, x + 19.0 * Z, y, 4.0 * Z, 2.5 * Z);
+    c.text(x + 25.0 * Z, y, 90.0 * Z, "Generations", ink(0.7), 10.5 * Z, 0);
+    let farthest = pic.heads.iter().filter(|hd| hd.on && hd.fb).max_by(|a, b| a.ms.total_cmp(&b.ms));
+    if let Some(hd) = farthest.filter(|hd| hd.ms > 0.0) {
+        let first = 20.0 * hd.gain.max(1e-9).log10();
+        let per_second = 20.0 * pic.pass_gain.max(1e-9).log10() / (hd.ms / 1000.0);
+        let start = hd.ms / 1000.0;
+        // To the floor, or to the end of the plot while the repeats never fall that far.
+        let end = if per_second < 0.0 { (start - (first + 36.0) / per_second).min(span) } else { span };
+        let x_of = |t: f32| left + t / span * (right - left);
+        let (x0, x1) = (x_of(start), x_of(end));
+        let (y0, y1) = (y_of(first.min(6.0)), y_of((first + per_second * (end - start)).clamp(-36.0, 6.0)).min(bottom));
+        let len = (x1 - x0).hypot(y1 - y0).max(1.0);
+        let at = |d: f32| (x0 + (x1 - x0) * d / len, y0 + (y1 - y0) * d / len);
+        let mut d = 0.0;
+        while d < len {
+            let (a, b) = (at(d), at((d + 4.0 * Z).min(len)));
+            seg(&mut mark, a.0, a.1, b.0, b.1);
+            d += 7.0 * Z;
+        }
+    }
+    c.stroke(mark, ink(0.6), 1.0);
+}
+
+/// A window's dB ladder: a rule per rung, 0 dB stronger, its numeral left of the plot.
+fn window_ladder(c: &mut Canvas, (left, right, top, bottom): (f32, f32, f32, f32), rungs: &[f32], y_of: &dyn Fn(f32) -> f32) {
+    let (mut grid, mut zero) = (String::new(), String::new());
+    for &db in rungs {
+        let y = y_of(db).clamp(top, bottom);
+        seg(if db == 0.0 { &mut zero } else { &mut grid }, left, y, right, y);
+        c.text(left - 68.0 * Z, y, 60.0 * Z, db_label(db), ink(0.6), 10.5 * Z, 2);
+    }
+    c.stroke(grid, ink(0.06), 1.0);
+    c.stroke(zero, ink(0.35), 1.0);
+    c.text(left - 68.0 * Z, bottom + 14.0 * Z, 60.0 * Z, "dB", ink(0.35), 10.5 * Z, 2);
+}
+
+/// A window's frequency axis: a rule per frequency and its numeral under the plot.
+fn window_hz_axis(c: &mut Canvas, (_, right, top, bottom): (f32, f32, f32, f32), ticks: &[f32], x_of: &dyn Fn(f32) -> f32) {
+    let mut grid = String::new();
+    for &hz in ticks {
+        seg(&mut grid, x_of(hz), top, x_of(hz), bottom);
+        let t = if hz >= 1000.0 { format!("{}k", hz / 1000.0) } else { format!("{hz:.0}") };
+        c.text(x_of(hz) - 20.0 * Z, bottom + 14.0 * Z, 40.0 * Z, t, ink(0.6), 10.5 * Z, 1);
+    }
+    c.stroke(grid, ink(0.06), 1.0);
+    c.text(right - 20.0 * Z, bottom + 14.0 * Z, 20.0 * Z, "Hz", ink(0.35), 10.5 * Z, 2);
+}
+
+/// Names of a window's curves under its axis, each after a line of its colour at that strength.
+fn window_legend(c: &mut Canvas, left: f32, bottom: f32, items: &[(&str, Color, f32)]) {
+    let (y, mut x) = (bottom + 31.0 * Z, left);
+    for (name, color, alpha) in items {
+        let mut mark = String::new();
+        seg(&mut mark, x, y, x + 16.0 * Z, y);
+        c.stroke(mark, color.with_alpha(*alpha), 1.75 * Z);
+        c.text(x + 22.0 * Z, y, 100.0 * Z, *name, ink(0.7), 10.5 * Z, 0);
+        x += (crate::text_measure::value_width(name) * 1.05 + 38.0) * Z;
+    }
+}
+
+fn draw_reverb_eq(c: &mut Canvas, v: &dyn Fn(&str) -> f32, live: &Live, accent: Color, well: Well, hot: Option<Grab>) {
+    let (left, right, top, bottom) = well.reverb_eq();
+    let w = right - left;
+    let x_of = |hz: f32| log_x(hz, 20.0, 20000.0, left, right);
+    let y_of = |db: f32| top + (12.0 - db) / 60.0 * (bottom - top);
+    if well.window {
+        window_ladder(c, (left, right, top, bottom), &[12.0, 0.0, -12.0, -24.0, -36.0, -48.0], &y_of);
+        window_hz_axis(c, (left, right, top, bottom), &[50.0, 200.0, 1000.0, 5000.0, 15000.0], &x_of);
+    } else {
+        let mut grid = String::new();
+        for (hz, t) in [(100.0, "100"), (1000.0, "1k"), (10000.0, "10k")] {
+            seg(&mut grid, x_of(hz), top, x_of(hz), bottom);
+            c.text(x_of(hz) - 15.0 * Z, bottom + 7.0 * Z, 30.0 * Z, t, ink(0.5), 9.5 * Z, 1);
+        }
+        c.text(4.0 * Z, bottom + 7.0 * Z, 20.0 * Z, "Hz", ink(0.5), 9.5 * Z, 0);
+        seg(&mut grid, 0.0, y_of(0.0), w, y_of(0.0));
+        c.stroke(grid, ink(0.05), 1.0);
+    }
 
     let (low, high, damping) = (v("lowcut2"), v("highcut2"), v("damping") / 100.0);
     let n = (w / 2.0).max(2.0) as usize;
     let pts: Vec<(f32, f32)> = (0..=n)
         .map(|i| {
-            let x = w * i as f32 / n as f32;
-            let f = log_hz(x, 20.0, 20000.0, 0.0, w);
+            let x = left + w * i as f32 / n as f32;
+            let f = log_hz(x, 20.0, 20000.0, left, right);
             (x, y_of((reverb_filter_db(low, high, f) - 10.0 * (1.0 + damping * reverb_b(f) * 0.85).log10()).max(-50.0)))
         })
         .collect();
     let mut area = String::new();
     polyline(&mut area, &pts);
-    let _ = write!(area, "L{w:.1} {bottom:.1} L0 {bottom:.1} Z");
+    let _ = write!(area, "L{right:.1} {bottom:.1} L{left:.1} {bottom:.1} Z");
     c.fill(area, accent.with_alpha(0.14));
     let mut line = String::new();
     polyline(&mut line, &pts);
@@ -1578,7 +1742,7 @@ fn draw_reverb_eq(c: &mut Canvas, v: &dyn Fn(&str) -> f32, live: &Live, accent: 
 
     // Filter band: edges at Low Cut / High Cut, the bar between them and its pill.
     let (xl, xh) = (x_of(low), x_of(high));
-    let by = top + 11.0 * Z;
+    let by = top + reverb_filter_y(well.window);
     let mut bar = String::new();
     rect(&mut bar, xl, by - 1.0 * Z, xh - xl, 2.0 * Z);
     c.fill(bar, accent.with_alpha(if hot == Some(Grab::ReverbBand) { 1.0 } else { 0.8 }));
@@ -1594,12 +1758,12 @@ fn draw_reverb_eq(c: &mut Canvas, v: &dyn Fn(&str) -> f32, live: &Live, accent: 
     let pw = pill_width("Filter", &text);
     let x = if xh - xl > pw {
         (xl + xh - pw) / 2.0
-    } else if xl > w - xh {
+    } else if xl - left > right - xh {
         xl - pw - 6.0 * Z
     } else {
         xh + 6.0 * Z
     };
-    c.pill(x, by + 16.0 * Z, w, "Filter", &text, hot == Some(Grab::ReverbBand));
+    c.pill(x, by + 16.0 * Z, well.w, "Filter", &text, hot == Some(Grab::ReverbBand));
 }
 
 fn draw_grains(
@@ -1608,21 +1772,29 @@ fn draw_grains(
     live: &Live,
     accent: Color,
     bpm: f32,
-    w: f32,
-    h: f32,
+    well: Well,
     drag: Option<&FieldDrag>,
     hot: Option<Grab>,
 ) {
-    let r = grains_reach(v, bpm);
+    let h = well.h;
+    let r = grains_reach(v, bpm, well.window);
     let span = drag.map_or(r.span, |g| g.span);
-    let (left, right) = (4.0 * Z, w - 5.0 * Z);
-    let x_of = |back: f32| grains_x(back, span, w);
-    let y_of = |st: f32| pitch_y(st, h);
+    let (left, right, ..) = well.grains();
+    let x_of = |back: f32| grains_x(back, span, well);
+    let y_of = |st: f32| pitch_y(st, well);
     let frozen = v("freeze") >= 0.5;
 
     let mut grid = String::new();
     for st in [-12.0, 0.0, 12.0] {
         seg(&mut grid, left, y_of(st), right, y_of(st));
+    }
+    if well.window {
+        let mut rest = String::new();
+        seg(&mut rest, left, y_of(0.0), right, y_of(0.0));
+        c.stroke(rest, ink(0.3), 1.0);
+        for st in [-24.0, 24.0] {
+            seg(&mut grid, left, y_of(st), right, y_of(st));
+        }
     }
     if r.rhythm && r.step > 0.0 {
         let mut t = r.step;
@@ -1648,7 +1820,7 @@ fn draw_grains(
         c.fill(tint, accent.with_alpha(0.06));
     }
 
-    draw_capture(c, live, frozen, accent, (span, w, h), (xs, xp));
+    draw_capture(c, live, frozen, accent, span, well, (xs, xp));
     draw_played(c, live, accent, (r.length / span * (right - left)).clamp(4.0 * Z, 36.0 * Z), &x_of, &y_of);
 
     // Now line, then the Spray (dashed) and Position (solid, with a tab) handles.
@@ -1656,9 +1828,6 @@ fn draw_grains(
     if frozen {
         dashed_v(&mut now_line, right, 0.0, h, 4.0 * Z, 3.0 * Z);
         c.stroke(now_line, accent, 2.0 * Z);
-    } else if c.window {
-        seg(&mut now_line, right, 0.0, right, h);
-        c.stroke(now_line, ink(0.3), 1.0);
     }
     if r.spray > 0.0 {
         let mut sp = String::new();
@@ -1669,6 +1838,19 @@ fn draw_grains(
     let mut pl = String::new();
     seg(&mut pl, xp, 0.0, xp, h);
     c.stroke(pl, accent, if pos_hot { 2.0 } else { 1.5 } * Z);
+    if well.window {
+        // The window keeps both readouts up, Position at the top and Spray at the foot, each on its line.
+        let position = if r.rhythm {
+            grains::POSITION_NOTES[(v("position_note").round() as usize).min(9)].to_string()
+        } else {
+            grains::ms_text(r.position * 1000.0)
+        };
+        let dragged = drag.map(|g| g.grab);
+        c.pill_at(xp, 15.7 * Z, 1, "Position", &position, matches!(dragged, Some(Grab::GrainsPosition { .. })));
+        c.pill_at(xs, h - 16.0 * Z, 1, "Spray", &grains::ms_text(r.spray * 1000.0), dragged == Some(Grab::GrainsSpray));
+        capture_axes(c, span, well, &|_| None);
+        return;
+    }
     let mut tab = String::new();
     let _ = write!(
         tab,
@@ -1683,41 +1865,30 @@ fn draw_grains(
         -9.0 * Z
     );
     c.fill(tab, accent);
-    if c.window {
-        // The window keeps both readouts up, Position at the top and Spray at the foot.
-        let position = if r.rhythm {
-            grains::POSITION_NOTES[(v("position_note").round() as usize).min(9)].to_string()
-        } else {
-            grains::ms_text(r.position * 1000.0)
-        };
-        let dragged = drag.map(|g| g.grab);
-        c.pill(xp + 6.0 * Z, 15.0 * Z, w, "Position", &position, matches!(dragged, Some(Grab::GrainsPosition { .. })));
-        c.pill(xs + 6.0 * Z, h - 18.0 * Z, w, "Spray", &grains::ms_text(r.spray * 1000.0), dragged == Some(Grab::GrainsSpray));
-        capture_axes(c, span, w, h, &|_| None);
-        return;
-    }
     match drag.map(|g| g.grab) {
-        Some(Grab::GrainsPosition { .. }) => c.pill(xp + 6.0 * Z, 26.0 * Z, w, "Position", &grains::ms_text(r.position * 1000.0), true),
-        Some(Grab::GrainsSpray) => c.pill(xs + 6.0 * Z, 26.0 * Z, w, "Spray", &grains::ms_text(r.spray * 1000.0), true),
+        Some(Grab::GrainsPosition { .. }) => {
+            c.pill(xp + 6.0 * Z, 26.0 * Z, well.w, "Position", &grains::ms_text(r.position * 1000.0), true)
+        }
+        Some(Grab::GrainsSpray) => c.pill(xs + 6.0 * Z, 26.0 * Z, well.w, "Spray", &grains::ms_text(r.spray * 1000.0), true),
         _ => {}
     }
 }
 
-/// Captured input over the `span` seconds of a `w` x `h` plot: peak level per 2 px column, mirrored
+/// Captured input over the `span` seconds of a plot: peak level per 2 px column, mirrored
 /// about the centre, lit between the two x of `read`.
-fn draw_capture(c: &mut Canvas, live: &Live, frozen: bool, accent: Color, (span, w, h): (f32, f32, f32), read: (f32, f32)) {
-    let (now, cy, right) = (Instant::now(), h / 2.0, grains_x(0.0, span, w));
+fn draw_capture(c: &mut Canvas, live: &Live, frozen: bool, accent: Color, span: f32, well: Well, read: (f32, f32)) {
+    let (now, cy, right) = (Instant::now(), well.h / 2.0, grains_x(0.0, span, well));
     let col = 2.0 * Z;
-    let mut cols: Vec<f32> = vec![-120.0; ((right - grains_x(span, span, w)) / col) as usize + 1];
+    let mut cols: Vec<f32> = vec![-120.0; ((right - grains_x(span, span, well)) / col) as usize + 1];
     for (at, db) in &live.levels {
-        let i = ((right - grains_x(now.duration_since(*at).as_secs_f32(), span, w)) / col) as usize;
+        let i = ((right - grains_x(now.duration_since(*at).as_secs_f32(), span, well)) / col) as usize;
         if let Some(c) = cols.get_mut(i) {
             *c = c.max(*db);
         }
     }
     let (mut inside, mut outside) = (String::new(), String::new());
     for (i, db) in cols.iter().enumerate() {
-        let a = ((db + 48.0) / 48.0).clamp(0.0, 1.0) * h / 2.0 * 0.72;
+        let a = ((db + 48.0) / 48.0).clamp(0.0, 1.0) * cy * 0.72;
         if a >= 0.5 {
             let x = right - (i as f32 + 1.0) * col;
             rect(if x >= read.0 && x <= read.1 { &mut inside } else { &mut outside }, x, cy - a, col * 0.8, 2.0 * a);
@@ -1746,38 +1917,38 @@ fn draw_played(c: &mut Canvas, live: &Live, accent: Color, len: f32, x_of: &dyn 
     }
 }
 
-/// y of a pitch (semitones) in a plot `h` high: two octaves up and down.
-fn pitch_y(st: f32, h: f32) -> f32 {
-    h / 2.0 * (1.0 - st / 24.0 * 0.87)
+/// y of a pitch (semitones): two octaves up and down, to the edges in a window.
+fn pitch_y(st: f32, well: Well) -> f32 {
+    well.h / 2.0 * (1.0 - st / 24.0 * if well.window { 1.0 } else { 0.87 })
 }
 
-/// A window's axes over the captured input: pitch (st) down the right edge, lit where `lit` says,
+/// A window's axes over the captured input: pitch (st) right of the plot, lit where `lit` says,
 /// time back from now (s) below.
-fn capture_axes(c: &mut Canvas, span: f32, w: f32, h: f32, lit: &dyn Fn(i32) -> Option<Color>) {
-    let faint = ink(0.45);
-    let mut edge = String::new();
-    seg(&mut edge, w, 0.0, w, h);
-    c.stroke(edge, ink(0.1), 1.0);
+fn capture_axes(c: &mut Canvas, span: f32, well: Well, lit: &dyn Fn(i32) -> Option<Color>) {
+    let (numeral, unit) = (ink(0.6), ink(0.35));
+    let x = well.w + 12.5 * Z;
     for st in [24, 12, 0, -12, -24] {
         let t = match st {
             0 => "0".to_string(),
             s if s > 0 => format!("+{s}"),
             s => format!("{MINUS}{}", -s),
         };
-        c.text(w + 12.0 * Z, pitch_y(st as f32, h), 40.0 * Z, t, lit(st).unwrap_or(faint), 9.5 * Z, 0);
+        let y = pitch_y(st as f32, well).clamp(6.0 * Z, well.h - 6.0 * Z);
+        c.text(x, y, 40.0 * Z, t, lit(st).unwrap_or(numeral), 10.5 * Z, 0);
     }
-    let y = h + 11.0 * Z;
-    c.text(2.0 * Z, y, 20.0 * Z, "s", faint, 9.5 * Z, 0);
-    c.text(w + 12.0 * Z, y, 20.0 * Z, "st", faint, 9.5 * Z, 0);
-    let step = ruler_step(span, w, 150.0 * Z);
+    let y = well.h + 14.0 * Z;
+    c.text(0.0, y, 20.0 * Z, "s", unit, 10.5 * Z, 0);
+    c.text(x, y, 20.0 * Z, "st", unit, 10.5 * Z, 0);
+    // Quarters of up to a second, then what leaves the numerals room.
+    let step = if span <= 1.0 { 0.25 } else { ruler_step(span, well.w, 150.0 * Z) };
     let mut t = step;
     for _ in 0..64 {
         if t >= span * 0.97 {
             break;
         }
-        let x = grains_x(t, span, w);
+        let x = grains_x(t, span, well);
         if x > 30.0 * Z {
-            c.text(x - 30.0 * Z, y, 60.0 * Z, seconds_label(t), faint, 9.5 * Z, 1);
+            c.text(x - 30.0 * Z, y, 60.0 * Z, seconds_label(t), numeral, 10.5 * Z, 1);
         }
         t += step;
     }
@@ -1836,7 +2007,7 @@ mod tests {
             "size" => 120.0,
             _ => 0.0,
         };
-        let r = grains_reach(&v, 120.0);
+        let r = grains_reach(&v, 120.0, false);
         assert_eq!(r.span, 0.5);
         assert!((r.position - 0.25).abs() < 1e-6);
     }

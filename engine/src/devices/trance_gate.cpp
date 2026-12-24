@@ -7,10 +7,11 @@
 // follows the song position while the transport plays (and free-runs from
 // where it stopped while it doesn't, so live input can still be gated).
 //
-// Envelope: every step that is on retriggers an attack from the current
-// level (linear rise to full in Attack), then a linear fall to Sustain in
-// Decay (rate (1 - S) / Decay), then holds; a step that is off releases
-// linearly to silence in Release. Changes of pattern, length or rate take
+// Envelope: a step that is on after one that is off starts an attack from
+// the current level (linear rise to full in Attack), then a linear fall to
+// Sustain in Decay (rate (1 - S) / Decay), then holds; steps that are on in
+// a row are one gate. A step that is off releases linearly to silence in
+// Release. Changes of pattern, length or rate take
 // effect at the next step boundary.
 //
 // Output: (dry + mix * (dry * env - dry)); Mix is smoothed.
@@ -96,7 +97,7 @@ public:
                 last_step_ = step;
                 const int64_t idx = ((step % steps) + steps) % steps;
                 if (((mask >> idx) & 1u) != 0) {
-                    stage_ = kAttackStage;
+                    if (stage_ == kIdle || stage_ == kReleaseStage) stage_ = kAttackStage;
                 } else if (stage_ != kIdle && stage_ != kReleaseStage) {
                     stage_ = kReleaseStage;
                     release_rate_ = level * ms_per_sample / release_ms;

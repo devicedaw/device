@@ -8,13 +8,14 @@ const STEPS: usize = 16;
 /// Layers of the tint over what the style reads: each ends nearer to the present.
 const LAYERS: usize = 10;
 
-pub(super) fn draw(c: &mut Canvas, v: &dyn Fn(&str) -> f32, live: &Live, accent: Color, bpm: f32, w: f32, h: f32) {
+pub(super) fn draw(c: &mut Canvas, v: &dyn Fn(&str) -> f32, live: &Live, accent: Color, bpm: f32, well: Well) {
+    let h = well.h;
     let index = |id: &str| v(id).round().max(0.0) as usize;
     let (style, octaves) = (index("style"), index("octaves"));
     let (amount, length) = (v("amount") / 100.0, v("length") / 100.0);
     let step = 60.0 / bpm.max(1.0) * wv::TIME_BEATS[index("time").min(wv::TIME_BEATS.len() - 1)];
     let span = step * STEPS as f32;
-    let x_of = |steps: f32| grains_x(steps * step, span, w);
+    let x_of = |steps: f32| grains_x(steps * step, span, well);
     let (left, right) = (x_of(STEPS as f32), x_of(0.0));
     // The octaves the style's pieces come back at.
     let used = |st: i32| match octaves {
@@ -40,13 +41,13 @@ pub(super) fn draw(c: &mut Canvas, v: &dyn Fn(&str) -> f32, live: &Live, accent:
     }
     let mut lit = String::new();
     for st in [24, 12, 0, -12, -24] {
-        let y = pitch_y(st as f32, h);
+        let y = pitch_y(st as f32, well);
         seg(if used(st) { &mut lit } else { &mut grid }, left, y, right, y);
     }
     c.stroke(grid, ink(0.05), 1.0);
     c.stroke(lit, accent.with_alpha(0.35), 1.0);
 
-    draw_capture(c, live, v("hold") >= 0.5, accent, (span, w, h), (x_of(read), right));
+    draw_capture(c, live, v("hold") >= 0.5, accent, span, well, (x_of(read), right));
 
     // The taps stand still: a line each, lit at its pitch.
     if style >= wv::ECHOES {
@@ -59,7 +60,7 @@ pub(super) fn draw(c: &mut Canvas, v: &dyn Fn(&str) -> f32, live: &Live, accent:
                 seg(&mut lines, x, 0.0, x, h);
             }
             let mut tick = |st: f32| {
-                let y = pitch_y(st, h);
+                let y = pitch_y(st, well);
                 seg(&mut ticks, x, y - 7.0 * Z, x, y + 7.0 * Z);
             };
             if style == wv::PRISM {
@@ -72,12 +73,9 @@ pub(super) fn draw(c: &mut Canvas, v: &dyn Fn(&str) -> f32, live: &Live, accent:
         c.stroke(ticks, accent, 2.5 * Z);
     }
 
-    draw_played(c, live, accent, 10.0 * Z, &|back| grains_x(back.min(span), span, w), &|st| pitch_y(st, h));
+    draw_played(c, live, accent, 10.0 * Z, &|back| grains_x(back.min(span), span, well), &|st| pitch_y(st, well));
 
-    if c.window {
-        let mut now = String::new();
-        seg(&mut now, right, 0.0, right, h);
-        c.stroke(now, ink(0.3), 1.0);
-        capture_axes(c, span, w, h, &|st| used(st).then_some(accent));
+    if well.window {
+        capture_axes(c, span, well, &|st| used(st).then_some(accent));
     }
 }

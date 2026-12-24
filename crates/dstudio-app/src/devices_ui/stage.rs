@@ -457,8 +457,12 @@ impl Controller {
         if let Some((bins, held)) = analyser {
             win_analyzer(&st.p, bins, held, accent, paths, texts);
         }
-        let legend =
-            [(Legend::Analyzer(analyser.is_some()), "Analyzer"), (Legend::Band, "Band"), (Legend::Response, "Mid"), (Legend::Side, "Side")];
+        let legend = [
+            (Legend::Analyzer(analyser.is_some()), "Analyzer"),
+            (Legend::Band(true), "Band"),
+            (Legend::Response, "Mid"),
+            (Legend::Side, "Side"),
+        ];
         win_legend(&st.p, &legend, accent, paths, texts);
     }
 

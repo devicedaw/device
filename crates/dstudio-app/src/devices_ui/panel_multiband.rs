@@ -178,8 +178,7 @@ impl Controller {
                 (x, x + multiband_gain(x, thr, ratio, floor, lift, down, up, depth))
             })
             .collect();
-        let m = 0.25 + 3.0 / 26.0 * (hi - lo);
-        Some(Transfer { lo, hi, points, bend: (thr - m, thr + m) })
+        Some(Transfer { lo, hi, points })
     }
 
     /// The multiband field (an empty, invisible field for other devices).

@@ -7,7 +7,7 @@ use crate::device::PluginKind;
 const STYLES: &[&str] = &["Clean", "Loud", "Gentle", "Dense"];
 const STEREO: &[&str] = &["Stereo", "Mid-Side"];
 const OVERSAMPLING: &[&str] = &["1x", "2x", "4x", "8x"];
-const DITHER_BITS: &[&str] = &["Off", "24", "20", "16"];
+const DITHER_BITS: &[&str] = &["Off", "24-bit", "20-bit", "16-bit"];
 const DITHER_SHAPE: &[&str] = &["Flat", "Light", "Normal", "Strong"];
 
 /// What each style sets with it (picking a style rewrites
@@ -42,7 +42,7 @@ pub static MASTERING_LIMITER: DeviceDef = DeviceDef {
             .step(0.01)
             .not_automatable()
             .help("How far ahead peaks are seen; longer is smoother, shorter is punchier."),
-        ParamDef::new("attack", "Attack", 0.0, 100.0, 10.0, Taper::Linear { skew: 0.3 }, "ms", Format::Ms(1))
+        ParamDef::new("attack", "Attack", 0.0, 100.0, 10.0, Taper::Linear { skew: 0.3 }, "ms", Format::Ms(2))
             .help("Speed of the slow stage; slower lets more transient through to the fast stage."),
         ParamDef::new("transient_link", "Transient Link", 0.0, 100.0, 75.0, LINEAR, "%", Format::Percent)
             .step(1.0)

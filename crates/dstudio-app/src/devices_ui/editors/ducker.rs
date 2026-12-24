@@ -17,22 +17,18 @@ pub(super) const WIN: ShGeo = ShGeo { well: (0.0, 0.0, 742.0, 253.0), plot: (60.
 /// Mix, Shift, Threshold and Output: parameter and dial centre.
 const DIALS: [(usize, f32); 4] = [(dk::MIX, 39.0), (dk::SHIFT, 130.5), (dk::THRESHOLD, 370.0), (dk::OUTPUT, 461.5)];
 
-/// The row of ready shapes: its top and height, each bank tab (left edge, width), the first
-/// picture's left edge, their spacing and size.
+/// Room the row of ready shapes takes under the display; the row, and each bank tab before it
+/// (left edge, width).
 pub(crate) const SHAPES_H: f32 = 41.0;
-const ROW_Y: f32 = 268.0;
-const ROW_H: f32 = 24.0;
+const SHAPES: ShapeRow = ShapeRow { x: 78.0, y: 268.0, step: 41.0 };
 const TABS: [(f32, f32); 2] = [(8.0, 28.0), (45.0, 22.0)];
-const PICTURES: (f32, f32) = (78.0, 41.0);
-const PICTURE: (f32, f32) = (35.0, 13.0);
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum DuckHit {
     Shapes,
     Length,
-    /// A bank of ready shapes, and one of the shown bank's shapes.
+    /// A bank of ready shapes.
     Bank(usize),
-    Shape(usize),
 }
 
 impl Controller {
@@ -122,7 +118,7 @@ impl Controller {
     pub(crate) fn ducker_window_canvas(&self, d: &Device, def: &'static DeviceDef, accent: Color, w: f32, h: f32) -> PanelCanvas {
         let _g = ShScope::new(WIN);
         let (hit, _) = self.hover_of(d.id);
-        let mut c = Canvas::default();
+        let mut c = Canvas::of_height(h);
         let pts = self.duck_curve(d, def, &self.values(d, def), accent, &mut c);
         let own = dk::matching_shape(&pts);
         c.text(WIN.plot.0, 11.0, 40.0, 16.0, "Curve", ink(0.45), 12.0, 600, 0);
@@ -132,17 +128,21 @@ impl Controller {
         let bank = self.duck_bank(d, def);
         for (i, (x, w)) in TABS.into_iter().enumerate() {
             let on = if i == bank { 1.0 } else { 0.45 };
-            c.text(x, ROW_Y, w + 4.0, ROW_H, dk::BANKS[i], ink(if hit == Hit::Duck(DuckHit::Bank(i)) { 1.0 } else { on }), 12.0, 600, 0);
+            c.text(
+                x,
+                SHAPES.y,
+                w + 4.0,
+                ShapeRow::H,
+                dk::BANKS[i],
+                ink(if hit == Hit::Duck(DuckHit::Bank(i)) { 1.0 } else { on }),
+                12.0,
+                600,
+                0,
+            );
         }
-        let (x0, step) = PICTURES;
-        c.fill(PathData::default().rrect(x0 - 2.0, ROW_Y - 1.0, step * dk::SHAPES[bank].len() as f32 + 2.0, ROW_H + 2.0, 8.0), ink(0.02));
-        for (i, s) in dk::SHAPES[bank].iter().enumerate() {
-            let left = x0 + step * i as f32 + 2.0;
-            let at = |p: (f32, f32)| (left + p.0 * PICTURE.0, ROW_Y + 5.5 + (1.0 - p.1) * PICTURE.1);
-            let line: Vec<(f32, f32)> = curve_line(&sh::shape_points(s), 40).into_iter().map(at).collect();
-            let color = if own == Some((bank, i)) { accent } else { ink(if hit == Hit::Duck(DuckHit::Shape(i)) { 0.9 } else { 0.4 }) };
-            c.stroke(PathData::default().poly(&line), color, 1.0);
-        }
+        let own = own.and_then(|(b, i)| (b == bank).then_some(i));
+        let hot = if let Hit::Ready(i) = hit { Some(i) } else { None };
+        SHAPES.draw(&mut c, dk::SHAPES[bank], own, hot, accent);
         PanelCanvas {
             visible: true,
             w: w * Z,
@@ -150,18 +150,18 @@ impl Controller {
             paths: ModelRc::from(Rc::new(VecModel::from(c.paths))),
             texts: ModelRc::from(Rc::new(VecModel::from(c.texts))),
             interactive: true,
-            cursor: if matches!(hit, Hit::Duck(_)) { CURSOR_POINTER } else { curve_cursor(hit, &pts) },
+            cursor: if matches!(hit, Hit::Duck(_) | Hit::Ready(_)) { CURSOR_POINTER } else { curve_cursor(hit, &pts) },
             ..Default::default()
         }
     }
 
     pub(super) fn ducker_hit(&self, d: &Device, def: &DeviceDef, p: (f32, f32), window: bool) -> Hit {
         if window {
-            if let Some(i) = TABS.iter().position(|t| in_rect(p, t.0 - 3.0, ROW_Y, t.1 + 6.0, ROW_H)) {
+            if let Some(i) = TABS.iter().position(|t| in_rect(p, t.0 - 3.0, SHAPES.y, t.1 + 6.0, ShapeRow::H)) {
                 return Hit::Duck(DuckHit::Bank(i));
             }
-            if in_rect(p, PICTURES.0, ROW_Y, PICTURES.1 * dk::SHAPES[0].len() as f32 - 0.1, ROW_H) {
-                return Hit::Duck(DuckHit::Shape(((p.0 - PICTURES.0) / PICTURES.1) as usize));
+            if let Some(i) = SHAPES.hit(p, dk::SHAPES[self.duck_bank(d, def)].len()) {
+                return Hit::Ready(i);
             }
         } else {
             if let Some((pill, _)) = self.duck_pills(d, def).iter().find(|(r, _)| in_rect(p, r.x, CARD.strip_y, r.w, STRIP_H)) {
@@ -191,7 +191,7 @@ impl Controller {
                 self.devices.panel.editors.lane.insert(device, i);
                 self.ui_dirty = true;
             }
-            (DOWN, Hit::Duck(DuckHit::Shape(i))) => {
+            (DOWN, Hit::Ready(i)) => {
                 let Some((d, _)) = self.panel_def(device) else { return };
                 let bank = self.duck_bank(d, def);
                 self.set_many(device, "Edit Shape", dk::shape_writes(bank, i));

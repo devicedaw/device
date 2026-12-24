@@ -202,26 +202,10 @@ framed by <code>tools/art/render.mjs</code>.</sub>
 
 Device comes with 52 devices of its own. Each one is a single declarative definition (parameters, panel layout and
 factory presets) that the model, undo, saving, automation, engine and panel all derive from, with a C++ DSP kernel
-behind it. Auto Filter, Channel EQ and Character EQ also open an expanded window with a large display and live analyser,
-In and Out meters and every control laid out in rows, and so do Tremolo, Auto-Panner, Chorus, Flanger, Phaser,
-Ring Mod and Character Mod, whose window plots their motion or response with a time or frequency axis and a legend, and
-Compressor, Limiter, Gate, Glue Compressor, Character Compressor and Mastering Limiter, whose window scrolls the last 1, 4
-or 10 seconds of input, output and gain reduction under a draggable threshold, beside a transfer curve (the Mastering
-Limiter adds a short-term loudness lane against a target), Transient Shaper, whose window scopes the output with the
-gain it applied, and Multiband Compressor, whose window draws each band's level, gain and thresholds on a frequency
-axis with draggable crossovers, and Delay, Echo and Reverb, whose window draws the card's echo train, tail picture or repeat
-EQ at full size with every control in a row below, Distortion, Tape Saturation and Soft Clipper, whose window draws
-the transfer curve beside a sine through the device, Bit Crusher, whose window draws one crushed cycle, Utility, and Stereo Widener, whose window draws the stereo
-field over a live correlation lane, Tuner, and Spectrum, whose window shows the spectrum flat, as a 3D waterfall of its
-history, or split over a spectrogram, and Trance Gate, whose window draws its step ring and pattern track on a
-panel beside the envelope, De-Clipper, whose window draws its transfer beside a sine, and De-Esser, De-Hummer and
-De-Noiser, whose window draws the card's graph at full size over a dB ladder, Pitch Shifter, whose window shows the
-interval against an A4 reference with the formant strip, Grains, whose window draws the buffer with its pitch and time
-axes over two cards of controls, Pitch Corrector, whose window draws the correction trace over labelled cent rules, and Shaper, whose window draws
-its lane tabs and curve editor across the display, and LFO, whose window draws two cycles of its wave across the
-window, Ducker, whose window lays its volume curve over a row of ready shapes, Carve, whose window draws both tracks and
-what is dipped, Depth EQ, whose window sets its bands on a stage, Voice Shifter, whose window shows the sung note over its
-keys, and Weave, whose window draws the buffer it reads. Every effect has its window; the instruments and the Rack keep everything in their card. The Synth comes with
+behind it. Every effect also opens in a large window: its picture at full size with live levels and an axis, modes and the
+sidechain in the header, and every control on one or two cards below. Dynamics windows scroll the last 1, 4 or 10 seconds
+of input, output and gain reduction, the EQs show a live analyser, Echo its tape as a loop, Spectrum a 3D waterfall. The
+instruments and the Rack keep everything in their card. The Synth comes with
 100 factory sounds in ten categories (bass, keys, plucks, leads, pads, brass, motion, textures, effects and drums);
 Devices › Instruments opens the Synth into those categories; clicking a sound plays a note with it in the preview
 bar, and dropping it adds the Synth with that sound.

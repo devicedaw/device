@@ -68,6 +68,11 @@ Fixed or Removed. Write it for people who use Device, not for developers.
   Follower have a Modulators category of their own in the browser and in Add device.
 - All effect cards have the same layout: menus and switches in a row on top, the picture with its Output level, and the
   dials from edge to edge below it.
+- The effects' large windows are laid out anew: each is as large as its effect needs, with presets, modes and the sidechain
+  in the header, one row of dials, and labels on the lines you can drag. The Echo draws its tape as a loop, the Shaper has
+  its ready shapes in a row, and the Delay and the Reverb fit all their dials in one card.
+- Steps of the Trance Gate that are on in a row now play as one long step instead of starting the gate again on each, so
+  a pattern with neighbouring steps sounds smoother than before.
 - The Shape tab shows all its controls at once, two to a row, with the curve brushes under them.
 - The Settings window is smaller and tidier. The plugin window switches moved to its Plugins page, and the assistant's
   voice input to its Audio page.

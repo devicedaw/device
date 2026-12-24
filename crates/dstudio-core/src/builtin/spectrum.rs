@@ -29,12 +29,12 @@ pub static SPECTRUM: DeviceDef = DeviceDef {
             .help("Which signal is analysed: both channels, one side, mid, side, or mid and side together."),
         ParamDef::new("smoothing", "Smoothing", 0.0, 100.0, 30.0, LINEAR, "%", Format::Percent)
             .help("Blurs the curve across neighbouring frequencies."),
-        ParamDef::new("slope", "Slope", -3.0, 6.0, 4.5, LINEAR, "dB/oct", Format::Signed { decimals: 1, scale: 1 })
+        ParamDef::new("slope", "Slope", -3.0, 6.0, 4.5, LINEAR, "", Format::Signed { decimals: 1, scale: 1 })
             .help("Tilts the display around 1 kHz; 4.5 dB/oct shows a balanced mix as roughly flat."),
-        ParamDef::new("db_ceiling", "dB Ceiling", -20.0, 20.0, 0.0, LINEAR, "dB", Format::Db)
+        ParamDef::new("db_ceiling", "dB Ceiling", -20.0, 20.0, 0.0, LINEAR, "dB", Format::DbNoPlus)
             .label("Ceiling")
             .help("Level at the top of the display."),
-        ParamDef::new("db_range", "dB Range", 30.0, 120.0, 90.0, LINEAR, "dB", Format::Db)
+        ParamDef::new("db_range", "dB Range", 30.0, 120.0, 90.0, LINEAR, "dB", Format::Plain(0))
             .label("Range")
             .help("Level span from the top to the bottom of the display."),
         ParamDef::choice("peak_hold", "Peak Hold", PEAK_HOLD, 1)

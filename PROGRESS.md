@@ -1119,3 +1119,11 @@ with the De-Noiser; `panel_graph.rs`), Depth EQ (`eq::split_bands`: a boost of d
 (1 - d)² of itself on the middle; `stage.rs`), Voice Shifter (pitch-synchronous grains; `editors/voice.rs`) and Weave
 (`weave_styles.hpp` and `builtin/weave.rs` hold the same laws and must be changed together; `panel_fields/weave.rs`). Self-test
 section `new_effect_steps`; review states `reference-<id>` and `window-<id>`; rows in `dstudio_device_bench`.
+
+### 2026-12-24: effect windows that fit their effect (spec 047)
+
+`kit(def)` in `devices_ui/window/mod.rs` holds each window's size and frame, `window/controls.rs` lays out headers and
+control cards from lists of `Head` and `Item`, and `window/{dynamics,effects,fields,eq}.rs` name what is in each window.
+`ACT_*` pills carry what is not a parameter (bands, sections, Hold view). The Trance Gate's steps that are on in a row are one
+gate in `trance_gate.cpp` and in its picture. A Slint `Path` fits its viewbox inside its own stroke, so the canvases grow
+their paths by the stroke width. Review states `window-<id>`; tests in `window/tests.rs`.

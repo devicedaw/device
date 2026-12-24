@@ -158,6 +158,8 @@ export struct PanelCanvas {
     // 3 ns-resize, 4 pointer, 5 crosshair. caption / readout: the picture's accessible name
     // and value. label / value: the pointer well's.
     pointer: bool, interactive: bool, cursor: int, label: string, value: string,
+    // probe: a device window learns where the pointer is over the picture (window action 17).
+    probe: bool,
 }
 // Intensity image of a field well (Reverb tail), stretched (bilinear) over the box x/y/w/h in
 // well coordinates under the paths. Kept out of PanelCanvas: an image field in that struct

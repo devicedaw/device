@@ -55,7 +55,7 @@ pub fn note_beats(i: usize) -> f32 {
 }
 const SPACINGS: &[&str] = &["Machine", "Even", "Triplet", "Golden", "Silver"];
 const KEYS: &[&str] = &["Internal", "External"];
-const HEADS: &[&str] = &["Authentic", "1", "2", "3", "4", "5", "6"];
+const HEADS: &[&str] = &["Machine", "1", "2", "3", "4", "5", "6"];
 const HEADS_MACHINE: &[&str] = &["None", "Tape Loop", "Drum", "Cartridge"];
 
 /// Machine constants (mm, mm/s): loop length, erase gap, head positions from the record head.
@@ -397,12 +397,12 @@ pub static ECHO: DeviceDef = DeviceDef {
         ParamDef::new("mix", "Mix", 0.0, 100.0, 35.0, LINEAR, "%", Format::Percent).help("Level of the echoes against the dry signal."),
         ParamDef::choice("mix_lock", "Mix Lock", OFF_ON, 0).locks(&["mix"]).help("Keep Mix when loading presets."),
         ParamDef::choice("kill_dry", "Kill Dry", OFF_ON, 0).help("Remove the dry signal (for sends)."),
-        ParamDef::new("trim", "Trim", -24.0, 12.0, 0.0, LINEAR, "dB", Format::Db).label("Output").help("Output level of the echoes."),
+        ParamDef::new("trim", "Trim", -24.0, 12.0, 0.0, LINEAR, "dB", Format::DbNoPlus).label("Output").help("Output level of the echoes."),
         ParamDef::new("input_drive", "Input Drive", 0.0, 10.0, 5.0, LINEAR, "", Format::Plain(1)).help("Input amplifier drive."),
         ParamDef::new("rec_level", "Rec Level", 0.0, 10.0, 5.0, LINEAR, "", Format::Plain(1))
             .help("Recording level onto the tape (saturation)."),
         ParamDef::choice("spacing", "Spacing", SPACINGS, 0).help("Head spacing pattern."),
-        ParamDef::new("spacing_morph", "Spacing Morph", 0.0, 1.0, 1.0, LINEAR, "", Format::Plain(2))
+        ParamDef::new("spacing_morph", "Spacing Morph", 0.0, 1.0, 1.0, LINEAR, "", Format::Fraction)
             .help("Blend from the machine's head spacing to the chosen pattern."),
         ParamDef::new("tone_bass", "Bass", -10.0, 10.0, 0.0, LINEAR, "dB", Format::Db).help("Bass of the echo path."),
         ParamDef::new("tone_treble", "Treble", -10.0, 10.0, 0.0, LINEAR, "dB", Format::Db).help("Treble of the echo path."),
@@ -431,7 +431,7 @@ pub static ECHO: DeviceDef = DeviceDef {
         ParamDef::choice("duck_on", "Duck On", OFF_ON, 0).help("Lower the echoes while the input (or the sidechain) is loud."),
         ParamDef::new("duck_amount", "Duck Amount", 0.0, 100.0, 60.0, LINEAR, "%", Format::Percent).help("How far the echoes are lowered."),
         ParamDef::new("duck_thresh", "Duck Threshold", -60.0, 0.0, -24.0, LINEAR, "dB", Format::Db).help("Key level where ducking starts."),
-        ParamDef::new("duck_attack", "Duck Attack", 0.5, 100.0, 5.0, MS_SKEW, "ms", Format::Time).help("How fast ducking sets in."),
+        ParamDef::new("duck_attack", "Duck Attack", 0.5, 100.0, 5.0, MS_SKEW, "ms", Format::MsAuto).help("How fast ducking sets in."),
         ParamDef::new("duck_release", "Duck Release", 20.0, 1000.0, 180.0, MS_SKEW, "ms", Format::Time)
             .help("How fast the echoes come back."),
         ParamDef::choice("duck_key", "Duck Key", KEYS, 0).help("Duck from the input, or from the sidechain track."),

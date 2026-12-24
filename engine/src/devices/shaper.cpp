@@ -85,6 +85,11 @@ constexpr double kTimeBufferSeconds = 20.0;
 constexpr float kXfadeMs = 5.0f;
 constexpr double kPi = 3.14159265358979323846;
 
+// Readout: peak of the signal that restarts the cycles, while one does (dB).
+enum Readout : uint32_t { kKeyDb, kReadoutCount };
+constexpr const char* kReadoutIds[kReadoutCount] = {"key_db"};
+constexpr float kIdleReadouts[kReadoutCount] = {-120.0f};
+
 // Parameter ids in definition order.
 constexpr uint32_t kParamCount = kGlobals + kLanes * kStride; // 389
 constexpr const char* kParamIds[kParamCount] = {
@@ -237,7 +242,7 @@ public:
     }
     bool automatable(uint32_t index) const noexcept override { return index != kGlobals + kStride * kPitch + kOn; }
 
-    void process(float* l, float* r, uint32_t n, const float* p, const BuiltinContext& ctx, float*) noexcept override {
+    void process(float* l, float* r, uint32_t n, const float* p, const BuiltinContext& ctx, float* ro) noexcept override {
         // ---- parameters
         bool on[kLanes];
         float depth[kLanes];
@@ -289,6 +294,7 @@ public:
         const double samples_per_quarter = 60.0 / tempo * sr_;
         const Shared sh{ftype, fk, flow, fhigh, bits, decim, samples_per_quarter};
 
+        float key_peak = 0.0f;
         for (uint32_t c0 = 0; c0 < n; c0 += kChunk) {
             const uint32_t m = std::min(kChunk, n - c0);
             float* cl = l + c0;
@@ -308,6 +314,7 @@ public:
                 bool fire = false;
                 for (uint32_t i = 0; i < m; ++i) {
                     const float x = std::max(std::fabs(sl[i]), std::fabs(sr[i]));
+                    key_peak = std::max(key_peak, x);
                     det_ = x > det_ ? x : x + det_release_ * (det_ - x);
                     if (since_trigger_ < holdoff_) ++since_trigger_;
                     if (armed_ && det_ >= threshold && since_trigger_ >= holdoff_) {
@@ -397,6 +404,7 @@ public:
         }
         filt_l_.flush();
         filt_r_.flush();
+        ro[kKeyDb] = dsp::gain_to_db(key_peak);
     }
 
 private:
@@ -732,6 +740,6 @@ const std::array<float, kParamCount> kDefaults = [] {
 }();
 
 extern const BuiltinDescriptor kShaperDescriptor;
-const BuiltinDescriptor kShaperDescriptor{"shaper", kParamIds, {}, &create_shaper, {}, kDefaults};
+const BuiltinDescriptor kShaperDescriptor{"shaper", kParamIds, kReadoutIds, &create_shaper, kIdleReadouts, kDefaults};
 
 } // namespace dstudio

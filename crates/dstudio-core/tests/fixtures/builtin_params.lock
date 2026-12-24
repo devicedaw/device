@@ -372,7 +372,7 @@ mastering-limiter	release_link	Release Link
 mastering-limiter	ms_mode	M/S Mode	Stereo|Mid-Side
 mastering-limiter	oversampling	Oversampling	1x|2x|4x|8x
 mastering-limiter	true_peak	True Peak	Off|On
-mastering-limiter	dither_bits	Dither Bits	Off|24|20|16
+mastering-limiter	dither_bits	Dither Bits	Off|24-bit|20-bit|16-bit
 mastering-limiter	dither_shape	Dither Shape	Flat|Light|Normal|Strong
 mastering-limiter	bypass	Bypass	Off|On
 mastering-limiter	unity_monitor	Unity Monitor	Off|On
@@ -416,7 +416,7 @@ character-mod	mode_rotary	Mode (Rotary)	Slow|Fast|Stop
 character-mod	mode_panner	Mode (Panner)	Pan|Rotary-Pan
 character-mod	input	Input	Off|Lo|Hi
 character-mod	rate	Rate	
-character-mod	sync	Sync	Off|On
+character-mod	sync	Sync	Free|Sync
 character-mod	note	Note	2/1.|2/1|2/1T|1/1.|1/1|1/1T|1/2.|1/2|1/2T|1/4.|1/4|1/4T|1/8.|1/8|1/8T|1/16.|1/16|1/16T|1/32.|1/32|1/32T
 character-mod	depth	Depth	
 character-mod	mix	Mix	
@@ -563,7 +563,7 @@ echo	throw_level	Throw Level
 echo	seed	Seed	
 echo	drum_mains_60	Drum Mains 60Hz	Off|On
 echo	cartridge_late	Cartridge Late	Off|On
-echo	heads	Heads	Authentic|1|2|3|4|5|6
+echo	heads	Heads	Machine|1|2|3|4|5|6
 echo	heads_machine	Heads Machine	None|Tape Loop|Drum|Cartridge
 echo	h1_present	H1 Present	Off|On
 echo	h1_on	H1 On	Off|On

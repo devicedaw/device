@@ -73,14 +73,17 @@ TEST_CASE(trance_gate_envelope_decays_to_sustain_and_releases_linearly) {
     CHECK(out[24000 + 4900] == 0.0f);
 }
 
-TEST_CASE(trance_gate_consecutive_steps_retrigger) {
+TEST_CASE(trance_gate_steps_in_a_row_are_one_gate) {
     auto r = rig();
-    pattern(r, "xx");
+    pattern(r, "xx.");
     r.set("decay", 20.f);
-    r.set("sustain", 0.f);
-    const Signal out = r.run_mono(dc(2 * kStep));
-    CHECK(out[kStep - 10] < 0.01);   // decayed to the zero sustain
-    CHECK(out[kStep + 150] > 0.95);  // the next on step attacks again (3 ms)
+    r.set("sustain", 25.f);
+    r.set("release", 1.f);
+    const Signal out = r.run_mono(dc(4 * kStep));
+    CHECK_NEAR(out[kStep - 10], 0.25, 1e-4);              // decayed to the sustain
+    CHECK(peak(out, kStep, 2 * kStep - 10) < 0.2501);     // held through the second step
+    CHECK(peak(out, 2 * kStep + 100, 3 * kStep) < 1e-6);  // closed by the third
+    CHECK(peak(out, 3 * kStep, 3 * kStep + 200) > 0.95);  // which lets the next one attack
 }
 
 TEST_CASE(trance_gate_swing_delays_odd_steps) {

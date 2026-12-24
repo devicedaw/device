@@ -238,7 +238,7 @@ fn views_model(def: &DeviceDef) -> ModelRc<SharedString> {
 }
 
 /// Choice text on a menu pill: list numbering ("4 · Heads 2+3") is left to the menu.
-fn pill_text(text: &str) -> &str {
+pub(crate) fn pill_text(text: &str) -> &str {
     match text.split_once(" · ") {
         Some((n, rest)) if !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()) => rest,
         _ => text,
@@ -516,31 +516,31 @@ pub fn soft_knee_gr(x: f32, threshold: f32, ratio: f32, knee: f32) -> f32 {
     }
 }
 
-/// Static curve (output dB for input dB) of a dynamics device, the input level it bends at and
-/// the span of its knee. None for `Curve::Computed`, whose curve the device computes.
-pub(crate) fn curve_law(curve: Curve, num: impl Fn(&str) -> f32) -> Option<(Box<dyn Fn(f32) -> f32>, f32, (f32, f32))> {
+/// Static curve (output dB for input dB) of a dynamics device. None for `Curve::Computed`, whose
+/// curve the device computes.
+pub(crate) fn curve_law(curve: Curve, num: impl Fn(&str) -> f32) -> Option<Box<dyn Fn(f32) -> f32>> {
     Some(match curve {
         Curve::SoftKneeCurve { threshold, ratio, knee } => {
             let (t, r, k) = (num(threshold), num(ratio), num(knee).max(0.0));
-            (Box::new(move |x| x + soft_knee_gr(x, t, r, k)), t, (t - k / 2.0, t + k / 2.0))
+            Box::new(move |x| x + soft_knee_gr(x, t, r, k))
         }
         Curve::BrickWall { ceiling } => {
             let c = num(ceiling);
-            (Box::new(move |x: f32| x.min(c)), c, (c, c))
+            Box::new(move |x: f32| x.min(c))
         }
         Curve::Expander { threshold, ratio } => {
             let (t, r) = (num(threshold), num(ratio).max(1.0));
-            (Box::new(move |x| if x < t { t + (x - t) * r } else { x }), t, (t, t))
+            Box::new(move |x| if x < t { t + (x - t) * r } else { x })
         }
         Curve::BusVca { threshold, ratio, range } => {
             let r = num(ratio);
             // The bus VCA's working threshold sits lower for the gentler ratios (as the kernel).
             let (t, depth) = (num(threshold) - 3.0 * (10.0 - r) / 8.0, num(range).max(0.0));
-            (Box::new(move |x| x + soft_knee_gr(x, t, r, 4.0).max(-depth)), t, (t - 2.0, t + 2.0))
+            Box::new(move |x| x + soft_knee_gr(x, t, r, 4.0).max(-depth))
         }
         Curve::PushWall { threshold, ceiling } => {
             let (t, c) = (num(threshold), num(ceiling));
-            (Box::new(move |x| (x + c - t).min(c)), t, (t, t))
+            Box::new(move |x| (x + c - t).min(c))
         }
         Curve::Computed => return None,
     })
@@ -1773,13 +1773,7 @@ impl Controller {
         let rows = match which {
             crate::devices_ui::window::MENU_TRIGGER => return self.ducker_trigger_menu(device, x, y),
             crate::devices_ui::window::MENU_ANALYZER => self.win_analyzer_rows(device),
-            crate::devices_ui::window::MENU_TARGET => self.win_target_rows(device),
-            crate::devices_ui::window::MENU_MB_BAND => self.win_mb_band_rows(device),
             crate::devices_ui::window::MENU_DELAY_BAND => self.win_delay_band_rows(device),
-            crate::devices_ui::window::MENU_BANDS => match self.win_band_rows(device) {
-                Some(rows) => rows,
-                None => return,
-            },
             -1 => {
                 let own = self.project().find_device(device).map(|(t, _)| t.id);
                 let none = if def.is_modulator() { "This track" } else { "None" };
@@ -2082,7 +2076,7 @@ mod tests {
             "range" => 3.0,
             _ => 0.0,
         };
-        let law = |c: Curve| curve_law(c, num).unwrap().0;
+        let law = |c: Curve| curve_law(c, num).unwrap();
         let wall = law(Curve::BrickWall { ceiling: "c" });
         assert_eq!((wall(-20.0), wall(5.0)), (-20.0, -1.0));
         let push = law(Curve::PushWall { threshold: "t", ceiling: "c" });

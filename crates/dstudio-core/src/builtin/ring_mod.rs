@@ -21,7 +21,7 @@ pub static RING_MOD: DeviceDef = DeviceDef {
         ParamDef::choice("modulator", "Modulator", &["Sine", "Triangle", "Square", "Saw", "Noise", "Random"], 0)
             .help("Carrier wave: Sine is smooth, Triangle brighter, Square and Saw buzzy, Noise grainy, Random a stepped robot."),
         ParamDef::new("mix", "Mix", 0.0, 100.0, 100.0, LINEAR, "%", Format::Percent).help("Balance of the dry and the modulated signal."),
-        ParamDef::new("output", "Output", -24.0, 12.0, 0.0, LINEAR, "dB", Format::Db).help("Output level."),
+        ParamDef::new("output", "Output", -24.0, 12.0, 0.0, LINEAR, "dB", Format::DbNoPlus).help("Output level."),
     ],
     layout: Layout {
         picker: &[Control::Waves("modulator")],

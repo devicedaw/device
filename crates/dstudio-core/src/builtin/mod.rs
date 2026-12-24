@@ -959,14 +959,12 @@ pub enum Curve {
     Computed,
 }
 
-/// A computed static curve: (input dB, output dB) points over
-/// `lo..hi` and the input interval drawn as the highlighted bend.
+/// A computed static curve: (input dB, output dB) points over `lo..hi`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Transfer {
     pub lo: f32,
     pub hi: f32,
     pub points: Vec<(f32, f32)>,
-    pub bend: (f32, f32),
 }
 
 /// A knob that becomes a two-state latch in some states (Character
@@ -1828,9 +1826,9 @@ mod tests {
         assert_eq!(rect.parse("−20"), Some(-20.0));
         let fb = find("flanger").unwrap().param("feedback").unwrap();
         assert_eq!(fb.format(-45.0), "−45%");
-        assert_eq!(fb.format(60.0), "60%");
+        assert_eq!(fb.format(60.0), "+60%");
         let st = find("tremolo").unwrap().param("stereo_phase").unwrap();
-        assert_eq!(st.format(90.0), "90 deg");
+        assert_eq!(st.format(90.0), "90\u{b0}");
         let sync = find("chorus").unwrap().param("rate_sync").unwrap();
         assert_eq!(sync.format(8.0), "1/4");
         assert_eq!(sync.parse("1/8T"), Some(12.0));

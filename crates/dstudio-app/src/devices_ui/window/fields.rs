@@ -1,11 +1,14 @@
 //! The field windows: the modulation effects' Field view, and the devices that draw a field of
-//! their own (Delay, Echo, Reverb, Pitch Shifter, Grains).
+//! their own (Delay, Echo, Reverb, Pitch Shifter, Grains, Weave).
 
+use super::controls::{Head, knob, switch};
+use super::dynamics::{TRACK_MENU_W, labels};
 use super::{
-    ACT_DELAY_BAND, ACT_HOLD, ACT_SECTION, ACT_SEED, BOX_DISPLAY, Builder, CM_MODES, INSET, Item, Kit, MENU_DELAY_BAND, PILL_CHOICE,
-    PILL_GHOST_LATCH, PILL_PICKER, Row, TEXT, accent_of, gutter, pill_w,
+    ACT_DELAY_BAND, ACT_SECTION, ACT_SEED, BOX_CARD, BOX_DISPLAY, Builder, CARD_GAP, CM_MODES, ECHO_TAPE_H, INSET, Item, Kit,
+    MENU_DELAY_BAND, Menu, PILL_CHOICE, PILL_GHOST, REVERB_SIDE,
 };
 use crate::controller::Controller;
+use crate::devices_ui::canvas::{DISPLAY_FILL, window_caption};
 use crate::devices_ui::model;
 use crate::devices_ui::panel::{Z, s};
 use crate::{PanelCanvas, PanelText};
@@ -14,132 +17,81 @@ use dstudio_core::{Device, DeviceId};
 use slint::Color;
 
 impl Controller {
-    /// Control card of a field window (one row at y): the LFO's Timebase, Rate and Depth
-    /// (Ring Mod: its modulator), the device's own selector, then its secondary knobs.
-    /// Returns the window's content height.
-    pub(super) fn field_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder, y: f32) -> f32 {
+    /// The modulation effects: the device's own selector and the timebase in the header, one card
+    /// with Rate and Depth (Ring Mod: its modulator), then its other dials.
+    pub(super) fn field_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder) {
         if def.id == "character-mod" {
-            return self.character_mod_window(d, def, b, y);
+            return self.character_mod_window(d, def, b);
         }
-        let val = |id: &str| def.param(id).map_or(0.0, |p| self.panel_value(d, def, p));
-        let rate = if val("sync") >= 0.5 { "rate_sync" } else { "rate" };
-        let lfo = || {
-            vec![
-                Item::Pills("sync", vec![("Free", 0.0), ("Sync", 1.0)], "Timebase", 108.0),
-                Item::Knob(rate, "Rate", 2, 70.0, false),
-                Item::Knob("depth", "Depth", 2, 70.0, false),
-            ]
-        };
-        let tail = || {
-            vec![
-                Item::Knob("feedback", "Feedback", 1, 66.0, false),
-                Item::Knob("width", "Width", 1, 52.0, false),
-                Item::Knob("mix", "Mix", 1, 52.0, false),
-                Item::Knob("output_gain", "Output", 1, 52.0, false),
-            ]
-        };
-        let clusters = match def.id {
-            "tremolo" => vec![
-                lfo(),
-                vec![Item::Pills("shape", vec![("Sine", 0.0), ("Triangle", 1.0), ("Square", 2.0), ("Saw Down", 3.0)], "Shape", 278.0)],
-                vec![Item::Knob("stereo_phase", "Stereo Phase", 1, 84.0, false), Item::Knob("mix", "Mix", 1, 52.0, false)],
-            ],
-            "autopanner" => vec![
-                lfo(),
-                vec![Item::Pills("shape", vec![("Sine", 0.0), ("Triangle", 1.0), ("Square", 2.0), ("Random", 3.0)], "Shape", 250.0)],
-                vec![Item::Knob("phase", "Phase", 1, 52.0, false), Item::Knob("mix", "Mix", 1, 52.0, false)],
-            ],
-            "chorus" => {
-                vec![lfo(), vec![Item::Pills("voices", vec![("1", 0.0), ("2", 1.0), ("3", 2.0), ("4", 3.0)], "Voices", 186.0)], tail()]
-            }
-            "flanger" => {
-                vec![lfo(), vec![Item::Pills("mode", vec![("Classic", 0.0), ("Jet", 1.0), ("Thru-Zero", 2.0)], "Mode", 238.0)], tail()]
-            }
-            "phaser" => {
-                vec![lfo(), vec![Item::Pills("stages", vec![("2", 0.0), ("4", 1.0), ("6", 2.0), ("12", 3.0)], "Stages", 186.0)], tail()]
-            }
-            _ => {
-                let idx = def.index_of("modulator").map_or(-1, |i| i as i32);
-                let shape = def.param("modulator").map(|p| p.format(val("modulator"))).unwrap_or_default();
+        let synced = def.param("sync").is_some_and(|p| self.panel_value(d, def, p) >= 0.5);
+        let motion = || vec![knob(if synced { "rate_sync" } else { "rate" }, "Rate"), knob("depth", "Depth")];
+        let tail = || vec![knob("feedback", "Feedback"), knob("width", "Width"), knob("mix", "Mix"), knob("output_gain", "Output")];
+        let (selector, clusters) = match def.id {
+            "tremolo" => (
+                Some(Head::Menu(self.menu(d, def, "shape"), "Shape", 0.0, false)),
+                vec![motion(), vec![knob("stereo_phase", "Stereo Phase"), knob("mix", "Mix"), knob("output_gain", "Output")]],
+            ),
+            "autopanner" => (
+                Some(Head::Menu(self.menu(d, def, "shape"), "Shape", 0.0, false)),
+                vec![motion(), vec![knob("phase", "Phase"), knob("mix", "Mix"), knob("output_gain", "Output")]],
+            ),
+            "chorus" => (Some(Head::Choice("voices", "Voices")), vec![motion(), tail()]),
+            "flanger" => (Some(Head::Choice("mode", "Mode")), vec![motion(), tail()]),
+            "phaser" => (Some(Head::Choice("stages", "Stages")), vec![motion(), tail()]),
+            _ => (
+                None,
                 vec![
                     vec![
-                        Item::Picker(idx, shape, "Modulator", 118.0, false),
-                        Item::Knob("frequency", "Frequency", 2, 70.0, false),
-                        Item::Knob("spread", "Spread", 1, 60.0, false),
+                        Item::Picker(self.menu(d, def, "modulator"), "Modulator", false),
+                        knob("frequency", "Frequency"),
+                        knob("spread", "Spread"),
                     ],
-                    vec![Item::Knob("bias", "Bias", 1, 60.0, false), Item::Knob("rectify", "Rectify", 1, 60.0, false)],
-                    vec![Item::Knob("mix", "Mix", 1, 60.0, false), Item::Knob("output", "Output", 1, 60.0, false)],
-                ]
-            }
+                    vec![knob("bias", "Bias"), knob("rectify", "Rectify")],
+                    vec![knob("mix", "Mix"), knob("output", "Output")],
+                ],
+            ),
         };
-        let row = Row::main(y);
-        self.win_card(d, def, b, row, clusters.into_iter().map(|c| (c, 14.0)).collect());
-        y + row.h + 16.0
+        if let Some(selector) = selector {
+            self.win_header(d, def, b, vec![vec![selector], vec![Head::Choice("sync", "")]]);
+        }
+        self.win_card(d, def, b, 26.0, clusters);
     }
 
-    /// Character Mod's two cards: the circuit and its motion, then its rack (Input, the
-    /// circuit's artifacts, the mid / side depths, Seed and Mono, Output). A control the
-    /// circuit lacks leaves the row, and the gutters close up around it.
-    fn character_mod_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder, y: f32) -> f32 {
+    /// Character Mod: the circuit, its Mode and the timebase in the header; the motion and the
+    /// stereo picture, then the rack (Input, the circuit's artifacts, the mid / side depths, Seed
+    /// and Mono, Output). What the circuit lacks leaves its row, and the gutters close up.
+    fn character_mod_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder) {
         let val = |id: &str| def.param(id).map_or(0.0, |p| self.panel_value(d, def, p));
-        let idx = |id: &str| def.index_of(id).map_or(-1, |i| i as i32);
-        let label = |id: &str| def.param(id).map(|p| p.format(val(id))).unwrap_or_default();
         let circuit = (val("model").round().max(0.0) as usize).min(CM_MODES.len() - 1);
-        let mut character = vec![Item::Picker(idx("model"), label("model"), "Character", 112.0, false)];
+        let mut character = vec![Head::Menu(self.menu(d, def, "model"), "Character", 0.0, false)];
         if let Some(mode) = CM_MODES[circuit] {
-            character.push(Item::Picker(idx(mode), label(mode), "Mode", 104.0, false));
+            character.push(Head::Menu(self.menu(d, def, mode), "Mode", 0.0, false));
         }
+        self.win_header(d, def, b, vec![character, vec![Head::Choice("sync", "")]]);
         let rate = if val("sync") >= 0.5 { "note" } else { "rate" };
-        let main = Row::main(y);
-        self.win_card(
-            d,
-            def,
-            b,
-            main,
-            vec![
-                (character, 10.0),
-                (
-                    vec![
-                        Item::Pills("sync", vec![("Free", 0.0), ("Sync", 1.0)], "Timebase", 108.0),
-                        Item::Knob(rate, "Rate", 2, 70.0, false),
-                        Item::Knob("depth", "Depth", 2, 70.0, false),
-                        Item::Knob("mix", "Mix", 1, 56.0, false),
-                    ],
-                    10.0,
-                ),
-                (
-                    vec![
-                        Item::Knob("width", "Width", 1, 56.0, false),
-                        Item::Knob("drift", "Drift", 1, 56.0, false),
-                        Item::Knob("voice", "Voice", 1, 56.0, false),
-                    ],
-                    10.0,
-                ),
-            ],
-        );
-        let shown = |id: &str| def.is_shown(d, id);
+        let motion = vec![knob(rate, "Rate"), knob("depth", "Depth"), knob("mix", "Mix")];
+        self.win_card(d, def, b, 26.0, vec![motion, vec![knob("width", "Width"), knob("drift", "Drift"), knob("voice", "Voice")]]);
+
         let artifacts: Vec<Item> = [("art_hiss", "Hiss"), ("art_drive", "Drive"), ("art_darken", "Darken"), ("art_wow", "Wow")]
             .into_iter()
-            .filter(|(id, _)| shown(id))
-            .map(|(id, name)| Item::Knob(id, name, 1, 56.0, false))
+            .filter(|(id, _)| def.is_shown(d, id))
+            .map(|(id, name)| knob(id, name))
             .collect();
-        let mut clusters = vec![(vec![Item::Pills("input", vec![("Off", 0.0), ("Lo", 1.0), ("Hi", 2.0)], "Input", 120.0)], 10.0)];
+        let mut clusters = vec![vec![Item::Pills("input", labels(def, "input"), "Input", false)]];
         if !artifacts.is_empty() {
-            clusters.push((artifacts, 10.0));
+            clusters.push(artifacts);
         }
-        clusters.push((vec![Item::Knob("depth_m", "Depth-M", 1, 60.0, false), Item::Knob("depth_s", "Depth-S", 1, 60.0, false)], 10.0));
+        clusters.push(vec![knob("depth_m", "Depth-M"), knob("depth_s", "Depth-S")]);
         let take = format!("Take {}", val("seed").round() as i32);
-        clusters.push((vec![Item::Action(ACT_SEED, take, "Seed", 96.0), Item::ToggleW("mono_audition", "Mono", 64.0)], 10.0));
-        clusters.push((vec![Item::Knob("trim", "Output", 1, 56.0, false)], 10.0));
-        let rack = Row::rack(y + main.h + 12.0);
-        self.win_card(d, def, b, rack, clusters);
-        rack.y + rack.h + 16.0
+        clusters.push(vec![Item::Action(ACT_SEED, take, "Seed"), switch("mono_audition", "Mono")]);
+        clusters.push(vec![knob("trim", "Output")]);
+        self.win_card(d, def, b, 26.0, clusters);
     }
 
     /// The display of a field device (Delay, Echo, Reverb): its card's field drawn at the
     /// plot's size, with the view's caption in the band above it. Pointer events over it come
     /// back through the card's field handlers with the window's geometry.
-    pub(super) fn field_window_display(&self, d: &Device, def: &'static DeviceDef, k: &Kit) -> PanelCanvas {
+    pub(super) fn field_window_display(&self, d: &Device, def: &'static DeviceDef, k: &Kit, accent: Color) -> PanelCanvas {
         let (_, _, dw, dh) = k.display;
         let (l, t, r, bt) = k.plot;
         let (w, h) = ((dw - l - r) * Z, (dh - t - bt) * Z);
@@ -148,18 +100,9 @@ impl Controller {
         let (caption, value, right) = self.field_window_caption(d, def);
         use slint::Model;
         let mut texts: Vec<PanelText> = c.texts.iter().collect();
-        let y = -(t - 12.0) * Z;
-        texts.push(crate::devices_ui::canvas::text(
-            0.0,
-            y,
-            160.0 * Z,
-            caption.clone(),
-            Color::from_argb_u8(0x8c, 0xe5, 0xe5, 0xe8),
-            12.0 * Z,
-            0,
-        ));
-        let at = (crate::text_measure::value_width(&caption) * 1.0 + 12.0) * Z;
-        texts.push(crate::devices_ui::canvas::text(at, y, 240.0 * Z, value, TEXT, 13.0 * Z, 0));
+        // Delay's plot starts lower and further in than its caption.
+        let (x, y) = if def.id == "delay" { (-10.0 * Z, -20.5 * Z) } else { (0.0, -12.5 * Z) };
+        texts.extend(window_caption(x, y, &caption, &value, accent));
         if !right.is_empty() {
             texts.push(crate::devices_ui::canvas::text(
                 w - 240.0 * Z,
@@ -178,7 +121,6 @@ impl Controller {
 
     /// Caption of a field window's display: (caption, its value, a right-aligned note).
     fn field_window_caption(&self, d: &Device, def: &'static DeviceDef) -> (String, String, String) {
-        let fmt = |id: &str| def.param(id).map_or_else(String::new, |p| p.format(self.panel_value(d, def, p)));
         let val = |id: &str| def.param(id).map_or(0.0, |p| self.panel_value(d, def, p));
         match def.id {
             "echo" => ("Tail".into(), String::new(), String::new()),
@@ -186,510 +128,331 @@ impl Controller {
             "pitch-shifter" => {
                 ("Interval".into(), dstudio_core::builtin::pitch_shifter::interval_text(val("semitones"), val("cents")), String::new())
             }
-            "delay" => {
-                let synced = val("sync") >= 0.5;
-                let (l, r) = if synced { (fmt("timeDivision"), fmt("timeDivisionR")) } else { (fmt("timeMs"), fmt("timeMsR")) };
-                let r = if val("link") >= 0.5 { l.clone() } else { r };
-                if self.card_view(d.id) == 1 {
-                    let band = dstudio_core::builtin::delay::BANDS[self.delay_band(d.id)].0;
-                    ("Feedback Filter".into(), band.into(), format!("L {l}   R {r}"))
-                } else if l == r {
-                    ("Echoes".into(), l, String::new())
-                } else {
-                    ("Echoes".into(), format!("L {l}   R {r}"), String::new())
-                }
+            "delay" if self.card_view(d.id) == 1 => {
+                let band = dstudio_core::builtin::delay::BANDS[self.delay_band(d.id)].0;
+                let (l, r) = crate::devices_ui::panel_fields::delay_times(&val, self.bpm());
+                let (l, r) = (l * 1000.0, r * 1000.0);
+                ("Feedback Filter".into(), band.into(), if l == r { format!("{l:.0} ms") } else { format!("L {l:.0} ms   R {r:.0} ms") })
             }
+            "delay" => ("Echoes".into(), String::new(), String::new()),
             _ => (String::new(), String::new(), String::new()),
         }
     }
 
-    /// Delay: header (Link, Sync, Hold view, View, Dry, Mode), the echo train or repeat EQ
-    /// in the display, and one card: the times, Feedback and Grit, the wobble and width, the
-    /// selected repeat-EQ band, Mix.
-    pub(super) fn delay_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder, y: f32) -> f32 {
+    /// Delay: View, Link, Dry, Mode and the timebase in the header, the echo train or the
+    /// repeat EQ in the display, and one card: the times, Feedback and Grit, the wobble and
+    /// width, the selected repeat-EQ band, Mix and Output.
+    pub(super) fn delay_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder) {
+        use dstudio_core::builtin::delay::BANDS;
         let val = |id: &str| def.param(id).map_or(0.0, |p| self.panel_value(d, def, p));
-        let idx = |id: &str| def.index_of(id).map_or(-1, |i| i as i32);
-        let mut x = self.header_choice(d, def, b, "mode", b.w - INSET);
-        x = Self::header_rule(b, x);
-        x = self.header_latch(d, def, b, "dry", x);
-        x = Self::header_rule(b, x);
-        x = self.header_views(d, def, b, x);
-        x = Self::header_rule(b, x) - 77.5;
-        b.pill(PILL_GHOST_LATCH, ACT_HOLD, 0, x, 10.5, 77.5, "Hold view", self.win_held(d.id));
-        x = Self::header_rule(b, x);
-        x = self.header_latch(d, def, b, "sync", x);
-        self.header_latch(d, def, b, "link", x - 8.0);
-
-        let synced = val("sync") >= 0.5;
-        let linked = val("link") >= 0.5;
-        let (tl, tr, names) =
-            if synced { ("timeDivision", "timeDivisionR", ["Note L", "Note R"]) } else { ("timeMs", "timeMsR", ["Time L", "Time R"]) };
-        let band = self.delay_band(d.id);
-        let ids = crate::devices_ui::panel_fields::DELAY_BAND_IDS[band];
-        let on = val(ids[3]) >= 0.5;
-        let latch = if on { "Band On" } else { "Band Off" };
-        let band_name = dstudio_core::builtin::delay::BANDS[band].0.to_string();
-        let row = Row::main(y);
-        self.win_card(
-            d,
-            def,
-            b,
-            row,
-            vec![
-                (vec![Item::Knob(tl, names[0], 1, 62.0, false), Item::Knob(tr, names[1], 1, 62.0, linked)], 10.0),
-                (vec![Item::Knob("feedback", "Feedback", 2, 72.0, false), Item::Knob("grit", "Grit", 1, 62.0, false)], 10.0),
-                (
-                    vec![
-                        Item::Knob("modSpeed", "Rate", 1, 62.0, false),
-                        Item::Knob("modDepth", "Depth", 1, 62.0, false),
-                        Item::Knob("stereoWidth", "Width", 1, 62.0, false),
-                    ],
-                    10.0,
-                ),
-                (
-                    vec![
-                        Item::LatchPicker(idx(ids[3]), latch.into(), on, MENU_DELAY_BAND, band_name, "Band", 96.0),
-                        Item::Knob(ids[0], "Freq", 2, 72.0, false),
-                        Item::Knob(ids[1], "Gain", 2, 72.0, false),
-                        Item::Knob(ids[2], "Q", 1, 62.0, false),
-                    ],
-                    10.0,
-                ),
-                (vec![Item::Knob("mix", "Mix", 2, 72.0, false)], 10.0),
-            ],
-        );
-        row.y + row.h + 16.0
-    }
-
-    /// Reverb: header (View, Dry, Mode), the tail picture (or the EQ wash) in the display,
-    /// and one card: Decay, Damping, Size; the Filter range; Pre-Delay, Width; Diffusion and
-    /// the modulation; the shimmer's shifts and amount (lit in Shimmer); Mix.
-    pub(super) fn reverb_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder, y: f32) -> f32 {
-        let val = |id: &str| def.param(id).map_or(0.0, |p| self.panel_value(d, def, p));
-        let idx = |id: &str| def.index_of(id).map_or(-1, |i| i as i32);
-        let fmt = |id: &str| def.param(id).map_or_else(String::new, |p| p.format(val(id)));
-        let mut x = self.header_choice(d, def, b, "mode2", b.w - INSET);
-        x = Self::header_rule(b, x);
-        x = self.header_latch(d, def, b, "dry", x);
-        x = Self::header_rule(b, x);
-        self.header_views(d, def, b, x);
-
-        let shimmer = val("mode2").round() as u32 != dstudio_core::builtin::reverb::SHIMMER;
-        let row = Row::main(y);
-        const RANGE_W: f32 = 150.0;
-        let clusters = vec![
-            (
-                vec![
-                    Item::Knob("decay", "Decay", 2, 72.0, false),
-                    Item::Knob("damping", "Damping", 2, 72.0, false),
-                    Item::Knob("size", "Size", 1, 62.0, false),
-                ],
-                14.0,
-            ),
-            (vec![Item::Blank(RANGE_W)], 14.0),
-            (vec![Item::Knob("predelay", "Pre-Delay", 1, 62.0, false), Item::Knob("width", "Width", 1, 62.0, false)], 14.0),
-            (
-                vec![
-                    Item::Knob("diffusion", "Diffusion", 1, 62.0, false),
-                    Item::Knob("moddepth", "Mod", 1, 62.0, false),
-                    Item::Knob("modrate", "Rate", 1, 62.0, false),
-                ],
-                14.0,
-            ),
-            (
-                vec![
-                    Item::Pickers2([(idx("shift1"), fmt("shift1")), (idx("shift2"), fmt("shift2"))], "Shift", 88.0, shimmer),
-                    Item::Knob("shimmer", "Shimmer", 1, 62.0, shimmer),
-                ],
-                14.0,
-            ),
-            (vec![Item::Knob("mix", "Mix", 2, 72.0, false)], 14.0),
+        let header = vec![
+            vec![Head::Views],
+            vec![Head::Switch("link", "Link")],
+            vec![Head::Switch("dry", "Dry")],
+            vec![Head::Choice("mode", "")],
+            vec![Head::Choice("sync", "")],
         ];
-        let widths: Vec<f32> = clusters
-            .iter()
-            .map(|(items, gap)| items.iter().map(Item::width).sum::<f32>() + gap * (items.len().saturating_sub(1)) as f32)
-            .collect();
-        self.win_card(d, def, b, row, clusters);
-        let (xs, _) = gutter(INSET, b.w - 2.0 * INSET, &widths);
-        let top = row.top();
-        b.name(xs[1], RANGE_W, row.name_y(), "Filter", false);
-        b.texts.push(PanelText {
-            x: (xs[1] - 8.0) * Z,
-            y: (top + row.value) * Z,
-            w: (RANGE_W + 16.0) * Z,
-            h: 16.0 * Z,
-            text: s(format!("{} \u{2013} {}", fmt("lowcut2"), fmt("highcut2"))),
-            color: accent_of(b),
-            size: 12.0 * Z,
-            weight: 600,
-            align: 1,
-        });
-        let mut range = self.range_canvas(d, def, ("lowcut2", "highcut2"), RANGE_W, accent_of(b));
-        range.x = xs[1] * Z;
-        range.y = (top + 12.0) * Z;
-        b.square = range;
-        row.y + row.h + 16.0
+        self.win_header(d, def, b, header);
+        let (left, right, names) = if val("sync") >= 0.5 {
+            ("timeDivision", "timeDivisionR", ["Note", "Note R"])
+        } else {
+            ("timeMs", "timeMsR", ["Time", "Time R"])
+        };
+        let band = self.delay_band(d.id);
+        let [freq, gain, q, on] = crate::devices_ui::panel_fields::DELAY_BAND_IDS[band];
+        let menu = Menu::of(MENU_DELAY_BAND, BANDS[band].0, &BANDS.map(|b| b.0));
+        let clusters = vec![
+            vec![knob(left, names[0]), Item::Knob(right, names[1], val("link") >= 0.5)],
+            vec![knob("feedback", "Feedback"), knob("grit", "Grit")],
+            vec![knob("modSpeed", "Rate"), knob("modDepth", "Depth"), knob("stereoWidth", "Width")],
+            vec![Item::Picker(menu, "Band", false), switch(on, "On"), knob(freq, "Freq"), knob(gain, "Gain"), knob(q, "Q")],
+            vec![knob("mix", "Mix"), knob("output_gain", "Output")],
+        ];
+        self.win_card(d, def, b, 14.0, clusters);
     }
 
-    /// Pitch Shifter: Semitones and Cents, the Formant switch (Shift, or Keep), Mix.
-    pub(super) fn pitch_shifter_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder, y: f32) -> f32 {
-        let keep = def.param("formant_preserve").is_some_and(|p| self.panel_value(d, def, p) >= 0.5);
-        let row = Row::main(y);
-        self.win_card(
-            d,
-            def,
-            b,
-            row,
-            vec![
-                (vec![Item::Knob("semitones", "Semitones", 2, 72.0, false), Item::Knob("cents", "Cents", 2, 72.0, false)], 14.0),
-                (vec![Item::Latch("formant_preserve", if keep { "Keep" } else { "Shift" }, "Formant", 120.0, false)], 14.0),
-                (vec![Item::Knob("mix", "Mix", 2, 72.0, false)], 14.0),
-            ],
-        );
-        row.y + row.h + 16.0
+    /// Reverb: View, Dry and Mode in the header, the tail picture (or the EQ wash) in the
+    /// display, the mode's own dials beside it, and one card with the rest.
+    pub(super) fn reverb_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder) {
+        self.win_header(d, def, b, vec![vec![Head::Views], vec![Head::Switch("dry", "Dry")], vec![Head::Choice("mode2", "")]]);
+        if let Some((title, rows)) = self.reverb_side(d, def) {
+            let k = self.win_kit(d, def);
+            let (x, y) = (k.display.0 + k.display.2 + CARD_GAP, k.display.1);
+            let (left, right) = (b.left, b.right);
+            (b.left, b.right) = (x, x + REVERB_SIDE);
+            b.rect(BOX_CARD, x, y, REVERB_SIDE, k.display.3);
+            b.name(x, REVERB_SIDE, y + 12.0, title, true);
+            for (i, row) in rows.into_iter().enumerate() {
+                self.win_row(d, def, b, y + 68.0 + 127.0 * i as f32, 26.0, vec![row]);
+            }
+            (b.left, b.right) = (left, right);
+        }
+        let clusters = vec![
+            vec![knob("decay", "Decay"), knob("damping", "Damping"), knob("size", "Size")],
+            vec![knob("diffusion", "Diffusion"), knob("moddepth", "Mod"), knob("modrate", "Rate")],
+            vec![knob("predelay", "Pre-Delay"), knob("width", "Width")],
+            vec![knob("lowcut2", "Low Cut"), knob("highcut2", "High Cut")],
+            vec![knob("mix", "Mix"), knob("output_gain", "Output")],
+        ];
+        self.win_card(d, def, b, 26.0, clusters);
+    }
+
+    /// The dials a Reverb mode has to itself: the side card's title and its rows.
+    pub(super) fn reverb_side(&self, d: &Device, def: &'static DeviceDef) -> Option<(&'static str, Vec<Vec<Item>>)> {
+        use dstudio_core::builtin::reverb::SHIMMER;
+        let mode = def.param("mode2").map_or(0, |p| self.panel_value(d, def, p).round() as u32);
+        (mode == SHIMMER)
+            .then(|| ("Shimmer", vec![vec![knob("shift1", "Shift 1"), knob("shift2", "Shift 2")], vec![knob("shimmer", "Shimmer")]]))
+    }
+
+    /// Pitch Shifter: Semitones and Cents, the Formant switch, Mix.
+    pub(super) fn pitch_shifter_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder) {
+        let interval = vec![knob("semitones", "Semitones"), knob("cents", "Cents")];
+        self.win_card(d, def, b, 26.0, vec![interval, vec![switch("formant_preserve", "Formant")], vec![knob("mix", "Mix")]]);
     }
 
     /// Weave: the families, the family's styles, Reverse and Hold in the header; two cards of what
     /// is read back and how it sounds.
-    pub(super) fn weave_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder, y: f32) -> f32 {
+    pub(super) fn weave_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder) {
         use dstudio_core::builtin::weave::{FAMILIES, STYLES};
-        let idx = |id: &str| def.index_of(id).map_or(-1, |i| i as i32);
-        let val = |id: &str| def.param(id).map_or(0.0, |p| self.panel_value(d, def, p));
-        let fmt = |id: &str| def.param(id).map_or_else(String::new, |p| p.format(val(id)));
-        let left = self.header_latch(d, def, b, "hold", b.w - INSET);
-        let left = Self::header_name(b, "Hold", left - 8.0, false);
-        let right = Self::header_rule(b, left);
-        let left = self.header_latch(d, def, b, "reverse", right);
-        let left = Self::header_name(b, "Reverse", left - 8.0, false);
-        let mut right = Self::header_rule(b, left);
+        let style = def.param("style").map_or(0, |p| self.panel_value(d, def, p).round() as usize).min(STYLES.len() - 1);
+        let index = def.index_of("style").map_or(-1, |i| i as i32);
         let per = STYLES.len() / FAMILIES.len();
-        let style = (val("style").round() as usize).min(STYLES.len() - 1);
         let family = style / per;
-        let styles: Vec<(&str, usize)> = (family * per..(family + 1) * per).map(|i| (STYLES[i], i)).collect();
-        let families: Vec<(&str, usize)> = FAMILIES.iter().enumerate().map(|(i, name)| (*name, i * per)).collect();
-        for (row, lit) in [(styles, style), (families, family * per)] {
-            let labels: Vec<&str> = row.iter().map(|r| r.0).collect();
-            let items: Vec<(String, bool, i32)> = row.iter().map(|(name, i)| (name.to_string(), *i == lit, *i as i32)).collect();
-            right -= Builder::row_w(&labels, 2.0);
-            b.pill_row(PILL_CHOICE, idx("style"), right, 7.5, &items, 2.0, true);
-            right -= 12.0;
-        }
-
-        let knob = |id, name| Item::Knob(id, name, 2, 72.0, false);
-        let pick = |id, name| Item::Picker(idx(id), fmt(id), name, 88.0, false);
-        let row = Row::rack(y);
+        // A family's pill picks its first style.
+        let families = FAMILIES.iter().enumerate().map(|(i, name)| (name.to_string(), i == family, (i * per) as i32)).collect();
+        let styles = (family * per..(family + 1) * per).map(|i| (STYLES[i].to_string(), i == style, i as i32)).collect();
+        let header = vec![
+            vec![Head::Pills(PILL_CHOICE, index, families, "", 2.0), Head::Pills(PILL_CHOICE, index, styles, "", 2.0)],
+            vec![Head::Switch("reverse", "Reverse")],
+            vec![Head::Switch("hold", "Hold")],
+        ];
+        self.win_header(d, def, b, header);
+        let pick = |id, name| Item::Picker(self.menu(d, def, id), name, false);
         let read = vec![
-            (vec![knob("amount", "Amount"), knob("length", "Length")], 14.0),
-            (vec![pick("time", "Time"), knob("smooth", "Smooth")], 14.0),
-            (vec![pick("octaves", "Octaves"), pick("color", "Color")], 14.0),
-            (vec![knob("wobble", "Wobble"), knob("wobble_rate", "Rate")], 14.0),
+            vec![knob("amount", "Amount"), knob("length", "Length")],
+            vec![pick("time", "Time"), knob("smooth", "Smooth")],
+            vec![pick("octaves", "Octaves"), pick("color", "Color")],
+            vec![knob("wobble", "Wobble"), knob("wobble_rate", "Rate")],
         ];
-        self.win_card(d, def, b, row, read);
-        let row = Row::rack(row.y + row.h + 12.0);
+        self.win_card(d, def, b, 26.0, read);
         let sound = vec![
-            (vec![knob("width", "Width"), knob("tone", "Tone")], 14.0),
-            (vec![knob("space", "Space"), pick("space_mode", "Mode")], 14.0),
-            (vec![knob("mix", "Mix"), Item::Toggle("mix_lock", "Mix Lock", false)], 14.0),
-            (vec![knob("output", "Output")], 0.0),
+            vec![knob("width", "Width"), knob("tone", "Tone")],
+            vec![knob("space", "Space"), pick("space_mode", "Mode")],
+            vec![knob("mix", "Mix"), switch("mix_lock", "Mix Lock")],
+            vec![knob("output", "Output")],
         ];
-        self.win_card(d, def, b, row, sound);
-        row.y + row.h + 16.0
+        self.win_card(d, def, b, 26.0, sound);
     }
 
-    /// Grains: Cloud / Rhythm and Freeze in the header; the grain card (where, how long and
-    /// how often, pitch) over the sound card (texture, Character, Mix, Output). Rhythm swaps
-    /// Position, Size and Density for its note, Gate, Rate and Chance.
-    pub(super) fn grains_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder, y: f32) -> f32 {
-        let val = |id: &str| def.param(id).map_or(0.0, |p| self.panel_value(d, def, p));
-        let idx = |id: &str| def.index_of(id).map_or(-1, |i| i as i32);
-        let fmt = |id: &str| def.param(id).map_or_else(String::new, |p| p.format(val(id)));
-        let x = self.header_latch(d, def, b, "freeze", b.w - INSET);
-        let x = Self::header_rule(b, x);
-        self.header_choice(d, def, b, "mode", x);
-
-        let rhythm = val("mode").round() as u32 == dstudio_core::builtin::grains::RHYTHM;
-        let (where_, timing) = if rhythm {
-            (
-                vec![
-                    Item::Picker(idx("position_note"), fmt("position_note"), "Position", 72.0, false),
-                    Item::Knob("spray", "Spray", 1, 62.0, false),
-                    Item::Knob("drift", "Drift", 1, 62.0, false),
-                ],
-                vec![
-                    Item::Picker(idx("rate"), fmt("rate"), "Rate", 72.0, false),
-                    Item::Knob("gate", "Gate", 1, 62.0, false),
-                    Item::Knob("chance", "Chance", 1, 62.0, false),
-                    Item::Knob("shape", "Shape", 1, 62.0, false),
-                ],
-            )
+    /// Grains: Cloud / Rhythm and Freeze in the header; the grain card (where, how long and how
+    /// often, pitch) over the sound card (texture, Character, Mix, Output). Rhythm swaps Position,
+    /// Size and Density for its note, Gate and Rate.
+    pub(super) fn grains_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder) {
+        self.win_header(d, def, b, vec![vec![Head::Choice("mode", "")], vec![Head::Switch("freeze", "Freeze")]]);
+        let mode = def.param("mode").map_or(0, |p| self.panel_value(d, def, p).round() as u32);
+        let rhythm = mode == dstudio_core::builtin::grains::RHYTHM;
+        let pick = |id, name| Item::Picker(self.menu(d, def, id), name, false);
+        let (position, length, rate) = if rhythm {
+            (pick("position_note", "Position"), knob("gate", "Gate"), pick("rate", "Rate"))
         } else {
-            (
-                vec![
-                    Item::Knob("position", "Position", 1, 62.0, false),
-                    Item::Knob("spray", "Spray", 1, 62.0, false),
-                    Item::Knob("drift", "Drift", 1, 62.0, false),
-                ],
-                vec![
-                    Item::Knob("size", "Size", 1, 62.0, false),
-                    Item::Knob("density", "Density", 1, 62.0, false),
-                    Item::Knob("shape", "Shape", 1, 62.0, false),
-                ],
-            )
+            (knob("position", "Position"), knob("size", "Size"), knob("density", "Density"))
         };
-        let row = Row::main(y);
-        self.win_card(
-            d,
-            def,
-            b,
-            row,
-            vec![
-                (where_, 8.0),
-                (timing, 8.0),
-                (
-                    vec![
-                        Item::Knob("pitch", "Pitch", 1, 62.0, false),
-                        Item::Knob("spread", "Spread", 1, 62.0, rhythm),
-                        Item::Picker(idx("scale"), fmt("scale"), "Scale", 84.0, false),
-                        Item::Knob("reverse", "Reverse", 1, 62.0, false),
-                    ],
-                    8.0,
-                ),
-            ],
-        );
-        let row2 = Row { h: 100.0, ..Row::main(row.y + row.h + 12.0) };
-        self.win_card(
-            d,
-            def,
-            b,
-            row2,
-            vec![
-                (
-                    vec![
-                        Item::Knob("width", "Width", 1, 56.0, false),
-                        Item::Knob("feedback", "Feedback", 1, 56.0, false),
-                        Item::Knob("blur", "Blur", 1, 56.0, false),
-                        Item::Knob("tone", "Tone", 1, 56.0, false),
-                        Item::Knob("space", "Space", 1, 56.0, false),
-                    ],
-                    8.0,
-                ),
-                (vec![Item::Picker(idx("character"), fmt("character"), "Character", 96.0, false)], 8.0),
-                (vec![Item::Knob("mix", "Mix", 1, 56.0, false), Item::Toggle("mix_lock", "Mix Lock", false)], 10.0),
-                (vec![Item::Knob("output", "Output", 1, 62.0, false)], 8.0),
-            ],
-        );
-        row2.y + row2.h + 16.0
-    }
-
-    /// A two-handle range on a line (Reverb's Filter): the span between the handles lit, each
-    /// handle dragged along the line in its parameter's control range.
-    fn range_canvas(&self, d: &Device, def: &'static DeviceDef, ids: (&str, &str), w: f32, accent: Color) -> PanelCanvas {
-        use crate::devices_ui::canvas::{fill, stroke, white};
-        let (pw, ph) = (w * Z, 28.0 * Z);
-        let (x0, x1) = (6.0 * Z, pw - 6.0 * Z);
-        let cy = ph / 2.0;
-        let norm = |id: &str| def.param(id).map_or(0.0, |p| p.to_normalized(self.panel_value(d, def, p)));
-        let (a, bx) = (x0 + norm(ids.0) * (x1 - x0), x0 + norm(ids.1) * (x1 - x0));
-        let circle = |cx: f32| {
-            let r = 4.5 * Z;
-            format!("M{:.1} {cy:.1} a{r:.1} {r:.1} 0 1 0 {:.1} 0 a{r:.1} {r:.1} 0 1 0 {:.1} 0 Z", cx - r, 2.0 * r, -2.0 * r)
-        };
-        let mut paths = vec![
-            stroke(format!("M{x0:.1} {cy:.1} H{x1:.1}"), white(0.15), 1.5 * Z),
-            stroke(format!("M{a:.1} {cy:.1} H{bx:.1}"), accent, 1.5 * Z),
+        let grain = vec![
+            vec![position, knob("spray", "Spray"), knob("drift", "Drift")],
+            vec![length, rate, knob("chance", "Chance"), knob("shape", "Shape")],
+            vec![knob("pitch", "Pitch"), Item::Knob("spread", "Spread", rhythm), pick("scale", "Scale"), knob("reverse", "Reverse")],
         ];
-        for cx in [a, bx] {
-            paths.push(fill(circle(cx), Color::from_rgb_u8(0x1c, 0x1c, 0x20)));
-            paths.push(stroke(circle(cx), accent, 1.25 * Z));
-        }
-        let rate = 1.0 / (x1 - x0);
-        let zones = [(ids.0, a), (ids.1, bx)]
-            .iter()
-            .map(|(id, cx)| crate::PanelZone {
-                x: cx - 7.0 * Z,
-                y: 0.0,
-                w: 14.0 * Z,
-                h: ph,
-                param_x: def.index_of(id).map_or(-1, |i| i as i32),
-                param_y: -1,
-                rate_x: rate,
-                rate_y: 0.0,
-            })
-            .collect();
-        PanelCanvas { visible: true, w: pw, h: ph, paths: model(paths), zones: model(zones), label: "Filter".into(), ..Default::default() }
+        self.win_card(d, def, b, 26.0, grain);
+        let sound = vec![
+            vec![knob("width", "Width")],
+            vec![knob("feedback", "Feedback"), knob("blur", "Blur"), knob("tone", "Tone"), knob("space", "Space")],
+            vec![pick("character", "Character")],
+            vec![knob("mix", "Mix"), switch("mix_lock", "Mix Lock")],
+            vec![knob("output", "Output")],
+        ];
+        self.win_card(d, def, b, 26.0, sound);
     }
 
-    /// Echo: header (the machine's Mode menu, the machine pills), the tape strip with its
-    /// heads, the tail in the display, the main card (spacing, the transport, width, mix,
-    /// Throw) and a rack that shows the tail filters and ducking, or the machine's character.
-    pub(super) fn echo_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder, y: f32) -> f32 {
+    /// Echo: the machine's Mode, the machine and the sidechain in the header, the tape with its
+    /// heads, the tail in the display, a card of the transport and one of the tail filters and
+    /// ducking. Character lays a card of the machine's wear over the display and the meters.
+    pub(super) fn echo_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder) {
         let val = |id: &str| def.param(id).map_or(0.0, |p| self.panel_value(d, def, p));
-        let idx = |id: &str| def.index_of(id).map_or(-1, |i| i as i32);
-        let fmt = |id: &str| def.param(id).map_or_else(String::new, |p| p.format(val(id)));
+        let pick = |id, name, inert| Item::Picker(self.menu(d, def, id), name, inert);
         let machine = (val("machine").round() as usize).min(2);
-        let mut x = self.header_choice(d, def, b, "machine", b.w - INSET);
-        x = Self::header_rule(b, x);
         let mode = ["mode_loop", "combo_drum", "mode_cartridge"][machine];
-        let label = fmt(mode);
-        let pw = pill_w(&label) + 14.0;
-        b.pill(PILL_PICKER, idx(mode), 0, x - pw / 2.0, 9.5, 0.0, &label, false);
-        let lw = crate::text_measure::value_width("Mode") * 1.15 + 6.0;
-        b.texts.push(PanelText {
-            x: (x - pw - 8.0 - lw) * Z,
-            y: 13.5 * Z,
-            w: lw * Z,
-            h: 16.0 * Z,
-            text: s("Mode"),
-            color: Color::from_argb_u8(0xb3, 0xe5, 0xe5, 0xe8),
-            size: 12.0 * Z,
-            weight: 600,
-            align: 2,
-        });
+        let header = vec![
+            vec![Head::Menu(self.menu(d, def, mode), "Mode", 0.0, false)],
+            vec![Head::Choice("machine", "")],
+            vec![Head::Menu(self.track_menu(d), "Sidechain", TRACK_MENU_W, d.sidechain.is_none())],
+        ];
+        self.win_header(d, def, b, header);
 
-        // The tape strip: the machine's name, the Character latch and the heads on the tape.
-        let character = self.devices.wins.section.get(&d.id).copied().unwrap_or(0) == 1;
-        b.rect(BOX_DISPLAY, INSET, 52.0, b.w - 2.0 * INSET, 96.0);
-        b.pill(PILL_GHOST_LATCH, ACT_SECTION, if character { 0 } else { 1 }, b.w - INSET - 86.0, 58.0, 77.8, "Character", character);
-        let mut strip = self.echo_tape_canvas(d, def, b.w - 2.0 * INSET, accent_of(b));
-        strip.x = INSET * Z;
-        strip.y = 52.0 * Z;
-        b.square = strip;
-
-        let heads = ["heads_machine", "heads"];
-        let row = Row::main(y);
-        self.win_card(
-            d,
-            def,
-            b,
-            row,
-            vec![
-                (
-                    vec![
-                        Item::Picker(idx("spacing"), fmt("spacing"), "Spacing", 88.0, false),
-                        Item::Knob("spacing_morph", "Morph", 1, 60.0, false),
-                        Item::Picker(idx(heads[1]), fmt(heads[1]), "Heads", 88.0, false),
-                    ],
-                    10.0,
-                ),
-                (
-                    vec![
-                        Item::Knob("motor", "Motor", 2, 64.0, false),
-                        Item::Knob("intensity", "Intensity", 2, 64.0, false),
-                        Item::Knob("generations", "Generations", 2, 72.0, false),
-                        Item::Knob("swell", "Smear", 1, 60.0, false),
-                    ],
-                    10.0,
-                ),
-                (vec![Item::Knob("width", "Width", 1, 60.0, false), Item::Knob("mix", "Mix", 2, 64.0, false)], 10.0),
-                (vec![Item::Momentary("throw", "Tap", "Throw", 64.0)], 10.0),
-            ],
+        let w = b.w - 2.0 * INSET;
+        b.rect(BOX_DISPLAY, INSET, super::DISPLAY_Y, w, ECHO_TAPE_H);
+        let character = self.echo_shows_character(d.id);
+        let button = 77.0;
+        b.pill(
+            PILL_GHOST,
+            ACT_SECTION,
+            i32::from(!character),
+            b.w - INSET - 8.0 - button,
+            super::DISPLAY_Y + 6.0,
+            button,
+            "Character",
+            character,
         );
-        let rack = Row::rack(row.y + row.h + 12.0);
-        let clusters = if character {
+        let mut tape = self.echo_tape_canvas(d, def, w, b.accent);
+        tape.x = INSET * Z;
+        tape.y = super::DISPLAY_Y * Z;
+        b.square = tape;
+        if character {
+            self.echo_character_card(d, def, b);
+        }
+
+        let transport = vec![
+            vec![pick("spacing", "Spacing", false), knob("spacing_morph", "Morph"), pick("heads", "Heads", false)],
+            vec![knob("motor", "Motor"), knob("intensity", "Intensity"), knob("generations", "Generations"), knob("swell", "Smear")],
+            vec![knob("width", "Width"), knob("mix", "Mix"), knob("trim", "Output")],
+            vec![Item::Momentary("throw", "Throw")],
+        ];
+        self.win_card(d, def, b, 14.0, transport);
+        let tail = val("tail_on") < 0.5;
+        let filters = vec![
             vec![
-                (vec![Item::Knob("input_drive", "Input", 1, 60.0, false), Item::Knob("rec_level", "Rec Level", 1, 60.0, false)], 10.0),
-                (vec![Item::Knob("tone_bass", "Bass", 1, 60.0, false), Item::Knob("tone_treble", "Treble", 1, 60.0, false)], 10.0),
-                (
-                    vec![
-                        Item::Knob("art_hiss", "Hiss", 1, 60.0, false),
-                        Item::Knob("art_wf", "Wow & Flutter", 1, 84.0, false),
-                        Item::Knob("art_splice", "Splice", 1, 60.0, false),
-                        Item::Knob("art_bias", "Bias", 1, 60.0, false),
-                        Item::Knob("art_scrape", "Scrape", 1, 60.0, false),
-                    ],
-                    10.0,
-                ),
-                (vec![Item::ToggleW("spring_on", "Spring", 56.0), Item::Knob("spring", "Amount", 1, 60.0, false)], 10.0),
-            ]
-        } else {
-            let tail = val("tail_on") < 0.5;
-            let duck = val("duck_on") < 0.5;
+                switch("tail_on", "Tail"),
+                Item::Knob("tail_hp_l", "HP Left", tail),
+                Item::Knob("tail_lp_l", "LP Left", tail),
+                Item::Knob("tail_hp_r", "HP Right", tail),
+                Item::Knob("tail_lp_r", "LP Right", tail),
+            ],
             vec![
-                (
-                    vec![
-                        Item::ToggleW("tail_on", "Tail", 56.0),
-                        Item::Knob("tail_hp_l", "HP Left", 1, 60.0, tail),
-                        Item::Knob("tail_lp_l", "LP Left", 1, 60.0, tail),
-                        Item::Knob("tail_hp_r", "HP Right", 1, 60.0, tail),
-                        Item::Knob("tail_lp_r", "LP Right", 1, 60.0, tail),
-                    ],
-                    6.0,
-                ),
-                (
-                    vec![
-                        Item::ToggleW("duck_on", "Duck", 56.0),
-                        Item::Knob("duck_amount", "Amount", 1, 60.0, duck),
-                        Item::Knob("duck_thresh", "Threshold", 2, 64.0, duck),
-                        Item::Knob("duck_attack", "Attack", 1, 60.0, duck),
-                        Item::Knob("duck_release", "Release", 1, 60.0, duck),
-                        Item::Picker(idx("duck_key"), fmt("duck_key"), "Key", 76.0, duck),
-                        Item::ToggleW("duck_fb_only", "FB Only", 56.0),
-                    ],
-                    6.0,
-                ),
-            ]
-        };
-        self.win_card(d, def, b, rack, clusters);
-        rack.y + rack.h + 16.0
+                switch("duck_on", "Duck"),
+                knob("duck_amount", "Amount"),
+                knob("duck_thresh", "Threshold"),
+                knob("duck_attack", "Attack"),
+                knob("duck_release", "Release"),
+                pick("duck_key", "Key", false),
+                switch("duck_fb_only", "FB Only"),
+            ],
+        ];
+        self.win_card(d, def, b, 14.0, filters);
     }
 
-    /// Echo's tape strip: the machine's name over the tape, the erase and record heads at its
-    /// start and each playback head at its distance (lit while it plays).
+    /// Whether Echo's window shows its Character card in place of the tail.
+    pub(super) fn echo_shows_character(&self, device: DeviceId) -> bool {
+        self.devices.wins.section.get(&device) == Some(&1)
+    }
+
+    /// Echo's Character card, two rows deep: the machine's drive, tone, wear and spring; its
+    /// glide, the synced heads, the trims and the Throw level.
+    fn echo_character_card(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder) {
+        let on = |id: &str| def.param(id).is_some_and(|p| self.panel_value(d, def, p) >= 0.5);
+        let note = |id, name| Item::Picker(self.menu(d, def, id), name, !on("sync"));
+        let y = b.y - CARD_GAP - ECHO_CHARACTER_H;
+        b.rect(BOX_CARD, b.left, y, b.right - b.left, ECHO_CHARACTER_H);
+        let wear = vec![
+            vec![knob("input_drive", "Drive"), knob("rec_level", "Record")],
+            vec![knob("tone_bass", "Bass"), knob("tone_treble", "Treble")],
+            vec![
+                knob("art_hiss", "Hiss"),
+                knob("art_wf", "Wow"),
+                knob("art_splice", "Splice"),
+                knob("art_bias", "Bias"),
+                knob("art_scrape", "Scrape"),
+            ],
+            vec![switch("spring_on", "Spring"), Item::Knob("spring", "Level", !on("spring_on"))],
+        ];
+        self.win_row(d, def, b, y, 14.0, wear);
+        let setup = vec![
+            vec![switch("motor_glide", "Glide"), knob("width_humanize", "Humanize")],
+            vec![switch("sync", "Sync"), note("note_l", "Note Left"), note("note_r", "Note Right")],
+            vec![knob("trim", "Trim"), switch("mix_lock", "Mix Lock"), switch("kill_dry", "Kill Dry")],
+            vec![knob("throw_level", "Throw Level")],
+        ];
+        self.win_row(d, def, b, y + ECHO_CHARACTER_H / 2.0, 14.0, setup);
+    }
+
+    /// Echo's tape: the machine and its speed over a loop with the erase and record heads at its
+    /// start and each playback head at its distance, ringed in the colour of its side while it
+    /// plays, its delay above it.
     fn echo_tape_canvas(&self, d: &Device, def: &'static DeviceDef, w: f32, accent: Color) -> PanelCanvas {
         use crate::devices_ui::canvas::{fill, stroke, text, white};
         let val = |id: &str| def.param(id).map_or(0.0, |p| self.panel_value(d, def, p));
         let machine = (val("machine").round() as usize).min(2);
         let spec = dstudio_core::builtin::echo::MACHINE_SPECS[machine];
         let pic = self.echo_picture(d, def);
-        let (pw, ph) = (w * Z, 96.0 * Z);
+        let name = dstudio_core::builtin::echo::MACHINES[machine];
+        let speed = def.param("motor").map(|p| def.text(d, p, val("motor"))).unwrap_or_default();
         let mut paths = Vec::new();
-        let mut texts = vec![text(16.0 * Z, 13.0 * Z, 200.0 * Z, dstudio_core::builtin::echo::MACHINES[machine], white(0.75), 12.0 * Z, 0)];
-        // The tape: a long capsule.
-        let (x0, x1, ty, th) = (20.0 * Z, pw - 16.0 * Z, 56.0 * Z, 28.0 * Z);
-        let r = th / 2.0;
+        let mut texts = window_caption(16.0 * Z, 13.0 * Z, name, &speed, accent).to_vec();
+        // The loop: along the top past the heads, back along the bottom.
+        let (x0, x1, y, h, r) = (20.0, w - 16.0, 57.5, 28.5, 10.0);
+        let p = |v: f32| format!("{:.1}", v * Z);
         paths.push(stroke(
             format!(
-                "M{:.1} {ty:.1} H{:.1} A{r:.1} {r:.1} 0 0 1 {:.1} {:.1} H{:.1} A{r:.1} {r:.1} 0 0 1 {:.1} {ty:.1} Z",
-                x0 + r,
-                x1 - r,
-                x1 - r,
-                ty + th,
-                x0 + r,
-                x0 + r
+                "M{} {} H{} A{r} {r} 0 0 1 {} {} V{} A{r} {r} 0 0 1 {} {} H{} A{r} {r} 0 0 1 {} {} V{} A{r} {r} 0 0 1 {} {} Z",
+                p(x0 + r),
+                p(y),
+                p(x1 - r),
+                p(x1),
+                p(y + r),
+                p(y + h - r),
+                p(x1 - r),
+                p(y + h),
+                p(x0 + r),
+                p(x0),
+                p(y + h - r),
+                p(y + r),
+                p(x0 + r),
+                p(y),
+                r = p(r)
             ),
-            white(0.45),
+            white(0.35),
             1.0,
         ));
-        let rec_x = 68.0 * Z;
-        let far = spec.heads_mm.iter().chain(pic.heads.iter().map(|h| &h.mm)).fold(1.0f32, |m, v| m.max(*v));
-        let x_of = |mm: f32| rec_x + mm / (far * 1.25) * (x1 - 40.0 * Z - rec_x);
-        let head = |x: f32, lit: bool, color: Color, paths: &mut Vec<_>| {
-            let rect = format!("M{:.1} {:.1} h{:.1} v{:.1} h{:.1} Z", x - 3.0 * Z, ty - 10.0 * Z, 6.0 * Z, 20.0 * Z, -6.0 * Z);
-            if lit {
-                paths.push(fill(rect, color));
+        paths.push(stroke(format!("M{} {} H{}", p(x0 + r), p(y), p(x1 - r)), white(0.75), 1.0));
+        let ring =
+            |x: f32, r: f32| format!("M{} {} a{r} {r} 0 1 0 {} 0 a{r} {r} 0 1 0 {} 0 Z", p(x - r), p(y), p(2.0 * r), p(-2.0 * r), r = p(r));
+        // The roller that turns the tape back, and where the loop is joined.
+        paths.push(stroke(ring(x1 - 16.0, 7.0), white(0.35), 1.0));
+        paths.push(stroke(format!("M{} {} V{}", p(ECHO_SPLICE_X), p(y + 3.5), p(y + 25.0)), white(0.6), 1.0));
+        let slot = |x: f32| format!("M{} {} h{} v{} h{} Z", p(x - 2.5), p(y - 10.0), p(5.0), p(20.0), p(-5.0));
+        paths.push(stroke(slot(38.0), white(0.6), 1.0));
+        paths.push(fill(slot(ECHO_REC_X), white(1.0)));
+        let label =
+            |x: f32, y: f32, t: String, color: Color| PanelText { weight: 600, ..text(x * Z, y * Z, 60.0 * Z, t, color, 10.0 * Z, 1) };
+        texts.push(PanelText {
+            weight: 600,
+            ..text((ECHO_SPLICE_X + 4.5) * Z, (y + 14.0) * Z, 60.0 * Z, "Splice", white(0.35), 10.0 * Z, 0)
+        });
+        texts.push(label(38.0, 38.5, "Erase".into(), white(0.45)));
+        texts.push(label(ECHO_REC_X, 38.5, "Rec".into(), white(0.45)));
+        // The farthest a head can stand fills the tape's length.
+        let far = spec.heads_mm.iter().chain(pic.heads.iter().map(|h| &h.mm)).fold(100.0f32, |m, v| m.max(*v));
+        for (i, head) in pic.heads.iter().enumerate() {
+            let x = ECHO_REC_X + head.mm / far * (w - 28.0 - ECHO_REC_X);
+            let color = if !head.on {
+                white(0.35)
+            } else if head.pan > 0.0 {
+                white(1.0)
             } else {
-                paths.push(stroke(rect, white(0.5), 1.0));
-            }
-        };
-        let erase_x = rec_x - 30.0 * Z;
-        head(erase_x, false, white(0.9), &mut paths);
-        head(rec_x, true, white(0.9), &mut paths);
-        texts.push(text(erase_x - 20.0 * Z, ty - 18.0 * Z, 40.0 * Z, "Erase", white(0.4), 9.0 * Z, 1));
-        texts.push(text(rec_x - 20.0 * Z, ty - 18.0 * Z, 40.0 * Z, "Rec", white(0.4), 9.0 * Z, 1));
-        for (i, h) in pic.heads.iter().enumerate() {
-            let x = x_of(h.mm);
-            head(x, h.on, accent, &mut paths);
-            texts.push(text(
-                x - 20.0 * Z,
-                ty - 18.0 * Z,
-                40.0 * Z,
-                format!("{}", i + 1),
-                if h.on { accent } else { white(0.4) },
-                9.0 * Z,
-                1,
-            ));
+                accent
+            };
+            paths.push(crate::PanelPath { fill: DISPLAY_FILL, ..stroke(ring(x, 10.0), color, 1.2) });
+            texts.push(label(x, y, format!("{}", i + 1), if head.on { white(1.0) } else { color }));
+            texts.push(label(x, 38.5, format!("{:.0} ms", head.ms), color));
         }
-        PanelCanvas { visible: true, w: pw, h: ph, paths: model(paths), texts: model(texts), label: "Tape".into(), ..Default::default() }
+        PanelCanvas {
+            visible: true,
+            w: w * Z,
+            h: ECHO_TAPE_H * Z,
+            paths: model(paths),
+            texts: model(texts),
+            label: "Tape".into(),
+            ..Default::default()
+        }
     }
 
     /// Delay band picker menu rows (panel-menu code MENU_DELAY_BAND).
@@ -705,3 +468,10 @@ impl Controller {
             .collect()
     }
 }
+
+/// Height of Echo's Character card: two rows of controls.
+const ECHO_CHARACTER_H: f32 = 200.0;
+/// Where the record head stands on Echo's tape.
+const ECHO_REC_X: f32 = 68.0;
+/// Where the picture shows the join of the loop.
+const ECHO_SPLICE_X: f32 = 127.0;

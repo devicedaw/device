@@ -18,7 +18,7 @@ pub static UTILITY: DeviceDef = DeviceDef {
     category: "Utility",
     purpose: "Fixes a channel: level, balance, stereo width, polarity, channel routing, mono and bass mono, mute and DC removal.",
     params: &[
-        ParamDef::new("gain", "Gain", -70.0, 35.0, 0.0, LINEAR, "dB", Format::Db).help("Output level."),
+        ParamDef::new("gain", "Gain", -70.0, 35.0, 0.0, LINEAR, "dB", Format::SignedBareZero(1)).help("Output level."),
         ParamDef::new("balance", "Balance", -50.0, 50.0, 0.0, LINEAR, "", Format::Balance).help("Left / right balance."),
         ParamDef::new("width", "Width", 0.0, 400.0, 100.0, LINEAR, "%", Format::Percent0)
             .help("Stereo width: 0% mono, 100% unchanged, up to 400% wider."),

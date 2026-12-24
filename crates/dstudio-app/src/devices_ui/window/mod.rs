@@ -4,14 +4,14 @@
 //! A window is the same device as its card, laid out at window size: a top
 //! bar (power and name, preset, header pill groups), a large display with the
 //! device's own picture, In / Out meters beside it, and raised control cards
-//! below. Everything is placed here in window-content points (the window kit's
-//! 1x geometry, scaled by the panel zoom Z) and handed to Slint as flat lists
-//! of boxes, pills, knobs and texts, so one Slint component draws every
-//! device's window.
+//! below. Everything is placed here in window-content points (scaled by the
+//! panel zoom Z) and handed to Slint as flat lists of boxes, pills, knobs and
+//! texts, so one Slint component draws every device's window.
 //!
-//! Control cards follow the kit's gutter row: clusters of fixed width share
-//! the card's free width as equal gutters (half a gutter at either end), with
-//! a hairline rule in the middle of every inner gutter.
+//! A device's file says which controls stand in its header and cards; their
+//! places follow from that. Columns are as wide as their control or name, and
+//! the clusters of a card share its free width as equal gutters (half a gutter
+//! at either end), with a hairline rule in the middle of every inner gutter.
 
 mod actions;
 mod auto_filter;
@@ -22,8 +22,10 @@ mod eq;
 mod fields;
 
 use crate::controller::Controller;
+use crate::devices_ui::analyzer_views::TunerAt;
 use crate::devices_ui::model;
 use crate::devices_ui::panel::{Z, s};
+use crate::devices_ui::window_dynamics::SPAN_NAMES;
 use crate::{PanelCanvas, PanelKnob, PanelText, PanelTick, WinBox, WinMeter, WinPill, WinView};
 use dstudio_core::builtin::{DeviceDef, View};
 use dstudio_core::{Device, DeviceId};
@@ -31,8 +33,6 @@ use slint::Color;
 use std::collections::HashMap;
 use std::time::Instant;
 
-/// Window content width (pt).
-pub(crate) const WIN_W: f32 = 960.0;
 /// Content inset of the display row and the control cards.
 const INSET: f32 = 16.0;
 /// Width the Ducker's Key meter adds before In and Out.
@@ -40,6 +40,9 @@ const KEY_METER_W: f32 = 60.0;
 /// Width of the meter strip right of the display (and the gap before it).
 const METERS_W: f32 = 136.0;
 const METERS_GAP: f32 = 12.0;
+/// Room for the readouts under the bars, and the height below which their ruler thins out.
+const METERS_FOOT: f32 = 22.0;
+const SHORT_METER: f32 = 150.0;
 /// Display plot margins (left ruler, right clearance, meter label block, axis + legend).
 pub(crate) const PLOT_L: f32 = 48.0;
 const PLOT_R: f32 = 16.0;
@@ -50,7 +53,14 @@ const METER_TOP_DB: f32 = 12.0;
 const METER_MIN_DB: f32 = -50.0;
 const METER_TICKS: [f32; 7] = [12.0, 6.0, 0.0, -12.0, -24.0, -36.0, -48.0];
 
+/// A control card's height, the space between cards, and the space below the last one.
+const CARD_H: f32 = 100.0;
+const CARD_GAP: f32 = 12.0;
+const FOOT: f32 = 16.0;
+
 const TEXT: Color = Color::from_rgb_u8(0xe5, 0xe5, 0xe8);
+/// Names before header controls, captions.
+const TEXT_DIM: Color = Color::from_argb_u8(0x8c, 0xe5, 0xe5, 0xe8);
 
 /// Pill kinds (ui/device_window.slint WinPillView).
 const PILL_CHOICE: i32 = 0;
@@ -66,7 +76,7 @@ const BOX_TRACK: i32 = 2;
 const BOX_HEADER_RULE: i32 = 3;
 const BOX_DISPLAY: i32 = 4;
 /// Left edge of the Trance Gate's envelope display and card (its ring panel is left of it).
-const TG_DISPLAY_X: f32 = 304.0;
+const TG_DISPLAY_X: f32 = 303.0;
 
 /// Window actions (Studio.win-action, MenuPick::Window).
 pub(crate) const ACT_SECTION: i32 = 1;
@@ -86,10 +96,6 @@ pub(crate) const ACT_HOLD: i32 = 8;
 pub(crate) const ACT_SEED: i32 = 9;
 /// Dynamics windows: the history's length (value: index into 1 s, 4 s, 10 s).
 pub(crate) const ACT_SPAN: i32 = 10;
-/// Mastering Limiter: the loudness target (value: index into window_dynamics::TARGETS).
-pub(crate) const ACT_TARGET: i32 = 11;
-/// Mastering Limiter: restart the loudness measurement.
-pub(crate) const ACT_LOUD_RESET: i32 = 12;
 /// Multiband Compressor: the band the rack card edits (value: 0 Low, 1 Mid, 2 High).
 pub(crate) const ACT_MB_BAND: i32 = 13;
 /// Field devices (Delay, Echo, Reverb): the display's view (value: index into the card's views).
@@ -98,27 +104,17 @@ pub(crate) const ACT_VIEW: i32 = 14;
 pub(crate) const ACT_DELAY_BAND: i32 = 15;
 /// Spectrum: clear the window's history.
 pub(crate) const ACT_SPEC_RESET: i32 = 16;
+/// Pointer over a picture that says what is under it: its x (px), or -1 as it leaves.
+pub(crate) const ACT_PROBE: i32 = 17;
 const PILL_GHOST: i32 = 6;
 /// Character Mod's Mode parameter of each circuit (Ensemble has none).
 const CM_MODES: [Option<&str>; 11] = dstudio_core::builtin::character_mod::MODE_PARAMS;
-const PILL_GHOST_LATCH: i32 = 7;
 /// A momentary latch: on while held (Echo's Throw).
 const PILL_MOMENTARY: i32 = 8;
-/// panel-menu code of the band picker (a menu of the EQ's bands).
-pub(crate) const MENU_BANDS: i32 = -3;
 /// Panel-menu code of the analyser view picker (Character EQ).
 pub(crate) const MENU_ANALYZER: i32 = -4;
-/// Panel-menu code of the loudness target picker (Mastering Limiter).
-pub(crate) const MENU_TARGET: i32 = -5;
-/// Panel-menu code of the Multiband Compressor's band picker.
-pub(crate) const MENU_MB_BAND: i32 = -6;
 /// The Multiband Compressor's bands, as its band picker names them.
 const MB_BANDS: [&str; 3] = ["Low", "Mid", "High"];
-/// Height (units at twice the card's scale) of the Tuner window's picture: it puts the bar
-/// across the middle of the display.
-const TUNER_WIN_H: f32 = 194.0;
-/// Width of the waveshaper and Bit Crusher windows.
-const WAVE_W: f32 = 960.0;
 /// Panel-menu code of the Delay's repeat-EQ band picker.
 pub(crate) const MENU_DELAY_BAND: i32 = -7;
 /// Panel-menu code of the Ducker's Trigger.
@@ -180,6 +176,10 @@ fn is_wave_window(def: &DeviceDef) -> bool {
     matches!(def.id, "distortion" | "tapesaturation" | "soft-clipper" | "declipper")
 }
 
+/// Height of Echo's tape above its display.
+const ECHO_TAPE_H: f32 = 96.0;
+/// Width of the side card of the Reverb modes that have dials to themselves.
+const REVERB_SIDE: f32 = 180.0;
 /// Height of the Shaper's lane tabs between the top bar and its display.
 const SH_TABS_H: f32 = 48.0;
 
@@ -188,126 +188,186 @@ fn is_field_window(def: &DeviceDef) -> bool {
     matches!(def.id, "tremolo" | "autopanner" | "chorus" | "flanger" | "phaser" | "ring-mod" | "character-mod")
 }
 
-/// The frame of a device's window: content width, display box (x, y, w, h), the
-/// display's plot insets (left, top, right, bottom) and its meter strip.
+/// The frame of a device's window: content size, display box (x, y, w, h), the display's
+/// plot insets (left, top, right, bottom) and its meter strip.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Kit {
     pub w: f32,
+    pub h: f32,
     pub display: (f32, f32, f32, f32),
     pub plot: (f32, f32, f32, f32),
-    /// The narrow strip (114 wide, columns of 54) of the field windows; else the EQs' 136.
+    /// The narrow meter strip (columns of 54); else the wider one of the response graphs.
     narrow: bool,
-    /// Height of the meter strip when it runs past the display (0: the display's).
-    meters_h: f32,
+    /// Top and height of the meter strip when they are not the display's (else zero).
+    meters: (f32, f32),
+    /// Where the bars start below the top of that strip.
+    bars: f32,
+    /// What the display gives up to a card between it and the meters.
+    aside: f32,
 }
 
-/// Field windows: a display 152 narrower than the window, a 12 pt gap to the control card.
-fn field_kit(w: f32, display_h: f32, left: f32, bottom: f32) -> Kit {
-    Kit { w, display: (INSET, 52.0, w - 152.0, display_h), plot: (left, 25.0, 8.0, bottom), narrow: true, meters_h: 0.0 }
+/// Where a window's display starts below its top bar, and how it makes room for the meters.
+const DISPLAY_Y: f32 = 52.0;
+
+/// A window `w` x `h` (its content, below the title bar) with `cards` control cards: the
+/// display fills what they and the meters leave.
+fn frame(w: f32, h: f32, cards: usize, plot: (f32, f32, f32, f32)) -> Kit {
+    let below = FOOT + cards as f32 * (CARD_H + CARD_GAP);
+    Kit {
+        w,
+        h,
+        display: (INSET, DISPLAY_Y, w - 152.0, h - DISPLAY_Y - below),
+        plot,
+        narrow: true,
+        meters: (0.0, 0.0),
+        bars: 26.0,
+        aside: 0.0,
+    }
 }
 
 impl Kit {
-    fn with_plot_top(mut self, t: f32) -> Kit {
-        self.plot.1 = t;
+    /// Size of the display's plot (px at the panel zoom).
+    pub(crate) fn plot_size(&self) -> (f32, f32) {
+        let ((_, _, w, h), (l, t, r, b)) = (self.display, self.plot);
+        ((w - l - r) * Z, (h - t - b) * Z)
+    }
+    /// The wider meter strip with its ruler at the window's edge.
+    fn wide(mut self) -> Kit {
+        self.narrow = false;
+        self.bars = 22.0;
+        self.display.2 = self.w - 2.0 * INSET - METERS_W - METERS_GAP;
         self
     }
-    fn with_plot_right(mut self, r: f32) -> Kit {
-        self.plot.2 = r;
+    /// A display that starts `dy` lower.
+    fn lower(mut self, dy: f32) -> Kit {
+        self.display.1 += dy;
+        self.display.3 -= dy;
+        self
+    }
+    /// A display (and cards) `w` wide, with meters down the whole window beside them.
+    fn beside_meters(mut self, w: f32) -> Kit {
+        self.display.2 = w;
+        self.meters = (self.display.1, self.h - self.display.1 - FOOT);
+        self
+    }
+    /// Meter bars that start `y` below the top of the display.
+    fn bars(mut self, y: f32) -> Kit {
+        self.bars = y;
+        self
+    }
+    /// A display with room for one more meter (Key) before In and Out.
+    fn key_meter(mut self) -> Kit {
+        self.display.2 -= KEY_METER_W + 6.0;
         self
     }
 }
 
 pub(crate) fn kit(def: &DeviceDef) -> Kit {
-    let eq = |y: f32, h: f32| Kit {
-        w: WIN_W,
-        display: (INSET, y, WIN_W - 2.0 * INSET - METERS_W - METERS_GAP, h),
-        plot: (PLOT_L, PLOT_T, PLOT_R, PLOT_B),
-        narrow: false,
-        meters_h: 0.0,
-    };
+    // Response graphs: the dB ladder left, the Hz axis and the legend below.
+    let eq = (PLOT_L, PLOT_T, PLOT_R, PLOT_B);
+    // Level histories: the ladder in a 52 pt column, the caption band above.
+    let history = (52.0, 25.0, 8.0, 6.0);
     match def.id {
-        "character-eq" => eq(52.0, 346.0),
+        "compressor" => frame(1088.0, 574.0, 1, history),
+        "gate" => frame(960.0, 574.0, 1, history),
+        "limiter" => frame(760.0, 574.0, 1, history),
+        "glue-compressor" => frame(992.0, 574.0, 2, history),
+        "mastering-limiter" => frame(960.0, 574.0, 2, history),
+        "character-compressor" => frame(960.0, 634.0, 2, history),
+        "multiband-compressor" => frame(960.0, 628.0, 2, (52.0, 7.0, 8.0, 43.0)).bars(24.0),
+        // The scope fills the display; its legend sits on the caption row.
+        "transient-shaper" => frame(880.0, 408.0, 1, (8.0, 25.0, 8.0, 8.0)),
+        "auto-filter" => frame(1000.0, 574.0, 1, eq).wide().lower(4.0),
+        "channeleq" => frame(960.0, 574.0, 1, eq).wide().lower(4.0),
+        "character-eq" => frame(1040.0, 634.0, 2, eq).wide(),
         // Depth EQ: the stage over its Hz axis, the dB ladder left of it, the legend below.
-        "depth-eq" => Kit { w: 1048.0, display: (INSET, 56.0, 868.0, 456.0), plot: (48.0, 23.0, 16.0, 40.0), ..eq(56.0, 456.0) },
-        // Delay: the field fills the display under its caption band.
-        "delay" => Kit { plot: (8.0, 25.0, 8.0, 8.0), ..eq(56.0, 450.0) },
-        // Echo: the tape strip above a display of the tail.
-        "echo" => Kit { plot: (8.0, 25.0, 8.0, 8.0), ..eq(160.0, 354.0) },
-        // Reverb: a 1200 pt window; the tail picture fills the display.
-        "reverb" => Kit { w: 1200.0, display: (INSET, 56.0, 1020.0, 510.0), plot: (8.0, 8.0, 8.0, 8.0), narrow: false, meters_h: 0.0 },
-        // Transient Shaper: the scope fills the display; its legend sits on the caption row.
-        "transient-shaper" => field_kit(880.0, 228.0, 8.0, 8.0),
-        // Multiband: the band field over the dB ladder, its Hz axis and legend below.
-        "multiband-compressor" => field_kit(WIN_W, 336.0, 52.0, 43.0),
-        // Pitch Shifter: the semitone field over its axis, the formant strip and legend.
-        "pitch-shifter" => field_kit(1200.0, 514.0, 12.0, 8.0),
-        // Shaper: the lane tabs above the display (its canvas starts at the tabs, y 52).
-        "shaper" => Kit { w: 1200.0, display: (INSET, 100.0, 1048.0, 466.0), plot: (0.0, 0.0, 0.0, 0.0), narrow: true, meters_h: 0.0 },
-        // Ducker: the curve fills the display, the ready shapes in a row below it.
-        "ducker" => Kit { w: 960.0, display: (INSET, 56.0, 742.0, 253.0), plot: (0.0, 0.0, 0.0, 0.0), narrow: true, meters_h: 0.0 },
-        // Voice Shifter: the sung note over the keys; the meters run down past the dials' card.
-        "voice-shifter" => {
-            Kit { w: 640.0, display: (INSET, 52.0, 482.0, 234.0), plot: (0.0, 0.0, 0.0, 0.0), narrow: true, meters_h: 346.0 }
-        }
-        // LFO: two cycles of the wave across the whole width (it has no meters).
-        "lfo" => Kit {
-            w: 960.0,
-            display: (INSET, 52.0, 960.0 - 2.0 * INSET, 360.0),
-            plot: (12.0, 25.0, 12.0, 25.0),
-            narrow: true,
-            meters_h: 0.0,
-        },
-        // Pitch Corrector: the trace fills the display.
-        "pitch-corrector" => field_kit(1200.0, 514.0, 12.0, 8.0).with_plot_top(8.0),
-        // Grains: the buffer over its time axis, the pitch axis down its right edge.
-        "grains" => field_kit(1200.0, 402.0, 16.0, 24.0).with_plot_right(70.0),
-        // Weave: its buffer over the time axis, the pitch axis at the right.
-        "weave" => Kit { w: 960.0, display: (INSET, 52.0, 780.0, 262.0), plot: (16.0, 25.0, 40.0, 25.0), narrow: true, meters_h: 0.0 },
-        // Waveshapers: the transfer square and the wave over a dB axis and legend.
-        "distortion" | "tapesaturation" | "soft-clipper" => field_kit(WAVE_W, 454.0, 60.0, 44.0),
-        // De-Esser, De-Hummer, De-Noiser: the graph over its ladder, the axis and legend below
-        // (its plot is crate::devices_ui::panel_graph::WIN_PLOT).
-        "deesser" | "dehummer" | "denoiser" => field_kit(1200.0, 510.0, 46.0, 44.0),
+        "depth-eq" => Kit { display: (INSET, 56.0, 868.0, 456.0), ..frame(1048.0, 640.0, 1, (48.0, 23.0, 16.0, 40.0)) },
+        "bitcrusher" => frame(720.0, 394.0, 1, (8.0, 25.0, 8.0, 8.0)).beside_meters(562.0),
+        // The transfer square and the wave over a dB axis and legend.
+        "soft-clipper" => frame(696.0, 454.0, 1, (60.0, 25.0, 8.0, 44.0)),
+        "tapesaturation" | "distortion" => frame(680.0, 454.0, 1, (60.0, 25.0, 8.0, 44.0)),
+        "declipper" => frame(600.0, 374.0, 1, (60.0, 25.0, 8.0, 44.0)),
+        // The graph over its ladder, the axis and legend below.
+        "deesser" => frame(520.0, 374.0, 1, (46.0, 25.0, 8.0, 44.0)),
+        "dehummer" => frame(592.0, 374.0, 1, (46.0, 25.0, 8.0, 44.0)),
+        "denoiser" => frame(600.0, 374.0, 1, (46.0, 25.0, 8.0, 44.0)),
         // Carve: its scale left of the plot, the axis and legend below.
-        "carve" => Kit { w: 864.0, display: (INSET, 56.0, 684.0, 344.0), plot: (48.0, 22.0, 16.0, 40.0), narrow: true, meters_h: 0.0 },
-        // De-Clipper: the same picture on the wider face.
-        "declipper" => field_kit(1200.0, 510.0, 60.0, 44.0),
-        // Utility: three cards and no display; the meters run the window's height.
-        "utility" => Kit { w: 1200.0, display: (INSET, 52.0, 1042.0, 630.0), plot: (0.0, 0.0, 0.0, 0.0), narrow: true, meters_h: 0.0 },
-        // Stereo Widener: the field over the correlation lane.
-        // Spectrum: the analyser across the display, one Level meter beside it.
-        "spectrum" => Kit { w: 1200.0, display: (INSET, 52.0, 1108.0, 514.0), plot: (36.0, 32.0, 42.0, 34.0), narrow: true, meters_h: 0.0 },
-        // Trance Gate: the envelope across the display right of the ring panel; no meters.
-        "trance-gate" => {
-            Kit { w: 1200.0, display: (TG_DISPLAY_X, 56.0, 880.0, 516.0), plot: (0.0, 0.0, 0.0, 0.0), narrow: true, meters_h: 0.0 }
+        "carve" => Kit { display: (INSET, 56.0, 684.0, 350.0), ..frame(864.0, 534.0, 1, (48.0, 22.0, 16.0, 40.0)) },
+        "delay" => frame(1120.0, 514.0, 1, (18.0, 33.0, 8.0, 17.0)).wide().lower(4.0).bars(26.0),
+        // Echo: the tape above a display of the tail.
+        "echo" => frame(1064.0, 600.0, 2, (44.0, 24.0, 16.0, 25.0)).wide().lower(ECHO_TAPE_H + CARD_GAP).bars(38.0),
+        "reverb" => {
+            let k = frame(1120.0, 520.0, 1, (27.0, 8.0, 8.0, 16.0)).wide().lower(4.0);
+            Kit { display: (INSET, k.display.1, k.display.2 - 12.0, k.display.3), ..k }
         }
-        // Tuner: the bar across a tall display, one In meter beside it.
-        "tuner" => Kit { w: 1200.0, display: (INSET, 52.0, 1108.0, 550.0), plot: (0.0, 0.0, 0.0, 0.0), narrow: true, meters_h: 0.0 },
-        // Its meters run down past the card, as the Bit Crusher's.
-        "widener" => Kit { w: 1200.0, display: (INSET, 52.0, 1042.0, 514.0), plot: (36.0, 25.0, 12.0, 8.0), narrow: true, meters_h: 630.0 },
-        // Bit Crusher: one crushed cycle fills the display.
-        "bitcrusher" => Kit { meters_h: 575.0, ..field_kit(WAVE_W, 454.0, 8.0, 8.0) },
-        "tremolo" => field_kit(WIN_W, 234.0, 60.0, 44.0),
-        "autopanner" => field_kit(WIN_W, 234.0, 40.0, 44.0),
-        "chorus" | "flanger" => field_kit(WIN_W, 354.0, 56.0, 44.0),
-        "phaser" => field_kit(WIN_W, 374.0, 56.0, 44.0),
-        "ring-mod" => field_kit(860.0, 254.0, 40.0, 29.0),
-        "character-mod" => field_kit(WIN_W, 222.0, 60.0, 44.0),
-        // The level-history family: the plot's ladder in a 52 pt column, the caption band above.
-        "compressor" | "limiter" | "gate" => field_kit(WIN_W, 394.0, 52.0, 6.0),
-        "glue-compressor" => field_kit(WIN_W, 282.0, 52.0, 6.0),
-        "character-compressor" | "mastering-limiter" => field_kit(WIN_W, 342.0, 52.0, 6.0),
-        _ => eq(56.0, 394.0),
+        // Its buffer over the time axis, the pitch axis down its right edge.
+        "grains" => frame(960.0, 554.0, 2, (16.0, 25.0, 40.0, 25.0)).wide().bars(30.0),
+        "weave" => frame(960.0, 554.0, 2, (16.0, 25.0, 40.0, 25.0)).wide().bars(30.0),
+        "tremolo" => frame(600.0, 414.0, 1, (60.0, 25.0, 8.0, 44.0)),
+        "autopanner" => frame(600.0, 414.0, 1, (40.0, 25.0, 8.0, 44.0)),
+        "chorus" => frame(640.0, 454.0, 1, (56.0, 25.0, 8.0, 44.0)),
+        "flanger" => frame(656.0, 454.0, 1, (56.0, 25.0, 8.0, 44.0)),
+        "phaser" => frame(640.0, 454.0, 1, (56.0, 25.0, 8.0, 44.0)),
+        "ring-mod" => frame(860.0, 434.0, 1, (40.0, 25.0, 8.0, 29.0)),
+        "character-mod" => frame(960.0, 514.0, 2, (60.0, 25.0, 8.0, 44.0)),
+        // Shaper: the lane tabs above the display, the row of shapes below it.
+        "shaper" => Kit {
+            plot: (0.0, 0.0, 0.0, 0.0),
+            display: (INSET, DISPLAY_Y + SH_TABS_H, 782.0, 229.0),
+            bars: 22.0,
+            ..frame(1000.0, 497.0, 1, (0.0, 0.0, 0.0, 0.0))
+        },
+        // Ducker: the curve fills the display, the ready shapes in a row below it.
+        "ducker" => Kit { display: (INSET, 56.0, 742.0, 253.0), ..frame(960.0, 481.0, 1, (0.0, 0.0, 0.0, 0.0)).key_meter() },
+        // LFO: two cycles of the wave across the whole width (it has no meters).
+        "lfo" => Kit { display: (INSET, DISPLAY_Y, 928.0, 360.0), ..frame(960.0, 540.0, 1, (12.0, 25.0, 12.0, 25.0)) },
+        // The ring panel, with the envelope and its card right of it; no meters.
+        "trance-gate" => Kit { display: (TG_DISPLAY_X, 56.0, 641.0, 203.0), ..frame(960.0, 387.0, 1, (0.0, 0.0, 0.0, 0.0)) },
+        "pitch-corrector" => frame(760.0, 474.0, 1, (8.0, 8.0, 8.0, 8.0)).bars(28.0),
+        // The semitone field over its axis, the formant strip and legend.
+        "pitch-shifter" => frame(640.0, 394.0, 1, (12.5, 25.0, 12.0, 8.0)),
+        // The sung note over the keys.
+        "voice-shifter" => frame(640.0, 414.0, 1, (0.0, 0.0, 0.0, 0.0)).beside_meters(482.0),
+        // One Level meter beside the analyser.
+        "spectrum" => {
+            let k = frame(960.0, 514.0, 1, (34.0, 32.0, 42.0, 32.0));
+            Kit { display: (INSET, DISPLAY_Y, 868.0, k.display.3), bars: 28.0, ..k }
+        }
+        // The field over the correlation lane.
+        "widener" => frame(720.0, 474.0, 1, (36.0, 25.0, 12.0, 8.0)).beside_meters(562.0),
+        // The bar across the display, one In meter beside it.
+        "tuner" => {
+            let k = frame(640.0, 320.0, 0, (0.0, 0.0, 0.0, 0.0));
+            Kit { display: (INSET, DISPLAY_Y, 548.0, k.display.3), bars: 30.0, ..k }
+        }
+        // Three cards and no display.
+        _ => {
+            let k = frame(640.0, 420.0, 0, (0.0, 0.0, 0.0, 0.0));
+            Kit { display: (INSET, 60.0, 482.0, 344.0), meters: (60.0, 344.0), bars: 22.0, ..k }
+        }
+    }
+}
+
+/// The Key meter of the devices whose curve a key can start: the parameters of its threshold and
+/// of the trigger (0: the curve follows the song), and the engine readout of the key's level (dB).
+struct KeyMeter {
+    threshold: usize,
+    trigger: usize,
+    readout: usize,
+}
+
+fn key_meter(def: &DeviceDef) -> Option<KeyMeter> {
+    use dstudio_core::builtin::{ducker as dk, shaper as sh};
+    match def.id {
+        "ducker" => Some(KeyMeter { threshold: dk::THRESHOLD, trigger: dk::TRIGGER, readout: dk::READ_KEY }),
+        "shaper" => Some(KeyMeter { threshold: sh::THRESHOLD, trigger: sh::TRIGGER, readout: sh::READ_KEY }),
+        _ => None,
     }
 }
 
 /// Size of the display plot of a device's window (px at the panel zoom).
 pub(crate) fn plot_size(def: &DeviceDef) -> Option<(f32, f32)> {
-    has_window(def).then(|| {
-        let k = kit(def);
-        let (_, _, w, h) = k.display;
-        ((w - k.plot.0 - k.plot.2) * Z, (h - k.plot.1 - k.plot.3) * Z)
-    })
+    has_window(def).then(|| kit(def).plot_size())
 }
 
 /// Window UI state that is not part of the device (not saved).
@@ -323,18 +383,17 @@ pub(crate) struct WinUi {
     analyzer: HashMap<DeviceId, Analyzer>,
     /// Windows whose analyser frame is held (Hold view).
     held: std::collections::HashSet<DeviceId>,
+    /// Where the pointer is in the picture of one window (px from its left edge).
+    probe: Option<(DeviceId, f32)>,
     /// Analyser frames of open windows.
     spectra: HashMap<DeviceId, Spectrum>,
     clock: Option<Instant>,
     /// Level histories of the open dynamics windows, and the window each shows (s).
     history: HashMap<DeviceId, std::collections::VecDeque<crate::devices_ui::window_dynamics::Sample>>,
     span: HashMap<DeviceId, f32>,
-    /// Mastering Limiter: loudness target per window, and where its measurement restarts (s).
-    target: HashMap<DeviceId, usize>,
-    loud_from: HashMap<DeviceId, f64>,
     /// Start of the histories' clock.
     epoch: Option<Instant>,
-    /// The Ducker's key level in its open windows.
+    /// The key level in the open windows that show it.
     key: HashMap<DeviceId, Meters>,
     /// Stereo Widener: input and output correlation of the open windows.
     pub(crate) corr: HashMap<DeviceId, std::collections::VecDeque<crate::devices_ui::window_widener::CorrSample>>,
@@ -539,6 +598,11 @@ fn gutter(x: f32, w: f32, widths: &[f32]) -> (Vec<f32>, Vec<f32>) {
     (xs, rules)
 }
 
+/// Width of a name or a value at the window's text size.
+fn text_w(text: &str) -> f32 {
+    crate::text_measure::value_width(text) * 1.2
+}
+
 /// Width of a pill holding `label` (12 pt medium text plus 12 on either side). The
 /// window kit's own labels are measured; anything else is estimated from the
 /// card's value face.
@@ -577,13 +641,46 @@ fn pill_w(label: &str) -> f32 {
     }
 }
 
-/// A window being built: everything in content points until `finish` scales it.
+/// A menu pill's code (a parameter's index or a panel-menu code), its label, and the width of
+/// its longest entry, so that the pill keeps its size when another one is picked.
+pub(super) struct Menu {
+    code: i32,
+    label: String,
+    widest: f32,
+}
+
+impl Menu {
+    fn new(code: i32, label: String) -> Menu {
+        let widest = text_w(&label);
+        Menu { code, label, widest }
+    }
+
+    /// A menu of window entries.
+    fn of(code: i32, label: &str, entries: &[&str]) -> Menu {
+        Menu { widest: entries.iter().map(|e| text_w(e)).fold(0.0, f32::max), ..Menu::new(code, label.to_string()) }
+    }
+
+    /// The menu, as wide as its entry or `entry` needs.
+    fn at_least(self, entry: &str) -> Menu {
+        Menu { widest: text_w(&self.label).max(text_w(entry)), ..self }
+    }
+
+    /// The pill: the entry, the chevron and their margins.
+    fn width(&self) -> f32 {
+        (self.widest + 37.0).ceil()
+    }
+}
+
+/// A window being built: everything in content points, scaled as it is added.
 struct Builder {
     accent: Color,
+    pills_like: PillWidths,
     /// Window content width.
     w: f32,
-    /// Left edge of the control cards (INSET; the Trance Gate's start right of its ring panel).
+    /// The control cards' left and right edge, and where the next one starts.
     left: f32,
+    right: f32,
+    y: f32,
     boxes: Vec<WinBox>,
     pills: Vec<WinPill>,
     knobs: Vec<PanelKnob>,
@@ -591,16 +688,50 @@ struct Builder {
     square: PanelCanvas,
 }
 
-fn accent_of(b: &Builder) -> Color {
-    b.accent
+/// How wide the pills of a row are.
+#[derive(Clone, Copy)]
+enum PillWidths {
+    /// As wide as their label needs.
+    Fit,
+    /// Numbers side by side: all the same.
+    Same(f32),
+    /// Tighter than usual by this much, where a card is short of room.
+    Tight(f32),
+}
+
+impl PillWidths {
+    fn of(def: &DeviceDef) -> Self {
+        match def.id {
+            "glue-compressor" => PillWidths::Same(39.0),
+            "shaper" => PillWidths::Tight(8.0),
+            _ => PillWidths::Fit,
+        }
+    }
+    fn pill_w(self, label: &str) -> f32 {
+        match self {
+            // The time window's pills are the ones every dynamics window has.
+            PillWidths::Same(w) if !SPAN_NAMES.contains(&label) => w,
+            PillWidths::Tight(by) => pill_w(label) - by,
+            _ => pill_w(label),
+        }
+    }
+    /// Width of a pill row on its track.
+    fn row_w(self, items: &[(String, bool, i32)], gap: f32) -> f32 {
+        items.iter().map(|(l, ..)| self.pill_w(l)).sum::<f32>() + gap * items.len().saturating_sub(1) as f32 + 4.0
+    }
 }
 
 impl Builder {
-    fn new(accent: Color, w: f32) -> Self {
+    /// Cards as wide as the window, or as the display where the meters run down beside them.
+    fn new(accent: Color, k: &Kit, pills_like: PillWidths) -> Self {
+        let (x, y, w, h) = k.display;
         Builder {
             accent,
-            w,
-            left: INSET,
+            pills_like,
+            w: k.w,
+            left: x,
+            right: if k.meters.1 > 0.0 { x + w } else { k.w - INSET },
+            y: y + h + CARD_GAP,
             boxes: Vec::new(),
             pills: Vec::new(),
             knobs: Vec::new(),
@@ -613,148 +744,95 @@ impl Builder {
         self.boxes.push(WinBox { kind, x: x * Z, y: y * Z, w: w * Z, h: h * Z });
     }
 
-    /// Caption centred under a control column (the knob name line).
-    fn name(&mut self, x: f32, w: f32, y: f32, text: &str, dim: bool) {
-        self.texts.push(PanelText {
-            x: (x - 8.0) * Z,
-            y: y * Z,
-            w: (w + 16.0) * Z,
-            h: 16.0 * Z,
-            text: s(text),
-            color: if dim { Color::from_argb_u8(0x8c, 0xe5, 0xe5, 0xe8) } else { TEXT },
-            size: 12.0 * Z,
-            weight: 600,
-            align: 1,
-        });
-    }
-
     fn pill(&mut self, kind: i32, param: i32, index: i32, x: f32, y: f32, w: f32, label: &str, active: bool) -> &mut WinPill {
         self.pills.push(WinPill { kind, param, index, x: x * Z, y: y * Z, w: w * Z, label: s(label), active, ..Default::default() });
         self.pills.last_mut().expect("just pushed")
     }
 
-    /// A pill row on its track: `items` are (label, active, index); returns the row width.
-    /// gap: space between pills (the header's groups use 8, card rows 2).
-    fn pill_row(&mut self, kind: i32, param: i32, x: f32, y: f32, items: &[(String, bool, i32)], gap: f32, track: bool) -> f32 {
-        let w: f32 = items.iter().map(|(l, _, _)| pill_w(l)).sum::<f32>() + gap * (items.len().saturating_sub(1)) as f32 + 4.0;
-        if track {
-            self.rect(BOX_TRACK, x, y, w, 28.0);
-        }
+    /// Pills on a track, `gap` apart: `items` are (label, lit, index).
+    fn pill_row(&mut self, kind: i32, param: i32, x: f32, y: f32, items: &[(String, bool, i32)], gap: f32) {
+        self.rect(BOX_TRACK, x, y, self.pills_like.row_w(items, gap), 28.0);
         let mut at = x + 2.0;
         for (label, active, index) in items {
-            let pw = pill_w(label);
+            let pw = self.pills_like.pill_w(label);
             self.pill(kind, param, *index, at, y + 2.0, pw, label, *active);
             at += pw + gap;
         }
-        w
-    }
-
-    /// Width of a pill row without placing it.
-    fn row_w(labels: &[&str], gap: f32) -> f32 {
-        labels.iter().map(|l| pill_w(l)).sum::<f32>() + gap * (labels.len().saturating_sub(1)) as f32 + 4.0
     }
 }
 
-/// Vertical metrics of a control card row: card height, dial centre, value line and the
-/// pill line of a control column (all from the cluster top).
-#[derive(Clone, Copy)]
-struct Row {
-    y: f32,
-    h: f32,
-    dial: f32,
-    value: f32,
-    pill: f32,
-    /// Picker of a two-line picker field (pill row above it at `pill - 16`).
-    picker: f32,
-}
+/// Space a pill leaves in its column.
+const PILL_ROOM: f32 = 10.0;
 
-impl Row {
-    /// The main card: 106 high, dials centred 28 below the cluster top.
-    fn main(y: f32) -> Row {
-        Row { y, h: 106.0, dial: 28.0, value: 54.0, pill: 30.0, picker: 46.0 }
-    }
-    /// A tall card (Transient Shaper's, around its 104 pt picture): 132 high.
-    fn tall(y: f32) -> Row {
-        Row { y, h: 132.0, dial: 54.0, value: 80.0, pill: 56.0, picker: 72.0 }
-    }
-    /// The rack card (Character EQ's sections): 100 high.
-    fn rack(y: f32) -> Row {
-        Row { y, h: 100.0, dial: 22.0, value: 48.0, pill: 22.0, picker: 40.0 }
-    }
-    fn top(&self) -> f32 {
-        self.y + 10.0
-    }
-    fn name_y(&self) -> f32 {
-        self.top() + self.value + 16.0
-    }
-}
-
-/// One placed item of a cluster.
-enum Item {
-    /// Knob: parameter, name, size (1 sm, 2 md), cell width, inert.
-    Knob(&'static str, &'static str, i32, f32, bool),
-    /// On / off toggle column (56 wide): parameter, name, inert.
-    Toggle(&'static str, &'static str, bool),
-    /// On / off toggle column of a given width: parameter, name, width.
-    ToggleW(&'static str, &'static str, f32),
-    /// One lit pill that runs a window action: action, label, name, width.
-    Action(i32, String, &'static str, f32),
-    /// Picker column: parameter (or a menu code), label, name, width, inert.
-    Picker(i32, String, &'static str, f32, bool),
-    /// Pill row column: parameter, labels with their values, name, width.
-    Pills(&'static str, Vec<(&'static str, f32)>, &'static str, f32),
-    /// The same, inert while the flag is set.
-    PillsDim(&'static str, Vec<(&'static str, f32)>, &'static str, f32, bool),
-    /// Pill row of window actions: action, labels, selected index, name, width, inert.
-    ActionPills(i32, Vec<&'static str>, usize, &'static str, f32, bool),
-    /// One unlit pill that runs a window action: action, label, name, width.
-    Button(i32, &'static str, &'static str, f32),
-    /// A latch over a menu picker (Delay's band column): latch parameter, its label and
-    /// state, the menu code, the picker's label, name, width.
-    LatchPicker(i32, String, bool, i32, String, &'static str, f32),
-    /// Momentary latch column (on while held): parameter, label, name, width.
-    Momentary(&'static str, &'static str, &'static str, f32),
-    /// Two choice pickers stacked in one column: (parameter, label) of each, name, width, inert.
-    Pickers2([(i32, String); 2], &'static str, f32, bool),
-    /// A latch pill with a fixed label (lit while on): parameter, label, name, width, inert.
-    Latch(&'static str, &'static str, &'static str, f32, bool),
-    /// Fixed blank (keeps a column's width).
-    Blank(f32),
+/// One control of a card.
+pub(super) enum Item {
+    /// Dial: parameter, name, inert.
+    Knob(&'static str, &'static str, bool),
+    /// On / off parameter: parameter, name, inert.
+    Switch(&'static str, &'static str, bool),
+    /// On / off window action: action, whether it is on, name.
+    ActSwitch(i32, bool, &'static str),
+    /// One lit pill that runs a window action: action, label, name.
+    Action(i32, String, &'static str),
+    /// Menu: name, inert.
+    Picker(Menu, &'static str, bool),
+    /// Pills of a parameter's choices: parameter, labels with their values, name, inert.
+    Pills(&'static str, Vec<(&'static str, f32)>, &'static str, bool),
+    /// Pills of window actions: action, labels, selected index, name, inert.
+    ActionPills(i32, Vec<&'static str>, usize, &'static str, bool),
+    /// On while held: parameter, name.
+    Momentary(&'static str, &'static str),
+    /// Room for a picture of this width (`Controller::win_picture`).
+    Picture(f32),
 }
 
 impl Item {
-    fn width(&self) -> f32 {
-        match self {
-            Item::Knob(_, _, _, w, _) => *w,
-            Item::Toggle(..) => 56.0,
-            Item::ToggleW(.., w) => *w,
-            Item::Action(.., w) => *w,
-            Item::Button(.., w) => *w,
-            Item::Picker(_, _, _, w, _) => *w,
-            Item::Pills(.., w) | Item::PillsDim(.., w, _) => *w,
-            Item::ActionPills(_, _, _, _, w, _) => *w,
-            Item::LatchPicker(.., w) => *w,
-            Item::Pickers2(_, _, w, _) => *w,
-            Item::Momentary(.., w) => *w,
-            Item::Latch(.., w, _) => *w,
-            Item::Blank(w) => *w,
-        }
+    /// The column's width: the control's or its name's, whichever is wider.
+    fn width(&self, like: PillWidths) -> f32 {
+        let pills = |labels: &mut dyn Iterator<Item = &&'static str>| {
+            let items: Vec<(String, bool, i32)> = labels.map(|l| (l.to_string(), false, 0)).collect();
+            like.row_w(&items, 2.0) + PILL_ROOM
+        };
+        let (control, name) = match self {
+            Item::Knob(_, name, _) => (50.0, name),
+            Item::Switch(_, name, _) | Item::ActSwitch(_, _, name) | Item::Momentary(_, name) => (56.0, name),
+            Item::Action(_, label, name) => (pill_w(label) + 4.0 + PILL_ROOM, name),
+            Item::Picker(menu, name, _) => (menu.width() + PILL_ROOM, name),
+            Item::Pills(_, labels, name, _) => (pills(&mut labels.iter().map(|(l, _)| l)), name),
+            Item::ActionPills(_, labels, _, name, _) => (pills(&mut labels.iter()), name),
+            Item::Picture(w) => return *w,
+        };
+        control.max(text_w(name))
     }
 }
 
 impl Controller {
+    /// The frame of a device's window as its settings leave it: a Reverb mode with dials to itself
+    /// gives part of the display to their card.
+    pub(crate) fn win_kit(&self, d: &Device, def: &'static DeviceDef) -> Kit {
+        let mut k = kit(def);
+        if def.id == "reverb" && self.reverb_side(d, def).is_some() {
+            k.aside = REVERB_SIDE + CARD_GAP;
+            k.display.2 -= k.aside;
+        }
+        k
+    }
+
     /// The expanded window of a built-in device (None when the device has none).
     pub(crate) fn window_view(&self, d: &Device, def: &'static DeviceDef, accent: Color) -> Option<WinView> {
         if !has_window(def) {
             return None;
         }
-        let k = kit(def);
-        let mut b = Builder::new(accent, k.w);
+        let k = self.win_kit(d, def);
+        let mut b = Builder::new(accent, &k, PillWidths::of(def));
         let (dx, dy, dw, dh) = k.display;
-        if def.id != "utility" {
+        // Echo's Character card stands in for the display and the meters.
+        let covered = def.id == "echo" && self.echo_shows_character(d.id);
+        if def.id != "utility" && !covered {
             b.rect(BOX_DISPLAY, dx, dy, dw, dh);
         }
         let mut display = match def.layout.view {
+            _ if covered => PanelCanvas::default(),
             Some(View::Eq(v)) => self.eq_window_field(d, def, v, accent),
             Some(View::Custom("auto-filter")) => self.auto_filter_window_field(d, def, accent),
             Some(View::Field(f)) => self.field_window_canvas(d, def, f, &k, accent),
@@ -765,7 +843,9 @@ impl Controller {
             _ if def.id == "bitcrusher" => self.crush_window_canvas(d, def, &k, accent),
             _ if def.id == "widener" => self.widener_window_canvas(d, def, &k, accent),
             _ if def.id == "spectrum" => self.spectrum_window_canvas(d, def, &k, accent),
-            _ if def.id == "shaper" => self.shaper_editor_window_canvas(d, def, accent, dw, dh + SH_TABS_H),
+            _ if def.id == "shaper" => {
+                self.shaper_editor_window_canvas(d, def, accent, dw, SH_TABS_H + dh + crate::devices_ui::editors::SHAPER_SHAPES_H)
+            }
             _ if def.id == "ducker" => self.ducker_window_canvas(d, def, accent, dw, dh + crate::devices_ui::editors::DUCK_SHAPES_H),
             _ if def.id == "voice-shifter" => self.voice_window_canvas(d, def, accent, dw, dh),
             _ if def.id == "pitch-corrector" => {
@@ -777,9 +857,21 @@ impl Controller {
             _ if def.id == "trance-gate" => self.trance_gate_window_canvas(d, def, accent, dx + dw - INSET, dh),
             // The card's tuner at twice its scale, its bar across the middle of the display.
             _ if def.id == "tuner" => {
-                PanelCanvas { well: false, ..self.tuner_canvas_at(d, def, k.display.2 / 2.0, TUNER_WIN_H, 2.0 * Z, accent) }
+                let at = TunerAt {
+                    w: k.display.2 / 2.0,
+                    h: k.display.3 / 2.0,
+                    z: 2.0 * Z,
+                    bar: (22.0, 58.5, 28.0),
+                    zone: 20.0,
+                    sign: 14.5,
+                    dash: (11.0, 2.5),
+                    window: true,
+                };
+                PanelCanvas { well: false, ..self.tuner_canvas_at(d, def, at, accent) }
             }
-            Some(View::Custom(_)) if crate::devices_ui::panel_fields::field_name(def).is_some() => self.field_window_display(d, def, &k),
+            Some(View::Custom(_)) if crate::devices_ui::panel_fields::field_name(def).is_some() => {
+                self.field_window_display(d, def, &k, accent)
+            }
             _ => PanelCanvas::default(),
         };
         display.x = (dx + k.plot.0) * Z;
@@ -790,56 +882,52 @@ impl Controller {
         if def.id == "shaper" {
             display.y = (dy - SH_TABS_H) * Z;
         }
-        let height = match def.id {
+        match def.id {
             "auto-filter" => self.auto_filter_window(d, def, &mut b),
             "channeleq" => self.channel_eq_window(d, def, &mut b),
             "character-eq" => self.character_eq_window(d, def, &mut b),
-            "depth-eq" => self.depth_eq_window(d, def, &mut b, dy + dh + 12.0),
-            _ if is_dynamics_window(def) => self.dynamics_window(d, def, &mut b, dy + dh + 12.0),
-            "transient-shaper" => self.shaper_window(d, def, &mut b, dy + dh + 12.0),
-            "multiband-compressor" => self.multiband_window(d, def, &mut b, dy + dh + 12.0),
-            "delay" => self.delay_window(d, def, &mut b, dy + dh + 12.0),
-            "reverb" => self.reverb_window(d, def, &mut b, dy + dh + 12.0),
-            "echo" => self.echo_window(d, def, &mut b, dy + dh + 12.0),
-            "pitch-shifter" => self.pitch_shifter_window(d, def, &mut b, dy + dh + 12.0),
-            "pitch-corrector" => self.pitch_corrector_window(d, def, &mut b, dy + dh + 12.0),
-            "shaper" => self.shaper_lanes_window(d, def, &mut b, dy + dh + 12.0),
-            "ducker" => self.ducker_window(d, def, &mut b, dy + dh + crate::devices_ui::editors::DUCK_SHAPES_H + 12.0),
-            "voice-shifter" => self.voice_shifter_window(d, def, &mut b, dy + dh + 12.0),
-            "lfo" => self.lfo_window(d, def, &mut b, &k, dy + dh + 12.0),
-            "grains" => self.grains_window(d, def, &mut b, dy + dh + 12.0),
-            "weave" => self.weave_window(d, def, &mut b, dy + dh + 12.0),
-            "carve" => self.carve_window(d, def, &mut b, dy + dh + 12.0),
-            _ if is_wave_window(def) || def.id == "bitcrusher" => self.wave_window(d, def, &mut b, dy + dh + 12.0),
+            "depth-eq" => self.depth_eq_window(d, def, &mut b),
+            _ if is_dynamics_window(def) => self.dynamics_window(d, def, &mut b),
+            "transient-shaper" => self.shaper_window(d, def, &mut b),
+            "multiband-compressor" => self.multiband_window(d, def, &mut b),
+            "delay" => self.delay_window(d, def, &mut b),
+            "reverb" => self.reverb_window(d, def, &mut b),
+            "echo" => self.echo_window(d, def, &mut b),
+            "pitch-shifter" => self.pitch_shifter_window(d, def, &mut b),
+            "pitch-corrector" => self.pitch_corrector_window(d, def, &mut b),
+            "shaper" => self.shaper_lanes_window(d, def, &mut b),
+            "ducker" => self.ducker_window(d, def, &mut b),
+            "voice-shifter" => self.voice_shifter_window(d, def, &mut b),
+            "lfo" => self.lfo_window(d, def, &mut b, &k),
+            "grains" => self.grains_window(d, def, &mut b),
+            "weave" => self.weave_window(d, def, &mut b),
+            "carve" => self.carve_window(d, def, &mut b),
+            _ if is_wave_window(def) || def.id == "bitcrusher" => self.wave_window(d, def, &mut b),
             "utility" => self.utility_window(d, def, &mut b),
-            "widener" => self.widener_window(d, def, &mut b, dy + dh + 12.0),
-            "tuner" => self.tuner_window(d, def, &mut b, dy + dh + 14.0),
-            "spectrum" => self.spectrum_window(d, def, &mut b, dy + dh + 12.0),
-            "trance-gate" => self.trance_gate_window(d, def, &mut b, dy + dh + 12.0),
-            _ if is_repair_window(def) => self.repair_window(d, def, &mut b, dy + dh + 12.0),
-            _ => self.field_window(d, def, &mut b, dy + dh + 12.0),
-        };
-        let (mut meters, mut ticks, mut ticks_x) = self.window_meters(d.id, &k);
-        if def.id == "trance-gate" || def.id == "lfo" {
+            "widener" => self.widener_window(d, def, &mut b),
+            "tuner" => self.tuner_window(d, def, &mut b),
+            "spectrum" => self.spectrum_window(d, def, &mut b),
+            "trance-gate" => self.trance_gate_window(d, def, &mut b),
+            _ if is_repair_window(def) => self.repair_window(d, def, &mut b),
+            _ => self.field_window(d, def, &mut b),
+        }
+        let (mut meters, mut ticks, ticks_x) = self.window_meters(d.id, &k);
+        if def.id == "trance-gate" || def.id == "lfo" || covered {
             meters.clear();
             ticks.clear();
         }
-        if def.id == "ducker" {
-            self.add_key_meter(d, def, &mut meters);
-            ticks_x += KEY_METER_W;
+        if let Some(key) = key_meter(def) {
+            self.add_key_meter(d, def, &key, &mut meters);
         }
         // The Tuner meters its input only; the Spectrum its level.
         if matches!(def.id, "tuner" | "spectrum") {
-            meters.truncate(1);
-            ticks_x = meters[0].x / Z + 38.0;
-            if def.id == "spectrum" {
-                meters[0].label = s("Level");
-            }
+            meters.remove(0);
+            meters[0].label = s(if def.id == "tuner" { "In" } else { "Level" });
         }
         Some(WinView {
             visible: true,
             w: k.w * Z,
-            h: height * Z,
+            h: k.h * Z,
             title: s(d.display_name()),
             display,
             square: b.square,
@@ -853,20 +941,15 @@ impl Controller {
         })
     }
 
-    /// The Ducker's Key meter: a column before In and Out, dim while the curve follows the song,
-    /// with the level that starts it.
-    fn add_key_meter(&self, d: &Device, def: &'static DeviceDef, meters: &mut Vec<WinMeter>) {
-        use dstudio_core::builtin::ducker as dk;
+    /// The Key meter: a column before In and Out, dim while the curve follows the song, with the
+    /// level that starts it.
+    fn add_key_meter(&self, d: &Device, def: &'static DeviceDef, key: &KeyMeter, meters: &mut Vec<WinMeter>) {
         let m = self.devices.wins.key.get(&d.id).cloned().unwrap_or_else(Meters::new);
         let first = meters[0].clone();
-        for m in meters.iter_mut() {
-            m.x += KEY_METER_W * Z;
-            m.label_x += KEY_METER_W * Z;
-        }
-        let threshold = self.panel_value(d, def, &def.params[dk::THRESHOLD]);
+        let threshold = self.panel_value(d, def, &def.params[key.threshold]);
         // Levels below the column's foot keep the mark at the foot.
         let mark = first.h * ((METER_TOP_DB - threshold) / (METER_TOP_DB - METER_MIN_DB)).min(1.0);
-        let synced = self.panel_value(d, def, &def.params[dk::TRIGGER]) < 0.5;
+        let synced = self.panel_value(d, def, &def.params[key.trigger]) < 0.5;
         let level = |l: f32| if synced { 0.0 } else { meter_norm(l) };
         meters.insert(
             0,
@@ -880,6 +963,8 @@ impl Controller {
                 value: s(meter_text(if synced { 0.0 } else { m.hold[0] })),
                 dim: synced,
                 mark,
+                x: first.x - KEY_METER_W * Z,
+                label_x: first.label_x - KEY_METER_W * Z,
                 ..first
             },
         );
@@ -890,10 +975,10 @@ impl Controller {
     /// the field windows' is 114, two 54 pt columns with the bar at the left of each.
     fn window_meters(&self, id: DeviceId, k: &Kit) -> (Vec<WinMeter>, Vec<PanelTick>, f32) {
         let m = self.devices.wins.meters.get(&id).cloned().unwrap_or_else(Meters::new);
-        let (dx, y, dw, dh) = k.display;
-        let h = if k.meters_h > 0.0 { k.meters_h } else { dh };
-        let (top, bar_h) = if k.narrow { (y + 26.2, h - 48.2) } else { (y + 22.0, h - 44.0) };
-        let x = dx + dw + if k.narrow { 6.0 } else { METERS_GAP };
+        let (dx, dy, dw, dh) = k.display;
+        let (y, h) = if k.meters.1 > 0.0 { k.meters } else { (dy, dh) };
+        let (top, bar_h) = (y + k.bars, h - k.bars - METERS_FOOT);
+        let x = if k.narrow { k.w - 130.0 } else { dx + dw + k.aside + METERS_GAP };
         // (bar x, label centre) of each column.
         let cols = if k.narrow { [(x + 8.0, x + 27.0), (x + 68.0, x + 87.0)] } else { [(x + 19.0, x + 27.0), (x + 85.0, x + 93.0)] };
         let ticks_x = if k.narrow { x + 93.0 } else { x + 126.0 };
@@ -919,11 +1004,15 @@ impl Controller {
                 mark: 0.0,
             })
             .collect();
+        // A short bar has room for every other number, and a number stays beside the bar.
+        let hidden = |db: f32| bar_h < SHORT_METER && (db == 6.0 || db == -48.0);
         let ticks = METER_TICKS
             .iter()
             .map(|db| PanelTick {
                 y: bar_h * (METER_TOP_DB - db) / span * Z,
-                text: s(if *db > 0.0 {
+                text: s(if hidden(*db) {
+                    String::new()
+                } else if *db > 0.0 {
                     format!("+{db}")
                 } else if *db < 0.0 {
                     format!("\u{2212}{}", -db)
@@ -936,7 +1025,6 @@ impl Controller {
         (meters, ticks, ticks_x)
     }
 
-    /// Engine peaks -> meter ballistics of every open window (each poll tick).
     /// The analyser frame a window draws (dBFS, log spaced 20 Hz .. 20 kHz) and whether it is
     /// held; None while the analyser is off or has nothing above its floor.
     pub(crate) fn window_spectrum(&self, id: DeviceId) -> Option<(&[f32], bool)> {
@@ -947,6 +1035,7 @@ impl Controller {
         sp.on_screen().then(|| (sp.shown.as_slice(), self.devices.wins.held.contains(&id)))
     }
 
+    /// Engine peaks -> meter ballistics of every open window (each poll tick).
     pub(crate) fn poll_window_meters(&mut self) {
         self.poll_window_meters_at(Instant::now());
     }
@@ -1045,16 +1134,8 @@ impl Controller {
                     self.ui_dirty = true;
                 }
             }
-            if self.project().device(id).is_some_and(|d| d.plugin.id == dstudio_core::builtin::ducker::DUCKER.id) {
-                let db = self
-                    .devices
-                    .panel
-                    .canvas
-                    .readouts
-                    .get(&id)
-                    .and_then(|r| r.get(dstudio_core::builtin::ducker::READ_KEY))
-                    .copied()
-                    .unwrap_or(f32::NEG_INFINITY);
+            if let Some(key) = self.project().device(id).and_then(dstudio_core::builtin::def_of).and_then(key_meter) {
+                let db = self.devices.panel.canvas.readouts.get(&id).and_then(|r| r.get(key.readout)).copied().unwrap_or(f32::NEG_INFINITY);
                 let key = 10f32.powf(db / 20.0);
                 self.devices.wins.key.entry(id).or_insert_with(Meters::new).push([key, key, 0.0, 0.0], dt);
             }
