@@ -111,12 +111,13 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   notes edits velocities, or the mod wheel, pitch bend, sustain, aftertouch or expression the clip plays: pick one by its
   name. Swing in the footer plays every second step late without moving the notes you wrote.
 - **Warping audio.** Turn Warp on in the audio clip editor and the clip follows the song's tempo; pick its speed,
-  original tempo, transpose and stretch mode in the toolbar. Warp markers sit under the clip's handles, one at each end
-  to start with: double-click the marker row to add one (it lands on a transient under the pointer), drag one to stretch
+  original tempo and stretch mode in the toolbar, and its pitch in semitones and cents in the footer. Warp markers sit
+  under the clip's handles, one at each end to start with: double-click the marker row to add one (it lands on a transient under the pointer), drag one to stretch
   the audio either side (⇧ slides the audio under it instead), press a transient tick and drag to pin it, and
   double-click or right-click a marker to remove it. A transient detected in the wrong place can be dragged to the
   right one in the waveform, and double-clicking there adds or removes one. Hovering a transient shows a grey
   ghost marker, and right-clicking the waveform or the marker row offers Insert Transient and Delete Transient.
+- **Remove silence.** In an audio clip's menu: cuts out the pauses and leaves the parts you can hear where they play.
 - **Printing clips.** Consolidate joins clips into one, Bounce to new track (⌘B, or Resample in the clip menu and the
   audio clip editor) renders a clip through its track's devices onto a new track, Bounce track in place prints a whole
   track to one audio clip and turns it into an audio track (its devices kept, switched off), and Export audio saves one clip as a
@@ -124,12 +125,13 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   a standard MIDI file, and Send to Sampler puts an audio clip on a new track, played by a Sampler.
 - **Recording.** Arm tracks, pick inputs, monitor, and record takes that land where you played them: latency
   compensation is measured with an acoustic loopback test, not guessed, and an interface that reports its latency
-  wrongly gets a recording offset of its own in Settings › Audio. Right-click the record button for a one- or
+  wrongly gets a recording offset of its own in Settings › Audio. The chevron beside the record button sets a one- or
   two-bar count-in: the click plays from that far back and the take starts where you pressed record. Record with the
   loop on and every pass becomes a take of one clip: pick one from the clip menu's Takes, or split the clip and pick
   a take for each part to comp.
 - **MIDI input.** Plug in a MIDI keyboard, arm (R) or monitor (I) instrument tracks to play them, and record
-  what you play into MIDI clips, looped passes included. Core MIDI, Windows MIDI and the ALSA sequencer.
+  what you play into MIDI clips, looped passes included. Notes played over a clip join it, or replace what was there.
+  Core MIDI, Windows MIDI and the ALSA sequencer.
 - **Mixer.** Faders, pan, mute, solo, stereo meters with peak hold, and a master strip with its own mute. Each
   track's channel strip adds a trim (±24 dB), a stereo width knob (0 to 200 %) and a mono switch. Return
   tracks share one effect between many tracks: every track has a send knob for each return, pre- or post-fader, and

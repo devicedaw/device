@@ -310,7 +310,10 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
     on!(on_add_track, |c| c.add_audio_track());
     on!(on_select_track, |c, id: i32| c.select_track(TrackId(id as u64)));
     on!(on_track_menu, |c, id: i32, x: f32, y: f32| c.open_track_menu(TrackId(id as u64), x, y));
-    on!(on_record_menu, |c, x: f32, y: f32| c.open_count_in_menu(x, y));
+    on!(on_record_options_toggle, |c| c.record_options(!c.rec.options));
+    on!(on_record_options_dismiss, |c| c.record_options(false));
+    on!(on_count_in_pick, |c, bars: i32| c.set_count_in_bars(bars.max(0) as u8));
+    on!(on_midi_record_pick, |c, replace: bool| c.set_midi_record_replace(replace));
     on!(on_track_drag, |c, id: i32, phase: i32, y: f32| c.track_drag(TrackId(id as u64), phase, y));
     on!(on_track_mute, |c, id: i32| c.toggle_mute(TrackId(id as u64)));
     on!(on_track_solo, |c, id: i32| c.toggle_solo(TrackId(id as u64)));
@@ -561,12 +564,13 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
     on!(on_clip_menu_pick, |c, i: i32| c.clip_menu_pick(i));
     on!(on_ac_bpm_drag, |c, phase: i32, dx: f32, dy: f32| c.ac_bpm_drag(phase, dx, dy));
     on!(on_ac_reverse_toggle, |c| c.ac_reverse_toggle());
-    on!(on_ac_transpose_drag, |c, phase: i32, dx: f32, dy: f32| c.ac_transpose_drag(phase, dx, dy));
-    on!(on_ac_edit_start, |c, f: i32| c.ac_edit_start(if f == 0 {
-        clip_editor::warpedit::AcEdit::OriginalBpm
-    } else {
-        clip_editor::warpedit::AcEdit::Transpose
-    }));
+    on!(on_ac_pitch_drag, |c, f: i32, phase: i32, dx: f32, dy: f32| c.ac_pitch_drag(
+        clip_editor::warpedit::AcEdit::from_index(f),
+        phase,
+        dx,
+        dy
+    ));
+    on!(on_ac_edit_start, |c, f: i32| c.ac_edit_start(clip_editor::warpedit::AcEdit::from_index(f)));
     on!(on_ac_edit_commit, |c, text: slint::SharedString| c.ac_edit_commit(&text));
     on!(on_ac_edit_cancel, |c| c.ac_edit_cancel());
     on!(on_pr_value, |c, f: i32, phase: i32, dy: f32| c.pr_value(f, phase, dy));

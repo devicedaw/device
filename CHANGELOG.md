@@ -34,6 +34,10 @@ Fixed or Removed. Write it for people who use Device, not for developers.
   or expression instead. Built-in instruments and plugins play them, and MIDI files carry them.
 - Swing for MIDI clips: pick 1/8 or 1/16 and an amount in the piano roll's footer. The notes stay where you wrote them, so
   you can change or remove it at any time.
+- **Remove silence** in an audio clip's menu cuts out the pauses and leaves the parts you can hear where they were.
+- Fine tuning for audio clips: the editor's footer has Cents beside Semitones.
+- Record options beside the record button: the count-in, and whether notes recorded over a MIDI clip join it or replace the
+  ones that were there. Until now they went into a second clip on top of the first.
 - Imported audio with a steady beat plays at the project's tempo. Settings › Files & projects › Automatically warp
   imported audio turns it off.
 - Multi-output instrument plugins (drum kits, samplers): play each extra output on its own audio track. Pick the output

@@ -2,6 +2,7 @@
 //! warp markers, transient edits, the command with undo, persistence, and
 //! the engine snapshot (map points and slices).
 
+use dstudio_core::silence;
 use dstudio_core::snapshot::{self, WarpSnapshot};
 use dstudio_core::warp::{ClipWarp, Transient, WarpMode};
 use dstudio_core::*;
@@ -365,6 +366,13 @@ fn transpose_with_warp_off_varispeeds_the_clip() {
     assert!((slope(&w.points) - 2.0).abs() < 1e-9);
     d.undo().unwrap();
     assert_eq!(snap_warp(&d, c, &HashMap::new()), (96_000, 192_000, None));
+    // Cents alone count too, and go to the stretcher with the semitones.
+    set(&mut d, c, ClipWarp { cents: 50, ..ClipWarp::default() }, "Adjust clip pitch");
+    let w = snap_warp(&d, c, &HashMap::new()).2.expect("half a semitone up is a varispeed clip");
+    assert!((slope(&w.points) - (0.5f64 / 12.0).exp2()).abs() < 1e-4);
+    set(&mut d, c, ClipWarp { enabled: true, transpose: -2, cents: 14, ..ClipWarp::default() }, "Adjust clip pitch");
+    assert_eq!(snap_warp(&d, c, &HashMap::new()).2.unwrap().transpose, -1.86);
+    assert_eq!([131, 50, -50, -186, 9999].map(ClipWarp::split_cents), [(1, 31), (0, 50), (0, -50), (-2, 14), (24, 50)]);
 }
 
 #[test]
@@ -473,4 +481,41 @@ fn looped_clip_snapshot_carries_its_loop_in_content_frames() {
     let (s, _) = snapshot::build(d.project(), RATE, &HashMap::from([(a, 7)]));
     assert_eq!((s.tracks[0].clips[0].length, s.tracks[0].clips[0].clip_loop), (4 * 48_000, None));
     assert!(d.execute(Command::SetClipLoop { clip: c, clip_loop: Some(AudioLoop { end: 0, ..l }) }, Origin::User).is_err());
+}
+
+#[test]
+fn removing_silence_keeps_every_part_where_it_played() {
+    let (mut d, c, _) = doc();
+    // 4 s of audio: loud in 0.5..1 s and 3..4 s.
+    let rate = 44_100.0;
+    let peaks: Vec<[f32; 2]> =
+        (0..800).map(|i| if (50..100).contains(&i) || (300..400).contains(&i) { [-0.4, 0.4] } else { [0.0, 0.0] }).collect();
+    let step = rate / 100.0;
+    let map = ClipWarp { enabled: true, original_bpm: 90.0, speed: 1.5, ..ClipWarp::default() };
+    for w in [ClipWarp::default(), ClipWarp { reverse: true, ..ClipWarp::default() }, map] {
+        set(&mut d, c, w.clone(), "Set clip warp mode");
+        let whole = d.project().clip(c).unwrap().clone();
+        let (edit, ids) = silence::remove(d.project(), &whole, &peaks, step).unwrap();
+        // The first loud peak of each part, as timeline ticks.
+        let place = |d: &Document, clip: &Clip, source: f64| {
+            let s = if w.reverse { (2 * clip.source_offset + clip.source_length) as f64 - source } else { source };
+            clip.start as f64 + d.project().clip_ticks_at(clip, s)
+        };
+        let before: Vec<f64> = [0.5, 3.0].map(|s| place(&d, &whole, s * rate)).to_vec();
+        d.execute(edit, Origin::User).unwrap();
+        let mut parts: Vec<Clip> = ids.iter().map(|&id| d.project().clip(id).unwrap().clone()).collect();
+        assert_eq!((parts.len(), parts[0].id), (2, c));
+        assert!(parts[0].start < parts[1].start);
+        parts.sort_by_key(|p| p.source_offset);
+        for (part, (at, source)) in parts.iter().zip(before.iter().zip([0.5, 3.0])) {
+            assert!((place(&d, part, source * rate) - at).abs() < 1.5, "{w:?}: {} vs {at}", place(&d, part, source * rate));
+        }
+        assert_eq!(d.undo_label(), Some("Remove Silence"));
+        d.undo().unwrap();
+        assert_eq!(d.project().clip(c), Some(&whole));
+        d.undo().unwrap();
+    }
+    let whole = d.project().clip(c).unwrap().clone();
+    assert_eq!(silence::remove(d.project(), &whole, &[[0.0, 0.0]; 800], step).unwrap_err(), silence::Refusal::AllSilent);
+    assert_eq!(silence::remove(d.project(), &whole, &[[-0.4, 0.4]; 800], step).unwrap_err(), silence::Refusal::NoSilence);
 }

@@ -1470,13 +1470,13 @@ pub(super) fn steps() -> Vec<Step> {
             }),
         ),
         DoC(
-            "transpose: drag the Transpose value 50 pt right",
+            "transpose: drag the Semitones value 50 pt right",
             Box::new(|_, ctl| {
                 let mut c = ctl.borrow_mut();
-                c.ac_transpose_drag(0, 0.0, 0.0);
-                c.ac_transpose_drag(1, 20.0, 0.0);
-                c.ac_transpose_drag(1, 50.0, 0.0);
-                c.ac_transpose_drag(2, 50.0, 0.0);
+                c.ac_pitch_drag(crate::clip_editor::warpedit::AcEdit::Transpose, 0, 0.0, 0.0);
+                c.ac_pitch_drag(crate::clip_editor::warpedit::AcEdit::Transpose, 1, 20.0, 0.0);
+                c.ac_pitch_drag(crate::clip_editor::warpedit::AcEdit::Transpose, 1, 50.0, 0.0);
+                c.ac_pitch_drag(crate::clip_editor::warpedit::AcEdit::Transpose, 2, 50.0, 0.0);
             }),
         ),
         Check(
@@ -1487,10 +1487,10 @@ pub(super) fn steps() -> Vec<Step> {
                 let plain = dstudio_core::Clip { warp: dstudio_core::ClipWarp::default(), ..clip.clone() };
                 let (len, full) = (c.project().clip_length_ticks(clip), c.project().clip_length_ticks(&plain));
                 (clip.warp.transpose == 12
-                    && s.get_ac_transpose_text() == "+12 st"
+                    && s.get_ac_transpose_text() == "+12"
                     && s.get_ac_transpose_enabled()
                     && len * 2 == full
-                    && c.doc.undo_label() == Some("Adjust clip transpose"))
+                    && c.doc.undo_label() == Some("Adjust clip pitch"))
                 .then_some(())
                 .ok_or(format!(
                     "transpose {} text {} len {len} of {full} undo {:?}",
@@ -1518,7 +1518,7 @@ pub(super) fn steps() -> Vec<Step> {
             "Re-pitch: Transpose greyed, shows the tempo ratio (+12 st at 120 over 60 BPM)",
             Box::new(|_, a| {
                 let s = a.global::<Studio>();
-                (!s.get_ac_transpose_enabled() && s.get_ac_transpose_text() == "+12 st").then_some(()).ok_or(format!(
+                (!s.get_ac_transpose_enabled() && s.get_ac_transpose_text() == "+12").then_some(()).ok_or(format!(
                     "enabled {} text {}",
                     s.get_ac_transpose_enabled(),
                     s.get_ac_transpose_text()
@@ -1537,7 +1537,7 @@ pub(super) fn steps() -> Vec<Step> {
             "transpose undone",
             Box::new(|c, a| {
                 let clip = c.ac_clip().ok_or("no audio clip open")?;
-                (clip.warp.is_default() && a.global::<Studio>().get_ac_transpose_text() == "0 st")
+                (clip.warp.is_default() && a.global::<Studio>().get_ac_transpose_text() == "0")
                     .then_some(())
                     .ok_or(format!("warp {:?}", clip.warp))
             }),
@@ -1838,7 +1838,7 @@ pub(super) fn steps() -> Vec<Step> {
                 let clip = c.ac_clip().ok_or("no audio clip open")?;
                 let s = a.global::<Studio>();
                 (clip.warp.transpose == -7
-                    && s.get_ac_transpose_text() == "-7 st"
+                    && s.get_ac_transpose_text() == "-7"
                     && s.get_ac_edit_field() == -1
                     && c.doc.undo_label() == Some("Set clip pitch shift"))
                 .then_some(())
@@ -1852,10 +1852,33 @@ pub(super) fn steps() -> Vec<Step> {
             }),
         ),
         DoC(
-            "typed values: undo three times",
+            "cents: type 70, then drag Cents 10 pt down",
+            Box::new(|_, ctl| {
+                use crate::clip_editor::warpedit::AcEdit;
+                let mut c = ctl.borrow_mut();
+                c.ac_edit_start(AcEdit::Cents);
+                c.ac_edit_commit("70");
+                c.ac_pitch_drag(AcEdit::Cents, 0, 0.0, 0.0);
+                c.ac_pitch_drag(AcEdit::Cents, 1, 0.0, 10.0);
+                c.ac_pitch_drag(AcEdit::Cents, 2, 0.0, 10.0);
+            }),
+        ),
+        Check(
+            "cents: 70 above -7 semitones is -6 and -30, the drag makes it -40",
+            Box::new(|c, a| {
+                let clip = c.ac_clip().ok_or("no audio clip open")?;
+                let s = a.global::<Studio>();
+                let shown = (s.get_ac_transpose_text().to_string(), s.get_ac_cents_text().to_string());
+                ((clip.warp.transpose, clip.warp.cents) == (-6, -40) && (shown.0.as_str(), shown.1.as_str()) == ("-6", "-40"))
+                    .then_some(())
+                    .ok_or(format!("{:?} shown {shown:?}", (clip.warp.transpose, clip.warp.cents)))
+            }),
+        ),
+        DoC(
+            "typed values: undo five times",
             Box::new(|_, ctl| {
                 let mut c = ctl.borrow_mut();
-                for _ in 0..3 {
+                for _ in 0..5 {
                     c.undo();
                 }
             }),

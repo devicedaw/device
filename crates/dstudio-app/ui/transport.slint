@@ -1,4 +1,5 @@
-// Transport bar popups (src/transport_fields.rs): the key picker. The Sig menu is a ChoiceList.
+// Transport bar popups: the key picker (src/transport_fields.rs) and the record options
+// (src/count_in.rs). The Sig menu is a ChoiceList.
 import { Tokens } from "tokens.slint";
 import { Studio } from "studio.slint";
 
@@ -67,4 +68,36 @@ export component KeyPicker inherits Rectangle {
         Text { x: 7.2px; text: "No key"; color: none-ta.has-hover ? #ffffff : Tokens.ink(#ffffff); font-size: 9.35px; font-weight: 500; vertical-alignment: center; }
         none-ta := TouchArea { clicked => { Studio.key-clear(); } }
     }
+}
+
+component OptionButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> on;
+    callback clicked;
+    height: 20.8px; border-radius: 3.4px; border-width: 0.85px;
+    border-color: root.on ? Tokens.ink(#8e8f93) : Tokens.ink(#34353a);
+    background: root.on ? Tokens.ink(#46474d) : ta.has-hover ? Tokens.ink(#ffffff0d) : transparent;
+    accessible-role: radio-button; accessible-label: root.text; accessible-checked: root.on;
+    accessible-action-default => { root.clicked(); }
+    Text { text: root.text; color: Tokens.text-bright; font-size: 9.35px; font-weight: 600; letter-spacing: -0.187px; horizontal-alignment: center; vertical-alignment: center; }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+// Record options, below the record button: count-in, and MIDI recording over a clip.
+export component RecordOptions inherits Rectangle {
+    width: 171px; height: 109.3px; border-radius: 6.8px;
+    background: Tokens.ink(#212227);
+    border-width: 0.85px; border-color: Tokens.ink(#ffffff1c);
+    drop-shadow-blur: 20px; drop-shadow-color: Tokens.ink(#00000066); drop-shadow-offset-y: 6.8px;
+    accessible-role: groupbox; accessible-label: "Record options";
+    TouchArea { }
+    Text { x: 10.6px; y: 10px; height: 14px; text: "Count-in"; color: Tokens.ink(#8e8f93); font-size: 9.35px; font-weight: 600; letter-spacing: -0.187px; vertical-alignment: center; }
+    for label[i] in ["Off", "1 bar", "2 bars"]: OptionButton {
+        x: 10.6px + i * 51px; y: 28px; width: 49px; text: label; on: Studio.count-in-bars == i;
+        clicked => { Studio.count-in-pick(i); }
+    }
+    Rectangle { x: 10.6px; y: 56px; width: root.width - 21.2px; height: 0.85px; background: Tokens.ink(#ffffff14); }
+    Text { x: 10.6px; y: 62.5px; height: 14px; text: "MIDI recording"; color: Tokens.ink(#8e8f93); font-size: 9.35px; font-weight: 600; letter-spacing: -0.187px; vertical-alignment: center; }
+    OptionButton { x: 10.6px; y: 80px; width: 74.4px; text: "Overdub"; on: !Studio.midi-record-replace; clicked => { Studio.midi-record-pick(false); } }
+    OptionButton { x: 86.6px; y: 80px; width: 74.4px; text: "Replace"; on: Studio.midi-record-replace; clicked => { Studio.midi-record-pick(true); } }
 }

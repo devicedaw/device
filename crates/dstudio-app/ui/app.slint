@@ -34,7 +34,7 @@ import { PluginCard, AddDeviceCard, DevMenuList } from "devices.slint";
 import { BuiltinCard, FoldedStrip } from "device_panel.slint";
 import { DeviceWindowFace } from "device_window.slint";
 import { TrackHeaderRow, MasterHeaderRow, AutoPill, TrackName } from "track_header.slint";
-import { KeyPicker } from "transport.slint";
+import { KeyPicker, RecordOptions } from "transport.slint";
 import { SongUi, ChordLabel, KeyName, SongRowsButton, SongRowHeaders, SongRowLabels, TempoField, ChordEditorPopup } from "chords.slint";
 
 export { SongUi, ChordLabel, KeyName }
@@ -130,15 +130,22 @@ component Header inherits Rectangle {
     Rectangle {
         x: root.transport-x; y: 0; width: 1440px; height: root.height;
         // Transport buttons
-        IconButton { x: 368px; y: 38px; width: 28px; height: 28px; icon: Icons.rewind; filled: true; icon-size: 21.5px; ink: Tokens.ink(#63656c); tooltip: "Rewind to start (Enter)"; clicked => { Studio.stop-return(); } }
-        IconButton { x: 396px; y: 38px; width: 28px; height: 28px; icon: Studio.playing ? Icons.pause : Icons.play; filled: true; icon-size: 21.5px;
+        IconButton { x: 359.5px; y: 38px; width: 28px; height: 28px; icon: Icons.rewind; filled: true; icon-size: 21.5px; ink: Tokens.ink(#63656c); tooltip: "Rewind to start (Enter)"; clicked => { Studio.stop-return(); } }
+        IconButton { x: 387px; y: 38px; width: 28px; height: 28px; icon: Studio.playing ? Icons.pause : Icons.play; filled: true; icon-size: 21.5px;
             ink: Studio.playing ? Tokens.text-primary : Tokens.ink(#63656c); tooltip: "Play (Space)"; clicked => { Studio.play-toggle(); } }
         // Record (R): start/stop recording armed audio tracks. Dim when nothing is armed,
         // icon grey when ready, recording red while recording.
-        IconButton { x: 423px; y: 38px; width: 28px; height: 28px; icon: Icons.record; filled: true; icon-size: 23px;
+        IconButton { x: 414px; y: 38px; width: 28px; height: 28px; icon: Icons.record; filled: true; icon-size: 23px;
             ink: Studio.counting-in ? Tokens.record-red.with-alpha(0.45) : Studio.recording ? Tokens.record-red : Studio.record-ready ? Tokens.ink(#63656c) : Tokens.ink(#303136);
-            tooltip: Studio.record-ready ? "Record (R). Right-click for count-in" : "Record (R) — arm a track first (click R on a track or press ⇧R)"; active: false; clicked => { Studio.record(); }
-            right-pressed(x, y) => { Studio.record-menu(x, y - Studio.menu-dy); } }
+            tooltip: Studio.record-ready ? "Record (R)" : "Record (R) — arm a track first (click R on a track or press ⇧R)"; active: false; clicked => { Studio.record(); }
+            right-pressed => { Studio.record-options-toggle(); } }
+        // Record options: count-in and what recording does to MIDI clips.
+        Rectangle {
+            x: 440px; y: 38px; width: 13px; height: 28px;
+            accessible-role: button; accessible-label: "Record options"; accessible-action-default => { Studio.record-options-toggle(); }
+            Icon { x: 1px; y: 8.5px; width: 11px; height: 11px; d: Icons.chevron-down; stroke-width: 1.8px; ink: Studio.record-options-open || options-ta.has-hover ? Tokens.text-primary : Tokens.ink(#63656c); }
+            options-ta := TouchArea { clicked => { Studio.record-options-toggle(); } }
+        }
 
         // Transport capsule 464.5..1008.5 x 34.85..68.85 (40 CSS px high)
         // Inset well: 2 px dark top lip, short inner shadow, light bottom lip.
@@ -1756,6 +1763,11 @@ export component AppWindow inherits Window {
                 items: Studio.route-menu-items;
                 picked(i) => { Studio.route-menu-pick(i); }
             }
+        }
+        if Studio.record-options-open: Rectangle {
+            x: 0; y: 0; width: root.width; height: root.height;
+            TouchArea { pointer-event(e) => { if (e.kind == PointerEventKind.down) { Studio.record-options-dismiss(); } } }
+            RecordOptions { x: header.transport-x + 414px; y: 77px; }
         }
         // Transport bar Sig menu and key picker (src/transport_fields.rs), below their fields
         // (header coordinates: the fields' TouchAreas end at y 63).

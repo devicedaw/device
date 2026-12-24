@@ -82,6 +82,7 @@ impl MenuAction {
             MenuAction::Rename => "Rename…",
             MenuAction::Resample => "Resample",
             MenuAction::SendToSampler => "Send to Sampler",
+            MenuAction::RemoveSilence => "Remove silence",
             MenuAction::ExportMidi => "Export MIDI",
             MenuAction::Export => EXPORT_TO_FILES,
             MenuAction::Transpose => "Transpose",
@@ -119,9 +120,6 @@ impl MenuAction {
             MenuAction::AddDrumTrack => "Drum track",
             MenuAction::AddReturnTrack => "Return track",
             MenuAction::LaneOpenInstrument => "Open instrument",
-            MenuAction::CountInOff => "No count-in",
-            MenuAction::CountIn1 => "Count-in: 1 bar",
-            MenuAction::CountIn2 => "Count-in: 2 bars",
             MenuAction::TempoSet => "Set tempo…",
             MenuAction::TempoDelete => "Delete",
             MenuAction::TempoFlatten => "Flatten tempo map…",
@@ -531,6 +529,31 @@ impl Controller {
         }
     }
 
+    /// Clip menu › Remove silence: the clip becomes its audible parts (src/silence.rs in the core).
+    pub fn remove_silence(&mut self, id: ClipId) {
+        use dstudio_core::silence::{self, Refusal};
+        let p = self.project();
+        let Some(clip) = p.clip(id).cloned() else { return };
+        let Some(slot) = self.clip_engine_asset(&clip).and_then(|ea| self.peaks.slot(ea)) else {
+            return self.set_status("The clip's audio is still loading", 3);
+        };
+        let rate = p.asset(clip.asset).map_or(self.rate, |a| a.sample_rate);
+        let step = crate::peaks::L0_FRAMES as f64 * rate / self.rate;
+        let peaks = &self.peaks.data[slot.base as usize..(slot.base + slot.len0) as usize];
+        match silence::remove(p, &clip, peaks, step) {
+            Ok((edit, parts)) => {
+                if self.execute(edit) {
+                    let n = parts.len();
+                    self.set_clip_selection(parts);
+                    self.set_status(format!("Silence removed: {n} clip{} left", if n == 1 { "" } else { "s" }), 3);
+                }
+            }
+            Err(Refusal::AllSilent) => self.set_status("The whole clip is below the threshold", 3),
+            Err(Refusal::NoSilence) => self.set_status("No silence found in the clip", 3),
+            Err(Refusal::Looping) => self.set_status("Turn the clip's loop off to remove silence", 3),
+        }
+    }
+
     /// 0: disable the selected clip (silent, stays on the timeline), or enable it again.
     pub fn toggle_clip_disabled(&mut self) {
         if !self.extra_clips.is_empty() {
@@ -743,6 +766,7 @@ impl Controller {
             if disabled { Enable } else { Disable },
             Rename,
             Resample,
+            RemoveSilence,
             SendToSampler,
             ShowInFinder,
             ExportMidi,
@@ -755,7 +779,7 @@ impl Controller {
             items.retain(|&a| a != Takes);
         }
         if midi {
-            items.retain(|&a| a != Resample && a != SendToSampler);
+            items.retain(|&a| a != Resample && a != RemoveSilence && a != SendToSampler);
         } else {
             items.retain(|&a| a != ExportMidi);
         }
@@ -773,7 +797,7 @@ impl Controller {
                     ShowInFinder => !midi,
                     Consolidate => self.can_render_clip(id, false),
                     Bounce | Export | Resample => self.can_render_clip(id, true),
-                    SendToSampler => !midi,
+                    RemoveSilence | SendToSampler => !midi,
                     Transpose | Quantize | Humanize | ToPattern | ToMidi | ExportMidi | ClipChords => midi,
                     _ => false,
                 };
@@ -799,7 +823,6 @@ impl Controller {
         self.menu.lane = None;
         self.menu.track = None;
         self.menu.add_track = false;
-        self.menu.count_in = false;
         self.menu.auto_lane = None;
         self.menu.tempo_point = None;
         self.menu.ac_transient = None;
@@ -839,7 +862,6 @@ impl Controller {
             self.menu.section = None;
             self.menu.lane = None;
             self.menu.track = None;
-            self.menu.count_in = false;
             self.menu.auto_lane = None;
             self.menu.tempo_point = None;
             self.menu.ac_transient = None;
@@ -877,10 +899,6 @@ impl Controller {
         if self.menu.add_track {
             self.menu_close();
             self.add_track_action(action, None);
-            return;
-        }
-        if self.menu.count_in {
-            self.count_in_menu_activate(action);
             return;
         }
         if let Some((clip, source)) = self.menu.ac_transient {
@@ -942,6 +960,7 @@ impl Controller {
             MenuAction::Consolidate => self.consolidate_clip(id),
             MenuAction::Ask => self.ask_about_clip(id),
             MenuAction::Resample => self.bounce_clip(id),
+            MenuAction::RemoveSilence => self.remove_silence(id),
             MenuAction::SendToSampler => {
                 self.send_to_sampler(id);
             }
@@ -1268,11 +1287,14 @@ impl Controller {
                 s.set_ac_warped(c.warp.enabled);
                 s.set_ac_mode_text(c.warp.mode.label().into());
                 s.set_ac_reversed(c.warp.reverse);
-                s.set_ac_transpose_text(self.ac_transpose_text(c).into());
+                let (semitones, cents) = self.ac_pitch(c);
+                s.set_ac_transpose_text(crate::clip_editor::warpedit::format_shift(semitones).into());
+                s.set_ac_cents_text(crate::clip_editor::warpedit::format_shift(cents).into());
                 s.set_ac_transpose_enabled(Self::ac_transpose_editable(c));
                 let edit = match self.pr.ac_edit.map(|e| e.0) {
                     Some(crate::clip_editor::warpedit::AcEdit::OriginalBpm) => 0,
                     Some(crate::clip_editor::warpedit::AcEdit::Transpose) => 1,
+                    Some(crate::clip_editor::warpedit::AcEdit::Cents) => 2,
                     None => -1,
                 };
                 if edit != s.get_ac_edit_field() {
@@ -1353,7 +1375,7 @@ impl Controller {
         s.set_menu_open(self.menu.open);
         if self.menu.open {
             let (items, h) = layout_items(
-                self.menu.items.iter().map(|&(a, en)| (self.menu_label(a), self.menu_shortcut(a), en, a.separated(), a.submenu())),
+                self.menu.items.iter().map(|&(a, en)| (self.menu_label(a), a.shortcut().to_string(), en, a.separated(), a.submenu())),
             );
             let sub_for = self.menu.sub_for.unwrap_or(MenuAction::Transpose);
             let sub_y = items.iter().zip(&self.menu.items).find(|(_, (a, _))| *a == sub_for).map(|(m, _)| m.y).unwrap_or(0.0);

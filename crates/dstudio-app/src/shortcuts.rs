@@ -43,6 +43,7 @@ pub const SECTIONS: &[(&str, &[(&str, &str)])] = &[
             ("clip.reverse", "Reverse selected clip"),
             ("clip.consolidate", "Consolidate clips"),
             ("clip.bounce_to_track", "Bounce to new track"),
+            ("clip.remove_silence", "Remove silence"),
             ("fx.duplicate", "Duplicate selected effects"),
             ("range.duplicate", "Duplicate selected region"),
             ("clip.duplicate", "Duplicate selected clips"),

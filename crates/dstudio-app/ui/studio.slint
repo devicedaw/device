@@ -597,7 +597,14 @@ export global Studio {
     callback stop-return();
     callback record();
     /// Right-click on the record button: the count-in menu (window x, y).
-    callback record-menu(length, length);
+    // Record options (src/count_in.rs): count-in, and what recording does to MIDI clips.
+    in property <bool> record-options-open;
+    in property <int> count-in-bars;
+    in property <bool> midi-record-replace;
+    callback record-options-toggle();
+    callback record-options-dismiss();
+    callback count-in-pick(int);
+    callback midi-record-pick(bool);
     callback add-track();
     /// Fold or unfold a group track's rows.
     callback group-fold(int);
@@ -800,10 +807,11 @@ export global Studio {
     callback ac-bpm-drag(int, length, length); // Original BPM drag: phase 0 press, 1 move, 2 release; offset from the press
     in property <bool> ac-reversed;
     callback ac-reverse-toggle();
-    in property <string> ac-transpose-text: "0 st";
+    in property <string> ac-transpose-text: "0";
+    in property <string> ac-cents-text: "0";
     in property <bool> ac-transpose-enabled: true;  // off in Re-pitch (pitch follows speed)
-    callback ac-transpose-drag(int, length, length); // Transpose drag, like ac-bpm-drag
-    in property <int> ac-edit-field: -1;     // typing into: 0 Original BPM, 1 Transpose
+    callback ac-pitch-drag(int, int, length, length); // field (1 or 2), then like ac-bpm-drag
+    in property <int> ac-edit-field: -1;     // typing into: 0 Original BPM, 1 Semitones, 2 Cents
     in property <string> ac-edit-text;       // the value the field starts with
     callback ac-edit-start(int);             // double-click
     callback ac-edit-commit(string);         // Enter or focus loss

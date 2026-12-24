@@ -11,7 +11,7 @@
 //! `reverse` plays the clip's source window back to front, warped or not.
 //! Markers and transients stay in source frames; the engine plays a reversed
 //! copy of the asset along the mirrored map.
-//! `transpose` shifts the pitch in semitones. With warp on the stretcher
+//! `transpose` and `cents` shift the pitch. With warp on the stretcher
 //! keeps the timing (Re-pitch ignores it: its pitch follows speed); with warp
 //! off the clip varispeeds, so it also plays 2^(st/12) times as fast.
 //!
@@ -59,6 +59,8 @@ pub const MIN_SPEED: f64 = 0.125;
 pub const MAX_SPEED: f64 = 8.0;
 /// Clip transpose range in semitones.
 pub const MAX_TRANSPOSE: i32 = 24;
+/// Fine pitch range around a semitone, in cents.
+pub const MAX_CENTS: i32 = 50;
 /// Transients closer than this are the same transient.
 pub const TRANSIENT_TOLERANCE_S: f64 = 0.001;
 
@@ -89,6 +91,13 @@ pub struct ClipWarp {
     pub reverse: bool,
     /// Semitones, -24..=24 (see the module docs).
     pub transpose: i32,
+    /// Fine pitch on top of `transpose`, -50..=50 cents.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub cents: i32,
+}
+
+fn is_zero(v: &i32) -> bool {
+    *v == 0
 }
 
 impl Default for ClipWarp {
@@ -103,6 +112,7 @@ impl Default for ClipWarp {
             transients_removed: Vec::new(),
             reverse: false,
             transpose: 0,
+            cents: 0,
         }
     }
 }
@@ -140,19 +150,32 @@ impl ClipWarp {
         interp(&self.points(rate), beat, true)
     }
 
-    /// Warp settings untouched apart from reverse and transpose (a fresh clip).
+    /// Warp settings untouched apart from reverse and pitch (a fresh clip).
     pub fn tempo_is_default(&self) -> bool {
-        ClipWarp { reverse: false, transpose: 0, ..self.clone() }.is_default()
+        ClipWarp { reverse: false, transpose: 0, cents: 0, ..self.clone() }.is_default()
     }
 
-    /// Playback rate of an unwarped clip: 2^(transpose / 12) (1 with warp on).
+    /// The pitch shift in cents: semitones and cents together.
+    pub fn pitch_cents(&self) -> i32 {
+        self.transpose * 100 + self.cents
+    }
+
+    /// `cents` as whole semitones and the cents left over (-50..=50), within the pitch range.
+    pub fn split_cents(cents: i32) -> (i32, i32) {
+        let max = MAX_TRANSPOSE * 100 + MAX_CENTS;
+        let c = cents.clamp(-max, max);
+        let semitones = c.signum() * ((c.abs() + 49) / 100);
+        (semitones, c - semitones * 100)
+    }
+
+    /// Playback rate of an unwarped clip: 2^(semitones / 12) (1 with warp on).
     pub fn varispeed(&self) -> f64 {
-        if self.enabled { 1.0 } else { (self.transpose as f64 / 12.0).exp2() }
+        if self.enabled { 1.0 } else { (self.pitch_cents() as f64 / 1200.0).exp2() }
     }
 
     /// Transpose the stretcher applies: none with warp off (varispeed) or in Re-pitch.
     pub fn stretch_transpose(&self) -> f32 {
-        if self.enabled && self.mode != WarpMode::Repitch { self.transpose as f32 } else { 0.0 }
+        if self.enabled && self.mode != WarpMode::Repitch { self.pitch_cents() as f32 / 100.0 } else { 0.0 }
     }
 
     /// Speed shown in the editor: 1 when warp is off.
@@ -169,6 +192,9 @@ impl ClipWarp {
         }
         if self.transpose.abs() > MAX_TRANSPOSE {
             return Err(format!("transpose {} outside -{MAX_TRANSPOSE}..={MAX_TRANSPOSE}", self.transpose));
+        }
+        if self.cents.abs() > MAX_CENTS {
+            return Err(format!("cents {} outside -{MAX_CENTS}..={MAX_CENTS}", self.cents));
         }
         if self.markers.iter().any(|m| !m.beat.is_finite() || m.source > asset.frames) {
             return Err("warp marker outside the source".into());

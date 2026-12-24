@@ -424,13 +424,14 @@ pub(super) fn clip_render_steps() -> Vec<Step> {
             }),
         ),
         Check(
-            "send to sampler: Resample and Send to Sampler follow Rename on an audio clip; no Export MIDI",
+            "send to sampler: Resample, Remove silence and Send to Sampler follow Rename on an audio clip; no Export MIDI",
             Box::new(move |c, _| {
                 s33.borrow_mut().sampler_clip = c.menu.clip.map_or(0, |k| k.0);
                 let labels: Vec<&str> = c.menu.items.iter().map(|(a, _)| a.label()).collect();
                 let at = |l: &str| labels.iter().position(|x| *x == l);
+                let first = at("Rename…").unwrap_or(labels.len());
                 let ok = c.menu.open
-                    && matches!((at("Rename…"), at("Resample"), at("Send to Sampler")), (Some(r), Some(a), Some(b)) if r + 1 == a && a + 1 == b)
+                    && labels[first..].starts_with(&["Rename…", "Resample", "Remove silence", "Send to Sampler"])
                     && at("Export MIDI").is_none();
                 ok.then_some(()).ok_or(format!("{labels:?}"))
             }),

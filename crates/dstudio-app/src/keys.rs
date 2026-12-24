@@ -314,6 +314,12 @@ pub(crate) fn run_action(ctl: &Ctl, action: &str) -> bool {
                 None => c.cut_clip(),
             }
         }
+        "clip.remove_silence" => {
+            let mut c = ctl.borrow_mut();
+            if let Some(id) = c.selected_clip {
+                c.remove_silence(id);
+            }
+        }
         "clip.consolidate" | "clip.bounce_to_track" => {
             let mut c = ctl.borrow_mut();
             let Some(id) = c.selected_clip else { return true };
@@ -425,6 +431,7 @@ pub(crate) fn run_action(ctl: &Ctl, action: &str) -> bool {
                 || c.settings.menu.is_some()
                 || c.menu.open
                 || c.rec.input_menu.is_some()
+                || c.rec.options
                 || c.routing.menu.is_some()
                 || c.synth.menu.is_some()
                 || c.devices.menu.is_some()
@@ -450,6 +457,7 @@ pub(crate) fn run_action(ctl: &Ctl, action: &str) -> bool {
                 c.close_settings();
             }
             c.input_menu_close();
+            c.record_options(false);
             c.route_menu_close();
             c.menu_close();
             c.synth_menu_dismiss();
