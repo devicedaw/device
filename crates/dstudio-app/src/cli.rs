@@ -227,8 +227,8 @@ pub(crate) struct Args {
     pub offscreen: bool,
     /// review-analyzers: Pitch Corrector, Tuner and Spectrum fed 2 s of a sung-like line.
     pub analyzers_review: bool,
-    /// reference-lfo / reference-chain: 1 an LFO aimed at a Compressor, 2 a chain head
-    /// (macro panel open) holding a Compressor and the CLAP test plugin's card.
+    /// reference-lfo / reference-envelope-follower: 1 / 5 the modulator aimed at a Compressor;
+    /// reference-chain: 2 a chain head (macro panel open) holding a Compressor and the CLAP test plugin's card.
     /// review-chain-presets: 3 the factory chain "Lead Vocal Polish" with its name menu open and
     /// Browser › Devices › Chains › Vocals; review-chain-add: 4 Add device › Chains › Vocals.
     pub modulation_state: u8,
@@ -788,6 +788,10 @@ pub(crate) fn parse_args() -> Result<Args, String> {
                     a.reference_default = true;
                     a.modulation_state = 1;
                 }
+                "reference-envelope-follower" => {
+                    a.reference_default = true;
+                    a.modulation_state = 5;
+                }
                 "reference-chain" => {
                     a.reference_default = true;
                     a.modulation_state = 2;
@@ -902,7 +906,7 @@ pub(crate) fn parse_args() -> Result<Args, String> {
                 }
                 s => {
                     return Err(format!(
-                        "unknown state {s} (supported: reference-default, reference-mixer, reference-assistant, reference-midi-clip, reference-pianoroll, reference-synth, reference-input-menu, review-plugin-outputs-<in|menu>, reference-settings-audio, review-settings-audio-devices, review-settings-recording-offset, reference-devices-effects, reference-automation, reference-live, review-automation, review-automation-picker, review-recording, review-midi-recording, review-settings-midi, review-shortcuts, review-shortcuts-recording, review-shortcuts-unmapped, review-shortcuts-tracks, review-shortcuts-notes, review-shortcuts-transpose, review-shortcuts-strip, review-shortcuts-zoom, review-shortcuts-move, review-shortcuts-mouse, review-shortcuts-preset-menu, review-shortcuts-logic, review-shortcuts-compare, review-device-chain, review-meter-clip, review-effect-selection, review-devices-minimap, review-returns, review-returns-strip, review-returns-empty, review-returns-options, review-return-sends, review-return-sends-strip, review-master(-mixer), review-tool-menu, review-marquee-range, review-smart-fill, review-smart-fill-type, review-smart-fill-record, review-synth-presets, review-instrument-sounds, review-sound-preview, review-title-rename, review-snap-menu, review-count-in-menu, review-tempo-lane, review-song-rows, review-chord-editor(-builder), review-ask-automation, review-settings-files(-menu), review-settings-general, review-clip-takes, review-track-menu, review-add-track-menu, review-lane-menu, review-track-drag, review-clip-selection, review-transport-sig, review-transport-key, review-track-rename, review-audio-loop-drag, review-pr-zoom, review-pr-typing, review-pr-reverse, review-pr-velocity, review-pr-muted, review-pr-lane(-menu), reference-<built-in device id> e.g. reference-compressor, window-<id> and review-window-<id> (expanded window, review- with a test signal), review-window-spectrum-<2d|split>, reference-lfo, reference-chain, review-chain-presets, review-chain-add, review-settings-plugins, review-settings-search, review-settings-search-none, review-settings-help, review-strip-trim, review-plugin-folders, review-analyzers, review-assistant-<empty|key|turn|point|draft|steps|error|busy|highlight|narrow|full>)"
+                        "unknown state {s} (supported: reference-default, reference-mixer, reference-assistant, reference-midi-clip, reference-pianoroll, reference-synth, reference-input-menu, review-plugin-outputs-<in|menu>, reference-settings-audio, review-settings-audio-devices, review-settings-recording-offset, reference-devices-effects, reference-automation, reference-live, review-automation, review-automation-picker, review-recording, review-midi-recording, review-settings-midi, review-shortcuts, review-shortcuts-recording, review-shortcuts-unmapped, review-shortcuts-tracks, review-shortcuts-notes, review-shortcuts-transpose, review-shortcuts-strip, review-shortcuts-zoom, review-shortcuts-move, review-shortcuts-mouse, review-shortcuts-preset-menu, review-shortcuts-logic, review-shortcuts-compare, review-device-chain, review-meter-clip, review-effect-selection, review-devices-minimap, review-returns, review-returns-strip, review-returns-empty, review-returns-options, review-return-sends, review-return-sends-strip, review-master(-mixer), review-tool-menu, review-marquee-range, review-smart-fill, review-smart-fill-type, review-smart-fill-record, review-synth-presets, review-instrument-sounds, review-sound-preview, review-title-rename, review-snap-menu, review-count-in-menu, review-tempo-lane, review-song-rows, review-chord-editor(-builder), review-ask-automation, review-settings-files(-menu), review-settings-general, review-clip-takes, review-track-menu, review-add-track-menu, review-lane-menu, review-track-drag, review-clip-selection, review-transport-sig, review-transport-key, review-track-rename, review-audio-loop-drag, review-pr-zoom, review-pr-typing, review-pr-reverse, review-pr-velocity, review-pr-muted, review-pr-lane(-menu), reference-<built-in device id> e.g. reference-compressor, window-<id> and review-window-<id> (expanded window, review- with a test signal), review-window-spectrum-<2d|split>, reference-lfo, reference-envelope-follower, reference-chain, review-chain-presets, review-chain-add, review-settings-plugins, review-settings-search, review-settings-search-none, review-settings-help, review-strip-trim, review-plugin-folders, review-analyzers, review-assistant-<empty|key|turn|point|draft|steps|error|busy|highlight|narrow|full>)"
                     ));
                 }
             },

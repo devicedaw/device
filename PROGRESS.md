@@ -1096,3 +1096,11 @@ is the same rule without the engine, for the strip on the card and for Flatten; 
 keys change what plays without writing parameters: the card reads it back from the device's readouts, and `touch` makes the
 engine take the panel's values again. Card: `devices_ui/editors/follow.rs`; self-test section `follow_steps`; review state
 `reference-follow`; benchmark rows "Follow" in `steps` (snapshot) and in the engine's table above.
+
+### 2026-12-24: Envelope Follower, modulation on the dials (spec 044)
+
+`builtin/envelope_follower.rs` and `engine/src/devices/envelope_follower.cpp`: a second modulator with the LFO's links and
+one output. `modulation::modulator_span` holds the one rule that differs: a follower only moves away from the set value.
+Routes are worked out before a block's audio runs, so a target follows one block later. The scrolling level comes from
+`engine/src/devices/scope_columns.hpp`, which the Transient Shaper uses too. Cards, menu and the arcs on dials:
+`devices_ui/modulation.rs`; self-test section `modulation`; review state `reference-envelope-follower`.

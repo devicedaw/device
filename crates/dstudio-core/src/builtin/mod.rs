@@ -44,6 +44,7 @@ mod denoiser;
 mod distortion;
 pub mod drum_rack;
 pub mod echo;
+pub mod envelope_follower;
 pub mod eq;
 mod flanger;
 pub mod follow;
@@ -125,6 +126,8 @@ pub enum Format {
     SignedBareZero(u8),
     /// Whole degrees: "90°".
     Degrees,
+    /// A share of a cycle stored in percent, shown and typed in degrees: 25 -> "90°".
+    CycleDegrees,
     /// Compression ratio: one decimal when the range spans less than 20 ("4.0:1"), else whole numbers ("10:1").
     Ratio,
     /// Milliseconds with a fixed number of decimals ("0.50 ms", "100 ms"); typed seconds are converted.
@@ -483,7 +486,7 @@ impl ParamDef {
             (Format::Hz | Format::Freq | Format::Hz3, "hz") => {}
             (Format::MsAuto, "ms" | "msec" | "msecs") => {}
             (Format::MsAuto, "s" | "sec" | "secs" | "second" | "seconds") => v *= 1000.0,
-            (Format::Degrees, "°" | "deg" | "degrees") => {}
+            (Format::Degrees | Format::CycleDegrees, "°" | "deg" | "degrees") => {}
             (Format::SignedBareZero(_), u) if u == self.unit.to_lowercase() => {}
             (Format::Db | Format::DbNoPlus | Format::DbOrInf | Format::DbCut, "db")
             | (Format::Percent | Format::Percent0 | Format::SignedPercent, "%")
@@ -502,6 +505,7 @@ impl ParamDef {
         }
         match self.format {
             Format::Fraction | Format::SignedFraction => v /= 100.0,
+            Format::CycleDegrees => v /= 3.6,
             Format::Signed { scale, .. } => v /= scale.max(1) as f32,
             _ => {}
         }
@@ -597,6 +601,7 @@ pub fn format_value(format: Format, v: f32, unit: &str, choices: &[&str], range:
             if unit.is_empty() { format!("{sign}{a}") } else { format!("{sign}{a} {unit}") }
         }
         Format::Degrees => format!("{:.0}°", v.round() + 0.0),
+        Format::CycleDegrees => format!("{:.0}°", (v * 3.6).round() + 0.0),
         Format::Ratio => {
             let d = if range < 20.0 { 1 } else { 0 };
             format!("{v:.d$}:1")
@@ -1173,6 +1178,10 @@ pub const SIDECHAIN_ENABLE_IDS: [&str; 3] = ["sidechainEnable", "sidechain", "sc
 /// track's instrument, so they sit in front of it.
 pub const MIDI_CATEGORY: &str = "MIDI";
 
+/// Category of the modulators (LFO, Envelope Follower): they pass audio through and move the
+/// parameters of other devices.
+pub const MODULATOR_CATEGORY: &str = "Modulators";
+
 /// Whether a device is a note effect.
 pub fn is_note_effect(d: &Device) -> bool {
     def_of(d).is_some_and(DeviceDef::is_note_effect)
@@ -1188,7 +1197,7 @@ pub const VENDOR: &str = "Device";
 
 /// Every built-in device, in browser order.
 pub fn all() -> &'static [&'static DeviceDef] {
-    static ALL: [&DeviceDef; 46] = [
+    static ALL: [&DeviceDef; 47] = [
         &compressor::COMPRESSOR,
         &distortion::DISTORTION,
         &tape_saturation::TAPE_SATURATION,
@@ -1221,6 +1230,7 @@ pub fn all() -> &'static [&'static DeviceDef] {
         &arpeggiator::ARPEGGIATOR,
         &follow::FOLLOW,
         &lfo::LFO,
+        &envelope_follower::ENVELOPE_FOLLOWER,
         &rack::RACK,
         &sampler::SAMPLER,
         &drum_rack::DRUM_RACK,
@@ -1330,10 +1340,9 @@ pub fn synced_hz(quarters: f32, bpm: f32) -> f32 {
     bpm / 60.0 / quarters.max(1e-3)
 }
 
-/// Shown in the browser and the Add device lists. LFOs come from a knob's
-/// Modulators menu or the device picker, chains from grouping or Chains.
+/// Shown in the browser and the Add device lists. Chains come from grouping or Chains.
 pub fn listed(def: &DeviceDef) -> bool {
-    def.id != crate::modulation::LFO_ID && def.id != crate::modulation::RACK_ID
+    def.id != crate::modulation::RACK_ID
 }
 
 pub fn find(id: &str) -> Option<&'static DeviceDef> {
@@ -1349,6 +1358,11 @@ impl DeviceDef {
     /// Changes the notes on their way to the instrument ([MIDI_CATEGORY]).
     pub fn is_note_effect(&self) -> bool {
         self.category == MIDI_CATEGORY
+    }
+
+    /// Only moves other parameters ([MODULATOR_CATEGORY]).
+    pub fn is_modulator(&self) -> bool {
+        self.category == MODULATOR_CATEGORY
     }
 
     pub fn param(&self, id: &str) -> Option<&'static ParamDef> {
@@ -1620,13 +1634,13 @@ pub struct ModTarget {
 
 /// LFO / macro targets on a track: every automatable parameter of its
 /// built-in audio effects (audio-effect parameters only, not
-/// instruments' or the LFO's own).
+/// instruments' or the modulators' own).
 pub fn mod_targets(track: &Track) -> Vec<ModTarget> {
     track
         .devices
         .iter()
         .filter_map(|d| def_of(d).map(|def| (d, def)))
-        .filter(|(_, def)| def.kind == PluginKind::Effect && listed(def))
+        .filter(|(_, def)| def.kind == PluginKind::Effect && listed(def) && !def.is_modulator())
         .flat_map(|(d, def)| {
             def.params.iter().filter(|p| p.automatable).map(move |p| ModTarget {
                 device: d.id,
@@ -1981,9 +1995,8 @@ mod tests {
         assert_eq!(ids[..7], ["compressor", "distortion", "tapesaturation", "soft-clipper", "bitcrusher", "widener", "utility"]);
         assert_eq!(find("widener").unwrap().layout.width(), 388.0);
         assert_eq!(find("utility").unwrap().layout.width(), 221.5);
-        // Modulation sources (LFO, chain head) are not listed effects and show no presets;
-        // Tuner, Spectrum and Follow ship none.
-        for def in all().iter().filter(|d| listed(d) && !matches!(d.id, "tuner" | "spectrum" | "follow")) {
+        // Modulators and the chain head show no presets; Tuner, Spectrum and Follow ship none.
+        for def in all().iter().filter(|d| listed(d) && !d.is_modulator() && !matches!(d.id, "tuner" | "spectrum" | "follow")) {
             assert!(!def.factory.is_empty(), "{} has factory presets", def.id);
         }
     }
@@ -1998,6 +2011,9 @@ mod tests {
         assert_eq!(bal.parse("25L"), Some(-25.0));
         assert_eq!(bal.parse("10 r"), Some(10.0));
         assert_eq!(bal.parse("c"), Some(0.0));
+        let phase = find("lfo").unwrap().param("phase").unwrap();
+        assert_eq!(phase.format(25.0), "90°");
+        assert_eq!(phase.parse("180"), Some(50.0));
         assert_eq!(u.param("width").unwrap().format(100.0), "100%");
         let f = u.param("bass_mono_freq").unwrap();
         assert_eq!(f.format(120.0), "120 Hz");

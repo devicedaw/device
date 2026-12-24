@@ -177,8 +177,9 @@ paths are in `crates/dstudio-app/`.
 Every device gets the same modulation and container features; nothing here is
 specific to one effect.
 
-- **Sources.** An LFO (`lfo`) and a chain head (`device-rack`) are built-in
-  devices with modulation outputs (`dstudio_core::modulation::outputs`: 1 and 8).
+- **Sources.** An LFO (`lfo`), an Envelope Follower (`envelope-follower`) and a
+  chain head (`device-rack`) are built-in devices with modulation outputs
+  (`dstudio_core::modulation::outputs`: 1, 1 and 8).
   A source owns its links in `Device::links` (`ModLink { slot, target, param,
   min, max }`); `param` is a built-in parameter id or a plugin parameter id
   (`ModParam`). A parameter takes at most three sources
@@ -186,6 +187,8 @@ specific to one effect.
   `AddModLink` / `RemoveModLink` / `SetModLink` (amount drags coalesce).
 - **Maths** (in the target parameter's normalized 0..1 domain). LFO:
   `n = base + depth * (min + (max - min) * wave)`, wave 0..1, several LFOs add.
+  Envelope Follower: the same with its envelope as the wave and min 0, so silence
+  is the set value (`modulation::modulator_span`).
   Macro: `n = min + (max - min) * macro` (sets the value; min above max inverts).
   The result is clamped to 0..1.
 - **Chains.** Members follow their head with `Device::chain = head`. The head's
@@ -201,10 +204,10 @@ specific to one effect.
   audio thread. Plugin card knobs set values with `se_plugin_set_param`; a
   modulated parameter keeps that as its base (`se_mod_base`).
 - **UI** (`src/devices_ui/modulation.rs`). Right-click any control (built-in or plugin card)
-  for Automate, Modulators (New LFO, the track's LFOs, Remove) and Macros inside a
+  for Automate, Modulators (New LFO, New Envelope Follower, the track's modulators, Remove) and Macros inside a
   chain. Modulated knobs draw the reach of their sources and a dot at the live
-  value. The LFO and chain head have custom bodies (`View::Custom("lfo" |
-  "chain")`); their Map pill arms the source so the next control clicked becomes a
+  value. The modulators and the chain head have custom bodies (`View::Custom("lfo" |
+  "envelope-follower" | "chain")`); their Map pill arms the source so the next control clicked becomes a
   target. Card headers: name = effect picker (swap in place), fold, device window
   (plugins), remove.
 - **Plugin card.** A third-party plugin shows the parameters added with "+ Add"
@@ -429,6 +432,6 @@ cd engine && cmake --build build && ./build/dstudio_engine_tests
 ./build/dstudio_device_bench                               # per-block cost, param updates, 32-track session
 cargo run -p dstudio-app -- --state reference-limiter --offscreen --screenshot /tmp/limiter.png
 cargo run -p dstudio-app -- --state reference-compressor --offscreen --screenshot /tmp/compressor.png
-cargo run -p dstudio-app -- --state reference-lfo --offscreen --screenshot /tmp/lfo.png      # also reference-chain
+cargo run -p dstudio-app -- --state reference-lfo --offscreen --screenshot /tmp/lfo.png      # also reference-envelope-follower, reference-chain
 cargo run -p dstudio-app -- --self-test                    # includes the built-in device section
 ~~~

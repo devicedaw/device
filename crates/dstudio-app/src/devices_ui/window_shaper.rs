@@ -144,7 +144,7 @@ impl Controller {
         let r_of = |peak: f32| (peak.abs().min(1.41) / 1.41).sqrt() * reach;
         let y_of = |db: f32| mid - db.clamp(-GAIN_DB, GAIN_DB) / GAIN_DB * (reach - 4.0 * Z);
         let bars = (pw / Z).floor().max(1.0);
-        let px = self.devices.panel.scopes.get(&d.id).map(|h| h.pixels(bars, 2.0));
+        let px = self.devices.panel.scopes.get(&d.id).map(|h| h.pixels(bars, 2.0, crate::devices_ui::gain_scope::SPAN));
         if let Some(px) = px.as_ref().filter(|p| !p.out.is_empty()) {
             let n = px.out.len();
             let x_of = |i: usize| ((i as f32 - 1.0 + px.offset) * Z).clamp(0.0, pw);

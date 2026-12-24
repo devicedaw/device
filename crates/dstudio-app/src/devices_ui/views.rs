@@ -316,7 +316,7 @@ fn scope_body(history: Option<&ScopeHistory>, clip: bool, accent: Color, rect: (
     let r_of = |peak: f32| (peak.abs().min(1.41) / 1.41).sqrt() * reach;
     let y_of = |db: f32| mid - db.clamp(-12.0, 12.0) / 12.0 * (reach - 4.0 * Z);
     let mut paths = vec![stroke(dashed(&[(x0, mid), (x1, mid)], 3.0 * Z, 4.0 * Z), ink(0.14), 1.0)];
-    let Some(px) = history.map(|h| h.pixels(bars, 2.0)) else {
+    let Some(px) = history.map(|h| h.pixels(bars, 2.0, crate::devices_ui::gain_scope::SPAN)) else {
         paths.push(stroke(poly(&[(x0, mid), (x1, mid)]), accent, 2.0));
         field.paths = model(paths);
         return CustomBody { canvas: field, ..Default::default() };
@@ -604,7 +604,7 @@ mod tests {
         let body = t0.elapsed().as_secs_f64() * 1e6 / n as f64;
         let t0 = std::time::Instant::now();
         for _ in 0..n {
-            std::hint::black_box(std::hint::black_box(&h).pixels(362.0, 2.0));
+            std::hint::black_box(std::hint::black_box(&h).pixels(362.0, 2.0, crate::devices_ui::gain_scope::SPAN));
         }
         let px = t0.elapsed().as_secs_f64() * 1e6 / n as f64;
         println!("gain scope: pixels (3000 columns -> 362 bars) {px:.2} us, whole view model {body:.2} us per refresh");

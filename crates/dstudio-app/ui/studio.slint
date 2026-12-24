@@ -102,12 +102,14 @@ export struct PanelKnob {
     // x is then the cell's left edge, y the ring's centre and label-y the top of the value line.
     size: int, label-y: length,
 }
-// One modulation link in a source's target list (LFO targets, macro targets).
-export struct ModTarget { index: int, name: string, amount: string }
-// Modulation / container body of a card (src/devices_ui/modulation.rs). kind 1 LFO, 2 chain head.
+// One modulation link in a source's target list (modulator targets, macro targets), under the name
+// of the device it moves: group is set on the first row of each device. y: the row's middle, from
+// the line under the list's title. fill: the amount bar, 0..1.
+export struct ModTarget { index: int, name: string, amount: string, fill: float, group: string, y: length }
+// Modulation / container body of a card (src/devices_ui/modulation.rs). kind 1 modulator, 2 chain head.
 export struct ModCard {
     kind: int,
-    targets: [ModTarget], map-armed: bool, slot: int,
+    targets: [ModTarget], targets-h: length, map-armed: bool, slot: int,
     macro-name: string, macro-open: bool, members: int, collapsed: bool,
 }
 // A chain head's frame around its member cards (bottom-panel relative x).
@@ -123,7 +125,11 @@ export struct ChainGap { x: length, meter: bool, plus: bool, l: float, r: float 
 export struct PanelPick { kind: int, param: int, label: string, label-w: length, choices: [string], selected: int, value: string, enabled: bool, width: length, dim: bool }
 // Vertical slider column (x = column left, card relative).
 // zero: normalised position the fill starts from (0 = bottom; 0 dB on a range through zero).
-export struct PanelSlider { param: int, x: length, label: string, value: string, norm: float, zero: float }
+// mod-*: the reach of its modulation sources, as on PanelKnob.
+export struct PanelSlider {
+    param: int, x: length, label: string, value: string, norm: float, zero: float,
+    mod-on: bool, mod-lo: float, mod-hi: float, mod-now: float, mod-color: color,
+}
 export struct PanelTick { y: length, text: string, rule: bool }
 // Device field (View::Custom): layers of paths in field coordinates (the well below the
 // caption when well = true, else the field box), texts, grip pills and drag zones.
@@ -298,6 +304,8 @@ export struct DeviceCard {
     picks: [PanelPick],
     sliders: [PanelSlider],
     slider-top: length,
+    // A modulation source on the track waits for a control to move: this card's are outlined.
+    mapping: bool,
     strip: PanelStrip,
     // Generic header state (every card): folded to a strip, swappable from the name, in a chain.
     folded: bool,
@@ -1379,7 +1387,7 @@ export global Studio {
     callback panel-graph-wheel(int, float, float, float) -> bool; // canvas wheel: x, y, wheel dy (px, up +): used
     callback panel-graph-key(int, string, bool, bool) -> bool;     // canvas key: text, shift, alt: accepted
     callback panel-eq(int, int, int);                        // action 0 select band / 1 toggle On / 2 type choice / 3 reset type; value
-    callback add-category(int, length, length); // row (Built-in, AU, VST3, CLAP, Chains), window x, y for the list
+    callback add-category(int, length, length); // row (Built-in, AU, VST3, CLAP, Chains, Modulators, MIDI effects), window x, y for the list
     callback add-search-edited(string);
     callback add-result-pick(int);
     callback open-inst-menu(length, length);    // instrument selector list at window x, y
