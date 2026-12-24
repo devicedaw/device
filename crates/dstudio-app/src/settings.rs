@@ -768,6 +768,7 @@ impl Controller {
             tracks: vec![TrackSnapshot {
                 track_id: TONE_TRACK_ID,
                 is_return: false,
+                is_master: false,
                 output: None,
                 sends: Vec::new(),
                 gain: 1.0,

@@ -898,23 +898,57 @@ component Timeline inherits Panel {
         x: 0; y: root.height - Studio.master-h; width: Tokens.lane-x - 0.5px; height: Studio.master-h;
         automation: Studio.auto-shown; volume-pos: Studio.master-pos; vol-auto: Studio.master-vol-auto;
         level: Studio.master-level; auto-state: Studio.master-auto-state; muted: Studio.master-mute;
+        pan: Studio.master-pan; pan-auto: Studio.master-pan-auto; selected: Studio.master-selected;
         auto-cat: Studio.master-auto-cat; auto-param: Studio.master-auto-param; auto-accent: Studio.master-auto-accent;
     }
 }
 
 // ------------------------------------------------------------------ bottom panel
+// A knob of the master's strip: the knob, its value and its name, centred on each other.
+component StripKnob inherits Rectangle {
+    in property <string> label;
+    in property <string> text;
+    in property <color> ink;
+    in property <color> tick: Tokens.ink(#ffffff);
+    // Bipolar around 0, which a double-click sets.
+    in property <float> low;
+    in property <float> high;
+    in property <float> value;
+    in property <float> step;
+    callback changed-to(float);
+    callback released();
+    callback context(length, length);
+    width: 74px; height: 60px;
+    Knob {
+        x: 18px; y: 0; width: 38px; height: 38px; body: 20.5px; groove: true; tick-color: root.tick; arc-color: root.ink;
+        min-value: root.low; max-value: root.high; value: root.value; value-angle: root.value / root.high * 135;
+        value-changed(v) => { root.changed-to(v); }
+        released => { root.released(); }
+        reset => { root.changed-to(0); root.released(); }
+        context(x, y) => { root.context(x, y); }
+        accessible-role: slider; accessible-label: root.label; accessible-value: root.text;
+        accessible-action-increment => { root.changed-to(min(root.high, root.value + root.step)); root.released(); }
+        accessible-action-decrement => { root.changed-to(max(root.low, root.value - root.step)); root.released(); }
+    }
+    Text { x: 0; y: 33.5px; width: parent.width; height: 13px; text: root.text; color: root.ink; font-size: 9px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+    Text { x: 0; y: 46px; width: parent.width; height: 14px; text: root.label; color: Tokens.text-primary; font-size: 9.5px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+}
+
 component Inspector inherits Rectangle {
     callback focus-main();
     // Readouts are the track colour pulled toward grey (#c670f7 track -> #a66bca text,
     // #72b6d7 -> #77a6bd, #8092eb -> #7b87c3; this mix gives all three within a few levels).
-    property <color> value-color: Studio.sel-color.mix(Tokens.ink(#7d7e80), 0.62);
+    property <color> value-color: Studio.sel-master ? Tokens.ink(#ffffff) : Studio.sel-color.mix(Tokens.ink(#7d7e80), 0.62);
     // inspector header
     // Colour tab flush with the panel edge: 4 x 19 pt at y 6.5 pt (100 % zoom).
     Rectangle { x: 0px; y: 5.5px; width: 3.4px; height: 16.15px; border-radius: 1.7px; background: Studio.sel-color; }
-    Text { visible: Studio.has-selection; x: 10.5px; y: 7px; height: 13px; text: Studio.sel-return ? Studio.sel-letter : Studio.sel-number; color: Tokens.text-bright; font-size: 9px; font-weight: 700; vertical-alignment: center; }
-    Icon { visible: Studio.has-selection; x: 21px; y: 8px; width: 11px; height: 11px; d: Studio.sel-return ? Icons.returns : Studio.sel-group ? Icons.folder : Studio.sel-instrument ? Icons.keys : Icons.wave; ink: Tokens.ink(#a8a8ab); stroke-width: 1.1px; }
+    Text { visible: Studio.has-selection && !Studio.sel-master; x: 10.5px; y: 7px; height: 13px; text: Studio.sel-return ? Studio.sel-letter : Studio.sel-number; color: Tokens.text-bright; font-size: 9px; font-weight: 700; vertical-alignment: center; }
+    Icon { visible: Studio.has-selection && !Studio.sel-master; x: 21px; y: 8px; width: 11px; height: 11px; d: Studio.sel-return ? Icons.returns : Studio.sel-group ? Icons.folder : Studio.sel-instrument ? Icons.keys : Icons.wave; ink: Tokens.ink(#a8a8ab); stroke-width: 1.1px; }
     if !Studio.has-selection: Label { x: 37px; y: 7px; text: "No track selected"; color: Tokens.text-bright; font-size: 10px; }
-    if Studio.has-selection: TrackName { x: 37px; y: 7px; width: 120px; height: 14.5px; track-id: Studio.sel-id; text: Studio.sel-name; text-color: Tokens.text-bright; font-size: 10px; font-weight: 600; letter-spacing: 0; review-edit: Studio.review-rename; edit-done => { root.focus-main(); } }
+    // The master: its icon and name, no number and nothing to rename.
+    if Studio.sel-master: Icon { x: 10px; y: 8px; width: 11px; height: 11px; d: Icons.master; ink: Tokens.ink(#a8a8ab); stroke-width: 1.1px; }
+    if Studio.sel-master: Text { x: 24px; y: 7px; height: 14.5px; text: Studio.sel-name; color: Tokens.text-bright; font-size: 10px; font-weight: 600; vertical-alignment: center; }
+    if Studio.has-selection && !Studio.sel-master: TrackName { x: 37px; y: 7px; width: 120px; height: 14.5px; track-id: Studio.sel-id; text: Studio.sel-name; text-color: Tokens.text-bright; font-size: 10px; font-weight: 600; letter-spacing: 0; review-edit: Studio.review-rename; edit-done => { root.focus-main(); } }
 
     // In: audio tracks open the input selector (SetTrackInput; popup drawn by AppWindow). Instrument
     // tracks open the instrument selector (built-in Synth or an instrument plugin: SetInstrumentPlugin).
@@ -925,7 +959,7 @@ component Inspector inherits Rectangle {
         x: 10px; y: 37px; width: 149px; height: 19px; border-radius: 9.5px;
         Text { x: 7.5px; text: "Return"; color: Tokens.text-tertiary; font-size: 9.5px; font-weight: 600; vertical-alignment: center; }
     }
-    if !Studio.sel-return && !Studio.sel-group: Raised {
+    if !Studio.sel-return && !Studio.sel-group && !Studio.sel-master: Raised {
         x: 10px; y: 37px; width: 149px; height: 19px; border-radius: 9.5px;
         Text { x: 7.5px; text: Studio.sel-instrument ? "Inst" : "In"; color: Tokens.text-tertiary; font-size: 9.5px; font-weight: 600; vertical-alignment: center; }
         Text { x: Studio.sel-instrument ? 29.5px : 21px; width: 134px - self.x - 4px; text: Studio.sel-instrument ? Studio.sel-inst-text : Studio.sel-input-text; color: Tokens.text-bright; font-size: 9.5px; font-weight: 600; vertical-alignment: center; overflow: elide; }
@@ -933,7 +967,7 @@ component Inspector inherits Rectangle {
         accessible-role: combobox; accessible-label: Studio.sel-instrument ? "Inst" : "In"; accessible-value: Studio.sel-instrument ? Studio.sel-inst-text : Studio.sel-input-text;
         TouchArea { clicked => { if (Studio.sel-instrument) { Studio.open-inst-menu(parent.absolute-position.x + 1px, (parent.absolute-position.y - Studio.menu-dy) + parent.height + 3px); } else if (Studio.has-selection) { Studio.open-input-menu(); } } }
     }
-    Raised {
+    if !Studio.sel-master: Raised {
         x: 10px; y: Studio.sel-group ? 37px : 63px; width: 149px; height: 18px; border-radius: 9px;
         Text { x: 7.5px; text: "Out"; color: Tokens.text-tertiary; font-size: 9.5px; font-weight: 600; vertical-alignment: center; }
         Text { x: 29.5px; width: 134px - self.x - 4px; text: Studio.sel-out-text; color: Tokens.text-bright; font-size: 9.5px; font-weight: 600; vertical-alignment: center; overflow: elide; }
@@ -947,6 +981,7 @@ component Inspector inherits Rectangle {
     property <int> tab <=> Studio.strip-tab;
     for t[i] in [ {label: "Input", x: 56}, {label: "Sends", x: 108} ]: Text {
         x: t.x * StripMetrics.u; y: 104 * StripMetrics.u; height: 24 * StripMetrics.u;
+        visible: !Studio.sel-master;
         text: t.label; font-size: 12 * StripMetrics.u; font-weight: 700; letter-spacing: -0.48 * StripMetrics.u; vertical-alignment: center;
         color: root.tab == i ? Tokens.ink(#ffffff) : tab-ta.has-hover ? Tokens.ink(#ffffffb3) : Tokens.ink(#63656d);
         tab-ta := TouchArea { clicked => { root.tab = i; } }
@@ -967,7 +1002,7 @@ component Inspector inherits Rectangle {
     // Double-clicking a knob sets 0 dB. With no return tracks, a dim "Return A" placeholder
     // creates the return and sends to it at 0 dB. A return track has a knob for each return
     // after it (spec 016); the last return says so.
-    if root.tab == 1: sends-list := Rectangle {
+    if root.tab == 1 && !Studio.sel-master: sends-list := Rectangle {
         x: 0; y: 128 * StripMetrics.u; width: 170px; height: 324 * StripMetrics.u - self.y - 4px;
         clip: true;
         property <length> cell-h: 78px;
@@ -1026,9 +1061,29 @@ component Inspector inherits Rectangle {
             height: parent.height * parent.height / (sends-list.rows * sends-list.cell-h + 6px); border-radius: 1px; background: Tokens.ink(#ffffff33);
         }
     }
-    Rectangle { x: 10px; y: 128 * StripMetrics.u - 0.5px; width: 150px; height: 0.5px; background: Tokens.ink(#ffffff14); }
+    Rectangle { visible: !Studio.sel-master; x: 10px; y: 128 * StripMetrics.u - 0.5px; width: 150px; height: 0.5px; background: Tokens.ink(#ffffff14); }
 
-    if root.tab == 0: Rectangle {
+    // The master's strip: trim and pan in one column over M (no input, output, sends, width or mono).
+    if Studio.sel-master: Rectangle {
+        x: 0; y: 0; width: 170px; height: root.height;
+        StripKnob {
+            x: 34.7px; y: 74px; label: "Trim"; text: Studio.sel-trim-text; ink: root.value-color;
+            low: -24; high: 24; value: Studio.sel-trim; step: 0.5;
+            changed-to(v) => { Studio.track-trim(Studio.sel-id, v); }
+            released => { Studio.strip-gesture-end(); }
+            context(x, y) => { Studio.strip-menu(Studio.sel-id, 3, x, y - Studio.menu-dy); }
+        }
+        StripKnob {
+            x: 34.7px; y: 133.5px; label: "Pan"; text: Studio.sel-pan-text; ink: root.value-color;
+            tick: Studio.sel-pan-auto ? Tokens.ink(#65bce3) : Tokens.ink(#ffffff);
+            low: -1; high: 1; value: Studio.sel-pan; step: 0.05;
+            changed-to(v) => { Studio.track-pan(Studio.sel-id, v); }
+            released => { Studio.gesture-end(); }
+            context(x, y) => { Studio.strip-menu(Studio.sel-id, 1, x, y - Studio.menu-dy); }
+        }
+    }
+
+    if root.tab == 0 && !Studio.sel-master: Rectangle {
         x: 0; y: 0; width: root.width; height: root.height;
         // Trim (dB, bipolar around 0), width (0..200 %, 100 % at the top) and mono: spec 004.
         // A knob drag is one undo step; double-click resets.
@@ -1083,8 +1138,9 @@ component Inspector inherits Rectangle {
     // M / S / R / I (R / I: SetTrackArm / SetTrackMonitor on audio tracks; PLACEHOLDERS on
     // instrument tracks). 22 x 20 pt, 4 pt apart, on the peak box's row.
     for b[i] in [ {t: "M", on: Studio.sel-mute}, {t: "S", on: Studio.sel-solo}, {t: "R", on: Studio.sel-arm}, {t: "I", on: Studio.sel-monitor} ]: StripButton {
-        x: (50 + i * 26) * StripMetrics.u; y: 324 * StripMetrics.u; big: true; text: b.t; kind: i; on: b.on;
-        visible: i < 2 || !(Studio.sel-return || Studio.sel-group);   // return and group tracks: M / S only
+        x: (Studio.sel-master ? 73.4 : 50 + i * 26) * StripMetrics.u; y: 324 * StripMetrics.u; big: true; text: b.t; kind: i; on: b.on;
+        // Return and group tracks: M / S only. The master: M only.
+        visible: i == 0 || (!Studio.sel-master && (i == 1 || !(Studio.sel-return || Studio.sel-group)));
         clicked => {
             if (i == 0) { Studio.track-mute(Studio.sel-id); }
             if (i == 1) { Studio.track-solo(Studio.sel-id); }
@@ -1120,13 +1176,14 @@ component BottomPanel inherits Panel {
     Rectangle { x: 254.5px; y: 0; width: 0.5px; height: root.height; background: Tokens.line-separator; }
     Rectangle { x: 0; y: 26.5px; width: root.width; height: 0.5px; background: Tokens.line-separator; }
     // Clip / Devices tabs (real: switch the bottom panel content)
-    Label {
+    // The master has no clips, so only Devices.
+    if !Studio.sel-master: Label {
         x: 261px; y: 7px; text: "Clip";
         color: Studio.bottom-tab == 1 ? Tokens.text-bright : Tokens.text-tertiary; font-size: 10px; font-weight: Studio.bottom-tab == 1 ? 600 : 500;
         TouchArea { clicked => { Studio.set-bottom-tab(1); } }
     }
     Label {
-        x: 286px; y: 7px; text: "Devices";
+        x: Studio.sel-master ? 261px : 286px; y: 7px; text: "Devices";
         color: Studio.bottom-tab == 0 ? Tokens.text-bright : Tokens.text-tertiary; font-size: 10px; font-weight: Studio.bottom-tab == 0 ? 600 : 500;
         TouchArea { clicked => { Studio.set-bottom-tab(0); } }
     }

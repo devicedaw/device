@@ -27,7 +27,7 @@ pub use layout::act;
 pub use modulation::{mappings, routes};
 pub use pictures::displays;
 
-use crate::controller::{BottomTab, Controller, card_color, sync_model};
+use crate::controller::{BottomTab, Controller, sync_model};
 use crate::{
     DeviceCard, MenuItem, Studio, SynthFaderItem, SynthKnobItem, SynthLabel, SynthLatchItem, SynthMapRow, SynthParam, SynthPillItem,
     SynthRouteRow, SynthScopeItem, SynthSegItem, SynthTextItem,
@@ -381,7 +381,7 @@ impl Controller {
         self.synth.fx_slot = self.synth.fx_slot.clamp(1, 4);
         let Some(d) = self.project().device(device) else { return };
         let (enabled, preset) = (self.device_on_now(d), d.preset.clone());
-        let accent = self.project().find_device(device).map_or(rgb(0x439b94), |(ti, _)| card_color(self.project().tracks[ti].color));
+        let accent = self.project().find_device(device).map_or(rgb(0x439b94), |(t, _)| self.panel_color(t.color));
         let bpm = self.bpm_now() as f32;
         // The dials' rings follow the live modulation, so it is part of what the page is built from.
         let built_from: Vec<f32> = v

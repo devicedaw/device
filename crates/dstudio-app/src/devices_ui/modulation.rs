@@ -8,7 +8,7 @@
 //! command, so one undo step. Live positions come from the LFO readouts
 //! (position, depth, cycle) polled with the meters.
 
-use crate::controller::{Controller, card_color};
+use crate::controller::Controller;
 use crate::devices::{DevMenu, Item, MenuPick, format_badge};
 use crate::devices_ui::model;
 use crate::devices_ui::panel::Z;
@@ -108,7 +108,7 @@ fn wave_paths(shape: usize, phase: f64, depth: f32, w: f32, h: f32) -> (String, 
 
 impl Controller {
     pub(crate) fn track_of(&self, id: DeviceId) -> Option<&dstudio_core::Track> {
-        self.project().find_device(id).map(|(ti, _)| &self.project().tracks[ti])
+        self.project().find_device(id).map(|(t, _)| t)
     }
 
     /// Name of a link target ("Gate Threshold").
@@ -154,7 +154,7 @@ impl Controller {
             card.width = FOLDED_W;
         }
         if !card.builtin {
-            card.accent = card_color(t.color);
+            card.accent = self.panel_color(t.color);
         }
         let n = slint::Model::row_count(&card.knobs);
         if n == 0 || modu::outputs(d) > 0 {
@@ -491,7 +491,7 @@ impl Controller {
         let Some(t) = self.selected_track.and_then(|t| self.project().track(t)) else {
             return Vec::new();
         };
-        let accent = card_color(t.color);
+        let accent = self.panel_color(t.color);
         let mut out = Vec::new();
         for (hi, h) in t.devices.iter().enumerate().filter(|(_, d)| modu::is_rack(d)) {
             let Some((x0, hc)) = cards.iter().find(|(_, c)| c.id as u64 == h.id.0) else {
@@ -603,9 +603,7 @@ impl Controller {
 
     /// Header spark: select the device's track and open the assistant with it as context.
     pub fn device_ask(&mut self, id: DeviceId) {
-        let p = self.project();
-        let Some((ti, _)) = p.find_device(id) else { return };
-        let track = p.tracks[ti].id;
+        let Some(track) = self.project().find_device(id).map(|(t, _)| t.id) else { return };
         self.select_track(track);
         self.select_clip(None);
         self.assistant.context_removed = None;
@@ -979,25 +977,25 @@ impl Controller {
     }
 
     /// Right press on a channel control (track header, inspector, mixer strip): `kind` 0
-    /// volume, 1 pan, 2 mute, 3 trim, 4 width, 5 mono; `track` < 0 is the master (volume only).
+    /// volume, 1 pan, 2 mute, 3 trim, 4 width, 5 mono; `track` < 0 is the master (volume, pan and
+    /// trim only).
     pub fn strip_menu(&mut self, track: i32, kind: i32, x: f32, y: f32) {
         use dstudio_core::AutomationTarget as T;
-        let key = if track < 0 { None } else { Some(TrackId(track as u64)) };
-        if let Some(t) = key
-            && self.project().track(t).is_none()
-        {
-            return;
-        }
-        let (label, target) = match (key, kind) {
-            (_, 0) => ("Automate Volume", T::Volume),
-            (Some(_), 1) => ("Automate Pan", T::Pan),
-            (Some(_), 2) => ("Automate Mute", T::Mute),
-            (Some(_), 3) => ("Automate Trim", T::Trim),
-            (Some(_), 4) => ("Automate Width", T::Width),
-            (Some(_), 5) => ("Automate Mono", T::Mono),
+        let track = u64::try_from(track).map_or(TrackId::MASTER, TrackId);
+        let Some(t) = self.project().track(track) else { return };
+        let (label, target) = match kind {
+            0 => ("Automate Volume", T::Volume),
+            1 => ("Automate Pan", T::Pan),
+            2 => ("Automate Mute", T::Mute),
+            3 => ("Automate Trim", T::Trim),
+            4 => ("Automate Width", T::Width),
+            5 => ("Automate Mono", T::Mono),
             _ => return,
         };
-        let rows: MenuRows = vec![(label.to_string(), String::new(), Some(MenuPick::AutomateTrack(key, target)), false)];
+        if t.is_master() && !target.fits_master() {
+            return;
+        }
+        let rows: MenuRows = vec![(label.to_string(), String::new(), Some(MenuPick::AutomateTrack(track, target)), false)];
         self.devices.menu = Some(DevMenu { pos: (x, y), w: 200.0, rows });
         self.ui_dirty = true;
     }

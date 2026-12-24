@@ -15,12 +15,20 @@
 
 use crate::controller::Controller;
 use crate::{AppWindow, Tokens};
+use dstudio_core::ColorIndex;
 use slint::{Color, ComponentHandle};
 
 impl Controller {
     /// The light theme is on (Settings › General › Appearance, or `--theme` for this run).
     pub fn light_theme(&self) -> bool {
         self.settings.theme_override.unwrap_or(self.settings.prefs.general.light_theme)
+    }
+
+    /// A track's colour on a panel, and the accent of its device cards. Slint shows it as it
+    /// comes, so the master's white turns dark here for the light theme.
+    pub fn panel_color(&self, c: ColorIndex) -> Color {
+        let color = crate::ui_helpers::card_color(c);
+        if c == ColorIndex::MASTER && self.light_theme() { ink(color) } else { color }
     }
 
     /// Settings › General › Theme: Dark (false) or Light (true), saved at once. The timeline and

@@ -263,11 +263,11 @@ fn matches(query: &str, label: &str, context: &str, chords: &[&Chord]) -> bool {
 
 impl Controller {
     /// ↑/↓ with a track selected: the track drawn above or below it on the timeline (tracks in
-    /// a folded group and hidden return rows are skipped).
+    /// a folded group and hidden return rows are skipped), the master last.
     pub fn select_track_step(&mut self, dir: i32) {
         let p = self.project();
         let rows: Vec<dstudio_core::TrackId> =
-            p.tracks[..self.lane_tracks()].iter().filter(|t| !self.hidden_by_fold(t)).map(|t| t.id).collect();
+            p.tracks[..self.lane_tracks()].iter().chain([&p.master]).filter(|t| !self.hidden_by_fold(t)).map(|t| t.id).collect();
         let Some(cur) = self.selected_track.and_then(|id| rows.iter().position(|t| *t == id)) else { return };
         let next = (cur as i32 + dir).clamp(0, rows.len() as i32 - 1) as usize;
         if next != cur {
@@ -277,10 +277,11 @@ impl Controller {
     }
 
     /// ←/↑ and →/↓ with the mixer open: the strip before or after the selected one (every track
-    /// and return, strips hidden in a folded group skipped). With none selected, the first or last.
+    /// and return, then the master; strips hidden in a folded group skipped). With none selected,
+    /// the first or last.
     pub fn select_strip_step(&mut self, dir: i32) {
         let p = self.project();
-        let strips: Vec<dstudio_core::TrackId> = p.tracks.iter().filter(|t| !self.hidden_by_fold(t)).map(|t| t.id).collect();
+        let strips: Vec<dstudio_core::TrackId> = p.with_master().filter(|t| !self.hidden_by_fold(t)).map(|t| t.id).collect();
         let Some(&edge) = (if dir < 0 { strips.first() } else { strips.last() }) else { return };
         let next = match self.selected_track.and_then(|id| strips.iter().position(|t| *t == id)) {
             Some(cur) => strips[(cur as i32 + dir).clamp(0, strips.len() as i32 - 1) as usize],

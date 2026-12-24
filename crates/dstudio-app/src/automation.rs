@@ -31,6 +31,12 @@ use std::time::{Duration, Instant};
 /// `None` = the master bus.
 pub type LaneKey = Option<TrackId>;
 
+/// The key the lanes of a track (or [TrackId::MASTER]) are kept under. Functions that keep or
+/// compare a key take either way of naming the master.
+fn lane_key(key: LaneKey) -> LaneKey {
+    key.filter(|t| *t != TrackId::MASTER)
+}
+
 /// Extra (expanded) automation rows below a track.
 pub const EXTRA_H: f32 = 40.0;
 pub const EXTRA_PITCH: f32 = 40.5;
@@ -550,17 +556,18 @@ struct PickEntry {
 
 impl Controller {
     pub fn auto_target(&self, key: LaneKey) -> AutomationTarget {
-        self.auto.targets.get(&key).cloned().unwrap_or(AutomationTarget::Volume)
+        self.auto.targets.get(&lane_key(key)).cloned().unwrap_or(AutomationTarget::Volume)
     }
 
     /// Model lane for a target (ignores the preview).
     pub fn model_lane(&self, key: LaneKey, target: &AutomationTarget) -> Option<&AutomationLane> {
+        let key = lane_key(key);
         if *target == AutomationTarget::Tempo {
             return if key.is_none() { self.auto.tempo_lane.as_ref() } else { None };
         }
         let p = self.project();
         let lanes = match key {
-            None => &p.master_automation,
+            None => &p.master.automation,
             Some(t) => &p.track(t)?.automation,
         };
         lanes.iter().find(|l| l.target == *target)
@@ -569,7 +576,7 @@ impl Controller {
     /// Lane as displayed / played: the preview while a gesture runs, else the model.
     pub fn lane(&self, key: LaneKey, target: &AutomationTarget) -> Option<AutomationLane> {
         if let Some((k, l)) = &self.auto.pending
-            && *k == key
+            && *k == lane_key(key)
             && l.target == *target
         {
             return Some(l.clone());
@@ -584,9 +591,7 @@ impl Controller {
         if *target == AutomationTarget::Tempo {
             return p.transport.bpm as f32;
         }
-        let Some(t) = key.and_then(|k| p.track(k)) else {
-            return clamp_db(p.master_gain);
-        };
+        let Some(t) = key.map_or(Some(&p.master), |k| p.track(k)) else { return 0.0 };
         match target {
             AutomationTarget::Volume => clamp_db(t.gain),
             AutomationTarget::Pan => t.pan,
@@ -628,7 +633,7 @@ impl Controller {
     /// before any later edit can remove it.
     pub fn remember_device_names(&self) {
         let mut names = self.auto.device_names.borrow_mut();
-        for d in self.project().tracks.iter().flat_map(|t| t.instrument_plugin.iter().chain(t.devices.iter())) {
+        for d in self.project().with_master().flat_map(|t| t.all_devices()) {
             names.entry(d.id).or_insert_with(|| d.plugin.name.clone());
         }
     }
@@ -681,7 +686,7 @@ impl Controller {
                 // the lane reads exactly like the control it automates.
                 let Some(q) = target.builtin_param() else { return format!("{v:.2}") };
                 let p = self.project();
-                key.and_then(|k| p.track(k))
+                key.map_or(Some(&p.master), |k| p.track(k))
                     .and_then(|t| t.devices.iter().chain(t.instrument_plugin.iter()).find(|d| d.id == *device))
                     .and_then(|d| dstudio_core::builtin::def_of(d).filter(|def| def.param(param).is_some()).map(|def| def.text(d, q, v)))
                     .unwrap_or_else(|| q.format(v))
@@ -1103,23 +1108,24 @@ impl Controller {
 
     fn pick_categories(&self, key: LaneKey) -> Vec<(String, Vec<PickEntry>)> {
         let e = |label: &str, target: AutomationTarget| PickEntry { label: label.into(), target: Some(target) };
-        let Some(t) = key.and_then(|k| self.project().track(k)) else {
-            // The master row: the song's tempo, then the master volume.
-            return vec![
-                ("Song".to_string(), vec![e("Tempo", AutomationTarget::Tempo)]),
-                ("Master".to_string(), vec![e("Volume", AutomationTarget::Volume)]),
-            ];
-        };
-        let mut cats = vec![("Track".to_string(), vec![e("Volume", AutomationTarget::Volume)])];
-        cats[0].1.push(e("Pan", AutomationTarget::Pan));
-        for (label, target) in [
+        let p = self.project();
+        let Some(t) = key.map_or(Some(&p.master), |k| p.track(k)) else { return Vec::new() };
+        let mut cats = Vec::new();
+        if t.is_master() {
+            cats.push(("Song".to_string(), vec![e("Tempo", AutomationTarget::Tempo)]));
+        }
+        let strip = [
+            ("Volume", AutomationTarget::Volume),
+            ("Pan", AutomationTarget::Pan),
             ("Mute", AutomationTarget::Mute),
             ("Trim", AutomationTarget::Trim),
             ("Width", AutomationTarget::Width),
             ("Mono", AutomationTarget::Mono),
-        ] {
-            cats[0].1.push(e(label, target));
-        }
+        ];
+        cats.push((
+            "Track".to_string(),
+            strip.into_iter().filter(|(_, x)| !t.is_master() || x.fits_master()).map(|(label, x)| e(label, x)).collect(),
+        ));
         let on = |d: &dstudio_core::Device| {
             let target = self.device_on_target(d.id).map(|(_, x)| x);
             e("On", target.unwrap_or_else(|| AutomationTarget::DeviceOn { device: d.id, name: d.display_name().to_string() }))
@@ -1158,6 +1164,7 @@ impl Controller {
 
     /// Open the "Automation parameter" popup below a pill (window coordinates of its bottom-left).
     pub fn auto_open_picker(&mut self, key: LaneKey, x: f32, y: f32) {
+        let key = lane_key(key);
         self.auto.picker =
             Some(Picker { key, extra: None, pos: (x, y + 1.5), query: String::new(), sub: None, rows: Vec::new(), sub_rows: Vec::new() });
         self.ui_dirty = true;
@@ -1178,6 +1185,7 @@ impl Controller {
     }
 
     pub(crate) fn auto_choose(&mut self, key: LaneKey, target: AutomationTarget) {
+        let key = lane_key(key);
         // From an expanded row's pill: that row shows the parameter instead.
         if let (Some(track), Some(i)) = (key, self.auto.picker.as_ref().and_then(|p| p.extra)) {
             let mut list = self.extra_targets(track);
@@ -1555,6 +1563,7 @@ impl Controller {
     /// automation took the move: recorded (armed + playing), or blocked because the lane is
     /// active (the control follows the automation; a status hint explains why).
     pub fn auto_intercept(&mut self, key: LaneKey, target: AutomationTarget, value: f32) -> bool {
+        let key = lane_key(key);
         let (lo, hi) = target.range();
         let value = value.clamp(lo, hi);
         if self.auto.armed && self.engine.transport().playing {
@@ -1563,8 +1572,10 @@ impl Controller {
         }
         if self.auto_value_now(key, &target).is_some() {
             let what = match key {
-                None => "Master volume".to_string(),
-                Some(_) => target.labels().1,
+                None if matches!(target, AutomationTarget::Volume | AutomationTarget::Pan | AutomationTarget::Trim) => {
+                    format!("Master {}", target.labels().1.to_lowercase())
+                }
+                _ => target.labels().1,
             };
             let msg = format!("{what} is automated: arm automation to write, or disable the lane");
             if self.status_text() != Some(msg.as_str()) {
@@ -1577,6 +1588,7 @@ impl Controller {
 
     /// Record one sample of a write pass at the audible position (or `at` ticks).
     pub fn auto_record(&mut self, key: LaneKey, target: AutomationTarget, value: f32, at: Option<Ticks>) {
+        let key = lane_key(key);
         let now = at.unwrap_or_else(|| self.playhead_ticks());
         let i = match self.auto.writes.iter().position(|w| w.key == key && w.target == target) {
             Some(i) => i,
@@ -1657,8 +1669,7 @@ impl Controller {
             if !recording {
                 continue;
             }
-            let Some((ti, _)) = self.project().find_device(ch.device) else { continue };
-            let track = self.project().tracks[ti].id;
+            let Some(track) = self.project().find_device(ch.device).map(|(t, _)| t.id) else { continue };
             let name = self
                 .engine
                 .plugin_params(ch.device)
@@ -1670,7 +1681,7 @@ impl Controller {
             let at = self.project().frames_to_ticks(ch.frame, self.rate);
             self.auto_record(Some(track), target.clone(), ch.normalized.clamp(0.0, 1.0), Some(at));
             if ch.gesture_end {
-                self.auto_write_end(|w| w.key == Some(track) && w.target == target);
+                self.auto_write_end(|w| w.key == lane_key(Some(track)) && w.target == target);
             }
         }
         let idle: Vec<(LaneKey, AutomationTarget)> = self
@@ -1740,8 +1751,8 @@ impl Controller {
     /// The on/off target of a device: the lane it already has (named when it was made), else a
     /// new target named after the device.
     pub fn device_on_target(&self, device: dstudio_core::DeviceId) -> Option<(TrackId, AutomationTarget)> {
-        let t = self.project().tracks.iter().find(|t| t.devices.iter().chain(t.instrument_plugin.iter()).any(|d| d.id == device))?;
-        let d = t.devices.iter().chain(t.instrument_plugin.iter()).find(|d| d.id == device)?;
+        let (t, _) = self.project().find_device(device)?;
+        let d = t.all_devices().find(|d| d.id == device)?;
         let target = t
             .automation
             .iter()
@@ -1770,8 +1781,7 @@ impl Controller {
     /// Any enabled lane with points (controls then follow the playhead every frame).
     pub fn auto_any_active(&self) -> bool {
         let p = self.project();
-        p.master_automation.iter().chain(p.tracks.iter().flat_map(|t| t.automation.iter())).any(|l| l.enabled && !l.points.is_empty())
-            || self.auto.pending.is_some()
+        p.with_master().flat_map(|t| t.automation.iter()).any(|l| l.enabled && !l.points.is_empty()) || self.auto.pending.is_some()
     }
 
     /// Controls that follow automation (display only) + their "automated" style.
@@ -1817,13 +1827,16 @@ impl Controller {
                 s.set_sel_mono(mono);
             }
         }
-        let mv = self.auto_value_now(None, &AutomationTarget::Volume);
-        let mg = mv.map(|db| if db <= VOLUME_MIN_DB { 0.0 } else { db_to_gain(db) }).unwrap_or(self.project().master_gain);
-        let mp = slider_from_gain(mg);
+        let (gain, va, pan, pa) = self.track_feedback(TrackId::MASTER);
+        let mp = slider_from_gain(gain);
         if (s.get_master_pos() - mp).abs() > 1e-5 {
             s.set_master_pos(mp);
         }
-        s.set_master_vol_auto(mv.is_some());
+        s.set_master_vol_auto(va);
+        if (s.get_master_pan() - pan).abs() > 1e-6 {
+            s.set_master_pan(pan);
+        }
+        s.set_master_pan_auto(pa);
         // Synth knobs (built-in Synth of the selected instrument track) follow their lanes.
         if let (Some(t), Some(device)) = (self.synth_track(), self.synth_device()) {
             let def = &dstudio_core::builtin::synth_v2::SYNTH_V2;
@@ -1961,7 +1974,7 @@ impl Controller {
         sync_model(&self.auto_extras_model, extras);
         let master = self.auto_target(None);
         s.set_master_auto_state(self.auto_style(None, &master).code());
-        let (cat, param) = if master == AutomationTarget::Volume { ("Master".to_string(), "Volume".to_string()) } else { master.labels() };
+        let (cat, param) = master.labels();
         s.set_master_auto_cat(cat.into());
         s.set_master_auto_param(param.into());
         s.set_master_auto_accent(self.lane_hue(&master).slint_bright());
@@ -2168,7 +2181,7 @@ mod tests {
             c.pick_categories(None).into_iter().map(|(cat, e)| (cat, e.into_iter().map(|e| e.label).collect::<Vec<_>>())).collect();
         assert_eq!(
             master,
-            [("Song".to_string(), vec!["Tempo".to_string()]), ("Master".to_string(), vec!["Volume".to_string()])],
+            [("Song".to_string(), vec!["Tempo".to_string()]), ("Track".to_string(), ["Volume", "Pan", "Trim"].map(String::from).to_vec())],
             "the master row: the song's tempo, then its volume"
         );
     }

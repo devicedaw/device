@@ -433,6 +433,7 @@ int32_t apply_routing(RenderGraph& g, const se_session_desc_v9& desc9, std::stri
     };
     std::vector<uint64_t> output(n, 0);
     std::vector<bool> routed(n, false);
+    int64_t master = -1; // the track with the master's inserts
     for (uint32_t i = 0; i < desc9.route_count; ++i) {
         const se_track_route& r = desc9.routes[i];
         const int64_t t = find(r.track_id);
@@ -445,16 +446,24 @@ int32_t apply_routing(RenderGraph& g, const se_session_desc_v9& desc9, std::stri
             return SE_ERR_INVALID_ARG;
         }
         routed[static_cast<std::size_t>(t)] = true;
-        g.tracks[static_cast<std::size_t>(t)].is_return = r.is_return != 0;
+        if (r.is_return == SE_ROUTE_MASTER) {
+            if (master >= 0) {
+                err = "track " + std::to_string(r.track_id) + ": the master's inserts are already on another track";
+                return SE_ERR_INVALID_ARG;
+            }
+            master = t;
+        }
+        g.tracks[static_cast<std::size_t>(t)].is_return = r.is_return != 0 && r.is_return != SE_ROUTE_MASTER;
         output[static_cast<std::size_t>(t)] = r.output_track_id;
     }
     // Buses, in track order.
     for (std::size_t t = 0; t < n; ++t) {
         TrackNode& node = g.tracks[t];
-        if (!node.is_return) continue;
+        const bool is_master = static_cast<int64_t>(t) == master;
+        if (!node.is_return && !is_master) continue;
         const se_track_desc_v6& td = desc.tracks[t];
-        const std::string who = "return track " + std::to_string(node.track_id);
-        if (g.bus_count >= SE_MAX_RETURNS) {
+        const std::string who = (is_master ? "master track " : "return track ") + std::to_string(node.track_id);
+        if (!is_master && g.bus_count >= SE_MAX_RETURNS) {
             err = "more than " + std::to_string(SE_MAX_RETURNS) + " return tracks";
             return SE_ERR_INVALID_ARG;
         }
@@ -466,6 +475,13 @@ int32_t apply_routing(RenderGraph& g, const se_session_desc_v9& desc9, std::stri
         if (output[t] != 0) {
             err = who + " must play into the master";
             return SE_ERR_INVALID_ARG;
+        }
+        if (is_master) {
+            if (td.solo != 0) {
+                err = who + " cannot be soloed";
+                return SE_ERR_INVALID_ARG;
+            }
+            continue; // its bus comes last, once mute and solo are resolved
         }
         node.bus = static_cast<int32_t>(g.bus_count++);
     }
@@ -487,8 +503,8 @@ int32_t apply_routing(RenderGraph& g, const se_session_desc_v9& desc9, std::stri
     for (uint32_t i = 0; i < desc9.send_count; ++i) {
         const se_send_desc& s = desc9.sends[i];
         const int64_t t = find(s.track_id);
-        if (t < 0) {
-            err = "send from unknown track " + std::to_string(s.track_id);
+        if (t < 0 || t == master) {
+            err = (t < 0 ? "send from unknown track " : "send from master track ") + std::to_string(s.track_id);
             return SE_ERR_INVALID_ARG;
         }
         auto& list = per_track[static_cast<std::size_t>(t)];
@@ -613,6 +629,23 @@ int32_t apply_routing(RenderGraph& g, const se_session_desc_v9& desc9, std::stri
         node.audible = node.main_on || (node.send_live && node.send_count > 0);
         node.plain = node.send_count == 0 && node.out_bus < 0 && node.bus < 0;
     }
+    if (master < 0) return SE_OK;
+    // The master's inserts: one more bus after the rules above, which see its
+    // feeders as playing on the master.
+    const auto m = static_cast<std::size_t>(master);
+    const auto bus = static_cast<int32_t>(g.bus_count++);
+    for (std::size_t t = 0; t < n; ++t) {
+        TrackNode& node = g.tracks[t];
+        if (t == m || node.out_bus >= 0) continue;
+        node.out_bus = bus;
+        node.plain = false;
+    }
+    TrackNode& node = g.tracks[m];
+    node.bus = bus;
+    node.is_return = true;
+    node.main_on = node.audible = !static_mute(desc.tracks[m]);
+    node.send_live = false;
+    node.plain = false;
     return SE_OK;
 }
 

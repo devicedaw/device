@@ -340,7 +340,13 @@ pub fn describe_state(p: &Project) -> Value {
         "time_signature": format!("{}/{}", p.transport.time_signature.numerator, p.transport.time_signature.denominator),
         "ppq": PPQ,
         "note_format": "midi_clips[].notes entries are [id, pitch, start_ticks, length_ticks, velocity]",
-        "master_volume_db": round1(gain_to_db(p.master_gain)),
+        "master": {
+            "id": p.master.id.0,
+            "volume_db": round1(gain_to_db(p.master.gain)),
+            "pan": p.master.pan,
+            "mute": p.master.mute,
+            "devices": p.master.devices.iter().map(device_json).collect::<Vec<_>>(),
+        },
         "assets": p.assets.iter().map(|a| json!({
             "id": a.id.0,
             "name": std::path::Path::new(&a.absolute_path).file_stem().map(|s| s.to_string_lossy().into_owned()),
@@ -513,6 +519,7 @@ fn describe(cmd: &Command, before: &Project, after: &Project) -> String {
                 TrackKind::Instrument => "an instrument",
                 TrackKind::Return => "a return",
                 TrackKind::Group => "a group",
+                TrackKind::Master => "a master",
             },
             track.name
         ),

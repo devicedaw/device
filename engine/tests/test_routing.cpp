@@ -569,3 +569,61 @@ TEST_CASE(routing_chained_returns_export_matches_the_live_render_and_does_not_al
     for (float v : live) peak = std::max(peak, std::fabs(v));
     CHECK(peak > 0.1f);
 }
+
+// ---- the master's inserts (SE_ROUTE_MASTER, spec 041)
+
+TEST_CASE(routing_master_inserts_take_everything_that_plays_on_the_master) {
+    EngineHandle e;
+    RSession s;
+    s.audio(1, steady(e, 1), 0.5f); // 0.25 on the master
+    s.ret(2);
+    s.send(1, 2, 0.5f); // 0.125 more through the return
+    s.audio(3, steady(e, 3), 0.25f); // 0.125
+    s.audio(9, {}, 0.5f); // the master's fader stage halves the sum
+    s.routes.push_back(se_track_route{9, 0, SE_ROUTE_MASTER, {}});
+    REQUIRE(s.publish(e) == SE_OK);
+    CHECK_NEAR(play_left(e, 1024)[100], 0.25f, 1e-6f);
+    // Solo and mute work as without it: it always plays what is heard.
+    s.tracks[2].d.solo = 1;
+    REQUIRE(s.publish(e) == SE_OK);
+    CHECK_NEAR(play_left(e, 1024)[100], 0.0625f, 1e-6f);
+    s.tracks[2].d.solo = 0;
+    s.tracks[1].d.solo = 1; // the return alone
+    REQUIRE(s.publish(e) == SE_OK);
+    CHECK_NEAR(play_left(e, 1024)[100], 0.0625f, 1e-6f);
+}
+
+TEST_CASE(routing_master_inserts_delay_the_whole_mix_together) {
+    EngineHandle e;
+    RSession s;
+    s.audio(1, steady(e, 1));
+    s.audio(3, steady(e, 3)).devices.push_back(clap_latency(31, 64));
+    s.audio(9, {}).devices.push_back(clap_latency(91, 100));
+    s.routes.push_back(se_track_route{9, 0, SE_ROUTE_MASTER, {}});
+    REQUIRE(s.publish(e) == SE_OK);
+    const auto l = play_left(e, 1024);
+    CHECK_NEAR(l[163], 0.0f, 1e-7f);
+    CHECK_NEAR(l[164], 1.0f, 1e-6f); // both tracks at once, 64 + 100 frames late
+}
+
+TEST_CASE(routing_master_inserts_validation) {
+    EngineHandle e;
+    RSession s;
+    s.audio(1, steady(e, 1));
+    s.audio(9, {});
+    s.audio(10, {});
+    s.routes = {se_track_route{9, 0, SE_ROUTE_MASTER, {}}, se_track_route{10, 0, SE_ROUTE_MASTER, {}}};
+    CHECK(s.publish(e) != SE_OK); // one per session
+    s.routes = {se_track_route{9, 0, SE_ROUTE_MASTER, {}}, se_track_route{1, 9, 0, {}}};
+    CHECK(s.publish(e) != SE_OK); // not an output anyone can name
+    s.routes = {se_track_route{9, 0, SE_ROUTE_MASTER, {}}};
+    s.send(1, 9, 1.0f);
+    CHECK(s.publish(e) != SE_OK);
+    s.sends.clear();
+    s.routes = {se_track_route{1, 0, SE_ROUTE_MASTER, {}}};
+    CHECK(s.publish(e) != SE_OK); // it has clips
+    // All sixteen returns still fit beside it.
+    s.routes = {se_track_route{9, 0, SE_ROUTE_MASTER, {}}};
+    for (uint64_t r = 0; r < SE_MAX_RETURNS; ++r) s.ret(100 + r);
+    CHECK(s.publish(e) == SE_OK);
+}

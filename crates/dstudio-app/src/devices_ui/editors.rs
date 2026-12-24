@@ -1855,7 +1855,7 @@ impl Controller {
                 let side = d.sidechain.filter(|_| self.fv(d, def, 4) >= 0.5);
                 rows.push(("Sync".into(), check(!audio), pick(SH_TRIGGER_SYNC), false));
                 rows.push(("This track".into(), check(audio && side.is_none()), pick(SH_TRIGGER_SELF), false));
-                let own = self.project().find_device(device).map(|(ti, _)| self.project().tracks[ti].id);
+                let own = self.project().find_device(device).map(|(t, _)| t.id);
                 let mut first = true;
                 for (ti, t) in self
                     .project()

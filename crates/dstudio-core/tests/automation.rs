@@ -47,13 +47,13 @@ fn targets_are_validated() {
         d.execute(
             Command::SetAutomationLane {
                 track: None,
-                target: AutomationTarget::Pan,
-                lane: Some(AutomationLane::new(AutomationTarget::Pan))
+                target: AutomationTarget::Width,
+                lane: Some(AutomationLane::new(AutomationTarget::Width))
             },
             Origin::User
         )
         .is_err(),
-        "master is volume-only"
+        "the master has no width"
     );
     let bad = AutomationLane { target: AutomationTarget::Volume, enabled: true, points: pts(&[(0, 20.0)]) };
     assert!(
@@ -122,14 +122,14 @@ fn a_muted_master_sends_silence_and_undo_restores_it() {
     )
     .unwrap();
     d.execute(Command::SetMasterMute { mute: true }, Origin::User).unwrap();
-    assert!(d.project().master_mute);
-    assert_eq!(d.project().master_gain, 0.5, "the fader keeps its value");
+    assert!(d.project().master.mute);
+    assert_eq!(d.project().master.gain, 0.5, "the fader keeps its value");
     let (snap, _) = snapshot::build(d.project(), 48_000.0, &HashMap::new());
     assert_eq!(snap.master_gain, 0.0);
     assert!(snap.master_automation.is_empty(), "a volume lane must not bring a muted master back");
     assert_eq!(d.undo_label(), Some("Master Mute Change"));
     d.undo().unwrap();
-    assert!(!d.project().master_mute);
+    assert!(!d.project().master.mute);
     let (snap, _) = snapshot::build(d.project(), 48_000.0, &HashMap::new());
     assert_eq!(snap.master_gain, 0.5);
     assert_eq!(snap.master_automation.len(), 1);
@@ -139,7 +139,7 @@ fn a_muted_master_sends_silence_and_undo_restores_it() {
 fn master_mute_is_saved_only_when_on() {
     let mut p = Project::default();
     assert!(!serde_json::to_string(&p).unwrap().contains("master_mute"), "unmuted projects keep their old file shape");
-    p.master_mute = true;
+    p.master.mute = true;
     let back: Project = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
-    assert!(back.master_mute);
+    assert!(back.master.mute);
 }

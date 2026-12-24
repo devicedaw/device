@@ -88,8 +88,8 @@ impl Controller {
         // A clip or track is measured as it leaves its own fader: the master fader and mute
         // would only make it quieter or silent.
         if !what.starts_with("the whole mix") {
-            project.master_gain = 1.0;
-            project.master_mute = false;
+            project.master.gain = 1.0;
+            project.master.mute = false;
         }
         let plugins_left_out = strip_plugins(&mut project);
         Some(ListenJob {

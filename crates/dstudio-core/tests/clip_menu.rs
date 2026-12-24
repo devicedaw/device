@@ -235,13 +235,13 @@ fn render_project_keeps_one_track_and_the_chosen_clips() {
     let t = r.track(track).unwrap();
     assert_eq!(t.clips.iter().map(|c| c.id).collect::<Vec<_>>(), vec![ClipId(101), ClipId(102)]);
     assert!(
-        !t.mute && !t.solo && t.gain == render_plan::CENTRE_UNITY_GAIN && t.pan == 0.0 && r.master_gain == 1.0,
+        !t.mute && !t.solo && t.gain == render_plan::CENTRE_UNITY_GAIN && t.pan == 0.0 && r.master.gain == 1.0,
         "unity through the centre pan law, neutral master"
     );
     assert!(r.tracks.iter().filter(|o| o.id != track).all(|o| o.mute && o.clips.is_empty() && o.midi_clips.is_empty()));
     let stem = render_plan::render_project(p, &s, render_plan::RenderMode::Stem);
     assert!(
-        stem.track(track).unwrap().gain == 0.5 && stem.track(track).unwrap().pan == -0.5 && stem.master_gain == 0.25,
+        stem.track(track).unwrap().gain == 0.5 && stem.track(track).unwrap().pan == -0.5 && stem.master.gain == 0.25,
         "a stem keeps the mix settings"
     );
     assert_eq!(p.track(track).unwrap().clips.len(), 4, "the project is not touched");
@@ -256,11 +256,11 @@ fn render_project_takes_consolidate_and_bounce_before_a_muted_master() {
     for mode in [render_plan::RenderMode::Material, render_plan::RenderMode::Bounce] {
         let r = render_plan::render_project(p, &s, mode);
         let (snap, _) = snapshot::build(&r, 48_000.0, &HashMap::new());
-        assert!(!r.master_mute && snap.master_gain == 1.0, "{mode:?}: a muted master would render (and replace the clips with) silence");
+        assert!(!r.master.mute && snap.master_gain == 1.0, "{mode:?}: a muted master would render (and replace the clips with) silence");
     }
     let stem = render_plan::render_project(p, &s, render_plan::RenderMode::Stem);
-    assert!(stem.master_mute, "an export sounds as the stems export does, through the muted master");
-    assert!(p.master_mute && p.track(track).is_some(), "the project is not touched");
+    assert!(stem.master.mute, "an export sounds as the stems export does, through the muted master");
+    assert!(p.master.mute && p.track(track).is_some(), "the project is not touched");
 }
 
 #[test]

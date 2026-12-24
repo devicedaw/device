@@ -55,7 +55,7 @@ impl OfflineRender {
     pub fn plugin_devices(&self) -> Vec<(&Device, bool)> {
         let is_plugin = |d: &Device| dstudio_core::builtin::def_of(d).is_none() && d.plugin.format != PluginFormat::Builtin;
         let mut out = Vec::new();
-        for t in &self.project.tracks {
+        for t in self.project.with_master() {
             out.extend(t.devices.iter().filter(|d| is_plugin(d)).map(|d| (d, false)));
             if t.kind == dstudio_core::TrackKind::Instrument {
                 out.extend(t.instrument_plugin.iter().filter(|d| is_plugin(d)).map(|d| (d, true)));
@@ -136,14 +136,13 @@ impl Session {
         let p = &job.project;
 
         let used: HashSet<AssetId> = p
-            .tracks
-            .iter()
+            .with_master()
             .flat_map(|t| {
                 t.clips
                     .iter()
                     .filter(|c| !c.disabled)
                     .map(|c| c.asset)
-                    .chain(t.devices.iter().chain(t.instrument_plugin.iter()).flat_map(|d| d.samples.iter().map(|s| s.asset)))
+                    .chain(t.all_devices().flat_map(|d| d.samples.iter().map(|s| s.asset)))
             })
             .collect();
         let mut assets = HashMap::new();

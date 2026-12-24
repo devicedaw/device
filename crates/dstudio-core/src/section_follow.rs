@@ -34,7 +34,7 @@ fn spans(p: &Project) -> Vec<(SectionId, Ticks, Ticks)> {
 }
 
 fn lanes(p: &Project) -> impl Iterator<Item = (Option<TrackId>, &AutomationLane)> {
-    p.tracks.iter().flat_map(|t| t.automation.iter().map(move |l| (Some(t.id), l))).chain(p.master_automation.iter().map(|l| (None, l)))
+    p.tracks.iter().flat_map(|t| t.automation.iter().map(move |l| (Some(t.id), l))).chain(p.master.automation.iter().map(|l| (None, l)))
 }
 
 /// The contents of marker `id` in `p`, or None when there is no such marker.

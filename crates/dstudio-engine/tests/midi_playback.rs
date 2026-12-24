@@ -155,6 +155,7 @@ fn audio_tracks_ignore_notes_and_v2_keeps_audio_working() {
         tracks: vec![snapshot::TrackSnapshot {
             track_id: 1,
             is_return: false,
+            is_master: false,
             output: None,
             sends: Vec::new(),
             gain: 1.0,

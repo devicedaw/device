@@ -65,6 +65,7 @@ impl Rig {
         let track = TrackSnapshot {
             track_id: 1,
             is_return: false,
+            is_master: false,
             output: None,
             sends: Vec::new(),
             gain: 1.0,
@@ -275,6 +276,7 @@ fn drum_rig(notes: Vec<NoteSnapshot>) -> (Engine, SessionSnapshot, tempfile::Tem
     let track = TrackSnapshot {
         track_id: 1,
         is_return: false,
+        is_master: false,
         output: None,
         sends: Vec::new(),
         gain: 1.0,

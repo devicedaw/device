@@ -190,7 +190,7 @@ impl Controller {
     /// While a MIDI pass records, instrument tracks keep their arm state: the pass
     /// records on the tracks armed when it started, which are the ones hearing the keyboard.
     pub fn toggle_arm(&mut self, id: TrackId) {
-        let Some((kind, arm)) = self.project().track(id).map(|t| (t.kind, t.arm)) else { return };
+        let Some((kind, arm)) = self.project().track(id).filter(|t| !t.is_master()).map(|t| (t.kind, t.arm)) else { return };
         if self.midi_in.pass.is_some() && kind == TrackKind::Instrument {
             self.set_status("Stop recording to arm or disarm instrument tracks", 4);
             return;
@@ -204,7 +204,7 @@ impl Controller {
     /// I button: `SetTrackMonitor`. On an instrument track: plays the MIDI keyboard
     /// without arming it.
     pub fn toggle_monitor(&mut self, id: TrackId) {
-        if let Some(monitor) = self.project().track(id).map(|t| !t.monitor) {
+        if let Some(monitor) = self.project().track(id).filter(|t| !t.is_master()).map(|t| !t.monitor) {
             self.execute(Command::SetTrackMonitor { track: id, monitor });
         }
     }

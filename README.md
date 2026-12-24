@@ -132,7 +132,8 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
 - **MIDI input.** Plug in a MIDI keyboard, arm (R) or monitor (I) instrument tracks to play them, and record
   what you play into MIDI clips, looped passes included. Notes played over a clip join it, or replace what was there.
   Core MIDI, Windows MIDI and the ALSA sequencer.
-- **Mixer.** Faders, pan, mute, solo, stereo meters with peak hold, and a master strip with its own mute. Each
+- **Mixer.** Faders, pan, mute, solo and stereo meters with peak hold. The master has its own effects, trim, pan and
+  mute: select it like a track. Each
   track's channel strip adds a trim (±24 dB), a stereo width knob (0 to 200 %) and a mono switch. Return
   tracks share one effect between many tracks: every track has a send knob for each return, pre- or post-fader, and
   delay compensation keeps the direct and the returned signal aligned. Group tracks (select tracks, then ⌘G) play their tracks through one set of effects and one fader, and fold away to a single row that

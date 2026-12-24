@@ -14,9 +14,8 @@ use crate::mixer::{self, Ballistics, MASTER_METER_ID};
 use crate::peaks::{L0_FRAMES, PeakStore, Pyramid};
 use crate::timeline::{self, ClipVis, Hit, TrackVis, View, Zone};
 pub(crate) use crate::ui_helpers::{
-    CARD_ACCENT, RECORD_RED, TRACK_COLOR_GRID, card_color, db_from_fader, fader_from_db, fmt_db, fmt_pan, fmt_trim, fmt_width,
-    gain_from_slider, header_meter, next_track_color, parse_pan_text, slider_from_gain, slint_color, sync_model, track_color,
-    track_palette_len,
+    CARD_ACCENT, RECORD_RED, TRACK_COLOR_GRID, db_from_fader, fader_from_db, fmt_db, fmt_pan, fmt_trim, fmt_width, gain_from_slider,
+    header_meter, next_track_color, parse_pan_text, slider_from_gain, slint_color, sync_model, track_color, track_palette_len,
 };
 use crate::{
     AppWindow, AutoExtra, AutoLabel, ChatEntry, ChoiceItem, ClipLabel, DeviceCard, HighlightRect, MenuItem, MixerStrip, PatternRow,
@@ -1102,7 +1101,7 @@ impl Controller {
             };
             let lanes = match key {
                 // A muted master stays silent: no volume lane, not even one being drawn.
-                None if p.master_mute => None,
+                None if p.master.mute => None,
                 None => Some(&mut snap.master_automation),
                 Some(t) => snap.tracks.iter_mut().find(|ts| ts.track_id == t.0).map(|ts| &mut ts.automation),
             };
@@ -1318,8 +1317,11 @@ impl Controller {
             self.meter_disp = (0.0, 0.0);
             self.synth.drop_gesture();
             self.synth.menu = None;
-            // Instrument tracks open their device (Devices tab) unless a clip is selected.
-            if self.selected_clip.is_none() && self.project().track(id).is_some_and(|t| t.kind == TrackKind::Instrument) {
+            // Instrument tracks open their device (Devices tab) unless a clip is selected. The
+            // master has nothing but devices to show.
+            if self.selected_clip.is_none()
+                && self.project().track(id).is_some_and(|t| matches!(t.kind, TrackKind::Instrument | TrackKind::Master))
+            {
                 self.bottom_tab = BottomTab::Devices;
                 self.pr_sync_clip();
             }
@@ -1376,7 +1378,7 @@ impl Controller {
             if self.execute(cmd) {
                 self.automation_deleted(before);
             }
-        } else if let Some(t) = self.selected_track {
+        } else if let Some(t) = self.selected_track.filter(|t| *t != TrackId::MASTER) {
             let idx = self.project().track_index(t).unwrap_or(0);
             if self.execute(Command::RemoveTrack { track: t }) {
                 let p = self.project();
@@ -1387,6 +1389,9 @@ impl Controller {
     }
 
     pub fn toggle_mute(&mut self, id: TrackId) {
+        if id == TrackId::MASTER {
+            return self.toggle_master_mute();
+        }
         if let Some(t) = self.project().track(id) {
             let mute = !t.mute;
             // An active Mute lane decides (written while armed and playing).
@@ -1415,7 +1420,7 @@ impl Controller {
     /// scrolled into view.
     pub fn open_rename_field(&mut self) {
         let Some(id) = self.selected_track else { return };
-        if self.project().track(id).is_none() {
+        if self.project().track_index(id).is_none() {
             return;
         }
         self.reveal_track(id);
@@ -1454,7 +1459,7 @@ impl Controller {
     }
 
     pub fn toggle_solo(&mut self, id: TrackId) {
-        if let Some(t) = self.project().track(id) {
+        if let Some(t) = self.project().track(id).filter(|t| !t.is_master()) {
             let solo = !t.solo;
             self.execute(Command::SetTrackSolo { track: id, solo });
         }
@@ -1462,6 +1467,9 @@ impl Controller {
 
     /// Continuous drags: the core coalesces consecutive SetTrackGain/Pan for one target.
     pub fn set_track_gain(&mut self, id: TrackId, gain: f32) {
+        if id == TrackId::MASTER {
+            return self.set_master_gain(gain);
+        }
         let gain = gain.clamp(0.0, dstudio_core::command::MAX_GAIN);
         if self.auto_intercept(Some(id), dstudio_core::AutomationTarget::Volume, gain_to_db(gain)) {
             return;
@@ -1534,14 +1542,14 @@ impl Controller {
         if self.auto_intercept(None, dstudio_core::AutomationTarget::Volume, gain_to_db(gain)) {
             return;
         }
-        if (self.project().master_gain - gain).abs() > 1e-7 {
+        if (self.project().master.gain - gain).abs() > 1e-7 {
             self.execute(Command::SetMasterGain { gain });
         }
     }
 
     /// The master strip's M: silences the whole mix (the fader keeps its value). Undoable.
     pub fn toggle_master_mute(&mut self) {
-        let mute = !self.project().master_mute;
+        let mute = !self.project().master.mute;
         self.execute(Command::SetMasterMute { mute });
     }
 
@@ -2785,8 +2793,11 @@ impl Controller {
 
         // Meters (master first, then tracks).
         self.engine.peek_meters(&mut self.meters, 256);
-        let sel_id = self.selected_track.map(|t| t.0).unwrap_or(u64::MAX);
-        let (nl, nr) = self.meters.iter().find(|m| m.track_id == sel_id).map(|m| (m.peak_l, m.peak_r)).unwrap_or((0.0, 0.0));
+        let sel_id = match self.selected_track {
+            Some(TrackId::MASTER) => Some(MASTER_METER_ID),
+            t => t.map(|t| t.0),
+        };
+        let (nl, nr) = self.meters.iter().find(|m| Some(m.track_id) == sel_id).map(|m| (m.peak_l, m.peak_r)).unwrap_or((0.0, 0.0));
         let now = Instant::now();
         let dt = self.meter_t.map(|t| (now - t).as_secs_f32()).unwrap_or(0.0).min(0.25);
         self.meter_t = Some(now);
@@ -2972,15 +2983,18 @@ impl Controller {
         s.set_file_manager(crate::clip_render::FILE_MANAGER.into());
         s.set_loop_enabled(p.transport.loop_enabled);
         s.set_sig_text(format!("{}/{}", p.transport.time_signature.numerator, p.transport.time_signature.denominator).into());
-        s.set_master_pos(slider_from_gain(p.master_gain));
-        let sel = self.selected_track.and_then(|t| p.track(t).map(|tr| (p.track_index(t).unwrap(), tr)));
+        s.set_master_pos(slider_from_gain(p.master.gain));
+        s.set_master_pan(p.master.pan);
+        s.set_master_selected(self.selected_track == Some(TrackId::MASTER));
+        let sel = self.selected_track.and_then(|t| p.track(t));
         s.set_has_selection(sel.is_some());
-        if let Some((i, t)) = sel {
+        s.set_sel_master(sel.is_some_and(|t| t.is_master()));
+        if let Some(t) = sel {
             s.set_sel_id(t.id.0 as i32);
-            s.set_sel_number(i as i32 + 1);
+            s.set_sel_number(p.track_index(t.id).map_or(0, |i| i as i32 + 1));
             s.set_sel_name(t.name.clone().into());
             s.set_sel_instrument(t.kind == TrackKind::Instrument);
-            s.set_sel_color(slint_color(track_color(t.color)));
+            s.set_sel_color(self.panel_color(t.color));
             s.set_sel_mute(self.switch_now(Some(t.id), &dstudio_core::AutomationTarget::Mute, t.mute));
             s.set_sel_solo(t.solo);
             s.set_sel_pan(t.pan);
@@ -3052,12 +3066,12 @@ impl Controller {
         s.set_strip_columns(strips.iter().filter(|st| !st.hidden).count() as i32);
         s.set_mixer_group_lanes(i32::from(strips.iter().any(|st| st.bar)));
         sync_model(&self.strips_model, strips);
-        s.set_master_gain_text(mixer::fmt_gain(gain_to_db(p.master_gain)).into());
+        s.set_master_gain_text(mixer::fmt_gain(gain_to_db(p.master.gain)).into());
         if self.strip_meters_model.row_count() != p.tracks.len() {
             self.strip_meters_model.set_vec(vec![StripMeter { l: 1.0, r: 1.0, peak: "−∞".into() }; p.tracks.len()]);
         }
-        s.set_master_fader(fader_from_db(gain_to_db(p.master_gain)));
-        s.set_master_mute(p.master_mute);
+        s.set_master_fader(fader_from_db(gain_to_db(p.master.gain)));
+        s.set_master_mute(p.master.mute);
         // ---- assistant ----
         s.set_assistant_open(self.assistant_open);
         s.set_assistant_pref_w(match self.chat_drag {

@@ -1490,10 +1490,19 @@ int32_t se_preview_get(se_engine* engine, se_preview_info* out);
  * nothing. Without a soloed return, every unmuted return plays and sends. */
 #define SE_MAX_RETURNS 16
 
+/* is_return value of the master's own inserts (a later addition, spec 041): a
+ * session may list one such track. It has no clips, notes, instrument, input,
+ * sends, output or solo. Everything that plays into the master, returns too,
+ * plays into it instead, whatever is muted or soloed; its insert chain,
+ * channel strip, volume, pan and their automation follow, and then master_gain
+ * or the master volume lane. It does not count towards SE_MAX_RETURNS, and
+ * nothing can name it as an output or send into it. */
+#define SE_ROUTE_MASTER 2
+
 typedef struct se_track_route {
     uint64_t track_id;
     uint64_t output_track_id; /* a return track, 0 = master */
-    uint8_t is_return;
+    uint8_t is_return;        /* 0, 1 or SE_ROUTE_MASTER */
     uint8_t _pad[7];
 } se_track_route; /* 24 bytes, align 8 */
 

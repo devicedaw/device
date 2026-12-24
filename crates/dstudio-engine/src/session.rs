@@ -260,15 +260,15 @@ impl Engine {
                 })
             })
             .collect();
-        // Routing: return tracks and outputs, then sends (spec 002).
+        // Routing: return tracks, the master's inserts and outputs, then sends (spec 002).
         let routes: Vec<ffi::se_track_route> = s
             .tracks
             .iter()
-            .filter(|t| t.is_return || t.output.is_some())
+            .filter(|t| t.is_return || t.is_master || t.output.is_some())
             .map(|t| ffi::se_track_route {
                 track_id: t.track_id,
                 output_track_id: t.output.unwrap_or(0),
-                is_return: t.is_return as u8,
+                is_return: if t.is_master { ffi::SE_ROUTE_MASTER } else { t.is_return as u8 },
                 _pad: [0; 7],
             })
             .collect();

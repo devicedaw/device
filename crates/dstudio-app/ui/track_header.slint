@@ -494,16 +494,22 @@ export component MasterHeaderRow inherits Rectangle {
     callback edit-done();
     in property <bool> automation;
     in property <float> volume-pos;
+    in property <float> pan;
+    in property <bool> pan-auto;
+    in property <bool> selected;
     in property <TrackLevel> level;
     in property <bool> vol-auto;
     in property <int> auto-state;
-    in property <string> auto-cat: "Master";
+    in property <string> auto-cat: "Track";
     in property <string> auto-param: "Volume";
     in property <color> auto-accent: Tokens.ink(#ebc542);
     /// Master muted from the mixer: the colour tab and name dim so a silent mix is visible here too.
     in property <bool> muted;
     property <length> top-c: root.automation ? 20.4px : 15.3px;
     property <length> bottom-y: root.automation ? 14.45px : 9.35px;
+    background: root.selected ? Tokens.bg-track-header-selected : transparent;
+    // Declared first so the row's controls stay on top.
+    TouchArea { clicked => { Studio.select-track(0); } }
     Rectangle {
         x: 0; y: 6.8px; width: 5.1px; height: root.height - 13.6px;
         border-top-right-radius: 3.4px; border-bottom-right-radius: 3.4px;
@@ -518,9 +524,13 @@ export component MasterHeaderRow inherits Rectangle {
     ChannelControls {
         edit-done => { root.edit-done(); }
         x: 27.2px; y: root.bottom-y; width: root.width - 34px; height: 13.6px;
-        pan: 0; pan-enabled: false; accent: Tokens.ink(#ffffff);
+        pan: root.pan; accent: root.pan-auto ? Tokens.ink(#65bce3) : Tokens.track-master;
         volume-pos: root.volume-pos; handle-auto: root.vol-auto;
         level-l: root.level.l; level-r: root.level.r; meter-color: root.level.clip ? Tokens.track-arm-on : Tokens.meter-master;
+        pan-changed(v) => { Studio.track-pan(0, v); }
+        pan-reset => { Studio.track-pan(0, 0); Studio.gesture-end(); }
+        pan-text(s) => { Studio.track-pan-text(0, s); Studio.gesture-end(); }
+        context(kind, x, y) => { Studio.strip-menu(0, kind, x, y); }
         volume(p) => { Studio.master-volume(p); }
         volume-reset => { Studio.master-volume(Tokens.slider-zero-db); Studio.gesture-end(); }
         released => { Studio.gesture-end(); }

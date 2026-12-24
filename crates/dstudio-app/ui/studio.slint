@@ -466,6 +466,9 @@ export global Studio {
     callback key-clear();
     callback transport-menus-dismiss();
     in property <float> master-pos: 0.85;
+    in property <float> master-pan;
+    in property <bool> master-pan-auto;
+    in property <bool> master-selected;            // the master row and strip are selected (its track id is 0)
     in-out property <bool> sounds-visible: true;
     // Loop (project transport) and metronome (app preference), both real engine features.
     in property <bool> loop-enabled: false;
@@ -1030,6 +1033,7 @@ export global Studio {
     in property <int> strip-sends-max;             // send slots per track: the number of returns
     in property <bool> sel-return;                 // the selected track is a return track
     in property <bool> sel-group;                  // the selected track is a group track (M / S only, no In, Out to Master)
+    in property <bool> sel-master;                 // the master is selected (trim, pan, M and the fader only)
     in property <string> sel-letter;
     in property <string> sel-out-text: "Master";
     in property <[SendRow]> sel-sends;             // channel strip Sends tab: one slot per return
@@ -1408,8 +1412,8 @@ export global Studio {
     in property <length> tracks-height: 149px;  // content height of all track rows
     in property <length> master-h: 30px;        // master row (64.5 pt while lanes are shown)
     in property <int> master-auto-state;
-    // The master row's lane pill: "Master › Volume" or "Song › Tempo" (spec 015).
-    in property <string> master-auto-cat: "Master";
+    // The master row's lane pill: "Track › Volume", "Song › Tempo" (spec 015) or a device's parameter.
+    in property <string> master-auto-cat: "Track";
     in property <string> master-auto-param: "Volume";
     in property <color> master-auto-accent: Tokens.ink(#ebc542);
     in property <bool> master-vol-auto;

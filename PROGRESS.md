@@ -1069,3 +1069,12 @@ copy per part (they can be warped or reversed, which a split can't). `ClipWarp.c
 `pitch_cents()` is the whole shift. A recorded pass stays `midi_record::Recorded` until `land` writes it into the clips it
 was played over (`RecordMode`), or into new ones between them. `ui/transport.slint` › `RecordOptions` replaced the count-in
 menu. Self-test steps "silence:", "cents:", "count-in:"; review states `review-count-in-menu`, `review-warp`.
+
+### 2026-12-23: effects on the master (spec 041)
+
+`Project.master` is a `Track` (`TrackKind::Master`, `TrackId::MASTER` = 0) outside `Project.tracks`; `Project::track`,
+`track_mut`, `find_device` and `with_master` reach it. The file keeps the `master_*` keys and is written as version 3 only
+when the master has devices, trim, pan or lanes other than volume. The engine gets it as a bus (`SE_ROUTE_MASTER`, id
+`MASTER_BUS`) that every main output plays through, before the master fader. In the app `selected_track` can be the
+master; lanes keep `None` as its key (`lane_key`). Stems leave the master's effects out. Self-test section `master_steps`;
+review states `review-master(-mixer)`.

@@ -832,8 +832,8 @@ impl Controller {
                 // Live sets don't carry groups yet: a group without a render is an empty audio track.
                 (None, dstudio_core::TrackKind::Audio | dstudio_core::TrackKind::Group) => SetContent::Audio(Vec::new()),
                 (None, dstudio_core::TrackKind::Instrument) => SetContent::Midi(Vec::new()),
-                // A return without a render is a Live return track only (below).
-                (None, dstudio_core::TrackKind::Return) => continue,
+                // A return without a render is a Live return track only (below); the master is the set's own.
+                (None, dstudio_core::TrackKind::Return | dstudio_core::TrackKind::Master) => continue,
             };
             if t.is_return() {
                 // The return's wet sound as audio, next to the (turned off) Live return. It

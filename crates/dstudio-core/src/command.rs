@@ -582,7 +582,9 @@ impl Command {
             Command::SetSectionLength { .. } => "Resize Section".into(),
             Command::MoveSection { .. } => "Move Section".into(),
             Command::SetTrackGain { .. } => "Track Volume Change".into(),
+            Command::SetTrackPan { track: TrackId::MASTER, .. } => "Master Pan Change".into(),
             Command::SetTrackPan { .. } => "Track Pan Change".into(),
+            Command::SetTrackTrim { track: TrackId::MASTER, .. } => "Master Trim Change".into(),
             Command::SetTrackTrim { .. } => "Trim Change".into(),
             Command::SetTrackWidth { .. } => "Width Change".into(),
             Command::SetTrackMono { .. } => "Mono Change".into(),
@@ -811,7 +813,13 @@ fn remove_track(p: &mut Project, track: TrackId) -> Result<Command, EditError> {
     Ok(Command::Batch { label: "Delete Track".into(), commands: std::iter::once(add).chain(restore).collect() })
 }
 
+/// Refuses an edit of what the master doesn't have.
+fn not_master(track: TrackId, what: &str) -> Result<(), EditError> {
+    if track == TrackId::MASTER { Err(invalid("track", format!("the master has no {what}"))) } else { Ok(()) }
+}
+
 fn rename_track(p: &mut Project, track: TrackId, name: String) -> Result<Command, EditError> {
+    not_master(track, "name of its own")?;
     let name = name.trim().to_string();
     if name.is_empty() || name.chars().count() > 128 {
         return Err(invalid("name", "must be 1..=128 characters"));
@@ -845,6 +853,7 @@ fn move_track(p: &mut Project, track: TrackId, index: usize) -> Result<Command, 
 }
 
 fn set_track_color(p: &mut Project, track: TrackId, color: ColorIndex) -> Result<Command, EditError> {
+    not_master(track, "colour of its own")?;
     let t = p.track_mut(track).ok_or(EditError::TrackNotFound(track))?;
     let old = std::mem::replace(&mut t.color, color);
     Ok(Command::SetTrackColor { track, color: old })
@@ -872,6 +881,7 @@ fn set_track_trim(p: &mut Project, track: TrackId, trim_db: f32) -> Result<Comma
 }
 
 fn set_track_width(p: &mut Project, track: TrackId, width: f32) -> Result<Command, EditError> {
+    not_master(track, "stereo width")?;
     validate_width(width)?;
     let t = p.track_mut(track).ok_or(EditError::TrackNotFound(track))?;
     let old = std::mem::replace(&mut t.width, width);
@@ -879,6 +889,7 @@ fn set_track_width(p: &mut Project, track: TrackId, width: f32) -> Result<Comman
 }
 
 fn set_track_mono(p: &mut Project, track: TrackId, mono: bool) -> Result<Command, EditError> {
+    not_master(track, "mono switch")?;
     let t = p.track_mut(track).ok_or(EditError::TrackNotFound(track))?;
     let old = std::mem::replace(&mut t.mono, mono);
     Ok(Command::SetTrackMono { track, mono: old })
@@ -891,12 +902,14 @@ fn set_track_mute(p: &mut Project, track: TrackId, mute: bool) -> Result<Command
 }
 
 fn set_track_solo(p: &mut Project, track: TrackId, solo: bool) -> Result<Command, EditError> {
+    not_master(track, "solo")?;
     let t = p.track_mut(track).ok_or(EditError::TrackNotFound(track))?;
     let old = std::mem::replace(&mut t.solo, solo);
     Ok(Command::SetTrackSolo { track, solo: old })
 }
 
 fn set_track_arm(p: &mut Project, track: TrackId, arm: bool) -> Result<Command, EditError> {
+    not_master(track, "input")?;
     let t = p.track_mut(track).ok_or(EditError::TrackNotFound(track))?;
     // Audio tracks record their input; instrument tracks record MIDI; returns record nothing.
     if arm && t.is_bus() {
@@ -907,6 +920,7 @@ fn set_track_arm(p: &mut Project, track: TrackId, arm: bool) -> Result<Command, 
 }
 
 fn set_track_monitor(p: &mut Project, track: TrackId, monitor: bool) -> Result<Command, EditError> {
+    not_master(track, "input")?;
     let t = p.track_mut(track).ok_or(EditError::TrackNotFound(track))?;
     // Audio tracks hear their input; instrument tracks hear MIDI input; returns have no input.
     if monitor && t.is_bus() {
@@ -1068,12 +1082,12 @@ fn move_section(p: &mut Project, section: SectionId, index: usize) -> Result<Com
 
 fn set_master_gain(p: &mut Project, gain: f32) -> Result<Command, EditError> {
     validate_gain("master_gain", gain)?;
-    let old = std::mem::replace(&mut p.master_gain, gain);
+    let old = std::mem::replace(&mut p.master.gain, gain);
     Ok(Command::SetMasterGain { gain: old })
 }
 
 fn set_master_mute(p: &mut Project, mute: bool) -> Result<Command, EditError> {
-    let old = std::mem::replace(&mut p.master_mute, mute);
+    let old = std::mem::replace(&mut p.master.mute, mute);
     Ok(Command::SetMasterMute { mute: old })
 }
 
@@ -1170,7 +1184,7 @@ fn remove_asset(p: &mut Project, asset: AssetId) -> Result<Command, EditError> {
     if p.tracks.iter().flat_map(|t| &t.clips).any(|c| c.asset == asset) {
         return Err(invalid("asset", "still referenced by clips"));
     }
-    if p.tracks.iter().flat_map(|t| t.devices.iter().chain(t.instrument_plugin.iter())).flat_map(|d| &d.samples).any(|s| s.asset == asset) {
+    if p.with_master().flat_map(Track::all_devices).flat_map(|d| &d.samples).any(|s| s.asset == asset) {
         return Err(invalid("asset", "still played by a device"));
     }
     let idx = p.assets.iter().position(|a| a.id == asset).ok_or(EditError::AssetNotFound(asset))?;
@@ -1499,7 +1513,9 @@ fn set_midi_content(p: &mut Project, clip: ClipId, mut notes: Vec<Note>, pattern
 // ---------------------------------------------------------------- edits: devices
 
 fn add_device(p: &mut Project, track: TrackId, index: Option<usize>, mut device: Device) -> Result<Command, EditError> {
-    let ti = p.track_index(track).ok_or(EditError::TrackNotFound(track))?;
+    if p.track(track).is_none() {
+        return Err(EditError::TrackNotFound(track));
+    }
     if device.plugin.kind != PluginKind::Effect {
         return Err(invalid("device", "only effect plugins go in the insert chain"));
     }
@@ -1513,76 +1529,74 @@ fn add_device(p: &mut Project, track: TrackId, index: Option<usize>, mut device:
         }
         p.next_id = p.next_id.max(device.id.0.saturating_add(1));
     }
-    let n = p.tracks[ti].devices.len();
+    let devs = &mut p.track_mut(track).ok_or(EditError::TrackNotFound(track))?.devices;
+    let n = devs.len();
     let idx = index.unwrap_or(n);
     if idx > n {
         return Err(invalid("index", format!("{idx} > {n}")));
     }
     if let Some(h) = device.chain {
-        let devs = &p.tracks[ti].devices;
         let hi = devs.iter().position(|d| d.id == h && crate::modulation::is_rack(d));
         let run = hi.map(|hi| crate::modulation::members(devs, hi));
         if crate::modulation::outputs(&device) > 0 || !run.is_some_and(|r| idx >= r.start && idx <= r.end) {
             return Err(invalid("chain", "a chain member goes right after its head or another member"));
         }
     } else {
-        let devs = &p.tracks[ti].devices;
         if (0..n).any(|hi| crate::modulation::members(devs, hi).contains(&idx)) {
             return Err(invalid("chain", "a device outside a chain cannot go between its members"));
         }
     }
     let id = device.id;
-    p.tracks[ti].devices.insert(idx, device);
+    devs.insert(idx, device);
     Ok(Command::RemoveDevice { device: id })
 }
 
 fn remove_device(p: &mut Project, device: DeviceId) -> Result<Command, EditError> {
-    let (ti, slot) = p.find_device(device).ok_or_else(|| invalid("device", format!("{} not found", device.0)))?;
-    let track = p.tracks[ti].id;
+    let (track, slot) = find_device(p, device)?;
+    let t = p.track_mut(track).ok_or(EditError::TrackNotFound(track))?;
     match slot {
         DeviceSlot::Insert(i) => {
-            let d = p.tracks[ti].devices.remove(i);
+            let d = t.devices.remove(i);
             Ok(Command::RestoreDevice { track, index: i, device: d })
         }
         DeviceSlot::Instrument => {
-            let d = p.tracks[ti].instrument_plugin.take();
+            let d = t.instrument_plugin.take();
             Ok(Command::SetInstrumentPlugin { track, device: d })
         }
     }
 }
 
 fn restore_device(p: &mut Project, track: TrackId, index: usize, device: Device) -> Result<Command, EditError> {
-    let ti = p.track_index(track).ok_or(EditError::TrackNotFound(track))?;
-    if p.find_device(device.id).is_some() {
+    if p.device(device.id).is_some() {
         return Err(EditError::DuplicateId(device.id.0));
     }
-    if index > p.tracks[ti].devices.len() {
+    let devs = &mut p.track_mut(track).ok_or(EditError::TrackNotFound(track))?.devices;
+    if index > devs.len() {
         return Err(invalid("index", "out of range"));
     }
     let id = device.id;
-    p.tracks[ti].devices.insert(index, device);
+    devs.insert(index, device);
     Ok(Command::RemoveDevice { device: id })
 }
 
 fn move_device(p: &mut Project, device: DeviceId, track: TrackId, index: usize) -> Result<Command, EditError> {
-    let (ti, slot) = p.find_device(device).ok_or_else(|| invalid("device", format!("{} not found", device.0)))?;
+    let (old_track, slot) = find_device(p, device)?;
     let DeviceSlot::Insert(from) = slot else {
         return Err(invalid("device", "instrument plugins can't be moved into a chain"));
     };
-    let dest = p.track_index(track).ok_or(EditError::TrackNotFound(track))?;
-    let old_track = p.tracks[ti].id;
-    let d = p.tracks[ti].devices.remove(from);
-    if index > p.tracks[dest].devices.len() {
-        p.tracks[ti].devices.insert(from, d);
+    let there = p.track(track).ok_or(EditError::TrackNotFound(track))?.devices.len();
+    if index > there - usize::from(track == old_track) {
         return Err(invalid("index", "out of range"));
     }
-    p.tracks[dest].devices.insert(index, d);
+    let d = p.track_mut(old_track).ok_or(EditError::TrackNotFound(old_track))?.devices.remove(from);
+    p.track_mut(track).ok_or(EditError::TrackNotFound(track))?.devices.insert(index, d);
     Ok(Command::MoveDevice { device, track: old_track, index: from })
 }
 
 fn replace_device(p: &mut Project, device: DeviceId, mut with: Device) -> Result<Command, EditError> {
-    let (ti, slot) = p.find_device(device).ok_or_else(|| invalid("device", format!("{} not found", device.0)))?;
-    let DeviceSlot::Insert(i) = slot else { return Err(invalid("device", "use SetInstrumentPlugin for instruments")) };
+    if find_device(p, device)?.1 == DeviceSlot::Instrument {
+        return Err(invalid("device", "use SetInstrumentPlugin for instruments"));
+    }
     if with.plugin.kind != PluginKind::Effect {
         return Err(invalid("with", "only effects go in the insert chain"));
     }
@@ -1591,12 +1605,12 @@ fn replace_device(p: &mut Project, device: DeviceId, mut with: Device) -> Result
         with.id = DeviceId(p.alloc_id());
     } else {
         validate_id("device", with.id.0)?;
-        if with.id != device && p.find_device(with.id).is_some() {
+        if with.id != device && p.device(with.id).is_some() {
             return Err(EditError::DuplicateId(with.id.0));
         }
         p.next_id = p.next_id.max(with.id.0.saturating_add(1));
     }
-    let old = &p.tracks[ti].devices[i];
+    let old = insert_mut(p, device)?;
     if old.chain.is_some() && crate::modulation::outputs(&with) > 0 {
         return Err(invalid("with", "chains don't hold LFOs or other chains"));
     }
@@ -1605,13 +1619,12 @@ fn replace_device(p: &mut Project, device: DeviceId, mut with: Device) -> Result
     }
     with.chain = old.chain;
     let new_id = with.id;
-    let old = std::mem::replace(&mut p.tracks[ti].devices[i], with);
+    let old = std::mem::replace(old, with);
     Ok(Command::ReplaceDevice { device: new_id, with: old })
 }
 
 fn set_instrument_plugin(p: &mut Project, track: TrackId, mut device: Option<Device>) -> Result<Command, EditError> {
-    let ti = p.track_index(track).ok_or(EditError::TrackNotFound(track))?;
-    if p.tracks[ti].kind != TrackKind::Instrument {
+    if p.track(track).ok_or(EditError::TrackNotFound(track))?.kind != TrackKind::Instrument {
         return Err(invalid("track", "instrument plugins belong on instrument tracks"));
     }
     if let Some(d) = device.as_mut() {
@@ -1623,22 +1636,18 @@ fn set_instrument_plugin(p: &mut Project, track: TrackId, mut device: Option<Dev
             d.id = DeviceId(p.alloc_id());
         } else {
             validate_id("device", d.id.0)?;
-            if p.find_device(d.id).is_some_and(|(t, s)| !(t == ti && s == DeviceSlot::Instrument)) {
+            if p.find_device(d.id).is_some_and(|(t, s)| !(t.id == track && s == DeviceSlot::Instrument)) {
                 return Err(EditError::DuplicateId(d.id.0));
             }
             p.next_id = p.next_id.max(d.id.0.saturating_add(1));
         }
     }
-    let old = std::mem::replace(&mut p.tracks[ti].instrument_plugin, device);
+    let old = std::mem::replace(&mut p.track_mut(track).ok_or(EditError::TrackNotFound(track))?.instrument_plugin, device);
     Ok(Command::SetInstrumentPlugin { track, device: old })
 }
 
 fn set_device_enabled(p: &mut Project, device: DeviceId, enabled: bool) -> Result<Command, EditError> {
-    let (ti, slot) = p.find_device(device).ok_or_else(|| invalid("device", format!("{} not found", device.0)))?;
-    let d = match slot {
-        DeviceSlot::Insert(i) => &mut p.tracks[ti].devices[i],
-        DeviceSlot::Instrument => p.tracks[ti].instrument_plugin.as_mut().expect("found"),
-    };
+    let d = insert_or_instrument_mut(p, device)?;
     let old = std::mem::replace(&mut d.enabled, enabled);
     Ok(Command::SetDeviceEnabled { device, enabled: old })
 }
@@ -1699,10 +1708,10 @@ fn set_device_sample(p: &mut Project, device: DeviceId, slot: u32, sample: Optio
 }
 
 fn set_device_sidechain(p: &mut Project, device: DeviceId, source: Option<TrackId>) -> Result<Command, EditError> {
-    let (ti, _) = p.find_device(device).ok_or_else(|| invalid("device", format!("{} not found", device.0)))?;
+    let (track, _) = find_device(p, device)?;
     if let Some(s) = source {
-        let si = p.track_index(s).ok_or(EditError::TrackNotFound(s))?;
-        if si == ti {
+        p.track_index(s).ok_or(EditError::TrackNotFound(s))?;
+        if s == track {
             return Err(invalid("source", "a device can't sidechain from its own track"));
         }
     }
@@ -1747,8 +1756,7 @@ fn set_card_params(p: &mut Project, device: DeviceId, params: Vec<u32>) -> Resul
 // ---------------------------------------------------------------- edits: modulation and chains
 
 fn add_mod_link(p: &mut Project, source: DeviceId, index: Option<usize>, mut link: ModLink) -> Result<Command, EditError> {
-    let (ti, _) = p.find_device(source).ok_or_else(|| invalid("source", format!("{} not found", source.0)))?;
-    let t = &p.tracks[ti];
+    let (t, _) = p.find_device(source).ok_or_else(|| invalid("source", format!("{} not found", source.0)))?;
     let s = t.devices.iter().find(|d| d.id == source).ok_or_else(|| invalid("source", "not in an insert chain"))?;
     if let Some(why) = crate::modulation::link_refusal(t, s, link.slot, link.target, &link.param) {
         return Err(invalid("link", why));
@@ -1791,9 +1799,9 @@ fn set_mod_link(p: &mut Project, source: DeviceId, index: usize, min: f32, max: 
 }
 
 fn set_device_chain(p: &mut Project, device: DeviceId, chain: Option<DeviceId>) -> Result<Command, EditError> {
-    let (ti, slot) = p.find_device(device).ok_or_else(|| invalid("device", format!("{} not found", device.0)))?;
+    let (t, slot) = p.find_device(device).ok_or_else(|| invalid("device", format!("{} not found", device.0)))?;
     let DeviceSlot::Insert(i) = slot else { return Err(invalid("device", "instruments don't go in a chain")) };
-    let devs = &p.tracks[ti].devices;
+    let devs = &t.devices;
     if let Some(h) = chain {
         if crate::modulation::outputs(&devs[i]) > 0 {
             return Err(invalid("device", "chains don't hold LFOs or other chains"));
@@ -1808,7 +1816,7 @@ fn set_device_chain(p: &mut Project, device: DeviceId, chain: Option<DeviceId>) 
             return Err(invalid("chain", "move the device next to the chain first"));
         }
     }
-    let old = std::mem::replace(&mut p.tracks[ti].devices[i].chain, chain);
+    let old = std::mem::replace(&mut insert_mut(p, device)?.chain, chain);
     Ok(Command::RestoreDeviceChain { device, chain: old })
 }
 
@@ -1850,48 +1858,32 @@ fn set_automation_lane(
         }
         l.validate().map_err(|r| invalid("automation", r))?;
     }
-    let lanes: &mut Vec<AutomationLane> = match track {
-        None => {
-            if target != AutomationTarget::Volume {
-                return Err(invalid("target", "the master only has volume automation"));
-            }
-            &mut p.master_automation
+    let t = automated(p, track)?;
+    let on_track = |id: DeviceId| t.all_devices().find(|d| d.id == id);
+    match &target {
+        target if t.is_master() && !target.fits_master() => {
+            return Err(invalid("target", "the master has volume, pan, trim and device automation"));
         }
-        Some(id) => {
-            let ti = p.track_index(id).ok_or(EditError::TrackNotFound(id))?;
-            match &target {
-                AutomationTarget::Synth { .. } if p.tracks[ti].kind != TrackKind::Instrument => {
-                    return Err(invalid("target", "synth automation needs an instrument track"));
-                }
-                AutomationTarget::Plugin { device, .. }
-                    if !p.tracks[ti].devices.iter().chain(p.tracks[ti].instrument_plugin.iter()).any(|d| d.id == *device) =>
-                {
-                    return Err(invalid("target", "plugin automation must target a device on the same track"));
-                }
-                AutomationTarget::DeviceOn { device, .. }
-                    if !p.tracks[ti].devices.iter().chain(p.tracks[ti].instrument_plugin.iter()).any(|d| d.id == *device) =>
-                {
-                    return Err(invalid("target", "device automation must target a device on the same track"));
-                }
-                AutomationTarget::Builtin { device, device_type, param } => {
-                    let d = p.tracks[ti]
-                        .devices
-                        .iter()
-                        .chain(p.tracks[ti].instrument_plugin.iter())
-                        .find(|d| d.id == *device)
-                        .ok_or_else(|| invalid("target", "device automation must target a device on the same track"))?;
-                    let def = crate::builtin::def_of(d)
-                        .filter(|def| def.id == device_type)
-                        .ok_or_else(|| invalid("target", "device kind mismatch"))?;
-                    if !def.param(param).is_some_and(|q| q.automatable) {
-                        return Err(invalid("target", format!("{} has no automatable parameter {param:?}", def.name)));
-                    }
-                }
-                _ => {}
-            }
-            &mut p.tracks[ti].automation
+        AutomationTarget::Synth { .. } if t.kind != TrackKind::Instrument => {
+            return Err(invalid("target", "synth automation needs an instrument track"));
         }
-    };
+        AutomationTarget::Plugin { device, .. } if on_track(*device).is_none() => {
+            return Err(invalid("target", "plugin automation must target a device on the same track"));
+        }
+        AutomationTarget::DeviceOn { device, .. } if on_track(*device).is_none() => {
+            return Err(invalid("target", "device automation must target a device on the same track"));
+        }
+        AutomationTarget::Builtin { device, device_type, param } => {
+            let d = on_track(*device).ok_or_else(|| invalid("target", "device automation must target a device on the same track"))?;
+            let def =
+                crate::builtin::def_of(d).filter(|def| def.id == device_type).ok_or_else(|| invalid("target", "device kind mismatch"))?;
+            if !def.param(param).is_some_and(|q| q.automatable) {
+                return Err(invalid("target", format!("{} has no automatable parameter {param:?}", def.name)));
+            }
+        }
+        _ => {}
+    }
+    let lanes = &mut t.automation;
     let pos = lanes.iter().position(|l| l.target == target);
     let old = match (pos, lane) {
         (Some(i), Some(l)) => Some(std::mem::replace(&mut lanes[i], l)),
@@ -1905,11 +1897,14 @@ fn set_automation_lane(
     Ok(Command::SetAutomationLane { track, target, lane: old })
 }
 
+/// The track lanes of `track` are on: None is the master, as [TrackId::MASTER] is.
+fn automated(p: &mut Project, track: Option<TrackId>) -> Result<&mut Track, EditError> {
+    let id = track.unwrap_or(TrackId::MASTER);
+    p.track_mut(id).ok_or(EditError::TrackNotFound(id))
+}
+
 fn restore_automation_lane(p: &mut Project, track: Option<TrackId>, index: usize, lane: AutomationLane) -> Result<Command, EditError> {
-    let lanes = match track {
-        None => &mut p.master_automation,
-        Some(id) => &mut p.track_mut(id).ok_or(EditError::TrackNotFound(id))?.automation,
-    };
+    let lanes = &mut automated(p, track)?.automation;
     if index > lanes.len() || lanes.iter().any(|l| l.target == lane.target) {
         return Err(invalid("lane", "its place is out of range or its target already has a lane"));
     }
@@ -1940,33 +1935,29 @@ fn apply_batch(p: &mut Project, label: String, commands: Vec<Command>) -> Result
 
 // ---------------------------------------------------------------- shared checks and helpers
 
+/// The track (or master) a device is on, and its place there.
+fn find_device(p: &Project, id: DeviceId) -> Result<(TrackId, DeviceSlot), EditError> {
+    p.find_device(id).map(|(t, slot)| (t.id, slot)).ok_or_else(|| invalid("device", format!("{} not found", id.0)))
+}
+
 /// The built-in device `id` and its definition.
 fn builtin_mut(p: &mut Project, id: DeviceId) -> Result<(&mut Device, &'static crate::builtin::DeviceDef), EditError> {
-    let (ti, slot) = p.find_device(id).ok_or_else(|| invalid("device", format!("{} not found", id.0)))?;
-    let d = match slot {
-        DeviceSlot::Insert(i) => &mut p.tracks[ti].devices[i],
-        DeviceSlot::Instrument => p.tracks[ti].instrument_plugin.as_mut().expect("found"),
-    };
+    let d = insert_or_instrument_mut(p, id)?;
     let def = crate::builtin::def_of(d).ok_or_else(|| invalid("device", "not a built-in device"))?;
     Ok((d, def))
 }
 
 /// An insert by id.
 fn insert_mut(p: &mut Project, id: DeviceId) -> Result<&mut Device, EditError> {
-    match p.find_device(id) {
-        Some((ti, DeviceSlot::Insert(i))) => Ok(&mut p.tracks[ti].devices[i]),
-        Some((_, DeviceSlot::Instrument)) => Err(invalid("device", "not an insert")),
-        None => Err(invalid("device", format!("{} not found", id.0))),
+    if find_device(p, id)?.1 == DeviceSlot::Instrument {
+        return Err(invalid("device", "not an insert"));
     }
+    insert_or_instrument_mut(p, id)
 }
 
 /// An insert or an instrument plugin by id.
 fn insert_or_instrument_mut(p: &mut Project, id: DeviceId) -> Result<&mut Device, EditError> {
-    let (ti, slot) = p.find_device(id).ok_or_else(|| invalid("device", format!("{} not found", id.0)))?;
-    Ok(match slot {
-        DeviceSlot::Insert(i) => &mut p.tracks[ti].devices[i],
-        DeviceSlot::Instrument => p.tracks[ti].instrument_plugin.as_mut().expect("found"),
-    })
+    p.device_mut(id).ok_or_else(|| invalid("device", format!("{} not found", id.0)))
 }
 
 type SortedParams = Box<[(&'static crate::builtin::ParamDef, f32)]>;
@@ -2049,6 +2040,7 @@ fn kind_name(k: TrackKind) -> &'static str {
         TrackKind::Instrument => "Instrument",
         TrackKind::Return => "Return",
         TrackKind::Group => "Group",
+        TrackKind::Master => "Master",
     }
 }
 
@@ -2135,6 +2127,9 @@ fn validate_pan(pan: f32) -> Result<(), EditError> {
 /// Insert a track: `AddTrack`, or with `restore` the undo of `RemoveTrack`, which puts the
 /// track back as it was.
 fn add_track(p: &mut Project, index: Option<usize>, mut track: Track, restore: bool) -> Result<Command, EditError> {
+    if track.is_master() {
+        return Err(invalid("kind", "a project has one master, made with it"));
+    }
     if track.id.0 != 0 {
         validate_id("track", track.id.0)?;
         if p.track(track.id).is_some() {
