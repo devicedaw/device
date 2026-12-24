@@ -11,7 +11,6 @@ use super::*;
 use crate::device::PluginKind;
 
 const MODELS: &[&str] = &["Clean", "Vari-Mu", "Bus VCA", "FET", "Opto", "RMS VCA"];
-const OFF_ON: &[&str] = &["Off", "On"];
 
 pub const CLEAN: u32 = 0;
 pub const VARI_MU: u32 = 1;
@@ -198,7 +197,7 @@ pub static CHARACTER_COMPRESSOR: DeviceDef = DeviceDef {
             &[Control::Knob("drive")],
             &[Control::Knob("mix")],
         ],
-        faces: &[("ratio", Face::Transfer)],
+        curve: Some(Curve::Computed),
         min_height: 203.0,
         shown_when: &[
             ("knee", "model", &[CLEAN]),

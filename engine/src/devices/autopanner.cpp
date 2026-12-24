@@ -21,13 +21,13 @@ namespace dstudio {
 
 namespace {
 
-enum Param : uint32_t { kRate, kDepth, kShape, kPhase, kMix, kSync, kRateSync, kParamCount };
+enum Param : uint32_t { kRate, kDepth, kShape, kPhase, kMix, kSync, kRateSync, kOutputGain, kParamCount };
 enum Readout : uint32_t { kLfoPhase, kReadoutCount };
 enum Shape : int { kSine, kTriangle, kSquare, kRandom };
 
-constexpr const char* kParamIds[kParamCount] = {"rate", "depth", "shape", "phase", "mix", "sync", "rate_sync"};
+constexpr const char* kParamIds[kParamCount] = {"rate", "depth", "shape", "phase", "mix", "sync", "rate_sync", "output_gain"};
 constexpr const char* kReadoutIds[kReadoutCount] = {"lfo_phase"};
-constexpr float kDefaults[kParamCount] = {2.0f, 80.0f, 0.0f, 0.0f, 100.0f, 1.0f, 8.0f};
+constexpr float kDefaults[kParamCount] = {2.0f, 80.0f, 0.0f, 0.0f, 100.0f, 1.0f, 8.0f, 0.0f};
 constexpr float kSqrt2 = 1.41421356237f;
 
 class Autopanner final : public BuiltinProcessor {
@@ -36,6 +36,7 @@ public:
         sr_ = sample_rate;
         glide_ = dsp::pole(5.0f, sr_);
         mix_.set_time(15.0f, sr_);
+        output_.prepare(sr_);
     }
 
     void reset() noexcept override {
@@ -43,6 +44,7 @@ public:
         rng_.seed(0x5eed);
         held_ = rng_.next();
         last_cycle_ph_ = 0.0f;
+        output_.reset();
         primed_ = false;
     }
 
@@ -73,6 +75,7 @@ public:
             r[i] *= gr;
         }
         v_ = v;
+        output_.apply(l, r, n, p[kOutputGain]);
         ro[kLfoPhase] = static_cast<float>(clock_.phase);
     }
 
@@ -90,6 +93,7 @@ private:
     dsp::LfoClock clock_;
     dsp::Rng rng_;
     dsp::Smoother mix_;
+    dsp::OutputGain output_;
     float glide_ = 0.0f, v_ = 0.0f, held_ = 0.0f, last_cycle_ph_ = 0.0f;
     bool primed_ = false;
 };

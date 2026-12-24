@@ -10,7 +10,7 @@
 
 use crate::controller::Controller;
 use crate::devices_ui::model;
-use crate::devices_ui::panel::{Z, s};
+use crate::devices_ui::panel::{VIEW_BOTTOM, VIEW_Y, Z, s, view_right};
 use crate::{PanelCanvas, PanelGrip, PanelPath, PanelText};
 use dstudio_core::builtin::{DeviceDef, View, delay, echo, grains, pitch_shifter, reverb};
 use dstudio_core::{Command, Device, DeviceId};
@@ -21,10 +21,6 @@ use std::time::Instant;
 
 /// Card-relative field geometry (unscaled pt at 100%).
 const PAD: f32 = 8.0;
-const FIELD_Y: f32 = 63.0;
-const FIELD_Y_NO_PICKER: f32 = 37.0;
-const FIELD_BOTTOM: f32 = 214.0;
-const CAPTION_H: f32 = 19.0;
 const DRAG_SLOP: f32 = 3.0;
 const BANDS: usize = 24;
 /// Wet spectrum bands after the delay / reverb readouts (dsp::SpectrumTap, 20 Hz .. 20 kHz).
@@ -487,11 +483,9 @@ pub(crate) fn field_name(def: &DeviceDef) -> Option<&'static str> {
     }
 }
 
-/// Field rectangle of a custom-view card: card-relative (x, y, w, h) and well top, scaled.
-pub(crate) fn field_rect(def: &DeviceDef, view_right: f32) -> (f32, f32, f32, f32, f32) {
-    let top = if def.layout.picker.is_empty() { FIELD_Y_NO_PICKER } else { FIELD_Y };
-    let well_y = if matches!(field_name(def), Some("pitch-shifter" | "grains")) { CAPTION_H } else { 0.0 };
-    (PAD * Z, top * Z, (view_right - PAD) * Z, (FIELD_BOTTOM - top) * Z, well_y * Z)
+/// Size of a custom-view card's well, scaled.
+pub(crate) fn well_size(def: &DeviceDef) -> (f32, f32) {
+    ((view_right(def) - PAD) * Z, (VIEW_BOTTOM - VIEW_Y) * Z)
 }
 
 impl Controller {
@@ -504,9 +498,9 @@ impl Controller {
         def.param(id).map_or(0.0, |p| self.panel_value(d, def, p))
     }
 
-    pub(crate) fn panel_field(&self, d: &Device, def: &'static DeviceDef, view_right: f32) -> PanelCanvas {
-        let (x, y, w, h, well_y) = field_rect(def, view_right);
-        PanelCanvas { x, y, h, well_y, ..self.field_canvas(d, def, w, h - well_y, false) }
+    pub(crate) fn panel_field(&self, d: &Device, def: &'static DeviceDef) -> PanelCanvas {
+        let (w, h) = well_size(def);
+        PanelCanvas { x: PAD * Z, y: VIEW_Y * Z, ..self.field_canvas(d, def, w, h, false) }
     }
 
     /// Size of the well a field pointer event comes from: the window's plot while the
@@ -517,8 +511,7 @@ impl Controller {
         {
             return size;
         }
-        let (_, _, w, fh, well_y) = field_rect(def, crate::devices_ui::panel::view_right(def));
-        (w, fh - well_y)
+        well_size(def)
     }
 
     /// A device's field drawn into a w x wh well (the card's, or its window's display).
@@ -1057,8 +1050,8 @@ impl Controller {
         let d = self.project().device(device)?;
         let def = dstudio_core::builtin::def_of(d)?;
         let name = field_name(def)?;
-        let (_, _, w, fh, well_y) = field_rect(def, crate::devices_ui::panel::view_right(def));
-        let grab = self.field_hit(d, def, name, w, fh - well_y, x, y)?;
+        let (w, h) = well_size(def);
+        let grab = self.field_hit(d, def, name, w, h, x, y)?;
         self.grab_params(def, d, grab).into_iter().filter(|id| !id.ends_with("Enabled")).find_map(|id| def.index_of(id))
     }
 
@@ -1341,7 +1334,7 @@ fn draw_pitch(c: &mut Canvas, v: &dyn Fn(&str) -> f32, accent: Color, w: f32, h:
     }
     let mut tri = String::new();
     let _ = write!(tri, "M{:.2} {:.2} L{:.2} {:.2} L{:.2} {:.2} Z", fx, base_y - 8.0 * Z, fx + 5.0 * Z, base_y, fx - 5.0 * Z, base_y);
-    c.fill(tri, if held { accent.with_alpha(0.9) } else { ink(0.55) });
+    c.fill(tri, accent.with_alpha(if held { 0.9 } else { 0.5 }));
     if c.window {
         pitch_window_marks(c, accent, x0, x1, v("semitones") + v("cents") / 100.0, held, w, main);
     }
@@ -1633,7 +1626,7 @@ fn draw_grains(
     let (xp, xs) = (x_of(r.position), x_of(r.position + r.spray));
     let mut reach = String::new();
     rect(&mut reach, xs, 0.0, xp - xs, h);
-    c.fill(reach, ink(0.08));
+    c.fill(reach, accent.with_alpha(0.18));
     if r.travel > 0.0 {
         let mut tint = String::new();
         let xt = x_of((r.position - r.travel).max(0.0));
@@ -1685,19 +1678,19 @@ fn draw_grains(
     if frozen {
         dashed_v(&mut now_line, right, 0.0, h, 4.0 * Z, 3.0 * Z);
         c.stroke(now_line, accent, 2.0 * Z);
-    } else {
+    } else if c.window {
         seg(&mut now_line, right, 0.0, right, h);
         c.stroke(now_line, ink(0.3), 1.0);
     }
     if r.spray > 0.0 {
         let mut sp = String::new();
         dashed_v(&mut sp, xs, 0.0, h, 3.0 * Z, 3.0 * Z);
-        c.stroke(sp, ink(if hot == Some(Grab::GrainsSpray) { 0.9 } else { 0.6 }), 1.0 * Z);
+        c.stroke(sp, accent.with_alpha(if hot == Some(Grab::GrainsSpray) { 1.0 } else { 0.7 }), 1.0 * Z);
     }
     let pos_hot = matches!(hot, Some(Grab::GrainsPosition { .. }));
     let mut pl = String::new();
     seg(&mut pl, xp, 0.0, xp, h);
-    c.stroke(pl, ink(0.95), if pos_hot { 2.0 } else { 1.5 } * Z);
+    c.stroke(pl, accent, if pos_hot { 2.0 } else { 1.5 } * Z);
     let mut tab = String::new();
     let _ = write!(
         tab,
@@ -1711,7 +1704,7 @@ fn draw_grains(
         -7.0 * Z,
         -9.0 * Z
     );
-    c.fill(tab, ink(0.95));
+    c.fill(tab, accent);
     if c.window {
         // The window keeps both readouts up, Position at the top and Spray at the foot.
         let position = if r.rhythm {

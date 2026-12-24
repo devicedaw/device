@@ -11,7 +11,7 @@
 
 use crate::controller::Controller;
 use crate::devices_ui::model;
-use crate::devices_ui::panel::{VIEW_SELECT, Z};
+use crate::devices_ui::panel::{VIEW_SELECT, VIEW_Y, Z};
 use crate::{PanelBand, PanelBands, PanelFreq, PanelPick, PanelTick, PanelXover};
 use dstudio_core::builtin::{DeviceDef, MULTIBAND_BANDS, Transfer, View, multiband_gain};
 use dstudio_core::{Device, DeviceId};
@@ -22,7 +22,6 @@ use std::time::Instant;
 const MULTIBAND: &str = "multiband";
 /// Field box (card relative), dB ladder width and plot range.
 const FIELD_X: f32 = 8.0;
-const FIELD_Y: f32 = 63.0;
 const FIELD_H: f32 = 146.5;
 /// Gap between the field and the slider column.
 const FIELD_GAP: f32 = 24.0;
@@ -274,7 +273,7 @@ impl Controller {
         PanelBands {
             visible: true,
             x: FIELD_X * Z,
-            y: FIELD_Y * Z,
+            y: VIEW_Y * Z,
             w: g.w,
             h: g.h,
             ladder: g.ladder,
@@ -335,9 +334,9 @@ mod tests {
         assert!((g.w / Z - 441.0).abs() < 0.01);
         assert!((FIELD_X + g.x_of(120.0) / Z - 122.0).abs() < 1.5);
         assert!((FIELD_X + g.x_of(2500.0) / Z - 316.0).abs() < 1.5);
-        // dB rungs: -20 at card y 100, -60 at 173.
-        assert!((FIELD_Y + g.y_of(-20.0) / Z - 99.6).abs() < 0.5);
-        assert!((FIELD_Y + g.y_of(-60.0) / Z - 172.9).abs() < 0.5);
+        // dB rungs: -20 at card y 103, -60 at 176.
+        assert!((VIEW_Y + g.y_of(-20.0) / Z - 102.6).abs() < 0.5);
+        assert!((VIEW_Y + g.y_of(-60.0) / Z - 175.9).abs() < 0.5);
     }
 
     #[test]

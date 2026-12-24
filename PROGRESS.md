@@ -1104,3 +1104,10 @@ one output. `modulation::modulator_span` holds the one rule that differs: a foll
 Routes are worked out before a block's audio runs, so a target follows one block later. The scrolling level comes from
 `engine/src/devices/scope_columns.hpp`, which the Transient Shaper uses too. Cards, menu and the arcs on dials:
 `devices_ui/modulation.rs`; self-test section `modulation`; review state `reference-envelope-follower`.
+
+### 2026-12-24: effect cards, second layout (spec 045)
+
+`Layout` in `crates/dstudio-core/src/builtin/mod.rs` describes a card as a control row (`picker`), a view, sliders and
+clusters of dials, and no longer has switches between the dials. `dsp::OutputGain` is the Output level the effects share. The
+dials' arcs start at the minimum; the layout's `centred` names the few with a neutral middle. Review states
+`reference-<effect>`.

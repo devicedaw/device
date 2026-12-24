@@ -36,10 +36,10 @@ namespace {
 
 enum Param : uint32_t {
     kSize, kDecay, kDamping, kPredelay, kMix, kWidth, kMode, kHighCut, kLowCut, kDry, kModDepth, kModRate,
-    kShift1, kShift2, kShimmer, kDiffusion, kParamCount
+    kShift1, kShift2, kShimmer, kDiffusion, kOutputGain, kParamCount
 };
 constexpr const char* kParamIds[kParamCount] = {"size", "decay", "damping", "predelay", "mix", "width", "mode2", "highcut2",
-                                                "lowcut2", "dry", "moddepth", "modrate", "shift1", "shift2", "shimmer", "diffusion"};
+                                                "lowcut2", "dry", "moddepth", "modrate", "shift1", "shift2", "shimmer", "diffusion", "output_gain"};
 // Readouts: wet peak (dB), then the wet spectrum bands (dB, dsp::SpectrumTap).
 constexpr uint32_t kBands = dsp::kSpectrumBands;
 struct ReadoutIds {
@@ -129,10 +129,12 @@ public:
         mix_.set_time(25.0f, sr_);
         width_.set_time(25.0f, sr_);
         pre_ms_.set_time(60.0f, sr_);
+        output_.prepare(sr_);
         reset();
     }
 
     void reset() noexcept override {
+        output_.reset();
         for (auto& d : pre_) d.reset();
         for (int i = 0; i < kLines; ++i) {
             line_[i].reset();
@@ -206,6 +208,7 @@ public:
                     r[i] *= 1.0f - m;
                 }
             }
+            output_.apply(l, r, n, p[kOutputGain]);
             const auto m_cap = std::min<uint32_t>(n, static_cast<uint32_t>(wet_mono_.size()));
             std::fill(wet_mono_.begin(), wet_mono_.begin() + m_cap, 0.0f);
             tap_.push(wet_mono_.data(), wet_mono_.data(), m_cap);
@@ -360,6 +363,7 @@ public:
             for (auto& s : shifter_) s.reset();
         }
         shim_was_on_ = shim_on;
+        output_.apply(l, r, n, p[kOutputGain]);
         tap_.push(wet_mono_.data(), wet_mono_.data(), m_cap);
         ro[0] = dsp::gain_to_db(wet_peak);
         tap_.write(ro + 1);
@@ -398,6 +402,7 @@ private:
     dsp::ExpOnePole lc_[2], hc_[2];
     dsp::SpectrumTap tap_;
     dsp::Smoother mix_, width_, pre_ms_;
+    dsp::OutputGain output_;
     uint64_t quiet_ = 0;
     bool sleeping_ = false;
     bool primed_ = false;
@@ -415,7 +420,7 @@ struct IdleReadouts {
     }
 };
 constexpr IdleReadouts kIdle{};
-constexpr float kDefaults[kParamCount] = {50.f, 2.f, 50.f, 10.f, 30.f, 100.f, 1.f, 12000.f, 20.f, 1.f, 20.f, 1.f, 7.f, 10.f, 60.f, 50.f};
+constexpr float kDefaults[kParamCount] = {50.f, 2.f, 50.f, 10.f, 30.f, 100.f, 1.f, 12000.f, 20.f, 1.f, 20.f, 1.f, 7.f, 10.f, 60.f, 50.f, 0.f};
 const BuiltinDescriptor kReverbDescriptor{"reverb", kParamIds, kReadouts.ids, &create, kIdle.v, kDefaults};
 
 } // namespace dstudio

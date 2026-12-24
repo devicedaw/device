@@ -673,3 +673,20 @@ TEST_CASE(non_finite_simd_guards_handle_alignment_tail_and_overflow) {
         CHECK(dstudio::has_non_finite_stereo(fl.data(), fr.data(), 67));
     }
 }
+
+TEST_CASE(builtin_output_slider_trims_the_finished_signal) {
+    for (const char* id : {"auto-filter", "autopanner", "tremolo", "delay", "reverb", "widener", "bitcrusher"}) {
+        const dstudio::BuiltinDescriptor* d = dstudio::find_builtin(id);
+        REQUIRE(d != nullptr);
+        DeviceRig flat(id, defaults_for(*d)), down(id, defaults_for(*d));
+        down.set("output_gain", -6.0f);
+        const Signal x = tone(24000, 440.0, 48000.0, 0.25);
+        const auto [fl, fr] = flat.run(x, x);
+        const auto [dl, dr] = down.run(x, x);
+        CHECK(peak(fl) > 0.05);
+        double off = 0.0;
+        const double g = std::pow(10.0, -6.0 / 20.0);
+        for (std::size_t i = 0; i < x.size(); ++i) off = std::max(off, std::fabs(dl[i] - g * fl[i]) + std::fabs(dr[i] - g * fr[i]));
+        CHECK(off < 1e-6);
+    }
+}

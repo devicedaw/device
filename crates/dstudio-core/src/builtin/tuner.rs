@@ -6,7 +6,6 @@ use crate::device::PluginKind;
 
 const REFERENCE: &[&str] = &["440 Hz", "432 Hz"];
 const TUNINGS: &[&str] = &["Chromatic", "Standard", "Drop D", "DADGAD", "Sweetened"];
-const OFF_ON: &[&str] = &["Off", "On"];
 
 /// Open strings (MIDI, low to high) of each tuning; Chromatic has none.
 pub const TUNING_STRINGS: [&[u8]; 5] =
@@ -27,17 +26,13 @@ pub static TUNER: DeviceDef = DeviceDef {
             .help("Silences the output while tuning; the reading keeps working."),
     ],
     layout: Layout {
-        picker: &[Control::Dropdown("tuning"), Control::Menu("reference"), Control::Gap, Control::Latch("mute_output")],
+        picker: &[Control::Dropdown("tuning"), Control::Menu("reference"), Control::Toggle("mute_output")],
         view: Some(View::Custom("tuner")),
         sliders: &[],
         clusters: &[],
-        faces: &[],
         min_height: 202.0,
-        shown_when: &[],
-        fixed_width: 335.0,
-        inert_when: &[],
-        views: &[],
-        spread_dials: false,
+        fixed_width: 349.0,
+        ..Layout::EMPTY
     },
     factory: &[],
     sidechain: false,

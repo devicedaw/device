@@ -34,7 +34,6 @@ pub static DISTORTION: DeviceDef = DeviceDef {
             &[Control::Knob("tone")],
             &[Control::Knob("output"), Control::Knob("mix")],
         ],
-        faces: &[],
         min_height: 202.0,
         shown_when: &[],
         fixed_width: 0.0,

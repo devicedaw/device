@@ -26,14 +26,14 @@ namespace {
 enum Param : uint32_t {
     kBpm, kDivision, kFeedback, kGrit, kModSpeed, kModDepth, kWidth, kMix, kMode,
     kEq0, // 6 bands x (freq, gain, q, enabled)
-    kSync = kEq0 + 24, kDry, kTimeMs, kLink, kDivisionR, kTimeMsR, kParamCount
+    kSync = kEq0 + 24, kDry, kTimeMs, kLink, kDivisionR, kTimeMsR, kOutputGain, kParamCount
 };
 constexpr const char* kParamIds[kParamCount] = {
     "time", "timeDivision", "feedback", "grit", "modSpeed", "modDepth", "stereoWidth", "mix", "mode",
     "eq0Freq", "eq0Gain", "eq0Q", "eq0Enabled", "eq1Freq", "eq1Gain", "eq1Q", "eq1Enabled",
     "eq2Freq", "eq2Gain", "eq2Q", "eq2Enabled", "eq3Freq", "eq3Gain", "eq3Q", "eq3Enabled",
     "eq4Freq", "eq4Gain", "eq4Q", "eq4Enabled", "eq5Freq", "eq5Gain", "eq5Q", "eq5Enabled",
-    "sync", "dry", "timeMs", "link", "timeDivisionR", "timeMsR"};
+    "sync", "dry", "timeMs", "link", "timeDivisionR", "timeMsR", "output_gain"};
 constexpr uint32_t kBands = dsp::kSpectrumBands;
 // Readouts: wet peak (dB), current delay of each side (ms), then the wet spectrum bands (dB, dsp::SpectrumTap).
 struct ReadoutIds {
@@ -59,6 +59,7 @@ public:
         mix_.set_time(20.0f, sr_);
         fb_.set_time(20.0f, sr_);
         width_.set_time(20.0f, sr_);
+        output_.prepare(sr_);
         glide_ = dsp::pole(120.0f, sr_);
         reset();
     }
@@ -79,6 +80,7 @@ public:
         drift_count_ = 0;
         rng_.seed(0x5eed1234u);
         tap_.reset();
+        output_.reset();
         for (auto& v : eq_key_) v = -1.0f;
         primed_ = false;
     }
@@ -215,6 +217,7 @@ public:
             aa_[c][0].flush_state();
             aa_[c][1].flush_state();
         }
+        output_.apply(l, r, n, p[kOutputGain]);
         tap_.push(wet_.data(), wet_.data(), std::min(n, cap));
         ro[0] = dsp::gain_to_db(wet_peak);
         ro[1] = cur_[0] / static_cast<float>(sr_) * 1000.0f;
@@ -254,6 +257,7 @@ private:
     dsp::SpectrumTap tap_;
     std::vector<float> wet_;
     dsp::Smoother mix_, fb_, width_;
+    dsp::OutputGain output_;
     bool primed_ = false;
 };
 
@@ -272,7 +276,7 @@ constexpr IdleReadouts kIdle{};
 constexpr float kDefaults[kParamCount] = {120.f, 8.f, 50.f, 0.f, 0.0692f, 0.f, 100.f, 50.f, 0.f,
                                           20.f, 0.f, 0.71f, 0.f, 150.f, 0.f, 1.f, 1.f, 500.f, 0.f, 1.f, 1.f,
                                           3000.f, 0.f, 1.f, 1.f, 8000.f, 0.f, 1.f, 1.f, 20000.f, 0.f, 0.71f, 0.f,
-                                          1.f, 1.f, 500.f, 1.f, 8.f, 500.f};
+                                          1.f, 1.f, 500.f, 1.f, 8.f, 500.f, 0.f};
 const BuiltinDescriptor kDelayDescriptor{"delay", kParamIds, kReadouts.ids, &create, kIdle.v, kDefaults};
 
 } // namespace dstudio

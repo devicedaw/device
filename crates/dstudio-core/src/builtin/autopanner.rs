@@ -26,13 +26,14 @@ pub static AUTOPANNER: DeviceDef = DeviceDef {
         ParamDef::choice("rate_sync", "Rate Sync", DIVISIONS, DIVISION_QUARTER)
             .label("Rate")
             .help("LFO cycle length as a note value while synced."),
+        ParamDef::new("output_gain", "Output", -12.0, 12.0, 0.0, LINEAR, "dB", Format::Db)
+            .help("Final level after Mix; it still trims when Mix is at 0%."),
     ],
     layout: Layout {
-        picker: &[Control::Dropdown("shape"), Control::Gap, Control::Menu("sync")],
-        view: Some(View::Field(Field::new("autopanner", "", &["rate", "rate_sync"], &["depth"], 401.0))),
-        sliders: &[],
+        picker: &[Control::Menu("shape"), Control::Bare("sync", FREE_SYNC)],
+        view: Some(View::Field(Field::new("autopanner", "Pan", &["rate", "rate_sync"], &["depth"], 272.0))),
+        sliders: &[Control::Slider("output_gain")],
         clusters: &[&[Control::Swap(&["rate", "rate_sync"]), Control::Knob("depth")], &[Control::Knob("phase"), Control::Knob("mix")]],
-        faces: &[],
         min_height: 204.0,
         fixed_width: 0.0,
         shown_when: &[("rate", "sync", &[0]), ("rate_sync", "sync", &[1])],

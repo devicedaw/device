@@ -117,7 +117,6 @@ pub static TRANCE_GATE: DeviceDef = DeviceDef {
         view: Some(View::Custom("trance-gate")),
         sliders: &[],
         clusters: &[],
-        faces: &[],
         min_height: 220.0,
         shown_when: &[],
         fixed_width: 528.0,

@@ -20,17 +20,19 @@ pub static BITCRUSHER: DeviceDef = DeviceDef {
             .help("Noise added before quantising: trades stepped distortion for hiss."),
         ParamDef::new("jitter", "Jitter", 0.0, 100.0, 0.0, LINEAR, "%", Format::Percent0)
             .help("Randomises the hold length for an unstable, broken-converter sound."),
+        ParamDef::choice("smooth", "Smooth", OFF_ON, 0).help("Glides between the held steps instead of jumping, for a softer edge."),
+        ParamDef::new("output_gain", "Output", -12.0, 12.0, 0.0, LINEAR, "dB", Format::Db)
+            .help("Final level after Mix; it still trims when Mix is at 0%."),
     ],
     layout: Layout {
-        picker: &[],
+        picker: &[Control::Toggle("smooth")],
         view: Some(View::Custom("crush")),
-        sliders: &[],
+        sliders: &[Control::Slider("output_gain")],
         clusters: &[
             &[Control::Knob("bitdepth")],
             &[Control::Knob("dither"), Control::Knob("downsample"), Control::Knob("jitter")],
             &[Control::Knob("mix")],
         ],
-        faces: &[],
         min_height: 176.0,
         shown_when: &[],
         fixed_width: 0.0,

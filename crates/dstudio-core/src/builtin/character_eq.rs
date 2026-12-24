@@ -13,7 +13,6 @@ use crate::device::PluginKind;
 /// Default band Q (0.7071, kept as typed rather than 1/sqrt(2)).
 #[allow(clippy::approx_constant)]
 const BUTTERWORTH_Q: f32 = 0.7071;
-const OFF_ON: &[&str] = &["Off", "On"];
 const TYPES: &[&str] = &["Bell", "Low Shelf", "High Shelf", "High Pass", "Low Pass", "Notch", "Dual Low"];
 const SLOPES: &[&str] = &["6", "12", "18", "24", "36", "48"];
 const BANKS: &[&str] = &[
@@ -571,10 +570,9 @@ pub static CHARACTER_EQ: DeviceDef = DeviceDef {
         view: Some(View::Eq(&VIEW)),
         sliders: &[],
         clusters: &[],
-        faces: &[],
         min_height: 155.0,
         shown_when: &[],
-        fixed_width: 575.0,
+        fixed_width: 565.0,
         ..Layout::EMPTY
     },
     factory: &[

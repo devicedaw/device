@@ -5,7 +5,7 @@
 //! the tempo-division list; the panel is the custom "lfo" view (wave picture,
 //! Depth fader, Shape menu, Free/Sync latch, Rate and Phase dials, targets).
 
-use super::{DIVISION_QUARTER, DIVISIONS, DeviceDef, Format, LINEAR, Layout, MODULATOR_CATEGORY, ParamDef, Taper, View};
+use super::{DIVISION_QUARTER, DIVISIONS, DeviceDef, FREE_SYNC, Format, LINEAR, Layout, MODULATOR_CATEGORY, ParamDef, Taper, View};
 use crate::device::PluginKind;
 
 /// Wave shapes, in menu order.
@@ -13,7 +13,7 @@ pub const SHAPES: &[&str] = &["Sine", "Triangle", "Saw Up", "Saw Down", "Square"
 
 const PARAMS: &[ParamDef] = &[
     ParamDef::choice("shape", "Shape", SHAPES, 0).help("Wave shape of the modulation."),
-    ParamDef::choice("sync", "Sync", &["Free", "Sync"], 1).help("Free runs at Rate in hertz; Sync follows the project tempo."),
+    ParamDef::choice("sync", "Sync", FREE_SYNC, 1).help("Free runs at Rate in hertz; Sync follows the project tempo."),
     ParamDef::new("rate", "Rate", 0.01, 40.0, 1.0, Taper::Log, "Hz", Format::Freq).help("Speed in hertz while Sync is off."),
     ParamDef::choice("rateSync", "Rate Sync", DIVISIONS, DIVISION_QUARTER)
         .label("Rate")
@@ -34,7 +34,6 @@ pub static LFO: DeviceDef = DeviceDef {
         view: Some(View::Custom("lfo")),
         sliders: &[],
         clusters: &[],
-        faces: &[],
         min_height: 0.0,
         shown_when: &[],
         fixed_width: 0.0,

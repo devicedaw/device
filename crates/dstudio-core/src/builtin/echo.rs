@@ -53,7 +53,6 @@ pub fn note_beats(i: usize) -> f32 {
         _ => b * 2.0 / 3.0,
     }
 }
-const OFF_ON: &[&str] = &["Off", "On"];
 const SPACINGS: &[&str] = &["Machine", "Even", "Triplet", "Golden", "Silver"];
 const KEYS: &[&str] = &["Internal", "External"];
 const HEADS: &[&str] = &["Authentic", "1", "2", "3", "4", "5", "6"];
@@ -398,7 +397,7 @@ pub static ECHO: DeviceDef = DeviceDef {
         ParamDef::new("mix", "Mix", 0.0, 100.0, 35.0, LINEAR, "%", Format::Percent).help("Level of the echoes against the dry signal."),
         ParamDef::choice("mix_lock", "Mix Lock", OFF_ON, 0).locks(&["mix"]).help("Keep Mix when loading presets."),
         ParamDef::choice("kill_dry", "Kill Dry", OFF_ON, 0).help("Remove the dry signal (for sends)."),
-        ParamDef::new("trim", "Trim", -24.0, 12.0, 0.0, LINEAR, "dB", Format::Db).help("Output level of the echoes."),
+        ParamDef::new("trim", "Trim", -24.0, 12.0, 0.0, LINEAR, "dB", Format::Db).label("Output").help("Output level of the echoes."),
         ParamDef::new("input_drive", "Input Drive", 0.0, 10.0, 5.0, LINEAR, "", Format::Plain(1)).help("Input amplifier drive."),
         ParamDef::new("rec_level", "Rec Level", 0.0, 10.0, 5.0, LINEAR, "", Format::Plain(1))
             .help("Recording level onto the tape (saturation)."),
@@ -521,18 +520,14 @@ pub static ECHO: DeviceDef = DeviceDef {
             Control::Sidechain,
         ],
         view: Some(View::Custom("echo")),
+        sliders: &[Control::Slider("trim")],
         clusters: &[
-            &[
-                Control::Knob("motor"),
-                Control::Knob("intensity"),
-                Control::Knob("generations"),
-                Control::Knob("swell"),
-                Control::Toggle("throw"),
-            ],
+            &[Control::Knob("motor"), Control::Knob("intensity"), Control::Knob("generations"), Control::Knob("swell")],
             &[Control::Knob("width"), Control::Knob("mix")],
         ],
         min_height: 220.0,
         shown_when: &[("mode_loop", "machine", &[0]), ("combo_drum", "machine", &[1]), ("mode_cartridge", "machine", &[2])],
+        fixed_width: 490.0,
         spread_dials: true,
         ..Layout::EMPTY
     },

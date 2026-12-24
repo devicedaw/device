@@ -16,7 +16,7 @@ constexpr std::size_t kLat = dstudio::dsp::Oversampler4x::kLatency;
 const std::vector<float> kDistortion = {30.f, 4000.f, 100.f, 0.f, 0.f, 0.f, 0.f};
 const std::vector<float> kTape = {30.f, 40.f, 30.f, -60.f, 100.f, 0.f, 0.f};
 const std::vector<float> kClipper = {0.f, 0.f, 50.f, 0.f, 0.f, 100.f, 0.f};
-const std::vector<float> kCrusher = {16.f, 1.f, 100.f, 0.f, 0.f};
+const std::vector<float> kCrusher = {16.f, 1.f, 100.f, 0.f, 0.f, 0.f, 0.f};
 
 // Power of the DFT bin at hz over s[from, from + n) (n samples, coherent).
 double bin_power(const Signal& s, std::size_t from, std::size_t n, double hz) {
@@ -429,4 +429,18 @@ TEST_CASE(bitcrusher_dither_decorrelates_the_error) {
         ed += yd[i] - x[i];
     }
     CHECK(std::fabs(ed / 48000.0) < 0.3 * std::fabs(ep / 48000.0) + 1e-3);
+}
+
+TEST_CASE(bitcrusher_smooth_glides_between_the_held_steps) {
+    const Signal x = tone(9600, 200.0, 48000.0, 0.8);
+    const auto step = [&](float smooth) {
+        DeviceRig r("bitcrusher", kCrusher);
+        r.set("downsample", 16.f);
+        r.set("smooth", smooth);
+        const auto y = r.run(x, x).first;
+        double most = 0.0;
+        for (std::size_t i = 4800; i < y.size(); ++i) most = std::max(most, std::fabs(static_cast<double>(y[i] - y[i - 1])));
+        return most;
+    };
+    CHECK(step(1.f) < 0.1 * step(0.f));
 }

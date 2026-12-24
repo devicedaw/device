@@ -11,8 +11,8 @@ namespace {
 constexpr double kRate = 48000.0;
 const std::vector<float> kDeClipper = {-1.f, -0.3f, 1.f, 100.f};
 const std::vector<float> kDeEsser = {7000.f, 1.f, -36.f, 8.f, 0.f, 100.f};
-const std::vector<float> kDeHummer = {60.f, 4.f, 5.f, -30.f, 100.f};
-const std::vector<float> kDeNoiser = {-40.f, -20.f, 50.f, 5.f, 50.f, 100.f};
+const std::vector<float> kDeHummer = {60.f, 4.f, 5.f, -30.f, 100.f, 0.f};
+const std::vector<float> kDeNoiser = {-40.f, -20.f, 50.f, 5.f, 50.f, 100.f, 0.f};
 
 // Level change (dB) of a steady tone through a device, measured after the settle point.
 double tone_gain_db(DeviceRig& r, double hz, double amp, std::size_t n = 48000, std::size_t settle = 24000) {
@@ -311,4 +311,21 @@ TEST_CASE(declipper_mix_blends_with_the_original) {
     double err = 0.0;
     for (std::size_t i = 4800; i < 24000; ++i) err = std::max(err, static_cast<double>(std::fabs(y[i + lat] - clipped[i])));
     CHECK(err < 1e-6);
+}
+
+TEST_CASE(dehummer_and_denoiser_listen_play_what_is_taken_out) {
+    const Signal hiss = noise(48000, 0.002f);
+    Signal x = tone(48000, 60.0, kRate, 0.2);
+    for (std::size_t i = 0; i < x.size(); ++i) x[i] += hiss[i];
+    for (const char* id : {"dehummer", "denoiser"}) {
+        const auto& values = std::string(id) == "dehummer" ? kDeHummer : kDeNoiser;
+        DeviceRig kept(id, values, kRate, 256), heard(id, values, kRate, 256);
+        heard.set("listen", 1.f);
+        const std::size_t late = kept.instance().latency();
+        const auto a = kept.run(x, x).first, b = heard.run(x, x).first;
+        double off = 0.0;
+        for (std::size_t i = 4096; i < x.size(); ++i) off = std::max(off, std::fabs(static_cast<double>(a[i] + b[i] - x[i - late])));
+        CHECK(off < 1e-4);
+        CHECK(rms(b, 24000) > 1e-4);
+    }
 }

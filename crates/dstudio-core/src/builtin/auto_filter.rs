@@ -17,7 +17,6 @@ const SLOPES: &[&str] = &["12", "24"];
 const NOTE_VALUES: &[&str] =
     &["1/1", "1/2", "1/2.", "1/2T", "1/4", "1/4.", "1/4T", "1/8", "1/8.", "1/8T", "1/16", "1/16.", "1/16T", "1/32"];
 const SHAPES: &[&str] = &["Sine", "Triangle", "Saw", "Square", "S&H", "Random"];
-const SYNC: &[&str] = &["Free", "Sync"];
 const MODES: &[&str] = &["Filter", "DJ"];
 
 pub static AUTO_FILTER: DeviceDef = DeviceDef {
@@ -56,7 +55,7 @@ pub static AUTO_FILTER: DeviceDef = DeviceDef {
             .label("Rate")
             .help("LFO cycle as a note length (Timebase Sync)."),
         ParamDef::choice("lfo_shape", "LFO Shape", SHAPES, 0).label("LFO").help("Waveform of the LFO."),
-        ParamDef::choice("lfo_sync", "LFO Sync", SYNC, 0)
+        ParamDef::choice("lfo_sync", "LFO Sync", FREE_SYNC, 0)
             .label("Timebase")
             .help("Free-running rate in hertz, or locked to the song tempo."),
         ParamDef::new("lfo_stereo", "LFO Stereo", 0.0, 180.0, 0.0, LINEAR, "deg", Format::Degrees)
@@ -68,23 +67,24 @@ pub static AUTO_FILTER: DeviceDef = DeviceDef {
         ParamDef::new("dj_position", "DJ Position", -1.0, 1.0, 0.0, LINEAR, "", Format::Plain(2))
             .label("Position")
             .help("DJ mode: left of centre low-passes, right high-passes."),
+        ParamDef::new("output_gain", "Output", -12.0, 12.0, 0.0, LINEAR, "dB", Format::Db)
+            .help("Final level after Mix; it still trims when Mix is at 0%."),
     ],
     layout: Layout {
         picker: &[
             Control::ModeDropdown { param: "filter_type", mode: "mode" },
             Control::Menu("slope"),
             Control::Dropdown("lfo_shape"),
-            Control::Menu("lfo_sync"),
+            Control::Bare("lfo_sync", FREE_SYNC),
         ],
         view: Some(View::Custom("auto-filter")),
-        sliders: &[],
+        sliders: &[Control::Slider("output_gain")],
         clusters: &[
             &[Control::Knob("drive")],
             &[Control::Knob("env_amount"), Control::Knob("env_attack"), Control::Knob("env_release")],
             &[Control::Knob("lfo_amount"), Control::Swap(&["lfo_rate_free", "lfo_rate_sync"])],
             &[Control::Knob("mix")],
         ],
-        faces: &[],
         min_height: 202.0,
         shown_when: &[("lfo_rate_free", "lfo_sync", &[0]), ("lfo_rate_sync", "lfo_sync", &[1])],
         fixed_width: 0.0,

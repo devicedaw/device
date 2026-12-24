@@ -495,8 +495,8 @@ impl Controller {
         let in_x = |db: f32| m + (1.0 - db / -RANGE) * s;
         let out_y = |db: f32| m + (db / -RANGE).clamp(0.0, 1.0) * s;
         let num = |id: &str| def.param(id).map_or(0.0, |p| self.panel_value(d, def, p));
-        let face = def.layout.faces.first().map(|f| f.1);
-        let Some((law, at, knee)) = face.and_then(|f| crate::devices_ui::panel::face_law(f, num)).or_else(|| {
+        let curve = def.layout.curve;
+        let Some((law, at, knee)) = curve.and_then(|c| crate::devices_ui::panel::curve_law(c, num)).or_else(|| {
             let t = self.device_transfer(d, def)?;
             let at = def.param("threshold").map_or(0.5 * (t.bend.0 + t.bend.1), |p| self.panel_value(d, def, p));
             transfer_law(t, at)

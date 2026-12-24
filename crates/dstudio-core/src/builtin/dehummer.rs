@@ -20,9 +20,13 @@ pub static DEHUMMER: DeviceDef = DeviceDef {
             .help("Sharpness of each notch: higher is narrower."),
         ParamDef::new("depth", "Depth", -60.0, 0.0, -30.0, LINEAR, "dB", Format::Db).help("Cut at the centre of each notch."),
         ParamDef::new("mix", "Mix", 0.0, 100.0, 100.0, LINEAR, "%", Format::Percent).help("Blend of the processed and the dry signal."),
+        ParamDef::choice("listen", "Listen", OFF_ON, 0)
+            .reset_on_load()
+            .help("Plays only what is taken out, to check that nothing else goes with it."),
     ],
     layout: Layout {
-        picker: &[],
+        // The hum of 50 Hz and 60 Hz mains; Frequency reaches the odd ones in between.
+        picker: &[Control::Values("frequency", "Mains", &[("50 Hz", 50.0), ("60 Hz", 60.0)]), Control::Toggle("listen")],
         view: Some(View::Custom("dehummer-graph")),
         sliders: &[],
         clusters: &[
@@ -30,7 +34,6 @@ pub static DEHUMMER: DeviceDef = DeviceDef {
             &[Control::Knob("notch_width"), Control::Knob("depth")],
             &[Control::Knob("mix")],
         ],
-        faces: &[],
         min_height: 176.0,
         shown_when: &[],
         fixed_width: 0.0,

@@ -43,6 +43,7 @@ enum Param : uint32_t {
     kMix,
     kMode,
     kDjPosition,
+    kOutputGain,
     kParamCount
 };
 enum Readout : uint32_t { kCutoff, kReadoutCount };
@@ -51,7 +52,7 @@ constexpr const char* kParamIds[kParamCount] = {"filter_type", "slope",      "fr
                                                 "drive",       "env_amount", "env_attack",    "env_release",
                                                 "lfo_amount",  "lfo_rate_free", "lfo_rate_sync", "lfo_shape",
                                                 "lfo_sync",    "lfo_stereo", "mix",           "mode",
-                                                "dj_position"};
+                                                "dj_position", "output_gain"};
 constexpr const char* kReadoutIds[kReadoutCount] = {"cutoff_hz"};
 
 // Quarter notes per LFO cycle of each sync division (1/1 .. 1/32).
@@ -139,6 +140,7 @@ public:
         slew_ = static_cast<float>(std::exp(-ctl / (0.004 * fs_)));    // cutoff glide (~4 ms)
         param_ = static_cast<float>(std::exp(-ctl / (0.02 * fs_)));    // knob glide (~20 ms)
         mix_.set_time(20.0f, fs_);
+        output_.prepare(fs_);
         reset();
     }
 
@@ -147,6 +149,7 @@ public:
         env_ = 0.0f;
         phase_ = 0.0;
         prev_[0] = prev_[1] = 0.0f;
+        output_.reset();
         primed_ = false;
     }
 
@@ -260,6 +263,7 @@ public:
         for (auto& s : st_) eq::sanitize(s);
         for (float& u : prev_)
             if (!std::isfinite(u)) u = 0.0f;
+        output_.apply(l, r, n, p[kOutputGain]);
         ro[kCutoff] = cutoff_n > 0 ? cutoff_sum / static_cast<float>(cutoff_n) : 0.0f;
     }
 
@@ -295,6 +299,7 @@ private:
     float cut_[2] = {0.0f, 0.0f};
     float prev_[2] = {0.0f, 0.0f};
     dsp::Smoother mix_;
+    dsp::OutputGain output_;
     bool primed_ = false;
 };
 
@@ -302,7 +307,7 @@ std::unique_ptr<BuiltinProcessor> create_auto_filter() { return std::make_unique
 
 } // namespace
 
-constexpr float kDefaults[kParamCount] = {0.0f, 0.0f, 20000.0f, 0.0f, 0.0f, 0.0f, 1.0f, 100.0f, 0.0f, 1.0f, 4.0f, 0.0f, 0.0f, 0.0f, 100.0f, 0.0f, 0.0f};
+constexpr float kDefaults[kParamCount] = {0.0f, 0.0f, 20000.0f, 0.0f, 0.0f, 0.0f, 1.0f, 100.0f, 0.0f, 1.0f, 4.0f, 0.0f, 0.0f, 0.0f, 100.0f, 0.0f, 0.0f, 0.0f};
 extern const BuiltinDescriptor kAutoFilterDescriptor;
 const BuiltinDescriptor kAutoFilterDescriptor{"auto-filter", kParamIds, kReadoutIds, &create_auto_filter, {}, kDefaults};
 

@@ -20,6 +20,7 @@ pub(crate) mod follow;
 use crate::controller::Controller;
 use crate::devices::{DevMenu, MenuPick};
 use crate::devices_ui::panel::{DIAL_Y, Z};
+use crate::text_measure::value_width;
 use crate::{DeviceCard, PanelCanvas, PanelKnob, PanelPath, PanelText};
 use dstudio_core::builtin::DeviceDef;
 use dstudio_core::builtin::shaper::{self as sh, Point};
@@ -168,6 +169,9 @@ const SH_TRIGGER_TRACK: i32 = 1000; // + project track index
 
 // ---------------------------------------------------------------- drawing
 
+/// Ground of a picture drawn inside a card (opaque, so that the light theme can turn it).
+const WELL: Color = Color::from_rgb_u8(0x18, 0x19, 0x1d);
+
 fn rgba(r: u8, g: u8, b: u8, a: f32) -> Color {
     Color::from_argb_u8((a.clamp(0.0, 1.0) * 255.0).round() as u8, r, g, b)
 }
@@ -271,6 +275,15 @@ impl Canvas {
             if hot { rgba(0x33, 0x34, 0x3a, 1.0) } else { rgba(0x2a, 0x2b, 0x30, 1.0) },
         );
     }
+    /// A pill drawn as an outline, filled while the pointer is on it.
+    fn outlined(&mut self, x: f32, y: f32, w: f32, h: f32, hot: bool) {
+        self.path(
+            PathData::default().rrect(x + 0.5, y + 0.5, w - 1.0, h - 1.0, h / 2.0),
+            rgba(0x38, 0x39, 0x3e, 1.0),
+            1.0,
+            if hot { rgba(0x33, 0x34, 0x3a, 1.0) } else { none() },
+        );
+    }
     fn chevron(&mut self, cx: f32, cy: f32, down: bool, c: Color) {
         let s = if down { 1.0 } else { -1.0 };
         self.stroke(PathData::default().m(cx - 3.5, cy - 1.75 * s).l(cx, cy + 1.75 * s).l(cx + 3.5, cy - 1.75 * s), c, 1.4);
@@ -304,7 +317,6 @@ fn knob(def: &DeviceDef, value: f32, index: usize, centre_x: f32) -> PanelKnob {
         label: p.label.into(),
         value: p.format(value).into(),
         norm: p.to_normalized(value),
-        origin: p.origin(),
         ..Default::default()
     }
 }
@@ -530,6 +542,9 @@ fn tg_cursor(hit: Hit) -> i32 {
 fn step_angle(i: f32, steps: u32) -> f32 {
     std::f32::consts::TAU * i / steps.max(1) as f32
 }
+/// Bands of the ring pieces' fill.
+const RING_BANDS: usize = 4;
+
 fn polar(r: f32, a: f32) -> (f32, f32) {
     let g = tg_geo();
     (g.cx + r * a.sin(), g.cy - r * a.cos())
@@ -545,7 +560,7 @@ fn sector(r0: f32, r1: f32, a0: f32, a1: f32) -> PathData {
 // Shaper geometry (pt at 100%, card relative).
 const SH_W: f32 = 501.0;
 const SH_TRIGGER_SPLIT: f32 = 84.5; // divider from the pill's left
-const SH_KNOBS: [f32; 4] = [39.0, 111.0, 371.5, 461.5];
+const SH_KNOBS: [f32; 5] = [39.0, 111.0, 315.0, 388.5, 461.5];
 
 /// Where the Shaper's editor draws: the card's, or its window's (relative to the top left of
 /// the window's canvas, which starts at the lane tabs above the display).
@@ -558,19 +573,20 @@ pub(crate) struct ShGeo {
     /// Curve well and its plot: x0, y top (1), x1, y bottom (0).
     well: (f32, f32, f32, f32),
     plot: (f32, f32, f32, f32),
-    /// Trigger pill; its caption under it (the card) or to its left (the window).
+    /// Trigger pill: a menu named under it, with Threshold as a dial (the card), or one pill
+    /// that also holds the threshold, named to its left (the window).
     trigger: (f32, f32, f32, f32),
-    trigger_caption_under: bool,
+    threshold_dial: bool,
 }
 
 const SH_CARD: ShGeo = ShGeo {
     tabs_y: 50.0,
     tab_x: [16.0, 95.5, 161.0, 232.5, 291.5, 357.0, 428.0],
     strip_y: 71.5,
-    well: (8.0, 93.0, 485.0, 120.5),
-    plot: (48.0, 108.0, 483.0, 205.0),
-    trigger: (171.0, 245.0, 141.0, 19.0),
-    trigger_caption_under: true,
+    well: (8.0, 100.0, 485.0, 116.0),
+    plot: (48.0, 109.0, 483.0, 206.0),
+    trigger: (153.5, 246.0, 119.0, 19.0),
+    threshold_dial: true,
 };
 
 /// The window: the tabs over the display, the strip and Trigger on the display's caption row,
@@ -582,7 +598,7 @@ pub(crate) const SH_WIN: ShGeo = ShGeo {
     well: (0.0, 48.0, 1048.0, 466.0),
     plot: (60.0, 92.0, 1032.0, 500.0),
     trigger: (891.0, 58.0, 141.0, 19.0),
-    trigger_caption_under: false,
+    threshold_dial: false,
 };
 
 #[cfg(test)]
@@ -635,23 +651,53 @@ fn sh_y_of(py: f32) -> f32 {
     ((p.3 - py) / (p.3 - p.1)).clamp(0.0, 1.0)
 }
 
-/// The Crush lane's strip controls from the row start x (pt at 100%):
-/// label and (x, width) of the Bits and Decimate pills. Compact once the band
-/// split pill takes its room, so the row ends inside the curve well (x 493).
-struct CrushRow {
-    bits_label: f32,
-    bits_pill: (f32, f32),
-    dec_label: f32,
-    dec_pill: (f32, f32),
-    font: f32,
+/// Height of the strip row's pills.
+const STRIP_H: f32 = 19.0;
+/// Gap between them.
+const STRIP_GAP: f32 = 16.0;
+
+/// One pill of the strip row: its dim name, then the value. `w` spans both.
+#[derive(Debug, Clone, Copy)]
+struct StripPill {
+    hit: Hit,
+    x: f32,
+    w: f32,
+    name: &'static str,
+    /// Value text's left edge.
+    value_x: f32,
+    menu: bool,
 }
 
-fn crush_row(x: f32, compact: bool) -> CrushRow {
-    if compact {
-        CrushRow { bits_label: x, bits_pill: (x + 24.0, 46.0), dec_label: x + 76.0, dec_pill: (x + 124.0, 42.0), font: 11.0 }
-    } else {
-        CrushRow { bits_label: x, bits_pill: (x + 27.0, 62.0), dec_label: x + 101.0, dec_pill: (x + 157.0, 50.0), font: 11.5 }
+/// The strip row of `lane`, left to right: Shape and Band (with its Split once the band is not
+/// the whole signal), then the Filter or Crush lane's own controls. Pills are sized to
+/// their longest choice, so a pick never moves the ones after it.
+fn strip_row(def: &DeviceDef, lane: usize, banded: bool) -> Vec<StripPill> {
+    let mut row: Vec<StripPill> = Vec::with_capacity(5);
+    let mut x = 8.0;
+    let mut push = |hit: Hit, name: &'static str, longest: f32, menu: bool, joined: bool| {
+        let value_x = if name.is_empty() { x + 8.0 } else { x + 13.0 + value_width(name) };
+        let w = (value_x - x + longest + if menu { 22.0 } else { 8.0 }).ceil();
+        row.push(StripPill { hit, x, w, name, value_x, menu });
+        x += w + if joined { 0.0 } else { STRIP_GAP };
+    };
+    let longest = |texts: &mut dyn Iterator<Item = &str>| texts.map(value_width).fold(0.0, f32::max);
+    push(Hit::Shape, "Shape", longest(&mut sh::SHAPES[lane].iter().map(|s| s.name)), true, false);
+    push(Hit::Band, "Band", longest(&mut def.params[sh::lane_base(lane) + sh::BAND].choices.iter().copied()), true, banded);
+    if banded {
+        push(Hit::Split, "", value_width("8.88 kHz"), false, false);
     }
+    match lane {
+        4 => {
+            push(Hit::FilterType, "Type", longest(&mut def.params[5].choices.iter().copied()), true, false);
+            push(Hit::Resonance, "Q", value_width("88.8"), false, false);
+        }
+        5 => {
+            push(Hit::Bits, "Bits", value_width("88 bits"), false, false);
+            push(Hit::Decimate, "Decimate", value_width("88.8x"), false, false);
+        }
+        _ => {}
+    }
+    row
 }
 
 /// Lane value text at curve height y.
@@ -696,7 +742,19 @@ fn lane_text(lane: usize, y: f32, depth: f32, quarters: f64, max_beats: f64, low
     }
 }
 
-/// Short frequency text for the filter range pills ("12k", "150").
+/// Box (x, y, w, h) of the ruler label at curve height `y`: left of the plot.
+fn ruler_box(y: f32) -> (f32, f32, f32, f32) {
+    let g = sh_geo();
+    (g.plot.0 - 35.0, sh_py(y) - 7.0, 32.0, 14.0)
+}
+
+/// The Filter lane's range labels sit in the ruler, against the plot's edge.
+fn range_box(y: f32) -> (f32, f32, f32, f32) {
+    let r = ruler_box(y);
+    (r.0 - 5.0, r.1, r.2, r.3)
+}
+
+/// Short frequency text for the filter range labels ("12k", "150").
 fn short_hz(f: f32) -> String {
     if f >= 1000.0 {
         let k = f / 1000.0;
@@ -828,9 +886,18 @@ impl Controller {
             if levels[j0.min(n - 1)..=j1].iter().all(|l| *l < 0.004) {
                 continue;
             }
-            let (i1, i0) = (polar(ri, a1), polar(ri, a0));
-            let shape = PathData::default().poly(&outer).l(i1.0, i1.1).a(ri, a1 - a0 > std::f32::consts::PI, false, i0.0, i0.1).z();
-            c.fill(shape, alpha(accent, 0.34));
+            // The fill brightens towards the envelope: bands that each start further out.
+            for band in 0..RING_BANDS {
+                let k = band as f32 / RING_BANDS as f32;
+                let mut shape = PathData::default().poly(&outer);
+                for (x, y) in outer.iter().rev() {
+                    let (dx, dy) = (x - g.cx, y - g.cy);
+                    let r = (dx * dx + dy * dy).sqrt().max(ri);
+                    let to = (ri + (r - ri) * k) / r;
+                    shape = shape.l(g.cx + dx * to, g.cy + dy * to);
+                }
+                c.fill(shape.z(), alpha(accent, 0.13));
+            }
             c.stroke(PathData::default().poly(&outer), accent, 1.5);
         }
         c.stroke(PathData::default().circle(g.cx, g.cy, ri - 4.2), ink(0.05), 1.0);
@@ -891,7 +958,7 @@ impl Controller {
 
         // Pattern choice track.
         c.text(g.pat_label.0, g.pat_label.1, 80.0, g.pat_label.2, "Pattern", ink(0.4), 12.0, 600, 0);
-        c.fill(PathData::default().rrect(g.pat.0, g.pat.1, g.pat.2, g.pat.3, g.pat.3 / 2.0), rgba(0x29, 0x2a, 0x2f, 1.0));
+        c.outlined(g.pat.0, g.pat.1, g.pat.2, g.pat.3, false);
         let cell = g.pat.2 / tg::PATTERN_COUNT as f32;
         for i in 0..tg::PATTERN_COUNT {
             let x = g.pat.0 + cell * i as f32;
@@ -914,7 +981,7 @@ impl Controller {
         // Envelope.
         c.text(g.env_label.0, g.env_label.1, 120.0, 19.0, "Envelope", ink(0.4), 12.0, 600, 0);
         if g.env_fill {
-            c.fill(PathData::default().rrect(g.env.0, g.env.1, g.env.2, g.env.3, 6.0), rgba(0, 0, 0, 0.26));
+            c.fill(PathData::default().rrect(g.env.0, g.env.1, g.env.2, g.env.3, 6.0), WELL);
         }
         let (gate_ms, span) = match &self.devices.panel.editors.gesture {
             Some(Gesture::Env { device, span, gate_ms, .. }) if *device == d.id => (*gate_ms, *span),
@@ -960,7 +1027,7 @@ impl Controller {
         }
         let mut area = PathData::default().poly(&pts);
         area = area.l(x1, y1).l(x0, y1).z();
-        c.fill(area, vgrad(alpha(accent, 0.32), alpha(accent, 0.04)));
+        c.fill(area, vgrad(alpha(accent, 0.42), alpha(accent, 0.12)));
         c.stroke(PathData::default().poly(&pts), accent, 1.5);
         let handles = [(Hit::EnvA, env.a, 1.0), (Hit::EnvD, env.a + env.d, env.s), (Hit::EnvR, gate_ms + env.r, 0.0)];
         for (hh, t, l) in handles {
@@ -1040,11 +1107,17 @@ impl Controller {
     fn shaper_card(&self, d: &Device, def: &'static DeviceDef, card: &mut DeviceCard) {
         let mut c = Canvas::default();
         let cursor = self.sh_draw(d, def, card.accent, &mut c);
-        // Knobs: the lane's Rate and Depth, then Mix and Output.
+        // Knobs: the lane's Rate and Depth, then Threshold, Mix and Output.
         let values = self.values(d, def);
         let base = sh::lane_base(self.shaper_lane(d.id));
-        let idx = [base + sh::RATE, base + sh::DEPTH, 2, 3];
-        let knobs: Vec<PanelKnob> = idx.iter().zip(SH_KNOBS).map(|(&i, x)| knob(def, values[i], i, x)).collect();
+        let idx = [base + sh::RATE, base + sh::DEPTH, 1, 2, 3];
+        let (lane_off, synced) = (values[base + sh::ON] < 0.5, values[0] < 0.5);
+        let knobs: Vec<PanelKnob> = idx
+            .iter()
+            .zip(SH_KNOBS)
+            .enumerate()
+            .map(|(k, (&i, x))| PanelKnob { dim: (k < 2 && lane_off) || (k == 2 && synced), ..knob(def, values[i], i, x) })
+            .collect();
         card.knobs = ModelRc::from(Rc::new(VecModel::from(knobs)));
         card.canvas = c.into_canvas(SH_W, cursor);
     }
@@ -1111,64 +1184,29 @@ impl Controller {
         let pts = sh::lane_points(&values, lane);
         let shape_name = sh::matching_shape(lane, &pts).unwrap_or("Custom");
         let y = g.strip_y;
-        c.text(8.0, y, 40.0, 19.0, "Shape", ink(0.4 * dim), 11.5, 500, 0);
-        c.pill(48.5, y, 97.0, 19.0, hit == Hit::Shape);
-        c.text(56.5, y, 70.0, 19.0, shape_name, ink(0.95 * dim), 11.5, 600, 0);
-        c.chevron(135.5, y + 9.5, true, ink(0.65 * dim));
-        c.text(162.0, y, 34.0, 19.0, "Band", ink(0.4 * dim), 11.5, 500, 0);
         let band = values[base + sh::BAND].round() as usize;
-        let band_w = if band == 0 { 55.0 } else { 55.0 + 56.0 };
-        c.pill(196.5, y, band_w, 19.0, matches!(hit, Hit::Band | Hit::Split));
-        c.text(204.5, y, 34.0, 19.0, def.params[base + sh::BAND].format(band as f32), ink(0.95 * dim), 11.5, 600, 0);
-        c.chevron(241.0, y + 9.5, true, ink(0.65 * dim));
-        if band != 0 {
-            c.fill(PathData::default().m(251.5, y + 3.0).l(251.5, y + 16.0).l(252.0, y + 16.0).l(252.0, y + 3.0).z(), ink(0.08));
-            c.text(
-                252.0,
-                y,
-                55.5,
-                19.0,
-                def.params[base + sh::SPLIT].format(values[base + sh::SPLIT]),
-                ink(if hit == Hit::Split { 0.95 } else { 0.7 } * dim),
-                11.0,
-                600,
-                1,
-            );
-        }
-        let mut x = 196.5 + band_w + 16.0;
-        if lane == 4 {
-            c.text(x, y, 30.0, 19.0, "Type", ink(0.4 * dim), 11.5, 500, 0);
-            x += 32.0;
-            c.pill(x, y, 128.0, 19.0, matches!(hit, Hit::FilterType | Hit::Resonance));
-            c.text(x + 8.0, y, 64.0, 19.0, def.params[5].format(values[5]), ink(0.95 * dim), 11.5, 600, 0);
-            c.chevron(x + 70.0, y + 9.5, true, ink(0.65 * dim));
-            c.fill(
-                PathData::default().m(x + 79.5, y + 3.0).l(x + 79.5, y + 16.0).l(x + 80.0, y + 16.0).l(x + 80.0, y + 3.0).z(),
-                ink(0.08),
-            );
-            c.text(
-                x + 80.0,
-                y,
-                48.0,
-                19.0,
-                def.params[6].format(values[6]),
-                ink(if hit == Hit::Resonance { 0.95 } else { 0.7 } * dim),
-                11.0,
-                600,
-                1,
-            );
-        } else if lane == 5 {
-            let r = crush_row(x, band != 0);
-            c.text(r.bits_label, y, r.bits_pill.0 - r.bits_label, 19.0, "Bits", ink(0.4 * dim), r.font, 500, 0);
-            c.pill(r.bits_pill.0, y, r.bits_pill.1, 19.0, hit == Hit::Bits);
-            c.text(r.bits_pill.0, y, r.bits_pill.1, 19.0, def.params[9].format(values[9]), ink(0.9 * dim), 11.0, 600, 1);
-            c.text(r.dec_label, y, r.dec_pill.0 - r.dec_label, 19.0, "Decimate", ink(0.4 * dim), r.font, 500, 0);
-            c.pill(r.dec_pill.0, y, r.dec_pill.1, 19.0, hit == Hit::Decimate);
-            c.text(r.dec_pill.0, y, r.dec_pill.1, 19.0, def.params[10].format(values[10]), ink(0.9 * dim), 11.0, 600, 1);
+        for p in strip_row(def, lane, band != 0) {
+            let value = match p.hit {
+                Hit::Shape => shape_name.to_string(),
+                Hit::Band => def.params[base + sh::BAND].format(band as f32),
+                Hit::Split => def.params[base + sh::SPLIT].format(values[base + sh::SPLIT]),
+                Hit::FilterType => def.params[5].format(values[5]),
+                Hit::Resonance => def.params[6].format(values[6]),
+                Hit::Bits => def.params[9].format(values[9]),
+                _ => def.params[10].format(values[10]),
+            };
+            c.outlined(p.x, y, p.w, STRIP_H, hit == p.hit);
+            c.text(p.x + 8.0, y, p.value_x - p.x, STRIP_H, p.name, ink(0.4 * dim), 10.0, 500, 0);
+            // Menus read in white, dragged values in the accent, as on the other cards.
+            let color = if p.menu { ink(0.75 * dim) } else { alpha(accent.brighter(if hit == p.hit { 0.3 } else { 0.0 }), dim) };
+            c.text(p.value_x, y, p.w, STRIP_H, value, color, 10.0, 600, 0);
+            if p.menu {
+                c.chevron(p.x + p.w - 10.5, y + STRIP_H / 2.0, true, ink(0.5 * dim));
+            }
         }
 
         // Curve well.
-        c.fill(PathData::default().rrect(g.well.0, g.well.1, g.well.2, g.well.3, 6.0), rgba(0, 0, 0, 0.26));
+        c.fill(PathData::default().rrect(g.well.0, g.well.1, g.well.2, g.well.3, 6.0), WELL);
         let grid = *self.devices.panel.editors.grid.get(&d.id).unwrap_or(&16);
         let (mut strong, mut weak) = (PathData::default(), PathData::default());
         for k in 0..=grid {
@@ -1217,7 +1255,8 @@ impl Controller {
         let rest = sh::REST[lane];
         for (ry, text) in &rulers {
             let py = sh_py(*ry);
-            c.text(g.plot.0 - 46.0, py - 7.0, 38.0, 14.0, text.as_str(), ink(0.5), 10.0, 600, 2);
+            let r = ruler_box(*ry);
+            c.text(r.0, r.1, r.2, r.3, text.as_str(), ink(0.5), 10.0, 600, 0);
             if (*ry - rest).abs() > 1e-4 {
                 c.stroke(PathData::default().m(g.plot.0, py).l(g.plot.2, py), ink(0.05), 1.0);
             }
@@ -1304,24 +1343,19 @@ impl Controller {
             c.fill(PathData::default().rrect(left, top, w, 17.0, 8.5), rgba(0x2e, 0x2f, 0x35, 0.96));
             c.text(left, top, w, 17.0, text, ink(0.95), 10.5, 600, 1);
         }
-        // Filter range pills (High top right, Low bottom right).
+        // The Filter lane's ruler is its range: drag High (top) or Low (bottom).
         if lane == 4 {
-            for (i, (idx, h)) in [(8usize, Hit::FilterHigh), (7usize, Hit::FilterLow)].into_iter().enumerate() {
-                let w = 38.0;
-                let px = g.well.0 + g.well.2 - w - 6.0;
-                let py = if i == 0 { g.well.1 + 6.0 } else { g.well.1 + g.well.3 - 6.0 - 16.0 };
-                c.fill(
-                    PathData::default().rrect(px, py, w, 16.0, 8.0),
-                    if hit == h { rgba(0x29, 0x2a, 0x30, 1.0) } else { rgba(0x22, 0x23, 0x28, 1.0) },
-                );
-                c.text(px, py, w, 16.0, short_hz(values[idx]), accent.brighter(if hit == h { 0.35 } else { 0.2 }), 10.0, 650, 1);
+            for (idx, h, r) in [(8usize, Hit::FilterHigh, range_box(1.0)), (7, Hit::FilterLow, range_box(0.0))] {
+                let col = accent.brighter(if hit == h { 0.35 } else { 0.0 });
+                c.text(r.0, r.1, r.2, r.3, short_hz(values[idx]), alpha(col, dim), 10.0, 600, 2);
             }
         }
 
         // Trigger cell: [Sync / This track / source] | threshold, caption under.
         let (tx, ty, tw, th) = g.trigger;
         let audio = values[0] >= 0.5;
-        c.pill(tx, ty, tw, th, matches!(hit, Hit::Trigger | Hit::Threshold));
+        let split = if g.threshold_dial { tw } else { SH_TRIGGER_SPLIT };
+        c.outlined(tx, ty, tw, th, matches!(hit, Hit::Trigger | Hit::Threshold));
         let source = if !audio {
             "Sync".to_string()
         } else {
@@ -1330,22 +1364,22 @@ impl Controller {
                 None => "This track".to_string(),
             }
         };
-        c.text(tx + 8.0, ty, SH_TRIGGER_SPLIT - 24.0, th, source, ink(0.95), 11.5, 600, 0);
-        c.chevron(tx + SH_TRIGGER_SPLIT - 11.0, ty + th / 2.0, true, ink(0.65));
-        c.fill(
-            PathData::default()
-                .m(tx + SH_TRIGGER_SPLIT, ty + 3.0)
-                .l(tx + SH_TRIGGER_SPLIT, ty + th - 3.0)
-                .l(tx + SH_TRIGGER_SPLIT + 0.5, ty + th - 3.0)
-                .l(tx + SH_TRIGGER_SPLIT + 0.5, ty + 3.0)
-                .z(),
-            ink(0.08),
-        );
-        let thr_alpha = if audio { if hit == Hit::Threshold { 0.95 } else { 0.75 } } else { 0.35 };
-        c.text(tx + SH_TRIGGER_SPLIT, ty, tw - SH_TRIGGER_SPLIT, th, def.params[1].format(values[1]), ink(thr_alpha), 11.0, 600, 1);
-        if g.trigger_caption_under {
-            c.text(tx, 284.5, tw, 14.0, "Trigger", rgba(0xe5, 0xe5, 0xe8, 1.0), 11.0, 600, 1);
+        c.text(tx + 8.0, ty, split - 24.0, th, source, ink(0.95), 10.0, 600, 0);
+        c.chevron(tx + split - 11.0, ty + th / 2.0, true, ink(0.65));
+        if g.threshold_dial {
+            c.text(tx, 285.0, tw, 20.0, "Trigger", ink(0.92), 12.0, 600, 1);
         } else {
+            c.fill(
+                PathData::default()
+                    .m(tx + split, ty + 3.0)
+                    .l(tx + split, ty + th - 3.0)
+                    .l(tx + split + 0.5, ty + th - 3.0)
+                    .l(tx + split + 0.5, ty + 3.0)
+                    .z(),
+                ink(0.08),
+            );
+            let thr_alpha = if audio { if hit == Hit::Threshold { 0.95 } else { 0.75 } } else { 0.35 };
+            c.text(tx + split, ty, tw - split, th, def.params[1].format(values[1]), ink(thr_alpha), 11.0, 600, 1);
             c.text(tx - 60.0, ty, 52.0, th, "Trigger", ink(0.4), 11.5, 500, 2);
         }
 
@@ -1381,51 +1415,26 @@ impl Controller {
             }
         }
         let y = g.strip_y;
-        if in_rect(p, 48.5, y, 97.0, 19.0) {
-            return Hit::Shape;
-        }
-        let band = values[base + sh::BAND].round() as usize;
-        if in_rect(p, 196.5, y, 55.0, 19.0) {
-            return Hit::Band;
-        }
-        let band_w = if band == 0 { 55.0 } else { 111.0 };
-        if band != 0 && in_rect(p, 252.0, y, 55.5, 19.0) {
-            return Hit::Split;
-        }
-        let x = 196.5 + band_w + 16.0;
-        if lane == 4 {
-            if in_rect(p, x + 32.0, y, 80.0, 19.0) {
-                return Hit::FilterType;
-            }
-            if in_rect(p, x + 112.0, y, 48.0, 19.0) {
-                return Hit::Resonance;
-            }
-        } else if lane == 5 {
-            let r = crush_row(x, band != 0);
-            if in_rect(p, r.bits_pill.0, y, r.bits_pill.1, 19.0) {
-                return Hit::Bits;
-            }
-            if in_rect(p, r.dec_pill.0, y, r.dec_pill.1, 19.0) {
-                return Hit::Decimate;
-            }
+        let banded = values[base + sh::BAND] >= 0.5;
+        if let Some(pill) = strip_row(def, lane, banded).iter().find(|r| in_rect(p, r.x, y, r.w, STRIP_H)) {
+            return pill.hit;
         }
         let (tx, ty, tw, th) = g.trigger;
-        if in_rect(p, tx, ty, SH_TRIGGER_SPLIT, th) {
+        let split = if g.threshold_dial { tw } else { SH_TRIGGER_SPLIT };
+        if in_rect(p, tx, ty, split, th) {
             return Hit::Trigger;
         }
-        if in_rect(p, tx + SH_TRIGGER_SPLIT, ty, tw - SH_TRIGGER_SPLIT, th) {
+        if !g.threshold_dial && in_rect(p, tx + split, ty, tw - split, th) {
             return if values[0] >= 0.5 { Hit::Threshold } else { Hit::None };
         }
         if !in_rect(p, g.well.0, g.well.1, g.well.2, g.well.3) {
             return Hit::None;
         }
         if lane == 4 {
-            let px = g.well.0 + g.well.2 - 44.0;
-            if in_rect(p, px, g.well.1 + 6.0, 38.0, 16.0) {
-                return Hit::FilterHigh;
-            }
-            if in_rect(p, px, g.well.1 + g.well.3 - 22.0, 38.0, 16.0) {
-                return Hit::FilterLow;
+            for (h, r) in [(Hit::FilterHigh, range_box(1.0)), (Hit::FilterLow, range_box(0.0))] {
+                if in_rect(p, r.0, r.1, r.2, r.3) {
+                    return h;
+                }
             }
         }
         let pts = sh::lane_points(&values, lane);

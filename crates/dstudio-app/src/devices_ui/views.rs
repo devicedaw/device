@@ -14,8 +14,8 @@
 use crate::controller::Controller;
 use crate::devices_ui::gain_scope::ScopeHistory;
 use crate::devices_ui::model;
-use crate::devices_ui::panel::{CAPTION_H, Z};
-use crate::{PanelButton, PanelCanvas, PanelGrip, PanelPath, PanelText, PanelZone};
+use crate::devices_ui::panel::Z;
+use crate::{PanelButton, PanelCanvas, PanelPath, PanelText, PanelZone};
 use dstudio_core::Device;
 use dstudio_core::builtin::{self, DeviceDef};
 use slint::{Color, SharedString};
@@ -196,7 +196,7 @@ impl Controller {
     }
 }
 
-/// Field frame: caption row then the well; returns the field and the well size (scaled).
+/// A field, named for assistive technology, and its well's size (scaled).
 fn frame(rect: (f32, f32, f32, f32), caption: &str, readout: String) -> (PanelCanvas, f32, f32) {
     let (x, y, w, h) = rect;
     let field = PanelCanvas {
@@ -206,12 +206,11 @@ fn frame(rect: (f32, f32, f32, f32), caption: &str, readout: String) -> (PanelCa
         y: y * Z,
         w: w * Z,
         h: h * Z,
-        well_y: CAPTION_H * Z,
         caption: caption.into(),
         readout: readout.into(),
         ..Default::default()
     };
-    (field, w * Z, (h - CAPTION_H) * Z)
+    (field, w * Z, h * Z)
 }
 
 fn wave_body(def: &DeviceDef, value: &dyn Fn(&str) -> f32, drag_param: i32, accent: Color, rect: (f32, f32, f32, f32)) -> CustomBody {
@@ -402,158 +401,117 @@ fn stereo_body(
     rect: (f32, f32, f32, f32),
 ) -> CustomBody {
     let (width, mid_db, side_db, low, mix) = (value("width2"), value("midgain"), value("sidegain"), value("lowcut"), value("mix"));
-    let resp = |f: f32| builtin::widener_response(f, width, mid_db, side_db, low, mix, DRAW_RATE);
-    let fmt = |id: &str, v: f32| def.param(id).map(|p| p.format(v)).unwrap_or_default();
-    let (mut field, w, h) = frame(rect, "Width", format!("{:.0}%", resp(2000.0)));
-    let m = 8.0 * Z;
-    let mut paths = Vec::new();
-    let mut texts = Vec::new();
-    let mut grips = Vec::new();
+    let resp = builtin::widener_response(2000.0, width, mid_db, side_db, low, mix, DRAW_RATE);
+    let (mut field, w, h) = frame(rect, "Width", format!("{resp:.0}%"));
     let axis = Color::from_rgb_u8(0x8f, 0x8f, 0x93);
 
-    // Left: stereo image in a square.
-    let size = (h - 16.0 * Z).min(0.32 * w).max(24.0 * Z);
-    let (sx, sy) = (m, 0.5 * (h - size));
-    let (cx, cy) = (sx + 0.5 * size, sy + 0.5 * size);
-    let unity = 0.5 * size / 4.0;
+    // The stereo image over the dashed circle of the untouched signal: across, how loud the
+    // sides are, up, the middle. 400 % reaches the picture's edge.
+    let (cx, cy, unity) = (0.5 * w, 0.5 * h, 36.0 * Z);
     let x = mix / 100.0;
     let side_f = 1.0 - x + x * width / 100.0 * 10f32.powf(side_db / 20.0);
     let mid_f = 1.0 - x + x * 10f32.powf(mid_db / 20.0);
-    let (rx, ry) = ((unity * side_f).min(0.5 * size), (unity * mid_f).min(0.5 * size));
-    paths.push(stroke(format!("M{sx:.2} {cy:.2} L{:.2} {cy:.2} M{cx:.2} {sy:.2} L{cx:.2} {:.2}", sx + size, sy + size), ink(0.08), 1.0));
-    paths.push(stroke(dashed(&circle_pts(cx, cy, unity), 2.0 * Z, 2.0 * Z), ink(0.3), 1.0));
+    let (rx, ry) = ((unity * side_f).min(cx - 4.0 * Z), (unity * mid_f).min(cy - 4.0 * Z));
+    // The lows inside it: the higher Low Cut, the more of the image they fill from the middle.
+    let cut = def.param("lowcut").map_or(0.0, |p| p.to_normalized(low));
+    let (low_rx, low_ry) = (rx * (0.69 - 0.54 * cut), ry * (LOW_MIN + LOW_SPAN * cut));
+    let mut paths = vec![
+        stroke(
+            format!("M{:.2} {cy:.2} L{:.2} {cy:.2} M{cx:.2} {:.2} L{cx:.2} {:.2}", 8.0 * Z, w - 8.0 * Z, 8.0 * Z, h - 8.0 * Z),
+            ink(0.08),
+            1.0,
+        ),
+        stroke(dashed(&circle_pts(cx, cy, unity), 3.0 * Z, 3.0 * Z), ink(0.3), 1.0),
+    ];
     if rx > 0.3 && ry > 0.3 {
-        paths.push(path(ellipse(cx, cy, rx, ry), accent, 1.5, accent.with_alpha(0.18)));
+        paths.push(path(ellipse(cx, cy, rx, ry), accent, 1.5, accent.with_alpha(0.22)));
+        paths.push(path(ellipse(cx, cy, low_rx, low_ry), accent, 1.0, accent.with_alpha(0.4)));
     } else {
-        paths.push(stroke(format!("M{:.2} {cy:.2} L{:.2} {cy:.2}", cx - rx.max(0.3), cx + rx.max(0.3)), accent, 1.5));
+        // Nothing at the sides (or in the middle): the image is a line.
+        let (dx, dy) = if ry > rx { (0.0, ry) } else { (rx.max(0.3), 0.0) };
+        paths.push(stroke(format!("M{:.2} {:.2} L{:.2} {:.2}", cx - dx, cy - dy, cx + dx, cy + dy), accent, 1.5));
     }
-    paths.push(fill(ellipse(cx + rx, cy, 2.5 * Z, 2.5 * Z), accent));
-    texts.push(text(sx + 6.0 * Z, sy + 8.0 * Z, 12.0 * Z, "L", axis, 10.0, 600, 0));
-    texts.push(text(sx + size - 18.0 * Z, sy + 8.0 * Z, 12.0 * Z, "R", axis, 10.0, 600, 2));
-    grips.push(PanelGrip { x: cx + rx + 6.0 * Z, y: cy, label: "Width".into(), value: fmt("width2", width).into(), ..Default::default() });
-
-    // Right: effective width over 20 Hz .. 2 kHz (log), 0 .. 400 %.
-    let gutter = 30.0 * Z;
-    let px0 = sx + size + 14.0 * Z + gutter;
-    let px1 = w - m;
-    let (py0, py1) = (m, h - m - 12.0 * Z);
-    let fx = |f: f32| px0 + (px1 - px0) * (f / 20.0).ln() / 100f32.ln();
-    let fy = |pct: f32| py1 - (py1 - py0) * (pct / 400.0).clamp(0.0, 1.0);
-    paths.push(stroke(
-        format!("M{px0:.2} {a:.2} L{px1:.2} {a:.2} M{px0:.2} {b:.2} L{px1:.2} {b:.2}", a = fy(0.0), b = fy(400.0)),
-        ink(0.06),
-        1.0,
-    ));
-    paths.push(stroke(dashed(&[(px0, fy(100.0)), (px1, fy(100.0))], 3.0 * Z, 3.0 * Z), ink(0.22), 1.0));
-    paths.push(stroke(
-        format!("M{a:.2} {py0:.2} L{a:.2} {py1:.2} M{b:.2} {py0:.2} L{b:.2} {py1:.2}", a = fx(100.0), b = fx(1000.0)),
-        ink(0.06),
-        1.0,
-    ));
-    for (pct, label) in [(400.0, "400%"), (100.0, "100%"), (0.0, "0%")] {
-        texts.push(text(px0 - gutter - 4.0 * Z, fy(pct), gutter, label, axis, 9.5, 600, 2));
+    for (hx, hy) in [(cx + rx, cy), (cx, cy - low_ry)] {
+        paths.push(path(ellipse(hx, hy, 3.6 * Z, 3.6 * Z), accent, 1.5, Color::from_rgb_u8(0x17, 0x18, 0x1b)));
     }
-    for (f, label) in [(20.0, "Hz"), (100.0, "100"), (1000.0, "1k")] {
-        let tx = if f == 20.0 { fx(f) } else { fx(f) - 10.0 * Z };
-        texts.push(text(tx, py1 + 8.0 * Z, 20.0 * Z, label, axis, 9.5, 600, if f == 20.0 { 0 } else { 1 }));
-    }
-    let n = ((px1 - px0).round() as usize).max(48);
-    let curve: Vec<(f32, f32)> = (0..=n)
-        .map(|i| {
-            let f = 20.0 * 100f32.powf(i as f32 / n as f32);
-            (fx(f), fy(resp(f)))
-        })
-        .collect();
-    paths.push(stroke(poly(&curve), accent, 1.5));
-    let lx = fx(low.clamp(20.0, 2000.0));
-    paths.push(stroke(dashed(&[(lx, py0), (lx, py1)], 3.0 * Z, 3.0 * Z), ink(0.3), 1.0));
-    paths.push(fill(ellipse(lx, fy(resp(low)), 2.5 * Z, 2.5 * Z), accent));
-    grips.push(PanelGrip {
-        x: lx + 4.0 * Z,
-        y: (fy(resp(low)) - 18.0 * Z).max(py0 + 8.0 * Z),
-        label: "Low Cut".into(),
-        value: fmt("lowcut", low).into(),
-        ..Default::default()
-    });
-
     field.paths = model(paths);
-    field.texts = model(texts);
-    field.grips = model(grips);
-    // Square: horizontal = Width, vertical = Side Gain, one square per full range.
-    // Plot: horizontal = Low Cut on the plot's log axis (tied to 20 Hz .. 2 kHz).
-    let half_gutter = 0.5 * (14.0 * Z + gutter);
-    let low_travel = (px1 - px0) * (500f32 / 20.0).ln() / 100f32.ln();
+    field.texts = model(vec![
+        text(10.0 * Z, 13.0 * Z, 12.0 * Z, "L", axis, 10.0, 600, 0),
+        text(w - 22.0 * Z, 13.0 * Z, 12.0 * Z, "R", axis, 10.0, 600, 2),
+    ]);
+    // Across: Width, with the ellipse's edge under the pointer. Up on the inner handle: Low Cut.
     field.zones = model(vec![
+        PanelZone { x: 0.0, y: 0.0, w, h, param_x: p_width, param_y: p_side, rate_x: 1.0 / (4.0 * unity), rate_y: 1.0 / h },
         PanelZone {
-            x: sx,
-            y: sy,
-            w: size + half_gutter,
-            h: size,
-            param_x: p_width,
-            param_y: p_side,
-            rate_x: 1.0 / size,
-            rate_y: 1.0 / size,
-        },
-        PanelZone {
-            x: sx + size + half_gutter,
-            y: 0.0,
-            w: px1 - (sx + size + half_gutter) + m,
-            h,
-            param_x: p_low,
-            param_y: -1,
-            rate_x: 1.0 / low_travel.max(8.0),
-            rate_y: 0.0,
+            x: cx - 12.0 * Z,
+            y: cy - low_ry - 10.0 * Z,
+            w: 24.0 * Z,
+            h: 20.0 * Z,
+            param_x: -1,
+            param_y: p_low,
+            rate_x: 0.0,
+            rate_y: 1.0 / (LOW_SPAN * ry.max(8.0 * Z)),
         },
     ]);
     CustomBody { canvas: field, ..Default::default() }
 }
 
+/// Height of the lows' ellipse against the image's: at the lowest Low Cut, and what the
+/// highest adds.
+const LOW_MIN: f32 = 0.09;
+const LOW_SPAN: f32 = 0.8;
+
 fn utility_body(def: &DeviceDef, value: &dyn Fn(&str) -> f32, idx: &dyn Fn(&str) -> i32) -> CustomBody {
     let on = |id: &str| value(id) >= 0.5;
-    let label = |id: &str| def.param(id).map_or("", |p| p.label);
     let header = Color::from_rgb_u8(0xa6, 0xa8, 0xad);
-    // Two 91 pt columns around a 1 pt rule (centre 110.75 of the 221.5 pt card).
-    let (left, right) = (56.2, 164.2);
-    let latch =
-        |id: &str, x: f32, w: f32| PanelButton { kind: 0, param: idx(id), x: x * Z, y: 0.0, w: w * Z, label: label(id).into(), on: on(id) };
-    let at = |mut b: PanelButton, y: f32| {
-        b.y = (y - 10.0) * Z;
-        b
-    };
+    // Two columns around a 1 pt rule.
+    let (left, right) = (65.0, 174.0);
     let mode = value("channel_mode").round() as usize;
     let mode_name = def.param("channel_mode").and_then(|p| p.choices.get(mode)).copied().unwrap_or("Stereo");
-    let buttons = vec![
-        at(latch("phase_l", left - 36.0, 34.0), 113.4),
-        at(latch("phase_r", left + 2.0, 34.0), 113.4),
-        at(
-            PanelButton {
-                kind: 1,
-                param: idx("channel_mode"),
-                x: (left - 36.0) * Z,
-                y: 0.0,
-                w: 72.0 * Z,
-                label: mode_name.into(),
-                on: false,
-            },
-            137.9,
-        ),
-        at(latch("mono", left - 36.0, 72.0), 263.2),
-        at(latch("mute", right - 36.0, 34.0), 263.2),
-        at(latch("dc_filter", right + 2.0, 34.0), 263.2),
+    // On/Off pills (centre x, y, width), their names under them.
+    let mut buttons = vec![];
+    let mut texts = vec![
+        text((left - 45.0) * Z, 62.0 * Z, 90.0 * Z, "Input", header, 12.0, 600, 1),
+        text((right - 45.0) * Z, 62.0 * Z, 90.0 * Z, "Output", header, 12.0, 600, 1),
     ];
+    for (id, x, y, w) in [
+        ("phase_l", left - 18.0, 91.5, 34.0),
+        ("phase_r", left + 20.0, 91.5, 34.0),
+        ("mono", left + 1.0, 262.5, 72.0),
+        ("mute", right - 19.0, 262.5, 34.0),
+        ("dc_filter", right + 19.0, 262.5, 34.0),
+    ] {
+        let state = if on(id) { "On" } else { "Off" };
+        buttons.push(PanelButton {
+            kind: 0,
+            param: idx(id),
+            x: (x - w / 2.0) * Z,
+            y: (y - 10.0) * Z,
+            w: w * Z,
+            label: state.into(),
+            on: on(id),
+        });
+        let name = def.param(id).map_or("", |p| p.label);
+        texts.push(text((x - 36.0) * Z, (y + 21.0) * Z, 72.0 * Z, name, ink(0.92), 12.0, 600, 1));
+    }
+    buttons.push(PanelButton {
+        kind: 1,
+        param: idx("channel_mode"),
+        x: (left - 35.0) * Z,
+        y: 124.0 * Z,
+        w: 72.0 * Z,
+        label: mode_name.into(),
+        on: false,
+    });
     let field = PanelCanvas {
         visible: true,
         well: false,
         x: 0.0,
         y: 0.0,
-        w: 221.5 * Z,
+        w: 240.0 * Z,
         h: 300.0 * Z,
-        well_y: 0.0,
-        paths: model(vec![stroke(format!("M{x:.2} {:.2} L{x:.2} {:.2}", 66.6 * Z, 274.0 * Z, x = 110.75 * Z), ink(0.08), 1.0)]),
-        texts: model(vec![
-            text((left - 45.5) * Z, 74.5 * Z, 91.0 * Z, "Input", header, 12.0, 600, 1),
-            text((right - 45.5) * Z, 74.5 * Z, 91.0 * Z, "Output", header, 12.0, 600, 1),
-        ]),
+        paths: model(vec![stroke(format!("M{x:.2} {:.2} L{x:.2} {:.2}", 54.0 * Z, 289.0 * Z, x = 119.5 * Z), ink(0.08), 1.0)]),
+        texts: model(texts),
         ..Default::default()
     };
     // Width has no effect in mono or with a single channel on both sides.
@@ -561,7 +519,7 @@ fn utility_body(def: &DeviceDef, value: &dyn Fn(&str) -> f32, idx: &dyn Fn(&str)
     CustomBody {
         canvas: field,
         buttons,
-        knobs: vec![("gain", right - 31.0, 93.8), ("width", left - 31.0, 178.0), ("balance", right - 31.0, 178.0)],
+        knobs: vec![("gain", right - 31.0, 79.0), ("width", left - 31.0, 171.5), ("balance", right - 31.0, 171.5)],
         dim: if width_dead { vec!["width"] } else { vec![] },
         ..Default::default()
     }

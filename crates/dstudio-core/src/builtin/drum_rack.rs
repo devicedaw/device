@@ -3,7 +3,6 @@
 //! switched off. Sample slot = (pad - 1) * 8 + layer.
 
 use super::pad_sampler::{LAYERS, end, fade_in, fade_out, gain, gate, pan, reverse, start, transpose, warp};
-use super::sampler::OFF_ON;
 use super::*;
 use crate::device::PluginKind;
 
@@ -205,7 +204,6 @@ pub static DRUM_RACK: DeviceDef = DeviceDef {
         view: Some(View::Custom("drum-rack")),
         sliders: &[],
         clusters: &[],
-        faces: &[],
         min_height: 265.0,
         shown_when: &[],
         fixed_width: 920.0,

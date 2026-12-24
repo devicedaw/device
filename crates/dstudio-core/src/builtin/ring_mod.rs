@@ -24,15 +24,15 @@ pub static RING_MOD: DeviceDef = DeviceDef {
         ParamDef::new("output", "Output", -24.0, 12.0, 0.0, LINEAR, "dB", Format::Db).help("Output level."),
     ],
     layout: Layout {
-        picker: &[Control::Dropdown("modulator")],
-        view: Some(View::Field(Field::new("ring-mod", "", &["frequency"], &["bias"], 302.0))),
+        picker: &[Control::Waves("modulator")],
+        view: Some(View::Field(Field::new("ring-mod", "Modulation", &["frequency"], &["bias"], 302.0))),
         sliders: &[Control::Slider("output")],
         clusters: &[
             &[Control::Knob("frequency"), Control::Knob("spread")],
             &[Control::Knob("bias"), Control::Knob("rectify")],
             &[Control::Knob("mix")],
         ],
-        faces: &[],
+        centred: &["rectify"],
         min_height: 204.0,
         fixed_width: 0.0,
         shown_when: &[],

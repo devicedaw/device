@@ -795,30 +795,28 @@ pub enum Control {
     Slider(&'static str),
     /// Option pill with a menu (picker row): label + chosen value + chevron.
     Menu(&'static str),
+    /// Segmented picker of waveforms, drawn as little pictures (the choice names say which).
+    Waves(&'static str),
     /// Value pill dragged like a knob (picker row), e.g. sidechain gain.
     Pill(&'static str),
-    /// Two-state latch button (On/Off parameters). In the dial row it takes a
-    /// knob cell (latch + caption); in the picker row it is a right-aligned
-    /// pill reading "<label> <choice>" ("Auto Release On").
+    /// On/Off parameter in the picker row: its label, then a pill reading On or Off.
     Toggle(&'static str),
     /// Sidechain source picker (a track list, not a parameter).
     Sidechain,
     /// Option pill that opens a menu of the choices (picker row): label +
     /// chosen value + chevron, for lists too long for a segmented track.
     Dropdown(&'static str),
-    /// Segmented picker whose segments show these labels instead of the
-    /// parameter's choice names (e.g. a Sync Off/On parameter shown as Free / Sync).
-    Segments(&'static str, &'static [&'static str]),
+    /// Segmented picker without its label, whose segments show these labels instead of the
+    /// parameter's choice names (a Sync parameter shown as Free / Sync).
+    Bare(&'static str, &'static [&'static str]),
+    /// Segmented picker of common values of a continuous parameter: parameter, label,
+    /// (choice, value). No segment is lit while the parameter has another value.
+    Values(&'static str, &'static str, &'static [(&'static str, f32)]),
     /// Segmented switch between [`Layout::views`] (UI state of the card, not a parameter).
     Views,
-    /// Flexible gap in the picker row: the controls after it align right.
-    Gap,
     /// One knob cell showing the first of these parameters that is shown
     /// (`Layout::shown_when`), e.g. Rate in Hz or Rate Sync as a note value.
     Swap(&'static [&'static str]),
-    /// Latch pill (fx latch) labelled with the parameter's label,
-    /// filled while the two-state parameter is on; click toggles.
-    Latch(&'static str),
     /// Menu pill over two discrete parameters: the choices of \`param\`, then
     /// the non-zero choices of \`mode\`. Picking a \`param\` entry writes it and
     /// sets \`mode\` to 0; picking a mode entry sets \`mode\` (one undo step).
@@ -832,14 +830,15 @@ impl Control {
             Control::Knob(p)
             | Control::Slider(p)
             | Control::Menu(p)
+            | Control::Waves(p)
             | Control::Pill(p)
             | Control::Toggle(p)
             | Control::Dropdown(p)
-            | Control::Segments(p, _)
-            | Control::Latch(p) => Some(p),
+            | Control::Bare(p, _)
+            | Control::Values(p, ..) => Some(p),
             Control::ModeDropdown { param, .. } => Some(param),
             Control::Swap(ps) => ps.first().copied(),
-            Control::Sidechain | Control::Views | Control::Gap => None,
+            Control::Sidechain | Control::Views => None,
         }
     }
 
@@ -874,14 +873,14 @@ pub enum View {
 }
 
 /// A plotted field in the view row (motion and
-/// response fields): caption strip, tick labels, up to three traces, a fill,
+/// response fields): tick labels, up to three traces, a fill,
 /// an optional live LFO overlay, and an XY drag.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Field {
     /// Curve model in the panel code (crates/dstudio-app/src/devices_ui/fields.rs).
     pub plot: &'static str,
-    /// Caption at the top left ("" = no caption strip; the well starts at the top).
-    pub caption: &'static str,
+    /// What the picture shows, for assistive technology.
+    pub name: &'static str,
     /// Horizontal drag: the first of these parameters that is shown (Rate / Rate Sync).
     pub x: &'static [&'static str],
     /// Vertical drag: the first of these parameters that is shown.
@@ -892,14 +891,8 @@ pub struct Field {
 }
 
 impl Field {
-    pub const fn new(
-        plot: &'static str,
-        caption: &'static str,
-        x: &'static [&'static str],
-        y: &'static [&'static str],
-        width: f32,
-    ) -> Field {
-        Field { plot, caption, x, y, width }
+    pub const fn new(plot: &'static str, name: &'static str, x: &'static [&'static str], y: &'static [&'static str], width: f32) -> Field {
+        Field { plot, name, x, y, width }
     }
 }
 
@@ -942,10 +935,10 @@ impl Strip {
     }
 }
 
-/// Drawing inside a knob instead of the plain body.
+/// Static curve (output against input level) of a dynamics device, drawn in its window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Face {
-    /// Static transfer curve of a soft-knee compressor.
+pub enum Curve {
+    /// Soft-knee compressor.
     SoftKneeCurve { threshold: &'static str, ratio: &'static str, knee: &'static str },
     /// Brick-wall limiter: output = min(input, ceiling).
     BrickWall { ceiling: &'static str },
@@ -957,11 +950,11 @@ pub enum Face {
     /// Mastering limiter "push": gain of ceiling - threshold below the
     /// threshold, pinned at the ceiling above it.
     PushWall { threshold: &'static str, ceiling: &'static str },
-    /// Transfer curve computed by the device (`Behavior::transfer`).
-    Transfer,
+    /// Computed by the device (`Behavior::transfer`).
+    Computed,
 }
 
-/// A transfer curve for a knob face: (input dB, output dB) points over
+/// A computed static curve: (input dB, output dB) points over
 /// `lo..hi` and the input interval drawn as the highlighted bend.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Transfer {
@@ -983,7 +976,7 @@ pub struct Latch {
 
 /// State-dependent panel behaviour of a device, looked up with [`behavior`]:
 /// what depends on other parameters (mode-dependent detents, value text,
-/// latches, computed transfer faces; linked writes are [`linked_writes`]). Devices without one use
+/// latches, computed curves; linked writes are [`linked_writes`]). Devices without one use
 /// the static definition only.
 pub struct Behavior {
     /// Snap points (plain values) of a control: drags snap to the nearest one
@@ -993,7 +986,7 @@ pub struct Behavior {
     pub text: fn(&DeviceDef, &Device, &ParamDef, f32) -> Option<String>,
     /// The control of `param` is a latch in this state.
     pub latch: fn(&DeviceDef, &Device, &ParamDef) -> Option<Latch>,
-    /// Curve of a `Face::Transfer` knob face.
+    /// Curve of a `Curve::Computed` device.
     pub transfer: fn(&DeviceDef, &Device) -> Option<Transfer>,
     /// Label that depends on other parameters (a dial called "Time L" while Link is off); None = `ParamDef::label`.
     pub label: fn(&DeviceDef, &Device, &ParamDef) -> Option<&'static str>,
@@ -1031,15 +1024,17 @@ pub fn behavior(def: &DeviceDef) -> Option<&'static Behavior> {
 /// devices with a different body use `View::Custom`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Layout {
-    /// Picker row; a `Control::Sidechain` and everything after it align right.
+    /// Picker row, from the left.
     pub picker: &'static [Control],
     pub view: Option<View>,
     /// Slider column at the right of the view.
     pub sliders: &'static [Control],
     /// Dial row: clusters of knobs.
     pub clusters: &'static [&'static [Control]],
-    /// Knob faces by parameter id.
-    pub faces: &'static [(&'static str, Face)],
+    /// Static curve of a dynamics device.
+    pub curve: Option<Curve>,
+    /// Dials with a mark at the centre of their range and no value arc: both ends are extremes.
+    pub centred: &'static [&'static str],
     /// Card body minimum height (pt).
     pub min_height: f32,
     /// (param, discrete param, values): `param` is shown only while the
@@ -1070,7 +1065,8 @@ impl Layout {
         view: None,
         sliders: &[],
         clusters: &[],
-        faces: &[],
+        curve: None,
+        centred: &[],
         min_height: 0.0,
         shown_when: &[],
         inert_when: &[],
@@ -1333,6 +1329,9 @@ pub const MOD_NOTE_QUARTERS: &[f32] = &[
 ];
 /// Free / Sync labels of a timebase picker.
 pub const FREE_SYNC: &[&str] = &["Free", "Sync"];
+
+/// Choices of an On/Off parameter.
+pub const OFF_ON: &[&str] = &["Off", "On"];
 
 /// LFO rate in Hz of a synced note value of `quarters` quarter notes at `bpm`.
 pub fn synced_hz(quarters: f32, bpm: f32) -> f32 {
@@ -1846,13 +1845,13 @@ mod tests {
     #[test]
     fn field_cards_size_to_the_view_row() {
         let w = |id: &str| find(id).unwrap().layout.width();
-        assert_eq!(w("tremolo"), 457.0);
-        assert_eq!(w("autopanner"), 417.0);
+        assert_eq!(w("tremolo"), 404.0);
+        assert_eq!(w("autopanner"), 360.0);
         assert_eq!(w("chorus"), 377.0);
-        assert_eq!(w("flanger"), 388.0);
+        assert_eq!(w("flanger"), 377.0);
         assert_eq!(w("phaser"), 377.0);
         assert_eq!(w("ring-mod"), 390.0);
-        assert_eq!(w("character-mod"), 442.0);
+        assert_eq!(w("character-mod"), 388.0);
     }
 
     #[test]
@@ -1914,7 +1913,7 @@ mod tests {
     #[test]
     fn dynamics_card_widths_follow_the_reference() {
         for (id, w) in
-            [("limiter", 471.0), ("gate", 543.0), ("glue-compressor", 615.0), ("transient-shaper", 543.0), ("mastering-limiter", 388.0)]
+            [("limiter", 399.0), ("gate", 543.0), ("glue-compressor", 615.0), ("transient-shaper", 471.0), ("mastering-limiter", 388.0)]
         {
             assert_eq!(find(id).unwrap().layout.width(), w, "{id}");
         }
@@ -1976,8 +1975,8 @@ mod tests {
 
     #[test]
     fn restoration_card_widths() {
-        assert_eq!(find("declipper").unwrap().layout.width(), 244.0);
-        assert_eq!(find("deesser").unwrap().layout.width(), 471.0);
+        assert_eq!(find("declipper").unwrap().layout.width(), 268.0);
+        assert_eq!(find("deesser").unwrap().layout.width(), 388.0);
         assert_eq!(find("dehummer").unwrap().layout.width(), 388.0);
         assert_eq!(find("denoiser").unwrap().layout.width(), 460.0);
     }
@@ -1994,7 +1993,7 @@ mod tests {
         let ids: Vec<_> = all().iter().map(|d| d.id).collect();
         assert_eq!(ids[..7], ["compressor", "distortion", "tapesaturation", "soft-clipper", "bitcrusher", "widener", "utility"]);
         assert_eq!(find("widener").unwrap().layout.width(), 388.0);
-        assert_eq!(find("utility").unwrap().layout.width(), 221.5);
+        assert_eq!(find("utility").unwrap().layout.width(), 240.0);
         // Modulators and the chain head show no presets; Tuner, Spectrum and Follow ship none.
         for def in all().iter().filter(|d| listed(d) && !d.is_modulator() && !matches!(d.id, "tuner" | "spectrum" | "follow")) {
             assert!(!def.factory.is_empty(), "{} has factory presets", def.id);

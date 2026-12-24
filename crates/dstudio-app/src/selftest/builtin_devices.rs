@@ -417,7 +417,7 @@ pub(super) fn analyzer_device_steps() -> Vec<Step> {
             "analyzers: three cards with their canvases (Pitch trace, tuner, Spectrum) at the reference widths",
             Box::new(|_, a| {
                 let z = crate::devices_ui::panel::Z;
-                let want = [("Pitch Corrector", 375.0, "Pitch"), ("Tuner", 335.0, ""), ("Spectrum", 397.0, "Spectrum")];
+                let want = [("Pitch Corrector", 361.0, "Pitch"), ("Tuner", 349.0, ""), ("Spectrum", 397.0, "Spectrum")];
                 for (name, w, caption) in want {
                     let cd = card_named(a, name).ok_or(format!("no {name} card"))?;
                     if !(cd.builtin && cd.canvas.visible && cd.canvas.caption == caption && approx(cd.width, w * z, 0.01)) {
@@ -779,39 +779,31 @@ pub(super) fn limiter_family_steps() -> Vec<Step> {
         }),
     ));
     out.push(Check(
-        "mastering-limiter: Auto Release is a right-aligned picker latch reading \"Auto Release On\"",
+        "mastering-limiter: Auto Release is a toggle in the control row, on by default",
         Box::new(|_, a| {
             let cd = card_named(a, "Mastering Limiter").ok_or("no card")?;
-            let picks: Vec<_> = (0..slint::Model::row_count(&cd.picks)).filter_map(|i| slint::Model::row_data(&cd.picks, i)).collect();
-            let latch = picks.iter().position(|p| p.kind == 5).ok_or("no latch")?;
-            let p = &picks[latch];
-            let label = p.label.to_string();
-            (picks[..latch].iter().any(|q| q.kind == 4) && p.selected == 1 && label == "Auto Release On")
-                .then_some(())
-                .ok_or(format!("label {label:?}"))
+            let p = toggle(&cd, "Auto Release").ok_or("no toggle")?;
+            (p.selected == 1 && p.value == "On").then_some(()).ok_or(format!("reads {:?}", p.value))
         }),
     ));
     out.push(DoC(
-        "transient-shaper: switch the Clip latch on (panel-choice)",
+        "transient-shaper: switch Clip on (panel-choice)",
         Box::new(move |a, ctl| {
             u4.set(ctl.borrow().doc.history_labels().len());
             invoke("transient-shaper", |s, id, def| s.invoke_panel_choice(id, def.index_of("clip").map_or(-1, |i| i as i32), 1))(a, ctl);
         }),
     ));
     out.push(Check(
-        "transient-shaper: Clip on in one undo step; its dial cell is a latch reading On",
+        "transient-shaper: Clip on in one undo step; its toggle reads On",
         Box::new(move |c, a| {
             let n = c.doc.history_labels().len();
             let cd = card_named(a, "Transient Shaper").ok_or("no card")?;
-            let k = (0..slint::Model::row_count(&cd.knobs))
-                .filter_map(|i| slint::Model::row_data(&cd.knobs, i))
-                .find(|k| k.face == 2)
-                .ok_or("no latch")?;
+            let p = toggle(&cd, "Clip").ok_or("no toggle")?;
             (n == u5.get() + 1
                 && c.doc.undo_label() == Some("Device Parameter Change")
                 && param(c, "transient-shaper", "clip") == Some(1.0)
-                && k.norm > 0.5
-                && k.value == "On")
+                && p.selected == 1
+                && p.value == "On")
                 .then_some(())
                 .ok_or(format!("history {} -> {n}, clip {:?}", u5.get(), param(c, "transient-shaper", "clip")))
         }),
@@ -914,7 +906,7 @@ pub(super) fn custom_view_steps() -> Vec<Step> {
             }),
         ),
         Check(
-            "views: both added (two undo steps); cards are 528 / 501 pt with an interactive canvas, 6 / 4 knobs on the dial row; engine loaded them",
+            "views: both added (two undo steps); cards are 528 / 501 pt with an interactive canvas, 6 / 5 knobs on the dial row; engine loaded them",
             Box::new(move |c, a| {
                 grew(&h1, c, 2)?;
                 let z = crate::devices_ui::panel::Z;
@@ -926,7 +918,7 @@ pub(super) fn custom_view_steps() -> Vec<Step> {
                     && approx(tg.width, 528.0 * z, 0.01)
                     && approx(sh.width, 501.0 * z, 0.01)
                     && slint::Model::row_count(&tg.knobs) == 6
-                    && slint::Model::row_count(&sh.knobs) == 4
+                    && slint::Model::row_count(&sh.knobs) == 5
                     && slint::Model::row_count(&tg.canvas.paths) > 10
                     && slint::Model::row_count(&sh.canvas.paths) > 10
                     && tg.canvas.interactive
@@ -1203,9 +1195,9 @@ pub(super) fn restoration_device_steps() -> Vec<Step> {
                 let (wx, wy) = match id {
                     "deesser" => handle().unwrap_or((0.0, 0.0)),
                     "denoiser" => (f.w * 0.75, slint::Model::row_data(&f.grips, 0).map_or(0.0, |p| p.y)),
-                    _ => (f.w / 2.0, (f.h - f.well_y) / 2.0),
+                    _ => (f.w / 2.0, f.h / 2.0),
                 };
-                let (x, y) = card_xy(&cd, f.x + wx, f.y + f.well_y + wy);
+                let (x, y) = card_xy(&cd, f.x + wx, f.y + wy);
                 drag(a, x, y, x + dx, y + dy);
             }),
         ));
@@ -1240,7 +1232,7 @@ pub(super) fn restoration_device_steps() -> Vec<Step> {
     let hl = Rc::new(Cell::new(0usize));
     let hl2 = hl.clone();
     steps.push(DoC(
-        "restoration: click the De-Esser's Listen latch",
+        "restoration: click the De-Esser's Listen toggle",
         Box::new(move |a, ctl| {
             {
                 let mut c = ctl.borrow_mut();
@@ -1257,26 +1249,21 @@ pub(super) fn restoration_device_steps() -> Vec<Step> {
             }
             let Some(cd) = card_named(a, "De-Esser") else { return };
             let z = crate::devices_ui::panel::Z;
-            if let Some(k) =
-                (0..slint::Model::row_count(&cd.knobs)).filter_map(|i| slint::Model::row_data(&cd.knobs, i)).find(|k| k.face == 2)
-            {
-                let (x, y) = card_xy(&cd, k.x + 31.0 * z, (229.0 + 24.0) * z);
+            if let Some(p) = toggle(&cd, "Listen") {
+                // The row starts 8 pt in; the pill stands 8 pt after its label.
+                let (x, y) = card_xy(&cd, 16.0 * z + p.label_w + p.width / 2.0, 48.0 * z);
                 click(a, x, y);
             }
         }),
     ));
     steps.push(Check(
-        "restoration: the Listen latch turns Listen on (one undo step) and shows On",
+        "restoration: the toggle turns Listen on (one undo step) and shows On",
         Box::new(move |c, a| {
             let n = c.doc.history_labels().len();
-            let shown = card_named(a, "De-Esser")
-                .and_then(|cd| {
-                    (0..slint::Model::row_count(&cd.knobs)).filter_map(|i| slint::Model::row_data(&cd.knobs, i)).find(|k| k.face == 2)
-                })
-                .map(|k| k.value.to_string());
+            let shown = card_named(a, "De-Esser").and_then(|cd| toggle(&cd, "Listen")).map(|p| p.value.to_string());
             (n == hl2.get() + 1 && value(c, "deesser", "listen") == Some(1.0) && shown.as_deref() == Some("On"))
                 .then_some(())
-                .ok_or(format!("history {} -> {n}, listen {:?}, latch {shown:?}", hl2.get(), value(c, "deesser", "listen")))
+                .ok_or(format!("history {} -> {n}, listen {:?}, toggle {shown:?}", hl2.get(), value(c, "deesser", "listen")))
         }),
     ));
     steps
@@ -1347,26 +1334,22 @@ pub(super) fn time_fx_steps() -> Vec<Step> {
             }),
         ),
         Check(
-            "time fx: five cards at their defaults, reference widths, each with its field, one undo step each",
+            "time fx: five cards at their defaults, as wide as their layouts, each with its field, one undo step each",
             Box::new(|c, a| {
                 let n = steps(&A, c);
-                for (id, name, w) in [
-                    ("delay", "Delay", 615.0),
-                    ("echo", "Echo", 521.0),
-                    ("reverb", "Reverb", 543.0),
-                    ("pitch-shifter", "Pitch Shifter", 332.0),
-                    ("grains", "Grains", 532.0),
-                ] {
+                for (id, name) in
+                    [("delay", "Delay"), ("echo", "Echo"), ("reverb", "Reverb"), ("pitch-shifter", "Pitch Shifter"), ("grains", "Grains")]
+                {
+                    let def = dstudio_core::builtin::find(id).unwrap();
                     let cd = card_named(a, name).ok_or(format!("no {name} card"))?;
                     if !cd.builtin
                         || !cd.canvas.visible
                         || slint::Model::row_count(&cd.canvas.paths) == 0
-                        || !approx(cd.width, w * crate::devices_ui::panel::Z, 0.01)
+                        || !approx(cd.width, def.layout.width() * crate::devices_ui::panel::Z, 0.01)
                     {
                         return Err(format!("{name}: builtin {} field {} width {}", cd.builtin, cd.canvas.visible, cd.width));
                     }
                     let d = device_of(c, id).ok_or(format!("no {id}"))?;
-                    let def = dstudio_core::builtin::def_of(d).unwrap();
                     if def.params.iter().any(|p| def.value(d, p) != p.default) {
                         return Err(format!("{id} not at defaults"));
                     }
@@ -1448,11 +1431,9 @@ pub(super) fn time_fx_steps() -> Vec<Step> {
         ),
         Check(
             "time fx: Throw shows on while held, live only (model off, no undo step)",
-            Box::new(|c, a| {
-                let cd = card_named(a, "Echo").ok_or("no card")?;
-                let on = (0..slint::Model::row_count(&cd.knobs))
-                    .filter_map(|i| slint::Model::row_data(&cd.knobs, i))
-                    .any(|k| k.label == "Throw" && k.latch && k.on);
+            Box::new(|c, _| {
+                let def = dstudio_core::builtin::find("echo").unwrap();
+                let on = device_of(c, "echo").is_some_and(|d| c.panel_value_of(d, def, def.param("throw").unwrap()) >= 0.5);
                 (on && value_of(c, "echo", "throw") == Some(0.0) && steps(&A, c) == 0).then_some(()).ok_or(format!("on {on}"))
             }),
         ),
@@ -1466,7 +1447,7 @@ pub(super) fn time_fx_steps() -> Vec<Step> {
                 let (w, x) = {
                     let c = ctl.borrow();
                     let def = dstudio_core::builtin::find("echo").unwrap();
-                    let (_, _, w, _, _) = crate::devices_ui::panel_fields::field_rect(def, crate::devices_ui::panel::view_right(def));
+                    let (w, _) = crate::devices_ui::panel_fields::well_size(def);
                     let pic = c.echo_picture(device_of(&c, "echo").unwrap(), def);
                     let ms = pic.heads.iter().filter(|h| h.on).map(|h| h.ms).fold(f32::MAX, f32::min);
                     let (left, right) = (40.0 * crate::devices_ui::panel::Z, w - 6.0 * crate::devices_ui::panel::Z);
@@ -1535,7 +1516,7 @@ pub(super) fn time_fx_steps() -> Vec<Step> {
                 let Some(d) = id_of(&ctl.borrow(), "pitch-shifter") else { return };
                 let def = dstudio_core::builtin::find("pitch-shifter").unwrap();
                 let mut c = ctl.borrow_mut();
-                let (_, _, w, _, _) = crate::devices_ui::panel_fields::field_rect(def, crate::devices_ui::panel::view_right(def));
+                let (w, _) = crate::devices_ui::panel_fields::well_size(def);
                 let x = (7.0 + 24.5) / 49.0 * w;
                 c.panel_field_pointer(d, 0, x - 10.0, 40.0, false, false);
                 c.panel_field_pointer(d, 1, x, 40.0, false, false);
@@ -1561,7 +1542,7 @@ pub(super) fn time_fx_steps() -> Vec<Step> {
                 mark(&B, &ctl.borrow());
                 let def = dstudio_core::builtin::find("grains").unwrap();
                 let x = {
-                    let (_, _, w, _, _) = crate::devices_ui::panel_fields::field_rect(def, crate::devices_ui::panel::view_right(def));
+                    let (w, _) = crate::devices_ui::panel_fields::well_size(def);
                     let right = w - 5.0 * crate::devices_ui::panel::Z;
                     // Frozen defaults: reach 0.25 s on a 0.5 s span.
                     right - 0.5 * (right - 4.0 * crate::devices_ui::panel::Z)
@@ -1765,9 +1746,9 @@ pub(super) fn modulation_device_steps() -> Vec<Step> {
                             .and_then(|cd| {
                                 (0..slint::Model::row_count(&cd.picks))
                                     .filter_map(|i| slint::Model::row_data(&cd.picks, i))
-                                    .find(|p| p.label == "Mode")
+                                    .find(|p| p.param == index_of("character-mod", "mode_phaser"))
                             })
-                            .map(|p| p.value.to_string())
+                            .and_then(|p| slint::Model::row_data(&p.choices, p.selected as usize))
                             .unwrap_or_default();
                         (m == Some(7.0) && hiss == Some(0.0) && mode == "Four Plain")
                             .then_some(())
@@ -1792,9 +1773,14 @@ pub(super) fn modulation_device_steps() -> Vec<Step> {
     steps
 }
 
+/// The On/Off toggle called `label` in a card's control row.
+fn toggle(cd: &crate::DeviceCard, label: &str) -> Option<crate::PanelPick> {
+    (0..slint::Model::row_count(&cd.picks)).filter_map(|i| slint::Model::row_data(&cd.picks, i)).find(|p| p.kind == 5 && p.label == label)
+}
+
 /// Window point of a canvas-local point of a card's canvas view.
 fn canvas_xy(cd: &crate::DeviceCard, x: f32, y: f32) -> (f32, f32) {
-    card_xy(cd, cd.canvas.x + x, cd.canvas.y + cd.canvas.well_y + y)
+    card_xy(cd, cd.canvas.x + x, cd.canvas.y + y)
 }
 
 fn add_builtin(a: &AppWindow, ctl: &Ctl, name: &str) {
@@ -1993,7 +1979,11 @@ pub(super) fn field_device_steps() -> Vec<Step> {
                 let ok = slint::Model::row_count(&cd.eq.tabs) == 12
                     && cd.eq.bank_param >= 0
                     && !cd.eq.on
-                    && approx(cd.width, 575.0 * crate::devices_ui::panel::Z, 0.01);
+                    && approx(
+                        cd.width,
+                        dstudio_core::builtin::find("character-eq").unwrap().layout.width() * crate::devices_ui::panel::Z,
+                        0.01,
+                    );
                 ok.then_some(()).ok_or(format!("tabs {} bank {} on {}", slint::Model::row_count(&cd.eq.tabs), cd.eq.bank_param, cd.eq.on))
             }),
         ),

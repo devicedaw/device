@@ -4,7 +4,6 @@
 use super::*;
 use crate::device::PluginKind;
 
-const OFF_ON: &[&str] = &["Off", "On"];
 const STYLES: &[&str] = &["Clean", "Loud", "Gentle", "Dense"];
 const STEREO: &[&str] = &["Stereo", "Mid-Side"];
 const OVERSAMPLING: &[&str] = &["1x", "2x", "4x", "8x"];
@@ -81,7 +80,7 @@ pub static MASTERING_LIMITER: DeviceDef = DeviceDef {
             &[Control::Knob("release")],
             &[Control::Knob("lookahead"), Control::Knob("attack")],
         ],
-        faces: &[("ceiling", Face::PushWall { threshold: "threshold", ceiling: "ceiling" })],
+        curve: Some(Curve::PushWall { threshold: "threshold", ceiling: "ceiling" }),
         fixed_width: 0.0,
         min_height: 203.0,
         shown_when: &[],

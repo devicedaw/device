@@ -6,7 +6,7 @@
 // Per channel and sample:
 //   w      unit shape of the LFO phase (0 = bottom of the dip, 1 = top)
 //   gain   1 - mix + mix * (1 - depth * (1 - w))
-//   out    in * gain
+//   out    in * gain * output
 // The shapes follow the panel's drawing law: sine 0.5 + 0.5 sin, a
 // triangle peaking at half a cycle, a square that is high for 48% of the
 // cycle with raised-cosine edges 4% of a cycle wide, and a falling ramp.
@@ -23,13 +23,13 @@ namespace dstudio {
 
 namespace {
 
-enum Param : uint32_t { kRate, kDepth, kShape, kStereo, kMix, kSync, kRateSync, kParamCount };
+enum Param : uint32_t { kRate, kDepth, kShape, kStereo, kMix, kSync, kRateSync, kOutputGain, kParamCount };
 enum Readout : uint32_t { kPhase, kReadoutCount };
 enum Shape : int { kSine, kTriangle, kSquare, kSawDown };
 
-constexpr const char* kParamIds[kParamCount] = {"rate", "depth", "shape", "stereo_phase", "mix", "sync", "rate_sync"};
+constexpr const char* kParamIds[kParamCount] = {"rate", "depth", "shape", "stereo_phase", "mix", "sync", "rate_sync", "output_gain"};
 constexpr const char* kReadoutIds[kReadoutCount] = {"lfo_phase"};
-constexpr float kDefaults[kParamCount] = {5.0f, 70.0f, 0.0f, 0.0f, 100.0f, 0.0f, 8.0f};
+constexpr float kDefaults[kParamCount] = {5.0f, 70.0f, 0.0f, 0.0f, 100.0f, 0.0f, 8.0f, 0.0f};
 
 // Unit shape (0..1) at phase p (cycles).
 inline float shape_value(int shape, float p) noexcept {
@@ -56,11 +56,13 @@ public:
         depth_.set_time(15.0f, sr_);
         mix_.set_time(15.0f, sr_);
         stereo_.set_time(30.0f, sr_);
+        output_.prepare(sr_);
         edge_ = dsp::pole(0.3f, sr_);
     }
 
     void reset() noexcept override {
         clock_.reset();
+        output_.reset();
         primed_ = false;
         gl_ = gr_ = 1.0f;
     }
@@ -95,6 +97,7 @@ public:
         }
         gl_ = gl;
         gr_ = gr;
+        output_.apply(l, r, n, p[kOutputGain]);
         ro[kPhase] = static_cast<float>(clock_.phase);
     }
 
@@ -107,6 +110,7 @@ private:
     double sr_ = 48000.0;
     dsp::LfoClock clock_;
     dsp::Smoother depth_, mix_, stereo_;
+    dsp::OutputGain output_;
     float edge_ = 0.0f, gl_ = 1.0f, gr_ = 1.0f;
     bool primed_ = false;
 };

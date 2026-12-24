@@ -138,7 +138,7 @@ pub static MULTIBAND_COMPRESSOR: DeviceDef = DeviceDef {
             &[Control::Knob("depth"), Control::Knob("time")],
             &[Control::Knob("mix")],
         ],
-        faces: &[("low_ratio", Face::Transfer)],
+        curve: Some(Curve::Computed),
         min_height: 213.0,
         shown_when: &[],
         fixed_width: 0.0,

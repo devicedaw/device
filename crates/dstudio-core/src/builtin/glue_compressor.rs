@@ -4,7 +4,6 @@
 use super::*;
 use crate::device::PluginKind;
 
-const OFF_ON: &[&str] = &["Off", "On"];
 const RATIOS: &[&str] = &["2:1", "4:1", "10:1"];
 const ATTACKS: &[&str] = &["0.1 ms", "0.3 ms", "1 ms", "3 ms", "10 ms", "30 ms"];
 const RELEASES: &[&str] = &["0.1 s", "0.3 s", "0.6 s", "1.2 s", "Auto"];
@@ -51,7 +50,7 @@ pub static GLUE_COMPRESSOR: DeviceDef = DeviceDef {
             &[Control::Knob("range"), Control::Knob("makeup")],
             &[Control::Knob("color"), Control::Knob("mix")],
         ],
-        faces: &[("ratio", Face::BusVca { threshold: "threshold", ratio: "ratio", range: "range" })],
+        curve: Some(Curve::BusVca { threshold: "threshold", ratio: "ratio", range: "range" }),
         fixed_width: 0.0,
         min_height: 217.0,
         shown_when: &[],

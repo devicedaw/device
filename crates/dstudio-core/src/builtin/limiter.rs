@@ -4,8 +4,6 @@
 use super::*;
 use crate::device::PluginKind;
 
-const OFF_ON: &[&str] = &["Off", "On"];
-
 pub static LIMITER: DeviceDef = DeviceDef {
     id: "limiter",
     name: "Limiter",
@@ -25,16 +23,16 @@ pub static LIMITER: DeviceDef = DeviceDef {
         ParamDef::new("output_gain", "Output", -12.0, 12.0, 0.0, LINEAR, "dB", Format::Db).help("Output level after the limiter."),
     ],
     layout: Layout {
-        picker: &[],
+        picker: &[Control::Toggle("true_peak")],
         view: Some(View::Strip(Strip::new("ceiling").range(12.0, -30.0))),
         sliders: &[Control::Slider("output_gain")],
         clusters: &[
             &[Control::Knob("input_gain")],
             &[Control::Knob("ceiling"), Control::Knob("release")],
-            &[Control::Knob("lookahead"), Control::Toggle("true_peak")],
+            &[Control::Knob("lookahead")],
             &[Control::Knob("mix")],
         ],
-        faces: &[("ceiling", Face::BrickWall { ceiling: "ceiling" })],
+        curve: Some(Curve::BrickWall { ceiling: "ceiling" }),
         fixed_width: 0.0,
         min_height: 180.0,
         shown_when: &[],

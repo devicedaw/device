@@ -45,7 +45,6 @@ pub const DIVISION_QUARTERS: [f64; 20] = [
     0.0625,
     1.0 / 24.0,
 ];
-const OFF_ON: &[&str] = &["Off", "On"];
 const TRIGGERS: &[&str] = &["Sync", "Audio"];
 const BANDS: &[&str] = &["Full", "Lows", "Highs"];
 const FILTER_TYPES: &[&str] = &["Low-pass", "Band-pass", "High-pass"];
@@ -637,7 +636,6 @@ pub static SHAPER: DeviceDef = DeviceDef {
         view: Some(View::Custom("shaper")),
         sliders: &[],
         clusters: &[],
-        faces: &[],
         min_height: 220.0,
         shown_when: &[],
         fixed_width: 501.0,

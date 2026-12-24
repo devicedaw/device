@@ -169,7 +169,6 @@ pub static SYNTH_V2: DeviceDef = DeviceDef {
         view: Some(View::Custom("synth-v2")),
         sliders: &[],
         clusters: &[],
-        faces: &[],
         min_height: 265.0,
         shown_when: &[],
         fixed_width: 0.0,

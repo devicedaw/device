@@ -25,9 +25,10 @@ pub static GATE: DeviceDef = DeviceDef {
         ParamDef::new("sidechain_hpf", "Sidechain HPF", 20.0, 500.0, 80.0, Taper::Log, "Hz", Format::Hz)
             .help("Filters low end out of the detector only, so rumble or bass does not hold the gate open."),
         ParamDef::new("mix", "Mix", 0.0, 100.0, 100.0, LINEAR, "%", Format::Percent).help("Blend of gated and dry signal."),
+        ParamDef::choice("sidechain", "Sidechain", OFF_ON, 0).not_automatable().help("Set while a sidechain source is picked."),
     ],
     layout: Layout {
-        picker: &[],
+        picker: &[Control::Sidechain],
         view: Some(View::Strip(Strip::new("threshold").range(12.0, -60.0))),
         sliders: &[],
         clusters: &[
@@ -36,7 +37,7 @@ pub static GATE: DeviceDef = DeviceDef {
             &[Control::Knob("lookahead")],
             &[Control::Knob("mix")],
         ],
-        faces: &[("ratio", Face::Expander { threshold: "threshold", ratio: "ratio" })],
+        curve: Some(Curve::Expander { threshold: "threshold", ratio: "ratio" }),
         fixed_width: 0.0,
         min_height: 180.0,
         shown_when: &[],
@@ -116,6 +117,6 @@ pub static GATE: DeviceDef = DeviceDef {
             ],
         },
     ],
-    sidechain: false,
+    sidechain: true,
     samples: 0,
 };

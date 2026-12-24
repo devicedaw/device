@@ -7,7 +7,6 @@ use super::eq::{EqBand, EqView, NodeDoubleClick, Shape};
 use super::*;
 use crate::device::PluginKind;
 
-const OFF_ON: &[&str] = &["Off", "On"];
 const TYPES: &[&str] = &["Bell", "Low Shelf", "High Shelf", "Notch", "High Pass", "Low Pass"];
 const SLOPES: &[&str] = &["12 dB/oct", "24 dB/oct", "36 dB/oct", "48 dB/oct"];
 const LISTEN: &[&str] = &["Off", "Band 1", "Band 2", "Band 3", "Band 4", "Band 5", "Band 6", "Band 7", "Band 8"];
@@ -125,7 +124,6 @@ pub static CHANNEL_EQ: DeviceDef = DeviceDef {
         view: Some(View::Eq(&VIEW)),
         sliders: &[],
         clusters: &[],
-        faces: &[],
         min_height: 155.0,
         shown_when: &[],
         fixed_width: 528.0,
