@@ -1797,12 +1797,6 @@ component BuiltinFace inherits Rectangle {
     Rectangle {
         x: 0; y: 0; width: root.width; height: root.height;
         opacity: root.card.enabled ? 1.0 : 0.55;
-        HorizontalLayout {
-            x: 8px * zm; y: 38px * zm; width: (root.card.modv.kind == 1 ? root.width - 214px * zm : root.width - 16px * zm); height: 20px * zm;
-            // The row: 16 pt between items; a flexible gap (margin-left: auto) adds none of its own.
-            spacing: 0;
-            for p[i] in root.card.picks: PickItem { device: root.card.id; p: p; accent: root.card.accent; lead: i > 0 && p.kind != 4; }
-        }
         if root.card.canvas.visible: DeviceCanvas {
             x: root.card.canvas.x; y: root.card.canvas.y; width: root.card.canvas.w; height: root.card.canvas.h;
             device: root.card.id; f: root.card.canvas; accent: root.card.accent;
@@ -1840,6 +1834,13 @@ component BuiltinFace inherits Rectangle {
         if root.card.sampler.visible: SamplerBody {
             x: 0; y: 0; width: root.width; height: root.height;
             device: root.card.id; s: root.card.sampler; accent: root.card.accent; value-ink: Tokens.text-ink(root.card.accent-text);
+        }
+        // Over the canvas and the slider column, which reach up into the row and would take its clicks.
+        HorizontalLayout {
+            x: 8px * zm; y: 38px * zm; width: (root.card.modv.kind == 1 ? root.width - 214px * zm : root.width - 16px * zm); height: 20px * zm;
+            // The row: 16 pt between items; a flexible gap (margin-left: auto) adds none of its own.
+            spacing: 0;
+            for p[i] in root.card.picks: PickItem { device: root.card.id; p: p; accent: root.card.accent; lead: i > 0 && p.kind != 4; }
         }
     }
 }
