@@ -1219,17 +1219,7 @@ impl Controller {
 
     pub fn layout(&self) -> Layout {
         let (w, h) = self.devices.win;
-        Layout {
-            w,
-            h,
-            sounds: self.devices.sounds,
-            mixer: self.mixer_open,
-            assistant: self.assistant_open,
-            chat_w: self.chat_w_at(w, self.devices.sounds),
-            clip_tab: self.bottom_tab == BottomTab::Clip,
-            scroll_y: self.view.scroll_y as f32,
-            bottom: self.bottom_h(),
-        }
+        self.layout_at(w, h, self.devices.sounds)
     }
 
     /// Browser row drag: phase 0 press, 1 move, 2 release (window coordinates).
@@ -1293,9 +1283,9 @@ impl Controller {
                 None => None,
             };
         }
-        if !l.mixer && !l.clip_tab {
-            let by = l.bottom_y();
-            if x >= PANEL_X + CHAIN_AREA_X && x < l.w - 5.0 && y >= by + 27.0 && y < by + l.bottom_h() {
+        if l.devices {
+            let by = l.devices_y();
+            if x >= PANEL_X + CHAIN_AREA_X && x < l.w - 5.0 && y >= by + 27.0 && y < by + l.devices_h() {
                 let track = self.selected_track?;
                 let index = if item.kind() == PluginKind::Effect {
                     Some(self.chain_insert_index(&self.chain_layout_unscrolled().0, x - PANEL_X, None))
@@ -1823,7 +1813,7 @@ impl Controller {
                     Some(DropTarget::NewTrack) => (true, self.new_track_rect(), None),
                     Some(DropTarget::Chain { track, index }) => {
                         let l = self.layout();
-                        let r = (PANEL_X + CHAIN_AREA_X, l.bottom_y() + 27.0, l.w - 2.0 * PANEL_X - CHAIN_AREA_X, l.bottom_h() - 27.0);
+                        let r = (PANEL_X + CHAIN_AREA_X, l.devices_y() + 27.0, l.w - 2.0 * PANEL_X - CHAIN_AREA_X, l.devices_h() - 27.0);
                         (
                             ok_kind(track),
                             if index.is_none() { Some(r) } else { None },

@@ -1062,7 +1062,7 @@ impl Controller {
     /// The editor that owns the dropdown is on screen: the audio clip editor for Speed / Warp /
     /// Mode, the piano roll for Grid, Type and Genre.
     pub(crate) fn clip_menu_shown(&self, menu: i32) -> bool {
-        self.bottom_tab == BottomTab::Clip
+        self.clip_panel_shown()
             && match menu {
                 ..=2 => self.ac_clip().is_some(),
                 6 | 7 => self.seq_visible(),

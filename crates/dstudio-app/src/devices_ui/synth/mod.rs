@@ -27,7 +27,7 @@ pub use layout::act;
 pub use modulation::{mappings, routes};
 pub use pictures::displays;
 
-use crate::controller::{BottomTab, Controller, sync_model};
+use crate::controller::{Controller, sync_model};
 use crate::{
     DeviceCard, MenuItem, Studio, SynthFaderItem, SynthKnobItem, SynthLabel, SynthLatchItem, SynthMapRow, SynthParam, SynthPillItem,
     SynthRouteRow, SynthScopeItem, SynthSegItem, SynthTextItem,
@@ -282,7 +282,7 @@ impl Controller {
     /// The Synth device the Devices tab shows (selected instrument track).
     pub fn synth_device(&self) -> Option<DeviceId> {
         let t = self.selected_track.and_then(|t| self.project().track(t))?;
-        if t.kind != TrackKind::Instrument || self.bottom_tab != BottomTab::Devices {
+        if t.kind != TrackKind::Instrument || !self.device_panel_shown() {
             return None;
         }
         let d = t.instrument_plugin.as_ref()?;

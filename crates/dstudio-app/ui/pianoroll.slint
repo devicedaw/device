@@ -118,10 +118,12 @@ component ShapeTools inherits Rectangle {
 // (src/composer.rs); its Shape tab holds the Shape rack.
 export component ClipSidebar inherits Rectangle {
     callback focus-main();
-    TrackTitle { x: 0; y: 0; width: root.width; height: 26px; focus-main => { root.focus-main(); } }
+    if !Studio.panels-stacked: TrackTitle { x: 0; y: 0; width: root.width; height: 26px; focus-main => { root.focus-main(); } }
     if !Studio.pr-visible && !Studio.ac-visible: Rectangle {
-        Text { x: 0; y: 193px; width: root.width; height: 15px; text: "Patterns"; color: Tokens.ink(#a5a6aa); font-size: 9.75px; horizontal-alignment: center; vertical-alignment: center; }
-        Text { x: 0; y: 210px; width: root.width; height: 14px; text: "Select a clip to create some patterns."; color: Tokens.ink(#6c6e74); font-size: 8.75px; horizontal-alignment: center; vertical-alignment: center; }
+        // Over the devices the note stands in the middle of what is left, as in ClipEmpty.
+        property <length> top: Studio.panels-stacked ? 27px + (root.height - 27px - 31px) / 2 : 193px;
+        Text { x: 0; y: parent.top; width: root.width; height: 15px; text: "Patterns"; color: Tokens.ink(#a5a6aa); font-size: 9.75px; horizontal-alignment: center; vertical-alignment: center; }
+        Text { x: 0; y: parent.top + 17px; width: root.width; height: 14px; text: "Select a clip to create some patterns."; color: Tokens.ink(#6c6e74); font-size: 8.75px; horizontal-alignment: center; vertical-alignment: center; }
     }
     // Audio clip: Resample in the title row (renders the clip through its track's devices to a
     // new track, as Bounce to new track), clip chip with Fits / Similar / Variations
@@ -690,8 +692,9 @@ export component PianoRoll inherits Rectangle {
 
 // Clip tab without an editable clip.
 export component ClipEmpty inherits Rectangle {
-    Text { x: 0; y: 166px; width: root.width; height: 15px; text: "No clip selected"; color: Tokens.ink(#a5a6aa); font-size: 9.75px; horizontal-alignment: center; vertical-alignment: center; }
-    Text { x: 0; y: 183px; width: root.width; height: 14px; text: "Select a clip to edit it."; color: Tokens.ink(#6c6e74); font-size: 8.75px; horizontal-alignment: center; vertical-alignment: center; }
+    property <length> top: Studio.panels-stacked ? (root.height - 31px) / 2 : 166px;
+    Text { x: 0; y: root.top; width: root.width; height: 15px; text: "No clip selected"; color: Tokens.ink(#a5a6aa); font-size: 9.75px; horizontal-alignment: center; vertical-alignment: center; }
+    Text { x: 0; y: root.top + 17px; width: root.width; height: 14px; text: "Select a clip to edit it."; color: Tokens.ink(#6c6e74); font-size: 8.75px; horizontal-alignment: center; vertical-alignment: center; }
 }
 
 // Right-click clip menu: 209 pt wide, 20.5 pt rows.

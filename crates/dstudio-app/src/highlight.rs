@@ -16,15 +16,16 @@ pub struct Layout {
     pub w: f32,
     pub h: f32,
     pub sounds: bool,
-    pub mixer: bool,
     pub assistant: bool,
     /// Docked assistant width (src/splitters.rs `Controller::chat_w`).
     pub chat_w: f32,
-    /// Bottom panel shows the Clip tab (no inspector).
-    pub clip_tab: bool,
+    /// The bottom panel shows the inspector and the devices.
+    pub devices: bool,
     pub scroll_y: f32,
     /// Bottom panel height (src/splitters.rs `Controller::bottom_h`).
     pub bottom: f32,
+    /// Height of the clip editor stacked over the devices (src/splitters.rs `Controller::stack_h`).
+    pub stack: f32,
 }
 
 pub type Rect = (f32, f32, f32, f32);
@@ -45,6 +46,13 @@ impl Layout {
     pub fn bottom_y(&self) -> f32 {
         self.h - 5.0 - self.bottom_h()
     }
+    /// Top and height of the part of the bottom panel that holds the inspector and devices.
+    pub fn devices_y(&self) -> f32 {
+        self.bottom_y() + self.stack
+    }
+    pub fn devices_h(&self) -> f32 {
+        self.bottom - self.stack
+    }
     pub fn timeline_x(&self) -> f32 {
         if self.sounds { 262.65 } else { 5.0 }
     }
@@ -63,7 +71,7 @@ impl Layout {
 pub fn target_rect(l: &Layout, target: &str, track_row: impl Fn(u64) -> Option<(f32, f32)>) -> Option<Rect> {
     let w = l.w;
     let (tx, tw) = (l.timeline_x(), l.timeline_w());
-    let by = l.bottom_y();
+    let dy = l.devices_y();
     // The transport block stays centred (app.slint `Header`): x for a 1440-wide window + cx.
     let cx = (w - 1440.0) / 2.0;
     let r = match target {
@@ -110,14 +118,14 @@ pub fn target_rect(l: &Layout, target: &str, track_row: impl Fn(u64) -> Option<(
         "timeline.lanes" => (tx + 191.0, 78.0 + 66.5, tw - 191.0, (l.top_h() - 66.5 - MASTER_H).max(0.0)),
         "timeline.ruler" => (tx + 191.0, 105.5, tw - 191.0, 39.0),
         // ---- inspector + devices (bottom panel; hidden while the mixer is open) ----
-        "inspector.input" if !l.mixer && !l.clip_tab => (15.0, by + 37.0, 149.0, 19.0),
-        "inspector.output" if !l.mixer && !l.clip_tab => (15.0, by + 63.0, 149.0, 18.0),
-        "inspector.trim" if !l.mixer && !l.clip_tab => (20.0, by + 120.0, 54.0, 68.0),
-        "inspector.width" if !l.mixer && !l.clip_tab => (96.0, by + 120.0, 54.0, 68.0),
-        "inspector.pan" if !l.mixer && !l.clip_tab => (20.0, by + 189.0, 54.0, 68.0),
-        "inspector.mono" if !l.mixer && !l.clip_tab => (96.0, by + 189.0, 54.0, 68.0),
-        "inspector.fader" if !l.mixer && !l.clip_tab => (188.0, by + 35.0, 63.0, 260.0),
-        "devices.add_device" if !l.mixer && !l.clip_tab => (270.0, by + 34.5, 182.5, 264.0),
+        "inspector.input" if l.devices => (15.0, dy + 37.0, 149.0, 19.0),
+        "inspector.output" if l.devices => (15.0, dy + 63.0, 149.0, 18.0),
+        "inspector.trim" if l.devices => (20.0, dy + 120.0, 54.0, 68.0),
+        "inspector.width" if l.devices => (96.0, dy + 120.0, 54.0, 68.0),
+        "inspector.pan" if l.devices => (20.0, dy + 189.0, 54.0, 68.0),
+        "inspector.mono" if l.devices => (96.0, dy + 189.0, 54.0, 68.0),
+        "inspector.fader" if l.devices => (188.0, dy + 35.0, 63.0, 260.0),
+        "devices.add_device" if l.devices => (270.0, dy + 34.5, 182.5, 264.0),
         t if t.starts_with("track:") => return track_rect(l, t, track_row),
         _ => return None,
     };
@@ -190,12 +198,12 @@ mod tests {
             w: 1440.0,
             h: 820.0,
             sounds: true,
-            mixer: false,
             assistant: false,
             chat_w: crate::splitters::CHAT_MIN_W,
-            clip_tab: false,
+            devices: true,
             scroll_y: 0.0,
             bottom: DEFAULT_BOTTOM_H,
+            stack: 0.0,
         }
     }
 
@@ -212,7 +220,7 @@ mod tests {
     fn layout_dependent_targets() {
         let mut l = default_layout();
         assert_eq!(target_rect(&l, "transport.bpm", |_| None), Some((700.0, 42.0, 57.0, 20.0)));
-        l.mixer = true;
+        l.devices = false;
         assert_eq!(target_rect(&l, "inspector.fader", |_| None), None);
         l.assistant = true;
         let ruler = target_rect(&l, "timeline.ruler", |_| None).unwrap();

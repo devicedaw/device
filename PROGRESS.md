@@ -1139,3 +1139,9 @@ grain's window, Octaves comes after the scale, and Follow scales the grains by t
 `devices_ui/browser_tree.rs` builds Browser › Devices, `devices_ui/add_panel.rs` the Add device panel. A row's key
 (`b/echo`, `b/echo/Space Dub`, `p/vst3/<id>`, `c/Drums/<chain>`) is the same in the tree, a search and the likes in
 the preferences, so it must not change with where the row is listed. `Item::device` makes the device of any item.
+
+### 2026-12-24: the clip editor over the devices (spec 050)
+
+The bottom panel can show the clip editor above the devices (`splitters.rs`: `panels_stacked`, `stack_h`). Ask
+`clip_panel_shown` and `device_panel_shown` what is on screen, not `bottom_tab`, which is only the open tab.
+`Layout::devices_y` is the top of the devices' part in both arrangements. Review states: `review-stacked(-empty)`.
