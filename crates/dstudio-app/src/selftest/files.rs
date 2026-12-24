@@ -763,7 +763,7 @@ pub(super) fn live_import_steps() -> Vec<Step> {
                                 name: "keys".into(),
                                 start: 0.0,
                                 length: 4.0,
-                                notes: vec![SetNote { pitch: 60, time: 0.0, duration: 1.0, velocity: 100 }],
+                                notes: vec![SetNote { pitch: 60, time: 0.0, duration: 1.0, velocity: 100, muted: false }],
                             }]),
                             devices: Vec::new(),
                         },

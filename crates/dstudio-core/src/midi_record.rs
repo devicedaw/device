@@ -115,7 +115,14 @@ pub fn recorded_clip(project: &Project, rate: f64, name: &str, notes: &[FrameNot
         .enumerate()
         .map(|(i, n)| {
             let s = t(n.start);
-            Note { id: i as u32 + 1, pitch: n.pitch, start: s - start, length: (t(n.end) - s).max(1), velocity: n.velocity.clamp(1, 127) }
+            Note {
+                id: i as u32 + 1,
+                pitch: n.pitch,
+                start: s - start,
+                length: (t(n.end) - s).max(1),
+                velocity: n.velocity.clamp(1, 127),
+                muted: false,
+            }
         })
         .collect();
     Some(clip)

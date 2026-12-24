@@ -9,6 +9,10 @@ use crate::model::{ClipId, PPQ, Ticks};
 use crate::steps::{StepPattern, StepRows};
 use serde::{Deserialize, Serialize};
 
+fn is_false(b: &bool) -> bool {
+    !b
+}
+
 /// A note inside a MIDI clip. `start` is relative to the clip start.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Note {
@@ -20,6 +24,21 @@ pub struct Note {
     pub length: Ticks,
     /// 1..=127.
     pub velocity: u8,
+    /// Muted notes stay in the clip but don't play.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub muted: bool,
+}
+
+impl Note {
+    /// The same note somewhere else. Copied whole: clips are tiled by the hundred thousand, and
+    /// `Note { start, length, ..*n }` copies field by field.
+    #[inline]
+    pub(crate) fn at(&self, start: Ticks, length: Ticks) -> Note {
+        let mut n = *self;
+        n.start = start;
+        n.length = length;
+        n
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -104,7 +123,7 @@ impl ClipLoop {
         let mut out = Vec::new();
         let first = self.end.min(length);
         for n in notes.iter().filter(|n| n.start >= 0 && n.start < first).take(Self::MAX_UNROLLED_NOTES) {
-            out.push((Note { length: n.length.min(first - n.start), ..*n }, false));
+            out.push((n.at(n.start, n.length.min(first - n.start)), false));
         }
         let period = self.len();
         if period < Self::MIN_LEN || out.len() >= Self::MAX_UNROLLED_NOTES {
@@ -113,7 +132,7 @@ impl ClipLoop {
         let looped: Vec<Note> = notes
             .iter()
             .filter(|n| n.start >= self.start && n.start < self.end)
-            .map(|n| Note { start: n.start - self.start, length: n.length.min(self.end - n.start), ..*n })
+            .map(|n| n.at(n.start - self.start, n.length.min(self.end - n.start)))
             .collect();
         if looped.is_empty() {
             return out;
@@ -132,16 +151,14 @@ impl ClipLoop {
         out.reserve_exact(reserve_extra);
         let mut at = self.end;
         for _ in 0..interior_passes {
-            for n in &looped {
-                out.push((Note { start: at + n.start, ..*n }, true));
-            }
+            out.extend(looped.iter().map(|n| (n.at(at + n.start, n.length), true)));
             at += period;
         }
         if has_boundary {
             for n in &looped {
                 let t = at.saturating_add(n.start);
                 if t < length {
-                    out.push((Note { start: t, length: n.length.min(length - t), ..*n }, true));
+                    out.push((n.at(t, n.length.min(length - t)), true));
                     if out.len() >= Self::MAX_UNROLLED_NOTES {
                         break;
                     }
@@ -187,12 +204,13 @@ impl MidiClip {
         }
     }
 
-    /// Notes as they play inside the clip (a pattern repeats without its
-    /// muted rows; notes are cut at the clip end).
+    /// Notes as they play inside the clip (muted notes left out; a pattern repeats without
+    /// its muted rows; notes are cut at the clip end).
     pub fn playing_notes(&self) -> Vec<Note> {
         let mut notes = self.tiled_notes();
-        if let Some(p) = &self.pattern {
-            notes.retain(|n| p.audible(n.pitch));
+        match &self.pattern {
+            Some(p) => notes.retain(|n| !n.muted && p.audible(n.pitch)),
+            None => notes.retain(|n| !n.muted),
         }
         notes
     }
@@ -207,7 +225,7 @@ impl MidiClip {
                     let mut out = Vec::with_capacity(self.notes.len());
                     for n in &self.notes {
                         if n.start < self.length {
-                            out.push(Note { length: n.length.min(self.length - n.start), ..*n });
+                            out.push(n.at(n.start, n.length.min(self.length - n.start)));
                         }
                     }
                     out
@@ -376,7 +394,7 @@ mod tests {
     use super::*;
 
     fn n(id: u32, pitch: u8, start: Ticks, length: Ticks) -> Note {
-        Note { id, pitch, start, length, velocity: 100 }
+        Note { id, pitch, start, length, velocity: 100, muted: false }
     }
 
     #[test]
@@ -470,7 +488,7 @@ mod tests {
 
     #[test]
     fn glue_joins_selected_notes_per_pitch() {
-        let n = |id, pitch, start, length| Note { id, pitch, start, length, velocity: 90 + id as u8 };
+        let n = |id, pitch, start, length| Note { id, pitch, start, length, velocity: 90 + id as u8, muted: false };
         let notes = vec![n(1, 60, 0, 100), n(2, 60, 200, 100), n(3, 64, 0, 50), n(4, 60, 400, 50), n(5, 67, 0, 10)];
         // 1, 2 and 4 are C4 (4 not selected), 3 and 5 alone on their pitches.
         let out = glue(&notes, &[2, 1, 3]);

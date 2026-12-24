@@ -242,7 +242,9 @@ impl Keymap {
     /// Resolve a pressed chord to an action in the given context.
     pub fn resolve(&self, chord: &Chord, ctx: &Context) -> Option<&str> {
         let bare_key = !chord.primary && !chord.ctrl && !chord.alt;
-        if ctx.text_input_focused && bare_key && chord.key != "Escape" && chord.key != "Enter" {
+        // In the assistant's message box ⇧Tab still works (it switches the mode).
+        let chat_tab = ctx.chat_focused && chord.key == "Tab" && chord.shift;
+        if ctx.text_input_focused && bare_key && chord.key != "Escape" && chord.key != "Enter" && !chat_tab {
             return None;
         }
         self.bindings
@@ -333,8 +335,8 @@ impl Keymap {
                 b("track.delete", &["delete", "backspace"], TrackHeaderSelected),
                 b("track.add_audio", &["primary+t"], Always),
                 b("track.add_instrument", &["primary+shift+t"], Always),
-                // Mutes the selected clips, or the selected track when no clip is selected.
-                b("track.mute", &["0", "m"], TrackSelected),
+                b("clip.mute", &["0", "m"], ClipsSelected),
+                b("track.mute", &["m"], TrackSelected),
                 b("track.solo", &["s"], TrackSelected),
                 b("file.new", &["primary+n"], Always),
                 b("file.save", &["primary+s"], Always),

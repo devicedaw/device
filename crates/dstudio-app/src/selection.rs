@@ -7,7 +7,7 @@
 
 use crate::controller::{ClipboardItem, Controller};
 use crate::timeline::ClipVis;
-use dstudio_core::{ClipId, Command, Ticks, TrackId};
+use dstudio_core::{ClipId, Command, PPQ, Ticks, TrackId};
 
 /// Pointer travel (px) before a press on empty lane space becomes a selection box.
 pub const BOX_START: f32 = 4.0;
@@ -63,6 +63,26 @@ pub fn clips_in_box(
         })
         .map(|(_, id)| *id)
         .collect()
+}
+
+/// How far an arrow key moves the selected clips or notes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Nudge {
+    Grid,
+    Bar,
+    /// Off the grid.
+    Fine,
+}
+
+impl Nudge {
+    /// The move in ticks, for a grid step and a bar of these lengths.
+    pub fn ticks(self, grid: Ticks, bar: Ticks) -> Ticks {
+        match self {
+            Nudge::Grid => grid.max(1),
+            Nudge::Bar => bar,
+            Nudge::Fine => PPQ / 40,
+        }
+    }
 }
 
 impl Controller {
@@ -195,6 +215,33 @@ impl Controller {
             self.add_to_group(group, Incoming::Pasted(items));
         } else {
             self.add_to_group(group, Incoming::Moved(places.into_iter().map(|(id, _, start, _)| (id, start + dt)).collect()));
+        }
+    }
+
+    /// The arrow keys on the timeline: every selected clip moves by one grid step, a bar or a hair,
+    /// none before the song's start. One undo step.
+    pub fn nudge_clips(&mut self, dir: i64, by: Nudge) {
+        let places = self.selection_places();
+        let p = self.project();
+        let bar = p.ticks_per_bar();
+        let grid = crate::timeline::note_snap_beats(self.view.px_per_beat, bar as f64 / PPQ as f64, self.snap.grid);
+        let step = by.ticks((grid * PPQ as f64).round() as Ticks, bar);
+        let dt = (dir * step).max(-places.iter().map(|p| p.2).min().unwrap_or(0));
+        if dt == 0 {
+            return;
+        }
+        let ids: Vec<ClipId> = places.iter().map(|p| p.0).collect();
+        let commands: Vec<Command> = places
+            .into_iter()
+            .map(|(clip, t, start, midi)| {
+                let (track, start) = (p.tracks[t].id, start + dt);
+                if midi { Command::MoveMidiClip { clip, track, start } } else { Command::MoveClip { clip, track, start } }
+            })
+            .collect();
+        let label = if ids.len() == 1 { "Move Clip".to_string() } else { format!("Move {} Clips", ids.len()) };
+        let before = self.automation_under(&ids);
+        if self.execute(Command::Batch { label, commands }) {
+            self.automation_moved(before);
         }
     }
 
@@ -439,7 +486,6 @@ impl Controller {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dstudio_core::PPQ;
     use dstudio_core::TrackKind::{Audio, Instrument};
 
     #[test]

@@ -196,7 +196,7 @@ impl Ctx {
         let swing = if start % (2 * self.feel.grid) == self.feel.grid { (self.feel.swing * self.feel.grid as f64) as Ticks } else { 0 };
         let pitch = (pitch + 12 * self.feel.octave).clamp(0, 127) as u8;
         let length = (length - swing).max(PPQ / 16);
-        self.out.push(Note { id: 0, pitch, start: start + swing, length, velocity: velocity.clamp(1, 127) as u8 });
+        self.out.push(Note { id: 0, pitch, start: start + swing, length, velocity: velocity.clamp(1, 127) as u8, muted: false });
     }
 
     /// Chord tones of a degree (root, third, fifth, then the seventh), in scale steps.
@@ -487,7 +487,7 @@ pub fn create_set(part: PartType, genre: usize, key: Option<ProjectKey>, set: u3
             play(&mut c);
             let end = clip.max(PPQ);
             let mut notes: Vec<Note> =
-                c.out.into_iter().filter(|n| n.start < end).map(|n| Note { length: n.length.min(end - n.start), ..n }).collect();
+                c.out.into_iter().filter(|n| n.start < end).map(|n| n.at(n.start, n.length.min(end - n.start))).collect();
             midi::sort_notes(&mut notes);
             for (id, n) in notes.iter_mut().enumerate() {
                 n.id = id as u32 + 1;

@@ -7,7 +7,7 @@ use crate::{
     tools, wavgen,
 };
 use dstudio_core::Project;
-use slint::ComponentHandle;
+use slint::{ComponentHandle, Model};
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
@@ -158,14 +158,21 @@ fn midi_clip(args: &Args, app: &AppWindow, ctl: &Ctl) {
             c.select_clip(clip);
             c.seek_beats(22.0); // 00:11.000
         }
-        if let (5..=7 | 10..=14, Some(id)) = (args.midi_state, clip) {
+        if let (5..=7 | 10..=14 | 17, Some(id)) = (args.midi_state, clip) {
             // REVIEW STATE: an E minor line with one out-of-scale note (F4), the clip's scale set
             // to E Minor with the footer Scale on; 6 adds scale rows, 7 opens the Scale type menu.
             let line = [(64u8, 0i64), (67, 1), (71, 2), (69, 3), (67, 4), (65, 5), (66, 6), (64, 7), (59, 8), (62, 10), (64, 12), (71, 14)];
             let notes = line
                 .iter()
                 .enumerate()
-                .map(|(i, &(pitch, s))| dstudio_core::midi::Note { id: i as u32 + 1, pitch, start: s * 240, length: 220, velocity: 96 })
+                .map(|(i, &(pitch, s))| dstudio_core::midi::Note {
+                    id: i as u32 + 1,
+                    pitch,
+                    start: s * 240,
+                    length: 220,
+                    velocity: 96,
+                    muted: false,
+                })
                 .collect();
             c.execute(dstudio_core::Command::SetMidiNotes { clip: id, notes });
             c.execute(dstudio_core::Command::SetClipScale {
@@ -184,6 +191,18 @@ fn midi_clip(args: &Args, app: &AppWindow, ctl: &Ctl) {
             }
             if args.midi_state == 7 {
                 c.clip_menu_open(9);
+            }
+            if args.midi_state == 17 {
+                // REVIEW STATE: notes at different velocities, three muted, one of those and one
+                // that plays selected, the pencil on.
+                let mut notes = c.project().midi_clip(id).map(|m| m.notes.clone()).unwrap_or_default();
+                for n in &mut notes {
+                    n.velocity = [40, 64, 90, 127][n.id as usize % 4];
+                    n.muted = matches!(n.id, 3 | 4 | 10);
+                }
+                c.execute(dstudio_core::Command::SetMidiNotes { clip: id, notes });
+                c.pr.selected = [4, 5].into();
+                c.pr.pen = true;
             }
             if args.midi_state == 11 {
                 // REVIEW STATE: zoomed in with both toolbar sliders, panned a beat in, snap 1/8.
@@ -224,7 +243,14 @@ fn midi_clip(args: &Args, app: &AppWindow, ctl: &Ctl) {
             let notes = line
                 .iter()
                 .enumerate()
-                .map(|(i, &(pitch, s))| dstudio_core::midi::Note { id: i as u32 + 1, pitch, start: s * 240, length: 220, velocity: 96 })
+                .map(|(i, &(pitch, s))| dstudio_core::midi::Note {
+                    id: i as u32 + 1,
+                    pitch,
+                    start: s * 240,
+                    length: 220,
+                    velocity: 96,
+                    muted: false,
+                })
                 .collect();
             let bar = 4 * dstudio_core::PPQ;
             c.execute(dstudio_core::Command::SetMidiNotes { clip: id, notes });
@@ -247,7 +273,14 @@ fn midi_clip(args: &Args, app: &AppWindow, ctl: &Ctl) {
             let notes = line
                 .iter()
                 .enumerate()
-                .map(|(i, &(pitch, s))| dstudio_core::midi::Note { id: i as u32 + 1, pitch, start: s * 240, length: 220, velocity: 96 })
+                .map(|(i, &(pitch, s))| dstudio_core::midi::Note {
+                    id: i as u32 + 1,
+                    pitch,
+                    start: s * 240,
+                    length: 220,
+                    velocity: 96,
+                    muted: false,
+                })
                 .collect();
             let bar = 4 * dstudio_core::PPQ;
             let on = args.midi_state == 16;
@@ -291,10 +324,11 @@ fn midi_clip(args: &Args, app: &AppWindow, ctl: &Ctl) {
                     start: (i as i64 * 240 + j).max(0),
                     length: 200 + (i as i64 % 3) * 25,
                     velocity: 96,
+                    muted: false,
                 })
                 .collect();
-            notes.push(dstudio_core::midi::Note { id: 17, pitch: 84, start: 4 * 240 + 15, length: 180, velocity: 30 });
-            notes.push(dstudio_core::midi::Note { id: 18, pitch: 55, start: 2210, length: 30, velocity: 8 });
+            notes.push(dstudio_core::midi::Note { id: 17, pitch: 84, start: 4 * 240 + 15, length: 180, velocity: 30, muted: false });
+            notes.push(dstudio_core::midi::Note { id: 18, pitch: 55, start: 2210, length: 30, velocity: 8, muted: false });
             if let Some(clip) = clip {
                 c.execute(dstudio_core::Command::SetMidiNotes { clip, notes });
             }
@@ -945,6 +979,7 @@ fn timeline_edits(args: &Args, app: &AppWindow, ctl: &Ctl) {
                         start: i * ppq / 2,
                         length: ppq / 2,
                         velocity: 100,
+                        muted: false,
                     })
                     .collect()
             };
@@ -1062,6 +1097,7 @@ fn timeline_edits(args: &Args, app: &AppWindow, ctl: &Ctl) {
                 start: i as i64 * ppq,
                 length: ppq / 2,
                 velocity: 100,
+                muted: false,
             });
             c.execute(dstudio_core::Command::AddMidiClip {
                 track: inst,
@@ -1100,6 +1136,7 @@ fn timeline_edits(args: &Args, app: &AppWindow, ctl: &Ctl) {
                 start: i as i64 * ppq,
                 length: ppq / 2,
                 velocity: 100,
+                muted: false,
             });
             c.execute(dstudio_core::Command::AddMidiClip {
                 track: inst,
@@ -1126,7 +1163,7 @@ fn timeline_edits(args: &Args, app: &AppWindow, ctl: &Ctl) {
             let mut clip = dstudio_core::MidiClip { id, name: "Pad".into(), ..dstudio_core::MidiClip::empty(0, 16 * ppq) };
             clip.notes = (1..)
                 .zip(notes)
-                .map(|(id, (at, pitch))| dstudio_core::Note { id, start: at * ppq, length: 4 * ppq, pitch, velocity: 90 })
+                .map(|(id, (at, pitch))| dstudio_core::Note { id, start: at * ppq, length: 4 * ppq, pitch, velocity: 90, muted: false })
                 .collect();
             c.execute(dstudio_core::Command::AddMidiClip { track, clip });
             let point = |beat: i64, value| AutoPoint { time: beat * ppq, value, curve: 0.0 };
@@ -1535,6 +1572,20 @@ fn settings_details(args: &Args, app: &AppWindow, ctl: &Ctl) {
             11 => c.settings_dropdown(4),
             12 => c.shortcuts_set_preset("Logic Pro"),
             _ => {}
+        }
+        if args.shortcuts_review == 13 {
+            // The metronome's row, compared as a click on its button would.
+            // (Once the window has its size, which is where the list opens from.)
+            let aw = app.as_weak();
+            slint::Timer::single_shot(Duration::from_millis(300), move || {
+                let Some(a) = aw.upgrade() else { return };
+                let s = a.global::<Studio>();
+                let Some(i) = s.get_shortcut_rows().iter().position(|r| r.label.starts_with("Metronome")) else { return };
+                let y = s.get_shortcut_rows().row_data(i).map_or(0.0, |r| r.y + (r.h - 17.0) / 2.0);
+                s.set_settings_menu_top(a.get_anchors().settings_y + 106.0 + y);
+                s.set_shortcut_compared(i as i32);
+                s.invoke_shortcut_compare(i as i32);
+            });
         }
         if args.shortcuts_review == 3 {
             // SCREENSHOT-ONLY: a changed keymap (prefs are never saved in --state runs).

@@ -24,6 +24,12 @@ Fixed or Removed. Write it for people who use Device, not for developers.
   automation should go along. Settings › General › Automation sets it to always or never.
 - Importing several files asks whether they go on a track each or one after the other on one track, and clips can be
   pasted, dragged or dropped into a folded group. The new **Settings › Files & projects** page keeps your choices.
+- Compare a shortcut across DAWs: hover it in Settings › Shortcuts and click ⇄ to see its keys in every preset and pick
+  one. New shortcuts: O for the metronome, ←/→ to move the selected clips (⇧ a bar, ⌘ off the grid), ⌘⌥P for the
+  instrument plugin's window, ⌘K for the assistant and S to solo the browser's preview.
+- Mute notes in the piano roll with 0 or M. They turn grey and stay in the clip.
+- The piano roll's pencil paints: drag to put a note on every grid step. The MIDI pen, which draws one long note, is in
+  Settings › Shortcuts for you to give a key.
 - Imported audio with a steady beat plays at the project's tempo. Settings › Files & projects › Automatically warp
   imported audio turns it off.
 - Multi-output instrument plugins (drum kits, samplers): play each extra output on its own audio track. Pick the output

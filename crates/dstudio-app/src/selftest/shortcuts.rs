@@ -379,7 +379,7 @@ pub(super) fn gesture_steps() -> Vec<Step> {
                 let mut c = ctl.borrow_mut();
                 let n = c.project().next_id;
                 let (t, k) = (TrackId(n), ClipId(n + 1));
-                let note = |id, start| dstudio_core::midi::Note { id, pitch: 60, start, length: B, velocity: 100 };
+                let note = |id, start| dstudio_core::midi::Note { id, pitch: 60, start, length: B, velocity: 100, muted: false };
                 c.execute(Command::Batch {
                     label: "gesture test".into(),
                     commands: vec![
@@ -452,7 +452,7 @@ pub(super) fn more_key_steps() -> Vec<Step> {
     use dstudio_core::keymap::Chord;
     let state: Rc<Cell<Option<(dstudio_core::ClipId, TrackId, TrackId)>>> = Rc::new(Cell::new(None));
     let (s0, s1, s2, s3, s4, s5) = (state.clone(), state.clone(), state.clone(), state.clone(), state.clone(), state.clone());
-    let s6 = state.clone();
+    let (s6, s7) = (state.clone(), state.clone());
     let zoom = Rc::new(Cell::new(0u32));
     let (z0, z1) = (zoom.clone(), zoom.clone());
     fn last_label(c: &Controller) -> String {
@@ -472,7 +472,14 @@ pub(super) fn more_key_steps() -> Vec<Step> {
                 let b = c.add_instrument_track();
                 let (Some(a), Some(b)) = (a, b) else { return };
                 let mut m = dstudio_core::MidiClip::empty(104 * dstudio_core::PPQ, 4 * dstudio_core::PPQ);
-                let n = |id, start| dstudio_core::midi::Note { id, pitch: 60, start, length: dstudio_core::PPQ / 2, velocity: 100 };
+                let n = |id, start| dstudio_core::midi::Note {
+                    id,
+                    pitch: 60,
+                    start,
+                    length: dstudio_core::PPQ / 2,
+                    velocity: 100,
+                    muted: false,
+                };
                 m.notes = vec![n(1, 0), n(2, dstudio_core::PPQ)];
                 c.execute(dstudio_core::Command::AddMidiClip { track: a, clip: m });
                 let Some(id) = c.project().track(a).and_then(|t| t.midi_clips.first()).map(|m| m.id) else { return };
@@ -520,6 +527,25 @@ pub(super) fn more_key_steps() -> Vec<Step> {
             Box::new(move |c, _| {
                 let (id, _, _) = s3.get().ok_or("no setup")?;
                 c.project().midi_clip(id).is_some_and(|m| !m.disabled).then_some(()).ok_or(format!("last {:?}", last_label(c)))
+            }),
+        ),
+        DoC(
+            "keys: ⇧→, then ⌘←",
+            Box::new(|a, _| {
+                key(a, Key::RightArrow, false, true);
+                key(a, Key::LeftArrow, true, false);
+            }),
+        ),
+        Check(
+            "keys: the clip moved a bar on and a hair back, two undo steps",
+            Box::new(move |c, _| {
+                let (id, _, _) = s7.get().ok_or("no setup")?;
+                let want = 104 * dstudio_core::PPQ + c.project().ticks_per_bar() - dstudio_core::PPQ / 40;
+                let start = c.project().midi_clip(id).map(|m| m.start);
+                let labels = c.doc.history_labels();
+                (start == Some(want) && labels.ends_with(&["Move Clip".into(), "Move Clip".into()]))
+                    .then_some(())
+                    .ok_or(format!("start {start:?} want {want} last {:?}", last_label(c)))
             }),
         ),
         DoC(
@@ -636,7 +662,8 @@ pub(super) fn default_key_steps() -> Vec<Step> {
                 c.mixer_open = false;
                 let Some(track) = c.project().tracks.iter().find(|t| t.kind == TrackKind::Instrument).map(|t| t.id) else { return };
                 let mut m = dstudio_core::MidiClip::empty(96 * dstudio_core::PPQ, 4 * dstudio_core::PPQ);
-                m.notes = vec![dstudio_core::midi::Note { id: 1, pitch: 60, start: 0, length: dstudio_core::PPQ, velocity: 100 }];
+                m.notes =
+                    vec![dstudio_core::midi::Note { id: 1, pitch: 60, start: 0, length: dstudio_core::PPQ, velocity: 100, muted: false }];
                 c.execute(dstudio_core::Command::AddMidiClip { track, clip: m });
                 let Some(id) =
                     c.project().track(track).and_then(|t| t.midi_clips.iter().find(|m| m.start == 96 * dstudio_core::PPQ)).map(|m| m.id)
@@ -837,7 +864,8 @@ pub(super) fn shortcut_steps() -> Vec<Step> {
                 c.seek_beats(96.0);
                 let id = c.insert_midi_clip();
                 if let Some(id) = id {
-                    let n = |i: u32, start: i64| dstudio_core::Note { id: i, pitch: 60, start, length: PPQ / 2, velocity: 100 };
+                    let n =
+                        |i: u32, start: i64| dstudio_core::Note { id: i, pitch: 60, start, length: PPQ / 2, velocity: 100, muted: false };
                     c.execute(dstudio_core::Command::SetMidiNotes { clip: id, notes: vec![n(1, 0), n(2, PPQ)] });
                 }
                 c.select_clip(id);

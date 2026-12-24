@@ -9,13 +9,13 @@ fn doc() -> (Document, ClipId, ClipId) {
     let inst = d.project().tracks[1].id;
     let mut a = MidiClip::empty(0, 4 * PPQ);
     a.notes = vec![
-        Note { id: 1, pitch: 60, start: 0, length: PPQ, velocity: 100 },
-        Note { id: 2, pitch: 127, start: PPQ, length: PPQ, velocity: 90 },
+        Note { id: 1, pitch: 60, start: 0, length: PPQ, velocity: 100, muted: false },
+        Note { id: 2, pitch: 127, start: PPQ, length: PPQ, velocity: 90, muted: false },
     ];
     d.execute(Command::AddMidiClip { track: inst, clip: a }, Origin::User).unwrap();
     // A clip in its own key, E.
     let mut b = MidiClip::empty(8 * PPQ, 4 * PPQ);
-    b.notes = vec![Note { id: 1, pitch: 64, start: 0, length: PPQ, velocity: 100 }];
+    b.notes = vec![Note { id: 1, pitch: 64, start: 0, length: PPQ, velocity: 100, muted: false }];
     b.scale = Some(ClipScale { key: Some(ScaleKey::from_project(Some(ProjectKey { root: 4, minor: false }))), ..Default::default() });
     d.execute(Command::AddMidiClip { track: inst, clip: b }, Origin::User).unwrap();
     let c = &d.project().tracks[1].midi_clips;

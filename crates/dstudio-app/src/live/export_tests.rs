@@ -14,7 +14,7 @@ fn player(id: u64, name: &str, output: u64) -> Track {
         name: name.into(),
         start: 0,
         length: PPQ,
-        notes: vec![Note { id: 1, pitch: 60, start: 0, length: PPQ, velocity: 100 }],
+        notes: vec![Note { id: 1, pitch: 60, start: 0, length: PPQ, velocity: 100, muted: false }],
         pattern: None,
         disabled: false,
         composer: None,

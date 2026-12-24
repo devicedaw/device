@@ -39,9 +39,9 @@ fn midi_doc() -> (Document, ClipId) {
     let inst = d.project().tracks[1].id;
     let mut clip = MidiClip::empty(PPQ, 4 * PPQ);
     clip.notes = vec![
-        Note { id: 1, pitch: 60, start: 0, length: PPQ, velocity: 100 },
-        Note { id: 2, pitch: 64, start: PPQ, length: 2 * PPQ, velocity: 90 },
-        Note { id: 3, pitch: 67, start: 3 * PPQ, length: PPQ, velocity: 80 },
+        Note { id: 1, pitch: 60, start: 0, length: PPQ, velocity: 100, muted: false },
+        Note { id: 2, pitch: 64, start: PPQ, length: 2 * PPQ, velocity: 90, muted: false },
+        Note { id: 3, pitch: 67, start: 3 * PPQ, length: PPQ, velocity: 80, muted: false },
     ];
     d.execute(Command::AddMidiClip { track: inst, clip }, Origin::User).unwrap();
     let c = d.project().tracks[1].midi_clips[0].id;
@@ -268,7 +268,7 @@ fn render_project_keeps_no_clips_samples_or_lanes_on_the_other_tracks() {
     let (mut d, track) = overlap_doc();
     let inst = d.project().tracks[1].id;
     let mut clip = MidiClip::empty(0, 4 * PPQ);
-    clip.notes = vec![Note { id: 1, pitch: 60, start: 0, length: PPQ, velocity: 100 }];
+    clip.notes = vec![Note { id: 1, pitch: 60, start: 0, length: PPQ, velocity: 100, muted: false }];
     d.execute(Command::AddMidiClip { track: inst, clip }, Origin::User).unwrap();
     let lane =
         AutomationLane { target: AutomationTarget::Mute, enabled: true, points: vec![AutoPoint { time: 0, value: 0.0, curve: 0.0 }] };
@@ -315,7 +315,7 @@ fn render_project_clears_devices_only_for_material() {
 fn merge_midi_moves_notes_to_the_span_start_and_cuts_at_each_clip_end() {
     let mut d = Document::new(Project::default());
     let inst = d.project().tracks[1].id;
-    let note = |id, pitch, start, length| Note { id, pitch, start, length, velocity: 100 };
+    let note = |id, pitch, start, length| Note { id, pitch, start, length, velocity: 100, muted: false };
     let mut a = MidiClip::empty(4 * PPQ, 4 * PPQ);
     a.notes = vec![note(1, 60, 0, PPQ), note(2, 64, 3 * PPQ, 3 * PPQ), note(3, 67, 5 * PPQ, PPQ)];
     a.name = "riff".into();
@@ -572,8 +572,8 @@ fn split_looped_midi_clip_keeps_its_repeats() {
     let inst = d.project().tracks[1].id;
     let mut clip = MidiClip::empty(PPQ, 4 * PPQ);
     clip.notes = vec![
-        Note { id: 1, pitch: 60, start: 0, length: PPQ / 2, velocity: 100 },
-        Note { id: 2, pitch: 62, start: PPQ / 2, length: PPQ, velocity: 90 },
+        Note { id: 1, pitch: 60, start: 0, length: PPQ / 2, velocity: 100, muted: false },
+        Note { id: 2, pitch: 62, start: PPQ / 2, length: PPQ, velocity: 90, muted: false },
     ];
     d.execute(Command::AddMidiClip { track: inst, clip }, Origin::User).unwrap();
     let c = d.project().tracks[1].midi_clips[0].id;

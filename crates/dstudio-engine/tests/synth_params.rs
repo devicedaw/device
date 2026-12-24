@@ -44,7 +44,7 @@ fn doc_with_c4() -> (Document, TrackId) {
     let inst = doc.project().tracks.iter().find(|t| t.kind == TrackKind::Instrument).unwrap().id;
     doc.execute(Command::AddMidiClip { track: inst, clip: MidiClip::empty(0, 4 * PPQ) }, Origin::User).unwrap();
     let clip = doc.project().track(inst).unwrap().midi_clips[0].id;
-    let c4 = Note { id: 1, pitch: 60, start: 0, length: 2 * PPQ, velocity: 100 };
+    let c4 = Note { id: 1, pitch: 60, start: 0, length: 2 * PPQ, velocity: 100, muted: false };
     doc.execute(Command::SetMidiNotes { clip, notes: vec![c4] }, Origin::User).unwrap();
     (doc, inst)
 }

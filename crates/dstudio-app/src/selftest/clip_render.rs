@@ -145,8 +145,8 @@ pub(super) fn clip_render_steps() -> Vec<Step> {
                 clip.id = ClipId(id + 1);
                 clip.name = "bounce me".into();
                 clip.notes = vec![
-                    Note { id: 1, pitch: 60, start: 0, length: 2 * PPQ, velocity: 110 },
-                    Note { id: 2, pitch: 67, start: 2 * PPQ, length: PPQ, velocity: 110 },
+                    Note { id: 1, pitch: 60, start: 0, length: 2 * PPQ, velocity: 110, muted: false },
+                    Note { id: 2, pitch: 67, start: 2 * PPQ, length: PPQ, velocity: 110, muted: false },
                 ];
                 let track = Track::new(TrackId(id), TrackKind::Instrument, "Render synth", dstudio_core::ColorIndex::FIRST);
                 let fader = dstudio_core::automation::AutomationLane {
@@ -658,8 +658,8 @@ pub(super) fn bounce_in_place_steps() -> Vec<Step> {
                 let mut clip = MidiClip::empty(4 * B, 4 * B);
                 clip.id = ClipId(n + 1);
                 clip.notes = vec![
-                    Note { id: 1, pitch: 60, start: 0, length: 2 * B, velocity: 110 },
-                    Note { id: 2, pitch: 67, start: 2 * B, length: B, velocity: 110 },
+                    Note { id: 1, pitch: 60, start: 0, length: 2 * B, velocity: 110, muted: false },
+                    Note { id: 2, pitch: 67, start: 2 * B, length: B, velocity: 110, muted: false },
                 ];
                 let mut track = Track::new(TrackId(n), TrackKind::Instrument, "In place", dstudio_core::ColorIndex::FIRST);
                 track.gain = 0.8;

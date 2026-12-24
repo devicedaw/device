@@ -886,6 +886,7 @@ impl Controller {
                                     time: beats(n.start),
                                     duration: beats(n.length.min(c.length - n.start)),
                                     velocity: n.velocity.clamp(1, 127),
+                                    muted: n.muted,
                                 })
                                 .collect(),
                         })
@@ -1350,8 +1351,15 @@ impl Controller {
         if self.export.fx_menu {
             let convert = self.export.convert_fx;
             let rows = vec![
-                ChoiceItem { label: "Render".into(), checked: !convert, hint: false, y: MENU_PAD, h: MENU_ROW },
-                ChoiceItem { label: "Convert to Live devices".into(), checked: convert, hint: false, y: MENU_PAD + MENU_ROW, h: MENU_ROW },
+                ChoiceItem { label: "Render".into(), checked: !convert, hint: false, y: MENU_PAD, h: MENU_ROW, ..Default::default() },
+                ChoiceItem {
+                    label: "Convert to Live devices".into(),
+                    checked: convert,
+                    hint: false,
+                    y: MENU_PAD + MENU_ROW,
+                    h: MENU_ROW,
+                    ..Default::default()
+                },
             ];
             s.set_export_fx_menu_h(MENU_PAD * 2.0 + MENU_ROW * 2.0);
             sync_model(&self.export_fx_model, rows);
@@ -1359,13 +1367,21 @@ impl Controller {
         s.set_export_range_menu_open(self.export.range_menu);
         if self.export.range_menu {
             let rows = vec![
-                ChoiceItem { label: "Full project".into(), checked: range == ExportRange::Project, hint: false, y: MENU_PAD, h: MENU_ROW },
+                ChoiceItem {
+                    label: "Full project".into(),
+                    checked: range == ExportRange::Project,
+                    hint: false,
+                    y: MENU_PAD,
+                    h: MENU_ROW,
+                    ..Default::default()
+                },
                 ChoiceItem {
                     label: "Loop region".into(),
                     checked: range == ExportRange::Loop,
                     hint: loop_region(p).is_none(),
                     y: MENU_PAD + MENU_ROW,
                     h: MENU_ROW,
+                    ..Default::default()
                 },
             ];
             s.set_export_range_menu_h(MENU_PAD * 2.0 + MENU_ROW * 2.0);
@@ -1386,7 +1402,7 @@ impl Controller {
             let mut y = MENU_PAD;
             let mut rows = Vec::new();
             let mut row = |label: String, checked: bool, hint: bool, h: f32, rows: &mut Vec<ChoiceItem>| {
-                rows.push(ChoiceItem { label: label.into(), checked, hint, y, h });
+                rows.push(ChoiceItem { label: label.into(), checked, hint, y, h, ..Default::default() });
                 y += h;
             };
             row("All individual tracks".into(), self.export.stems == StemsPick::AllTracks, false, MENU_ROW, &mut rows);
@@ -1601,7 +1617,7 @@ mod tests {
             if kind == TrackKind::Instrument {
                 let mut c = MidiClip::empty(0, 4 * PPQ);
                 c.id = dstudio_core::ClipId(100 + id);
-                c.notes.push(Note { id: 1, pitch: 60, start: 0, length: PPQ, velocity: 110 });
+                c.notes.push(Note { id: 1, pitch: 60, start: 0, length: PPQ, velocity: 110, muted: false });
                 t.midi_clips.push(c);
             }
             t

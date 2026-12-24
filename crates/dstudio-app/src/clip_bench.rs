@@ -23,7 +23,14 @@ pub fn setup(c: &mut Controller) -> ClipId {
     clip.id = ClipId(id + 1);
     clip.name = "bench".into();
     clip.notes = (0..64)
-        .map(|i| Note { id: i as u32 + 1, pitch: 48 + ((i * 5) % 24) as u8, start: i as i64 * PPQ / 4, length: PPQ / 2, velocity: 100 })
+        .map(|i| Note {
+            id: i as u32 + 1,
+            pitch: 48 + ((i * 5) % 24) as u8,
+            start: i as i64 * PPQ / 4,
+            length: PPQ / 2,
+            velocity: 100,
+            muted: false,
+        })
         .collect();
     let track = Track::new(TrackId(id), TrackKind::Instrument, "Bench synth", ColorIndex::FIRST);
     c.execute(Command::Batch {

@@ -170,7 +170,7 @@ mod tests {
     use super::*;
 
     fn n(id: u32, pitch: u8, start: Ticks, length: Ticks, velocity: u8) -> Note {
-        Note { id, pitch, start, length, velocity }
+        Note { id, pitch, start, length, velocity, muted: false }
     }
 
     #[test]

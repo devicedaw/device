@@ -180,6 +180,8 @@ pub struct FilesUi {
     /// Lengths of dragged audio files (engine frames), measured for the drop preview.
     pub lengths: HashMap<PathBuf, i64>,
     pub audition: Audition,
+    /// The list was clicked last: its keys (S solos the preview) win over the track's.
+    pub focused: bool,
     listings: HashMap<PathBuf, Result<Vec<(String, bool)>, String>>,
     project_cache: HashMap<PathBuf, Result<Project, String>>,
 }
@@ -207,6 +209,7 @@ impl Default for FilesUi {
             drag: None,
             lengths: HashMap::new(),
             audition: Audition::default(),
+            focused: false,
             listings: HashMap::new(),
             project_cache: HashMap::new(),
         }
@@ -602,6 +605,7 @@ impl Controller {
         let Some(Some(item)) = self.files.items.get(i).cloned() else { return };
         let key = item.key();
         self.files.selected = Some(key.clone());
+        self.files.focused = true;
         if let FileItem::Audio(p) = &item {
             self.audition(p.clone());
         }

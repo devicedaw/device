@@ -3,7 +3,7 @@ use dstudio_core::*;
 use std::collections::HashMap;
 
 fn note(id: u32, pitch: u8, start: Ticks, length: Ticks) -> Note {
-    Note { id, pitch, start, length, velocity: 100 }
+    Note { id, pitch, start, length, velocity: 100, muted: false }
 }
 
 fn doc_with_midi_clip() -> (Document, TrackId, ClipId) {
@@ -171,4 +171,17 @@ fn synth_params_command_validates_coalesces_and_snapshots() {
     let (snap, _) = snapshot::build(d.project(), 48_000.0, &HashMap::new());
     assert_eq!(snap.tracks[1].synth.as_ref().unwrap().preset, preset.preset);
     assert!(snap.tracks[0].synth.is_none());
+}
+
+#[test]
+fn muted_notes_stay_in_the_clip_but_do_not_play() {
+    let (mut d, _, clip) = doc_with_midi_clip();
+    let plain = Note { muted: false, ..note(1, 60, 0, PPQ) };
+    assert!(!serde_json::to_string(&plain).unwrap().contains("muted"), "projects without muted notes save as before");
+    let notes = vec![plain, Note { muted: true, ..note(2, 64, 0, PPQ) }];
+    d.execute(Command::SetMidiNotes { clip, notes: notes.clone() }, Origin::User).unwrap();
+    assert_eq!(d.project().midi_clip(clip).unwrap().notes, notes);
+    let (snap, _) = snapshot::build(d.project(), 48_000.0, &HashMap::new());
+    let pitches: Vec<u8> = snap.tracks.iter().flat_map(|t| &t.notes).map(|n| n.pitch).collect();
+    assert_eq!(pitches, [60]);
 }

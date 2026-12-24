@@ -112,7 +112,7 @@ pub struct ParsedMidiClip {
     pub span: Span,
     pub disabled: bool,
     /// (pitch, time in clip beats, duration, velocity); notes switched off in Live are left out.
-    pub notes: Vec<(u8, f64, f64, u8)>,
+    pub notes: Vec<(u8, f64, f64, u8, bool)>,
 }
 
 fn flag(n: roxmltree::Node, p: &str) -> bool {
@@ -403,13 +403,11 @@ pub fn parse(xml: &str) -> Result<ParsedSet, String> {
                     for k in path(c, "Notes/KeyTracks").into_iter().flat_map(elements) {
                         let Ok(key) = number(k, "MidiKey") else { continue };
                         for n in child(k, "Notes").into_iter().flat_map(elements) {
-                            if n.attribute("IsEnabled") == Some("false") {
-                                continue;
-                            }
+                            let muted = n.attribute("IsEnabled") == Some("false");
                             if let (Some(time), Some(duration), Some(velocity)) =
                                 (attr(n, "Time"), attr(n, "Duration"), attr(n, "Velocity"))
                             {
-                                notes.push((key.clamp(0.0, 127.0) as u8, time, duration, velocity.round().clamp(1.0, 127.0) as u8));
+                                notes.push((key.clamp(0.0, 127.0) as u8, time, duration, velocity.round().clamp(1.0, 127.0) as u8, muted));
                             }
                         }
                     }
@@ -785,7 +783,7 @@ pub fn build(
             'parts: for (from, to, at) in parts {
                 // The notes are in time order ([parse]).
                 let first = c.notes.partition_point(|n| n.1 < from - 1e-9);
-                for &(pitch, time, duration, velocity) in c.notes[first..].iter().take_while(|n| n.1 < to - 1e-9) {
+                for &(pitch, time, duration, velocity, muted) in c.notes[first..].iter().take_while(|n| n.1 < to - 1e-9) {
                     if room == 0 {
                         report.over_limit += 1;
                         break 'parts;
@@ -794,7 +792,7 @@ pub fn build(
                     let start = ticks(at + time - from);
                     let end = ticks(at + (time + duration).min(to) - from);
                     if start < length && end > start {
-                        notes.push(Note { id: notes.len() as u32 + 1, pitch, start, length: end - start, velocity });
+                        notes.push(Note { id: notes.len() as u32 + 1, pitch, start, length: end - start, velocity, muted });
                     }
                 }
             }
@@ -1043,8 +1041,8 @@ mod tests {
                         start: 2.0,
                         length: 4.0,
                         notes: vec![
-                            SetNote { pitch: 60, time: 0.0, duration: 1.0, velocity: 100 },
-                            SetNote { pitch: 64, time: 3.5, duration: 1.0, velocity: 90 },
+                            SetNote { pitch: 60, time: 0.0, duration: 1.0, velocity: 100, muted: false },
+                            SetNote { pitch: 64, time: 3.5, duration: 1.0, velocity: 90, muted: true },
                         ],
                     }]),
                     devices: Vec::new(),
@@ -1085,8 +1083,8 @@ mod tests {
         let m = &keys.midi_clips[0];
         assert_eq!((m.start, m.length, m.clip_loop), (2 * PPQ, 4 * PPQ, None));
         assert_eq!(
-            m.notes.iter().map(|n| (n.pitch, n.start, n.length, n.velocity)).collect::<Vec<_>>(),
-            [(60, 0, PPQ, 100), (64, 7 * PPQ / 2, PPQ / 2, 90)]
+            m.notes.iter().map(|n| (n.pitch, n.start, n.length, n.velocity, n.muted)).collect::<Vec<_>>(),
+            [(60, 0, PPQ, 100, false), (64, 7 * PPQ / 2, PPQ / 2, 90, true)]
         );
         assert_eq!(report.summary("Set"), "Imported Set: 2 tracks, 2 clips");
     }
@@ -1381,7 +1379,7 @@ mod tests {
         // Loops can blow up a small set as well: thousands of passes over two thousand notes.
         let mut s = parse(&xml).unwrap();
         let clip = &mut s.tracks[1].midi_clips[0];
-        clip.notes = vec![(60, 0.005, 0.001, 100); 2_000];
+        clip.notes = vec![(60, 0.005, 0.001, 100, false); 2_000];
         clip.span = Span { start: 0.0, end: 1e4, loop_on: true, loop_start: 0.0, loop_end: 0.01, start_relative: 0.001 };
         let (p, _, report) = build(&s, "Set", &sample, &|_| None);
         assert!(p.tracks[1].midi_clips[0].notes.len() <= MAX_ITEMS);

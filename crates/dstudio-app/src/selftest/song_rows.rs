@@ -138,8 +138,14 @@ pub(super) fn song_row_steps() -> Vec<Step> {
                     let p = c.project();
                     let (id, inst) = (p.next_id, p.tracks.iter().find(|t| t.kind == dstudio_core::TrackKind::Instrument).map(|t| t.id));
                     let Some(track) = inst else { return };
-                    let note =
-                        |i: u32, pitch, beat: i64| dstudio_core::Note { id: i, pitch, start: beat * PPQ, length: 4 * PPQ, velocity: 100 };
+                    let note = |i: u32, pitch, beat: i64| dstudio_core::Note {
+                        id: i,
+                        pitch,
+                        start: beat * PPQ,
+                        length: 4 * PPQ,
+                        velocity: 100,
+                        muted: false,
+                    };
                     let notes = vec![note(1, 60, 0), note(2, 64, 0), note(3, 67, 0), note(4, 57, 4), note(5, 60, 4), note(6, 64, 4)];
                     c.execute(dstudio_core::Command::AddMidiClip {
                         track,

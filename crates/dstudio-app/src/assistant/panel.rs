@@ -186,6 +186,15 @@ impl Controller {
         self.ui_dirty = true;
     }
 
+    /// ⌘K with a track selected: the assistant with the track as its context.
+    pub fn ask_about_track(&mut self, id: dstudio_core::TrackId) {
+        self.select_track(id);
+        self.assistant.context_removed = None;
+        self.assistant_open = true;
+        self.assistant.focus_pending = true;
+        self.ui_dirty = true;
+    }
+
     /// The header's layout button: the full window height, or the timeline row only. Saved.
     pub fn assistant_toggle_full(&mut self) {
         self.settings.prefs.assistant_full = !self.settings.prefs.assistant_full;
@@ -196,6 +205,11 @@ impl Controller {
     pub fn assistant_set_mode(&mut self, teach: bool) {
         self.assistant.mode = if teach { Mode::Teach } else { Mode::Assist };
         self.ui_dirty = true;
+    }
+
+    /// ⇧Tab in the message box: Assist to Point and back.
+    pub fn assistant_switch_mode(&mut self) {
+        self.assistant_set_mode(self.assistant.mode != Mode::Teach);
     }
 
     pub fn assistant_new_chat(&mut self) {

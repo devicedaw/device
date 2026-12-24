@@ -102,7 +102,14 @@ fn audio_clip(asset: AssetId, id: u64, start_beat: i64, secs: f64) -> Clip {
 fn midi_clip(start_beat: i64, beats: i64, pitch: u8) -> MidiClip {
     let mut c = MidiClip::empty(start_beat * PPQ, beats * PPQ);
     c.notes = (0..beats * 4)
-        .map(|i| Note { id: i as u32 + 1, pitch: pitch + ((i * 5) % 24) as u8, start: i * PPQ / 4, length: PPQ / 2, velocity: 100 })
+        .map(|i| Note {
+            id: i as u32 + 1,
+            pitch: pitch + ((i * 5) % 24) as u8,
+            start: i * PPQ / 4,
+            length: PPQ / 2,
+            velocity: 100,
+            muted: false,
+        })
         .collect();
     c
 }
@@ -133,7 +140,7 @@ fn bounce_of_a_midi_clip_plays_that_clip_only_and_rings_into_its_tail() {
     let inst = r.doc.project().tracks[1].id;
     let mk = |start_beat: i64, pitch: u8| {
         let mut c = MidiClip::empty(start_beat * PPQ, PPQ);
-        c.notes = vec![Note { id: 1, pitch, start: 0, length: PPQ, velocity: 110 }];
+        c.notes = vec![Note { id: 1, pitch, start: 0, length: PPQ, velocity: 110, muted: false }];
         c
     };
     r.doc.execute(Command::AddMidiClip { track: inst, clip: mk(0, 60) }, Origin::User).unwrap();

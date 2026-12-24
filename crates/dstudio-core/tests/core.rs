@@ -259,7 +259,7 @@ fn load_edited(edit: impl FnOnce(&mut serde_json::Value)) -> Result<persist::Loa
     let mut d = Document::new(Project::default());
     let track = d.project().tracks[1].id;
     let mut c = MidiClip::empty(0, 4 * PPQ);
-    c.notes = (1..=4).map(|id| Note { id, pitch: 60, start: id as i64 * 10, length: PPQ, velocity: 100 }).collect();
+    c.notes = (1..=4).map(|id| Note { id, pitch: 60, start: id as i64 * 10, length: PPQ, velocity: 100, muted: false }).collect();
     d.execute(Command::AddMidiClip { track, clip: c }, Origin::User).unwrap();
     persist::save(d.project(), dir.path()).unwrap();
     let file = dir.path().join(persist::PROJECT_FILE);
@@ -693,7 +693,7 @@ fn add_track_refuses_taken_clip_and_device_ids_and_bad_midi_clips() {
         instrument(&|t| t.midi_clips.push(MidiClip { id: ClipId(fresh), ..MidiClip::empty(0, 0) })),
         instrument(&|t| {
             let mut m = MidiClip { id: ClipId(fresh), ..MidiClip::empty(0, PPQ) };
-            m.notes = vec![midi::Note { id: 1, pitch: 200, start: 0, length: PPQ, velocity: 100 }];
+            m.notes = vec![midi::Note { id: 1, pitch: 200, start: 0, length: PPQ, velocity: 100, muted: false }];
             t.midi_clips.push(m)
         }),
         instrument(&|t| t.instrument_plugin = Some(inst_dev.clone())),

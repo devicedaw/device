@@ -68,6 +68,7 @@ impl Rng {
                 start: self.time(),
                 length: 1 + self.time(),
                 velocity: 1 + self.below(127) as u8,
+                muted: false,
             })
             .collect()
     }

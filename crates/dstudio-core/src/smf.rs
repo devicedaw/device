@@ -131,10 +131,10 @@ mod tests {
         let mut clip = MidiClip::empty(4 * PPQ, 4 * PPQ);
         clip.name = "Bass".into();
         clip.notes = vec![
-            Note { id: 1, pitch: 36, start: 0, length: PPQ, velocity: 100 },
-            Note { id: 2, pitch: 43, start: PPQ, length: PPQ, velocity: 90 },
+            Note { id: 1, pitch: 36, start: 0, length: PPQ, velocity: 100, muted: false },
+            Note { id: 2, pitch: 43, start: PPQ, length: PPQ, velocity: 90, muted: false },
             // Past the clip end: not exported.
-            Note { id: 3, pitch: 48, start: 5 * PPQ, length: PPQ, velocity: 90 },
+            Note { id: 3, pitch: 48, start: 5 * PPQ, length: PPQ, velocity: 90, muted: false },
         ];
         let f = clip_to_smf(&clip, 120.0, TimeSignature { numerator: 4, denominator: 4 });
         assert_eq!(&f[..4], b"MThd");

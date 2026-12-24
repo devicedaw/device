@@ -187,7 +187,7 @@ fn uncatalogued_instrument_is_not_loaded_and_renders_silence() {
     rig.doc.execute(Command::SetInstrumentPlugin { track: inst_track, device: Some(Device::new(clap_sine())) }, Origin::User).unwrap();
     let id = rig.doc.project().tracks[1].instrument_plugin.as_ref().unwrap().id;
     let mut clip = MidiClip::empty(0, 4 * PPQ);
-    clip.notes = vec![Note { id: 1, pitch: 60, start: 0, length: PPQ, velocity: 120 }];
+    clip.notes = vec![Note { id: 1, pitch: 60, start: 0, length: PPQ, velocity: 120, muted: false }];
     rig.doc.execute(Command::AddMidiClip { track: inst_track, clip }, Origin::User).unwrap();
     rig.publish();
     let errs = rig.engine.plugin_load_errors();
@@ -319,7 +319,7 @@ fn audio_track_plays_an_extra_output_of_a_multi_output_instrument() {
     rig.doc.execute(Command::SetInstrumentPlugin { track: inst, device: Some(Device::new(multi)) }, Origin::User).unwrap();
     let id = rig.doc.project().tracks[1].instrument_plugin.as_ref().unwrap().id;
     let mut clip = MidiClip::empty(0, 4 * PPQ);
-    clip.notes = vec![Note { id: 1, pitch: 36, start: 0, length: PPQ, velocity: 127 }]; // the "Kick" output
+    clip.notes = vec![Note { id: 1, pitch: 36, start: 0, length: PPQ, velocity: 127, muted: false }]; // the "Kick" output
     rig.doc.execute(Command::AddMidiClip { track: inst, clip }, Origin::User).unwrap();
     rig.doc.execute(Command::SetTrackMute { track: inst, mute: true }, Origin::User).unwrap();
     rig.publish();

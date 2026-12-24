@@ -78,6 +78,7 @@ pub(super) fn midi_steps() -> Vec<Step> {
         }
     };
     let [h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15] = <[Rc<Cell<usize>>; 16]>::try_from(hs).ok().unwrap();
+    let h2b = h2.clone();
     let hp = Rc::new(Cell::new(0usize));
     let (hp0, hp1, hp2, hp_cancel) = (hp.clone(), hp.clone(), hp.clone(), hp.clone());
     // Toolbar zoom sliders: (left x, width, y) of the vertical (0) and horizontal (1) track.
@@ -231,6 +232,33 @@ pub(super) fn midi_steps() -> Vec<Step> {
                 r.map_err(|e| e.to_string())?;
                 let m = meters.iter().find(|m| m.track_id == t.id.0).map(|m| m.peak_l.max(m.peak_r)).unwrap_or(0.0);
                 (m > 0.01).then_some(()).ok_or(format!("instrument meter {m}"))
+            }),
+        ),
+        DoC(
+            "paint A3 with the pen across beat 1, then press M (the painted notes are selected)",
+            Box::new(|a, ctl| {
+                let ((x0, y), (x1, _)) = (pr_xy(ctl, 0.1, 57), pr_xy(ctl, 0.9, 57));
+                drag(a, x0, y, x1, y);
+                key(a, "m", false, false);
+            }),
+        ),
+        Check(
+            "a note on each 1/16 from one drag; M muted them, so they don't play; two undo steps",
+            Box::new(move |c, _| {
+                let n = notes_of(c);
+                let got: Vec<(i64, i64, bool)> = n.iter().filter(|n| n.pitch == 57).map(|n| (n.start, n.length, n.muted)).collect();
+                let playing = c.project().tracks.iter().flat_map(|t| &t.midi_clips).next().map_or(0, |m| m.playing_notes().len());
+                let steps = c.doc.history_labels().len() - h2b.get();
+                (got == [(0, 240, true), (240, 240, true), (480, 240, true), (720, 240, true)] && playing == 3 && steps == 2)
+                    .then_some(())
+                    .ok_or(format!("{got:?}, {playing} playing, {steps} steps"))
+            }),
+        ),
+        DoC(
+            "undo the painting",
+            Box::new(|_, ctl| {
+                ctl.borrow_mut().undo();
+                ctl.borrow_mut().undo();
             }),
         ),
         DoC(
@@ -1379,8 +1407,14 @@ pub(super) fn key_change_steps() -> Vec<Step> {
                     });
                     if let Some(track) = c.project().tracks.iter().find(|t| t.kind == TrackKind::Instrument).map(|t| t.id) {
                         let mut clip = dstudio_core::MidiClip::empty(64 * dstudio_core::PPQ, 4 * dstudio_core::PPQ);
-                        clip.notes =
-                            vec![dstudio_core::midi::Note { id: 1, pitch: 60, start: 0, length: dstudio_core::PPQ, velocity: 100 }];
+                        clip.notes = vec![dstudio_core::midi::Note {
+                            id: 1,
+                            pitch: 60,
+                            start: 0,
+                            length: dstudio_core::PPQ,
+                            velocity: 100,
+                            muted: false,
+                        }];
                         c.execute(dstudio_core::Command::AddMidiClip { track, clip });
                     }
                 }
@@ -1643,6 +1677,7 @@ pub(super) fn velocity_lane_steps() -> Vec<Step> {
                             start: i * PPQ,
                             length: PPQ / 2,
                             velocity: 100,
+                            muted: false,
                         })
                         .collect();
                     c.execute(dstudio_core::Command::SetMidiNotes { clip: id, notes });

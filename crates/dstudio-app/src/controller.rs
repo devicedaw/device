@@ -1304,6 +1304,7 @@ impl Controller {
     pub fn select_track(&mut self, id: TrackId) {
         // A track (header, strip, a new track) takes the selection from the chain's effects.
         self.devices.fx_sel.clear();
+        self.files.focused = false;
         self.song_rows_deselect();
         if self.selected_track != Some(id) {
             self.selected_section = None;
@@ -2693,6 +2694,7 @@ impl Controller {
     pub fn select_clip(&mut self, id: Option<ClipId>) {
         self.selected_clip = id;
         self.extra_clips.clear();
+        self.files.focused = false;
         if id.is_some() {
             self.selected_section = None;
             self.devices.fx_sel.clear();
@@ -3472,7 +3474,7 @@ mod tests {
         let mut c = Controller::new(Arc::clone(&engine), Project::default());
         let inst = c.project().tracks[1].id;
         let mut mc = dstudio_core::MidiClip::empty(0, dstudio_core::PPQ * 4);
-        mc.notes.push(dstudio_core::Note { id: 1, pitch: 60, start: 0, length: dstudio_core::PPQ * 2, velocity: 100 });
+        mc.notes.push(dstudio_core::Note { id: 1, pitch: 60, start: 0, length: dstudio_core::PPQ * 2, velocity: 100, muted: false });
         assert!(c.execute(Command::AddMidiClip { track: inst, clip: mc }));
         assert!(c.published_rev.is_some());
         engine.play().unwrap();

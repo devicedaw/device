@@ -94,7 +94,7 @@ fn midi_notes_play_through_builtin_synth_and_undo_silences_them() {
     doc.execute(Command::AddMidiClip { track: inst, clip: MidiClip::empty(0, 4 * PPQ) }, Origin::User).unwrap();
     let clip = doc.project().track(inst).unwrap().midi_clips[0].id;
     // A4 from beat 1 to beat 3: frames [24000, 72000).
-    let a4 = Note { id: 1, pitch: 69, start: PPQ, length: 2 * PPQ, velocity: 110 };
+    let a4 = Note { id: 1, pitch: 69, start: PPQ, length: 2 * PPQ, velocity: 110, muted: false };
     doc.execute(Command::SetMidiNotes { clip, notes: vec![a4] }, Origin::User).unwrap();
 
     let snap = publish(&engine, &doc);

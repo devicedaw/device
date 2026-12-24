@@ -39,8 +39,8 @@ fn doc() -> (Document, TrackId, TrackId) {
     d.execute(Command::AddClip { track: audio, clip }, Origin::User).unwrap();
     let mut m = MidiClip::empty(0, 2 * BAR);
     m.notes = vec![
-        Note { id: 1, pitch: 60, start: 0, length: PPQ, velocity: 100 },
-        Note { id: 2, pitch: 62, start: BAR, length: PPQ, velocity: 100 },
+        Note { id: 1, pitch: 60, start: 0, length: PPQ, velocity: 100, muted: false },
+        Note { id: 2, pitch: 62, start: BAR, length: PPQ, velocity: 100, muted: false },
     ];
     d.execute(Command::AddMidiClip { track: inst, clip: m }, Origin::User).unwrap();
     (d, audio, inst)
