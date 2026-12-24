@@ -1386,12 +1386,12 @@ fn devices(args: &Args, ctl: &Ctl) {
         }
     }
     if args.modulation_state > 0 {
-        // reference-lfo / reference-chain.
+        // reference-lfo / reference-envelope-follower / reference-chain.
         let mut c = ctl.borrow_mut();
         if let Some(t) = c.project().tracks.iter().find(|t| t.kind == dstudio_core::TrackKind::Audio).map(|t| t.id) {
             c.select_track(t);
             let comp = dstudio_core::builtin::find("compressor").expect("compressor is registered");
-            if args.modulation_state >= 3 {
+            if matches!(args.modulation_state, 3 | 4) {
                 c.browser_tab(2);
                 c.devices.expanded.insert("c/Vocals".into());
                 if args.modulation_state == 3 {
@@ -1404,11 +1404,13 @@ fn devices(args: &Args, ctl: &Ctl) {
                 } else {
                     c.chain_folder_menu(None, "Vocals", 470.0, 540.0);
                 }
-            } else if args.modulation_state == 1 {
+            } else if matches!(args.modulation_state, 1 | 5) {
                 c.add_item_to_track(&devices::Item::Builtin(comp), t, None);
                 let id = c.project().track(t).and_then(|t| t.devices.last()).map(|d| d.id);
                 if let Some(id) = id {
-                    c.mod_new_lfo(id, dstudio_core::ModParam::Builtin("threshold".into()));
+                    let source = if args.modulation_state == 1 { "lfo" } else { "envelope-follower" };
+                    let source = dstudio_core::builtin::find(source).expect("modulators are registered");
+                    c.mod_new(source, id, dstudio_core::ModParam::Builtin("threshold".into()));
                 }
             } else {
                 c.add_item_to_track(&devices::Item::Builtin(&dstudio_core::builtin::rack::RACK), t, None);

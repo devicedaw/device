@@ -39,6 +39,7 @@ pub(super) fn modulation_steps() -> Vec<Step> {
             .ok_or(format!("history {was} -> {n}, last {:?} (want {label})", c.doc.undo_label()))
     }
     let first_comp = |c: &Controller| device_where(c, |d| d.plugin.id == "compressor" && d.chain.is_none()).map(|d| d.id);
+    let (f0, f1, f2) = (h(), h(), h());
     let (h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11) = (h(), h(), h(), h(), h(), h(), h(), h(), h(), h(), h(), h());
     vec![
         DoC(
@@ -155,6 +156,46 @@ pub(super) fn modulation_steps() -> Vec<Step> {
             Box::new(move |c, a| {
                 one(&h4, c, "Unfold Device")?;
                 card_named(a, "LFO").is_some_and(|cd| !cd.folded).then_some(()).ok_or("still folded".into())
+            }),
+        ),
+        DoC(
+            "modulation: New Envelope Follower from the Ratio knob's menu",
+            Box::new(move |a, ctl| {
+                f0.set(ctl.borrow().doc.history_labels().len());
+                let Some(id) = first_comp(&ctl.borrow()) else { return };
+                a.global::<Studio>().invoke_mod_menu(id.0 as i32, 1, 600.0, 500.0);
+                if let Some(i) = devmenu_labels(a).iter().position(|r| r.0 == "New Envelope Follower") {
+                    let (x, y) = devmenu_row(a, i);
+                    click(a, x, y);
+                }
+            }),
+        ),
+        Check(
+            "modulation: it aims at Ratio from the set value up (one undo step), listens to its own track, and the engine runs it",
+            Box::new(move |c, a| {
+                one(&f1, c, "New Envelope Follower")?;
+                let d = device_where(c, dstudio_core::modulation::is_follower).ok_or("no follower")?;
+                let l = d.links.first().ok_or("no link")?;
+                let cd = card_named(a, "Envelope Follower").ok_or("no card")?;
+                let row = slint::Model::row_data(&cd.modv.targets, 0).ok_or("no target row")?;
+                let source = slint::Model::row_data(&cd.picks, 0).ok_or("no source menu")?;
+                let mut r = Vec::new();
+                c.engine.builtin_readouts(d.id.0, &mut r).map_err(|e| e.to_string())?;
+                (l.param == dstudio_core::ModParam::Builtin("ratio".into())
+                    && (l.min, l.max) == (0.0, dstudio_core::modulation::FOLLOWER_AMOUNT)
+                    && row.amount == "50%"
+                    && source.value == "This track"
+                    && r.len() == 2)
+                    .then_some(())
+                    .ok_or(format!("link {l:?} amount {} source {} readouts {r:?}", row.amount, source.value))
+            }),
+        ),
+        Do("modulation: ⌘Z", Box::new(|a| key(a, "z", true, false))),
+        Check(
+            "modulation: undo takes the follower away",
+            Box::new(move |c, _| {
+                f2.set(c.doc.history_labels().len());
+                device_where(c, dstudio_core::modulation::is_follower).is_none().then_some(()).ok_or("still there".into())
             }),
         ),
         DoC(

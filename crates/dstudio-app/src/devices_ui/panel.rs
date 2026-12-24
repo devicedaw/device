@@ -62,7 +62,8 @@ pub(crate) const HISTORY: usize = 240;
 /// Readout level of silence (below every strip floor).
 const SILENT_DB: f32 = -120.0;
 /// Custom view: scrolling output waveform with the applied-gain trace (transient shaper).
-const GAIN_SCOPE: &str = "gain-scope";
+/// Views drawn from the device's scope columns (src/devices_ui/gain_scope.rs).
+const SCOPES: [&str; 2] = ["gain-scope", "envelope-follower"];
 /// Picker index of a card's view selector (not a parameter, e.g. the
 /// multiband band tabs): \`panel_choice\` with it changes the view state.
 pub(crate) const VIEW_SELECT: i32 = -3;
@@ -867,6 +868,7 @@ impl Controller {
                     value: s(def.text(live, p, v)),
                     norm: if p.reversed { 1.0 - n } else { n },
                     zero: p.origin(),
+                    ..Default::default()
                 }
             })
             .collect();
@@ -997,7 +999,13 @@ impl Controller {
             name: s(def.name),
             vendor: s(dstudio_core::builtin::VENDOR),
             format: s("Built-in"),
-            kind: s(if def.is_note_effect() { "MIDI effect" } else { "Audio effect" }),
+            kind: s(if def.is_note_effect() {
+                "MIDI effect"
+            } else if def.is_modulator() {
+                "Modulator"
+            } else {
+                "Audio effect"
+            }),
             enabled: self.device_on_now(d),
             builtin: true,
             width: width * Z,
@@ -1215,7 +1223,7 @@ impl Controller {
             .devices
             .iter()
             .filter(|d| {
-                dstudio_core::builtin::def_of(d).is_some_and(|def| matches!(def.layout.view, Some(View::Custom(n)) if n != GAIN_SCOPE))
+                dstudio_core::builtin::def_of(d).is_some_and(|def| matches!(def.layout.view, Some(View::Custom(n)) if !SCOPES.contains(&n)))
             })
             .map(|d| d.id)
             .collect();
@@ -1232,7 +1240,9 @@ impl Controller {
         let scopes: Vec<DeviceId> = t
             .devices
             .iter()
-            .filter(|d| dstudio_core::builtin::def_of(d).is_some_and(|def| def.layout.view == Some(View::Custom(GAIN_SCOPE))))
+            .filter(|d| {
+                dstudio_core::builtin::def_of(d).is_some_and(|def| matches!(def.layout.view, Some(View::Custom(n)) if SCOPES.contains(&n)))
+            })
             .map(|d| d.id)
             .collect();
         self.devices.panel.meters.retain(|id, _| strips.iter().any(|(s, _)| s == id));
@@ -1781,7 +1791,8 @@ impl Controller {
             },
             -1 => {
                 let own = self.project().find_device(device).map(|(t, _)| t.id);
-                let mut rows = vec![("None".to_string(), check(d.sidechain.is_none()), Some(MenuPick::Sidechain(device, None)), false)];
+                let none = if def.is_modulator() { "This track" } else { "None" };
+                let mut rows = vec![(none.to_string(), check(d.sidechain.is_none()), Some(MenuPick::Sidechain(device, None)), false)];
                 for t in self
                     .project()
                     .tracks

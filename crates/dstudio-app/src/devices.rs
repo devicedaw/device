@@ -40,6 +40,8 @@ pub const SYNTH_W: f32 = 776.5;
 /// "Add device" alone (audio track, no devices): at window 270.
 pub const ADD_X_ALONE: f32 = 265.0;
 pub const ADD_W: f32 = 182.5;
+/// The modulators' row among the device categories.
+const MODULATORS_ROW: usize = 5;
 /// Bottom panel x (window) and its device area start (after the inspector).
 pub(crate) const PANEL_X: f32 = 5.0;
 pub(crate) const CHAIN_AREA_X: f32 = 255.0;
@@ -89,11 +91,16 @@ impl Item {
     pub fn is_note_effect(&self) -> bool {
         matches!(self, Item::Builtin(d) if d.is_note_effect())
     }
+    /// A built-in that only moves other parameters.
+    pub fn is_modulator(&self) -> bool {
+        matches!(self, Item::Builtin(d) if d.is_modulator())
+    }
     /// Heading of its group in the device menus.
     fn group(&self) -> &'static str {
         match self.kind() {
             PluginKind::Instrument => "Instruments",
             _ if self.is_note_effect() => "MIDI effects",
+            _ if self.is_modulator() => dstudio_core::builtin::MODULATOR_CATEGORY,
             _ => "Audio effects",
         }
     }
@@ -411,16 +418,16 @@ pub enum MenuPick {
     AutomateOn(DeviceId),
     /// Channel control menu (volume, pan, mute): show that lane of the track (None = master).
     AutomateTrack(TrackId, dstudio_core::AutomationTarget),
-    /// Control menu: a new LFO aimed at the parameter.
-    NewLfo(DeviceId, ModParam),
+    /// Control menu: a new modulator aimed at the parameter.
+    NewModulator(&'static DeviceDef, DeviceId, ModParam),
     /// Aim source output (source, slot) at (device, parameter).
     Link(DeviceId, u8, DeviceId, ModParam),
     /// Remove link `index` of a source.
     Unlink(DeviceId, usize),
     /// Card name menu: swap the device for another effect.
     Swap(DeviceId, Item),
-    /// A new empty LFO on the device's track.
-    AddLfo(DeviceId),
+    /// A new modulator without targets on the device's track.
+    AddModulator(&'static DeviceDef, DeviceId),
     /// Empty chain: add an effect into the chain headed by the device.
     AddToChain(DeviceId, Item),
     /// Plugin card: show / hide a parameter.
@@ -624,8 +631,13 @@ pub fn build_tree(
         })
         .collect();
     type Defs = Vec<&'static dstudio_core::builtin::DeviceDef>;
-    let (midi, builtins): (Defs, Defs) = all.into_iter().partition(|d| d.is_note_effect());
-    for (key, name, list) in [("builtin", "Built-in", &builtins), ("midi", "MIDI", &midi)] {
+    let (midi, rest): (Defs, Defs) = all.into_iter().partition(|d| d.is_note_effect());
+    let (modulators, builtins): (Defs, Defs) = rest.into_iter().partition(|d| d.is_modulator());
+    for (key, name, list) in [
+        ("builtin", "Built-in", &builtins),
+        ("midi", "MIDI", &midi),
+        ("modulators", dstudio_core::builtin::MODULATOR_CATEGORY, &modulators),
+    ] {
         if kind != PluginKind::Effect || list.is_empty() {
             continue;
         }
@@ -1062,7 +1074,14 @@ impl Controller {
             }
             (PluginKind::Effect, Item::Chain(r)) => self.add_chain(r, track, index),
             (PluginKind::Effect, Item::Plugin(p)) => self.execute(Command::AddDevice { track, index, device: Device::new(p.clone()) }),
-            (PluginKind::Effect, Item::Builtin(d)) => self.execute(Command::AddDevice { track, index, device: d.instantiate() }),
+            (PluginKind::Effect, Item::Builtin(d)) => {
+                let mut device = d.instantiate();
+                if d.is_modulator() {
+                    // Named apart, so the menus tell two of a kind.
+                    device.label = Some(dstudio_core::modulation::next_name(t, d.name)).filter(|n| n != d.name);
+                }
+                self.execute(Command::AddDevice { track, index, device })
+            }
             (PluginKind::Instrument, _) if kind != TrackKind::Instrument => {
                 self.set_status(format!("{} is an instrument: choose an instrument track", item.name()), 4);
                 false
@@ -1193,7 +1212,7 @@ impl Controller {
                 rows.push((it.name().to_string(), right, Some(MenuPick::Insert(at, it)), false));
             }
         }
-        for (i, name) in ["Built-in", "Audio Units", "VST3", "CLAP", "Chains"].iter().enumerate() {
+        for (i, name) in ["Built-in", "Audio Units", "VST3", "CLAP", "Chains", "Modulators"].iter().enumerate() {
             rows.push((name.to_string(), "›".to_string(), Some(MenuPick::InsertCategory(at, i)), i == 0 && !rows.is_empty()));
         }
         self.devices.menu = Some(DevMenu { pos: (x, y), w: 200.0, rows });
@@ -1215,12 +1234,16 @@ impl Controller {
             }
         } else {
             let fmt = match row {
-                0 => None,
+                0 | MODULATORS_ROW => None,
                 1 => Some(PluginFormat::AudioUnit),
                 2 => Some(PluginFormat::Vst3),
                 _ => Some(PluginFormat::Clap),
             };
-            for it in self.offered(fmt, "").into_iter().filter(|i| i.kind() == PluginKind::Effect && !i.is_note_effect()) {
+            for it in self
+                .offered(fmt, "")
+                .into_iter()
+                .filter(|i| i.kind() == PluginKind::Effect && !i.is_note_effect() && i.is_modulator() == (row == MODULATORS_ROW))
+            {
                 let right = match &it {
                     Item::Builtin(d) => d.category.to_string(),
                     Item::Plugin(p) => p.vendor.clone(),
@@ -1272,6 +1295,9 @@ impl Controller {
                 index > hi && index <= run.end.max(hi + 1)
             })
         });
+        // Chains hold no modulators: one goes in front of the chain.
+        let head = chain.filter(|_| item.is_modulator()).and_then(|h| t.devices.iter().position(|d| d.id == h));
+        let (index, chain) = head.map_or((index, chain), |h| (h, None));
         let device = match (&item, chain) {
             (Item::Builtin(d), Some(_)) if d.id != dstudio_core::modulation::RACK_ID => Some(d.instantiate()),
             (Item::Plugin(p), Some(_)) => Some(Device::new(p.clone())),
@@ -1835,7 +1861,7 @@ impl Controller {
         v
     }
 
-    /// "Add device" row: 0 Built-in, 1 Audio Units, 2 VST3, 3 CLAP, 4 Chains.
+    /// "Add device" row: 0 Built-in, 1 Audio Units, 2 VST3, 3 CLAP, 4 Chains, 5 Modulators, 6 MIDI effects.
     pub fn add_category(&mut self, row: usize, x: f32, y: f32) {
         if self.selected_track.is_none() {
             self.set_status("Select a track first", 3);
@@ -1844,8 +1870,13 @@ impl Controller {
         let (label, items): (&str, Vec<Item>) = match row {
             0 => (
                 "built-in devices",
-                self.offered(None, "").into_iter().filter(|i| matches!(i, Item::BuiltinSynth(_) | Item::Builtin(_))).collect(),
+                self.offered(None, "")
+                    .into_iter()
+                    .filter(|i| matches!(i, Item::BuiltinSynth(_) | Item::Builtin(_)) && !i.is_modulator() && !i.is_note_effect())
+                    .collect(),
             ),
+            MODULATORS_ROW => ("modulators", self.offered(None, "").into_iter().filter(Item::is_modulator).collect()),
+            6 => ("MIDI effects on audio tracks", self.offered(None, "").into_iter().filter(Item::is_note_effect).collect()),
             1 => ("Audio Units", self.offered(Some(PluginFormat::AudioUnit), "")),
             2 => ("VST3 plugins", self.offered(Some(PluginFormat::Vst3), "")),
             3 => ("CLAP plugins", self.offered(Some(PluginFormat::Clap), "")),
@@ -1939,17 +1970,14 @@ impl Controller {
             Some(MenuPick::Automate(device, p)) => return self.mod_automate(device, p),
             Some(MenuPick::AutomateOn(device)) => return self.mod_automate_on(device),
             Some(MenuPick::AutomateTrack(track, target)) => return self.auto_choose(Some(track), target),
-            Some(MenuPick::NewLfo(device, p)) => return self.mod_new_lfo(device, p),
+            Some(MenuPick::NewModulator(def, device, p)) => return self.mod_new(def, device, p),
             Some(MenuPick::Link(source, slot, device, p)) => {
                 self.mod_link(source, slot, device, p);
                 return;
             }
             Some(MenuPick::Unlink(source, i)) => return self.mod_remove(source, i),
             Some(MenuPick::Swap(device, item)) => return self.device_swap(device, item),
-            Some(MenuPick::AddLfo(device)) => {
-                self.add_lfo_near(device);
-                return;
-            }
+            Some(MenuPick::AddModulator(def, device)) => return self.add_modulator_near(def, device),
             Some(MenuPick::AddToChain(head, item)) => return self.add_to_chain(head, item),
             Some(MenuPick::Insert(at, item)) => {
                 self.insert_item(at, item);
@@ -2517,13 +2545,15 @@ mod tests {
         let l = |d: i32, s: &str, n: &str| (d, s.to_string(), n.to_string());
         // Every built-in effect is listed under Built-in (more arrive with each device family).
         let effects = || dstudio_core::builtin::all().iter().filter(|d| d.kind == PluginKind::Effect && dstudio_core::builtin::listed(d));
-        let n = effects().filter(|d| !d.is_note_effect()).count();
-        let (built_in, midi) = (n.to_string(), effects().filter(|d| d.is_note_effect()).count().to_string());
+        let count = |of: fn(&DeviceDef) -> bool| effects().filter(|d| of(d)).count().to_string();
+        let (midi, modulators) = (count(DeviceDef::is_note_effect), count(DeviceDef::is_modulator));
+        let built_in = count(|d| !d.is_note_effect() && !d.is_modulator());
         assert_eq!(
             labels(&rows),
             vec![
                 l(0, "Built-in", &built_in),
                 l(0, "MIDI", &midi),
+                l(0, "Modulators", &modulators),
                 l(0, "Audio Units", "3"),
                 l(1, "Acme", "1"),
                 l(1, "Apple", "2"),
@@ -2532,16 +2562,17 @@ mod tests {
                 l(0, "CLAP", "0")
             ]
         );
-        assert_eq!(rows[7].expander, 0, "empty folder has no expander");
+        assert_eq!(rows[8].expander, 0, "empty folder has no expander");
         open.insert("e/au/Apple".into());
         open.insert("e/builtin".into());
         let (entries, rows) = build_tree(&c, &Default::default(), 1, "", &open);
         assert!(matches!(&entries[1].item, Some(Item::Builtin(d)) if d.id == "compressor"));
-        // One row per built-in device under the open Built-in folder.
-        assert_eq!(rows[5 + n].label, "AUDelay");
-        assert_eq!(rows[6 + n].label, "AULowpass");
-        assert!(rows[6 + n].leaf && rows[6 + n].icon == 2);
-        assert!(matches!(&entries[6 + n].item, Some(Item::Plugin(p)) if p.name == "AULowpass"));
+        // One row per built-in effect under the open Built-in folder.
+        let n: usize = built_in.parse().unwrap();
+        assert_eq!(rows[6 + n].label, "AUDelay");
+        assert_eq!(rows[7 + n].label, "AULowpass");
+        assert!(rows[7 + n].leaf && rows[7 + n].icon == 2);
+        assert!(matches!(&entries[7 + n].item, Some(Item::Plugin(p)) if p.name == "AULowpass"));
     }
 
     #[test]

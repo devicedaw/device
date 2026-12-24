@@ -148,7 +148,7 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
 - **Effects.** 20 built-in effects, from compression and saturation to modulation and audio restoration.
 - **Device chain.** A level meter after every device shows what it puts out, and the + between two devices
   inserts another one right there, from your recent effects or any category.
-- **Modulation and chains.** An LFO that moves any device parameter, and Chains that group effects under eight
+- **Modulation and chains.** An LFO and an Envelope Follower that move any device parameter, and Chains that group effects under eight
   macros. Save a chain to reuse it in any project, or start from one of 85 ready-made chains for vocals, drums, bass,
   guitar, keys and synths, pads and textures, FX and glitch, and mix and master.
 - **Plugins.** Hosts AU (macOS), VST3 and CLAP plugins. Plugins are scanned in a separate process, so a crashing plugin
@@ -200,7 +200,7 @@ framed by <code>tools/art/render.mjs</code>.</sub>
 
 ### Built-in devices
 
-Device comes with 46 devices of its own. Each one is a single declarative definition (parameters, panel layout and
+Device comes with 47 devices of its own. Each one is a single declarative definition (parameters, panel layout and
 factory presets) that the model, undo, saving, automation, engine and panel all derive from, with a C++ DSP kernel
 behind it. Auto Filter, Channel EQ and Character EQ also open an expanded window with a large display and live analyser,
 In and Out meters and every control laid out in rows, and so do Tremolo, Auto-Panner, Chorus, Flanger, Phaser,
@@ -236,7 +236,7 @@ bar, and dropping it adds the Synth with that sound.
 | Time and space | Delay, Echo, Reverb, Grains |
 | Restoration | De-Noiser, De-Hummer, De-Clipper, De-Esser |
 | Pitch and analysis | Pitch Shifter, Pitch Corrector, Tuner, Spectrum |
-| Modulators and containers | LFO, Chain |
+| Modulators and containers | LFO, Envelope Follower, Chain |
 
 ### Project files
 

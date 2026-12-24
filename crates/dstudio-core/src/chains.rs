@@ -83,7 +83,7 @@ impl ChainPreset {
     /// Whether the preset is a usable chain: a head followed by effects only.
     pub fn is_valid(&self) -> bool {
         matches!(self.devices.first(), Some(h) if modulation::is_rack(h))
-            && self.devices[1..].iter().all(|d| !modulation::is_rack(d) && !modulation::is_lfo(d))
+            && self.devices[1..].iter().all(|d| !modulation::is_rack(d) && !modulation::is_modulator(d))
     }
 
     pub fn to_json(&self) -> String {

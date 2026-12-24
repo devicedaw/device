@@ -1,6 +1,7 @@
-//! Transient Shaper gain scope history: the engine
+//! Scope history of the Transient Shaper and the Envelope Follower: the engine
 //! publishes 750 columns a second (output peak, pre-clip peak, applied gain
-//! dB), the plot spans 3000 of them (4 s), one bar per point of plot width.
+//! dB; the follower's input peak twice, then its envelope), one bar per point
+//! of plot width.
 //!
 //! Frames arrive with the device's running column count, so overlapping
 //! frames merge without repeats or gaps. The read head trails the newest
@@ -10,7 +11,7 @@
 
 /// Columns per second.
 pub const RATE: f64 = 750.0;
-/// Columns across the plot (4 s).
+/// Columns across the Transient Shaper's plot (4 s).
 pub const SPAN: f64 = 3000.0;
 /// Columns kept (5 s).
 const CAP: i64 = 3750;
@@ -192,11 +193,11 @@ impl ScopeHistory {
 
     /// Plot values for `width` points (one bar each, plus one entering on
     /// the right), snapped so columns keep their bars while scrolling;
-    /// `scale` = device pixels per point, for the sub-point offset.
-    pub fn pixels(&self, width: f32, scale: f32) -> Pixels {
+    /// `scale` = device pixels per point, for the sub-point offset; `span` = columns across.
+    pub fn pixels(&self, width: f32, scale: f32, span: f64) -> Pixels {
         let n = (width.floor() as usize).max(1);
         let r = n + 1;
-        let per = SPAN / n as f64;
+        let per = span / n as f64;
         let right = (self.head / per).ceil() * per;
         let offset = (((right - self.head) / per * scale as f64).round() / scale as f64) as f32;
         let oldest = self.end - CAP;
@@ -273,7 +274,7 @@ mod tests {
         cols[200] = [0.9, 1.2, -6.0];
         h.push(&frame(256, &cols), 0.0, true);
         h.head = 256.0;
-        let px = h.pixels(300.0, 2.0);
+        let px = h.pixels(300.0, 2.0, SPAN);
         assert_eq!(px.out.len(), 301);
         assert!(px.out.contains(&0.9));
         assert!(px.pre.contains(&1.2));

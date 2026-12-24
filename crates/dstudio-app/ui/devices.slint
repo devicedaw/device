@@ -88,7 +88,7 @@ export component PluginCard inherits Rectangle {
 }
 
 // "Add device" card (182.5 x 264, rows 22 pt from y 56.5).
-// Rows are Built-in / Audio Units / VST3 / CLAP / Chains.
+// Rows are Built-in / Audio Units / VST3 / CLAP / Chains / Modulators / MIDI effects.
 export component AddDeviceCard inherits Rectangle {
     width: 182.5px;
     height: 264px;
@@ -112,8 +112,8 @@ export component AddDeviceCard inherits Rectangle {
         }
     }
     if Studio.add-search == "": Rectangle {
-        x: 0; y: 56.5px; width: root.width; height: 5 * 22px;
-        for name[i] in ["Built-in", "Audio Units", "VST3", "CLAP", "Chains"]: Rectangle {
+        x: 0; y: 56.5px; width: root.width; height: 7 * 22px;
+        for name[i] in ["Built-in", "Audio Units", "VST3", "CLAP", "Chains", "Modulators", "MIDI effects"]: Rectangle {
             x: 0; y: i * 22px; width: parent.width; height: 22px;
             accessible-role: button; accessible-label: name;
             Rectangle { x: 4px; width: parent.width - 8px; border-radius: 4px; background: row-ta.has-hover ? Tokens.ink(#2a2b30) : transparent; }

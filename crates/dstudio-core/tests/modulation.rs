@@ -158,3 +158,18 @@ fn removing_dangling_mod_link_undoes_and_redoes_cleanly() {
     let json = r#"{"op":"restore_mod_link","source":1,"index":0,"link":{"slot":0,"target":2,"param":{"builtin":"threshold"},"min":0.0,"max":1.0}}"#;
     assert!(serde_json::from_str::<Command>(json).is_err(), "a restore is never taken from outside");
 }
+
+#[test]
+fn an_envelope_follower_links_like_an_lfo_and_stays_out_of_chains() {
+    let (mut d, track, comp, lfo) = setup();
+    let follower = add(&mut d, track, Some(0), builtin::find(modulation::FOLLOWER_ID).unwrap().instantiate());
+    let source = d.project().device(follower).unwrap();
+    assert_eq!(modulation::default_span(source), (0.0, modulation::FOLLOWER_AMOUNT));
+    d.execute(Command::AddModLink { source: follower, index: None, link: link(comp, "ratio", 0, 0.0, 0.5) }, Origin::User).unwrap();
+    let t = d.project().track(track).unwrap();
+    let routes = modulation::routes(&t.devices, None, t.devices.iter().find(|x| x.id == follower).unwrap());
+    assert_eq!((routes.len(), routes[0].min, routes[0].max, routes[0].absolute), (1, 0.0, 0.5, false));
+    // Modulators don't move each other.
+    assert!(d.execute(Command::AddModLink { source: follower, index: None, link: link(lfo, "depth", 0, 0.0, 0.5) }, Origin::User).is_err());
+    assert!(d.execute(Command::AddModLink { source: lfo, index: None, link: link(follower, "gain", 0, -0.1, 0.1) }, Origin::User).is_err());
+}

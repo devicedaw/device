@@ -3,14 +3,16 @@
 //! (builtin::lfo, builtin::rack).
 //!
 //! * A source device owns its links (`Device::links`). An LFO adds a
-//!   bipolar offset to each target's normalized value; a macro sets the
+//!   bipolar offset to each target's normalized value, an Envelope Follower
+//!   one that starts at the set value and grows with the sound; a macro sets the
 //!   target's normalized value from its own position. Offsets from several
 //!   sources add and the result is clamped to 0..1. A parameter takes at
 //!   most [MAX_SOURCES] sources.
 //! * A chain is a head device (`builtin::rack`) followed by its members
 //!   (`Device::chain` = the head's id). Members are contiguous right after
 //!   the head; a device whose `chain` names a head it does not follow is
-//!   treated as outside any chain. Chains don't nest and hold no LFOs.
+//!   treated as outside any chain. Chains don't nest and hold no
+//!   modulators.
 //! * Links whose target is gone (removed device, other track) are inert, so
 //!   undoing a removal brings the modulation back.
 //!
@@ -23,11 +25,14 @@ use crate::model::Track;
 use std::ops::Range;
 
 pub const LFO_ID: &str = "lfo";
+pub const FOLLOWER_ID: &str = "envelope-follower";
 pub const RACK_ID: &str = "device-rack";
-/// Sources (LFO or macro) one parameter accepts.
+/// Sources (modulator or macro) one parameter accepts.
 pub const MAX_SOURCES: usize = 3;
-/// Amount of a link created from a knob's Modulators menu.
+/// Amount of a new LFO link: it swings this far to both sides of the set value.
 pub const DEFAULT_AMOUNT: f32 = 0.25;
+/// Amount of a new Envelope Follower link: full level reaches this far above the set value.
+pub const FOLLOWER_AMOUNT: f32 = 0.5;
 
 fn is_builtin(d: &Device, id: &str) -> bool {
     d.plugin.format == PluginFormat::Builtin && d.plugin.id == id
@@ -37,13 +42,22 @@ pub fn is_lfo(d: &Device) -> bool {
     is_builtin(d, LFO_ID)
 }
 
+pub fn is_follower(d: &Device) -> bool {
+    is_builtin(d, FOLLOWER_ID)
+}
+
+/// Whether a device only moves other parameters: an LFO or an Envelope Follower.
+pub fn is_modulator(d: &Device) -> bool {
+    is_lfo(d) || is_follower(d)
+}
+
 pub fn is_rack(d: &Device) -> bool {
     is_builtin(d, RACK_ID)
 }
 
-/// Modulation outputs of a device: 1 for an LFO, 8 macros for a chain head, else 0.
+/// Modulation outputs of a device: 1 for a modulator, 8 macros for a chain head, else 0.
 pub fn outputs(d: &Device) -> usize {
-    if is_lfo(d) {
+    if is_modulator(d) {
         1
     } else if is_rack(d) {
         builtin::rack::MACROS
@@ -97,7 +111,7 @@ pub fn link_refusal(track: &Track, source: &Device, slot: u8, target: DeviceId, 
     }
     let Some(t) = track_device(track, target) else { return Some("the target must be on the same track".into()) };
     if outputs(t) > 0 {
-        return Some("LFOs and chains can't be modulated".into());
+        return Some("modulators and chains can't be modulated".into());
     }
     match param {
         ModParam::Builtin(id) => {
@@ -121,13 +135,24 @@ pub fn link_refusal(track: &Track, source: &Device, slot: u8, target: DeviceId, 
     None
 }
 
-/// Clamp a link's range to its source kind: LFO -1..1, macro 0..1.
+/// Clamp a link's range to its source kind: modulator -1..1, macro 0..1.
 pub fn clamp_range(source: &Device, min: f32, max: f32) -> Option<(f32, f32)> {
     if !min.is_finite() || !max.is_finite() {
         return None;
     }
-    let lo = if is_lfo(source) { -1.0 } else { 0.0 };
+    let lo = if is_modulator(source) { -1.0 } else { 0.0 };
     Some((min.clamp(lo, 1.0), max.clamp(lo, 1.0)))
+}
+
+/// (min, max) of a link of `amount` (0..1) from a modulator: an LFO spans both sides of the set
+/// value, an Envelope Follower only pushes up from it.
+pub fn modulator_span(source: &Device, amount: f32) -> (f32, f32) {
+    if is_follower(source) { (0.0, amount) } else { (-amount, amount) }
+}
+
+/// The span of a modulator's new link.
+pub fn default_span(source: &Device) -> (f32, f32) {
+    modulator_span(source, if is_follower(source) { FOLLOWER_AMOUNT } else { DEFAULT_AMOUNT })
 }
 
 /// First free name in "base", "base 2", "base 3"... among the track's device labels.
@@ -159,7 +184,7 @@ pub fn macro_target(link: &ModLink, m: f32) -> f32 {
 }
 
 /// The value a built-in parameter rests at once macros are applied (the
-/// knob's displayed value; LFOs move around it). None when no macro maps it.
+/// knob's displayed value; modulators move it from there). None when no macro maps it.
 pub fn macro_value(track: &Track, target: DeviceId, param: &ParamDef) -> Option<f32> {
     let key = ModParam::Builtin(param.id.to_string());
     let mut out = None;

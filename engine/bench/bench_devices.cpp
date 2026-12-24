@@ -372,6 +372,7 @@ int main(int argc, char** argv) {
         v[1] = 1.f;
         row("lfo (modulation grid, Smooth Random)", bench_source("lfo", v, blocks));
     }
+    row("envelope-follower", bench_kernel("envelope-follower", {10.f, 150.f, 0.f, 100.f}, blocks, 0));
     row("device-rack (8 macros)", bench_source("device-rack", std::vector<float>(8, 50.f), blocks));
     // Restoration: defaults, plus the heaviest setting of each.
     row("declipper (defaults, 4x)", bench_kernel("declipper", {-1.f, -0.3f, 1.f, 100.f}, blocks, 0));

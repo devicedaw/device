@@ -1,12 +1,12 @@
-//! Modulation and containers on every device card: the LFO and chain-head
-//! bodies, the plugin card for third-party plugins, the generic header
+//! Modulation and containers on every device card: the LFO, Envelope Follower
+//! and chain-head bodies, the plugin card for third-party plugins, the generic header
 //! actions (fold, swap, collapse, rename) and the per-control menu that
-//! aims LFOs and macros at a parameter.
+//! aims modulators and macros at a parameter.
 //!
-//! Model: a source (LFO or chain head, dstudio_core::modulation) owns its
+//! Model: a source (modulator or chain head, dstudio_core::modulation) owns its
 //! links; the engine applies them (se_mod_route). Every edit here is one
-//! command, so one undo step. Live positions come from the LFO readouts
-//! (position, depth, cycle) polled with the meters.
+//! command, so one undo step. Live positions come from the
+//! modulators' readouts, polled with the meters.
 
 use crate::controller::Controller;
 use crate::devices::{DevMenu, Item, MenuPick, format_badge};
@@ -14,7 +14,7 @@ use crate::devices_ui::model;
 use crate::devices_ui::panel::Z;
 use crate::{ChainFrame, DeviceCard, ModCard, ModTarget, PanelCanvas, PanelKnob, PanelPath, PanelPick, PanelSlider, PanelText, PanelZone};
 use dstudio_core::builtin::{self, DeviceDef};
-use dstudio_core::modulation::{self as modu, DEFAULT_AMOUNT};
+use dstudio_core::modulation as modu;
 use dstudio_core::{Command, Device, DeviceId, ModLink, ModParam, PluginFormat, PluginKind, TrackId};
 use slint::SharedString;
 use std::collections::HashMap;
@@ -22,12 +22,28 @@ use std::collections::HashMap;
 /// `param` of a control menu request that names the device's power switch.
 pub const POWER_PARAM: i32 = -2;
 
-/// LFO card (pt at 100%): width, left block, wave picture.
-const LFO_W: f32 = 440.0;
-const LFO_LEFT_W: f32 = 276.0;
-const WAVE_X: f32 = 8.0;
-const WAVE_Y: f32 = 63.0;
-const WAVE_BOTTOM: f32 = 214.0;
+/// Modulator cards (pt at 100%): card width and picture width of the LFO and the Envelope Follower;
+/// the picture's place, the Depth slider's rail and the space beside the picture the slider takes.
+const LFO_W: f32 = 460.0;
+const LFO_PICTURE_W: f32 = 186.0;
+const FOLLOWER_W: f32 = 520.0;
+const FOLLOWER_PICTURE_W: f32 = 246.0;
+const PICTURE_X: f32 = 8.0;
+const PICTURE_Y: f32 = 66.0;
+const PICTURE_H: f32 = 157.0;
+/// Space the picture's lines keep from its sides and from its top and bottom.
+const PICTURE_PAD_X: f32 = 6.0;
+const PICTURE_PAD_Y: f32 = 11.0;
+const DEPTH_TOP: f32 = 75.0;
+const DEPTH_BOTTOM: f32 = 180.0;
+const DEPTH_GAP: f32 = 4.0;
+const MOD_DIAL_Y: f32 = 233.0;
+const MOD_DIAL_PITCH: f32 = 84.0;
+/// Time across the Envelope Follower's picture, in columns of its scope.
+const FOLLOWER_SPAN: f64 = 3.0 * crate::devices_ui::gain_scope::RATE;
+/// Target list: a row's height, and what a device's name adds above its first row.
+const TARGET_ROW: f32 = 24.0;
+const TARGET_GROUP: f32 = 33.0;
 /// Chain head: closed / side-panel-open width, macro cell, row pitch.
 pub const CHAIN_W: f32 = 240.0;
 pub const CHAIN_OPEN_W: f32 = 448.0;
@@ -64,8 +80,9 @@ pub struct ModUi {
     amount: Option<AmountDrag>,
     /// Chain heads with the macro side panel open, and the selected macro.
     pub macro_open: HashMap<DeviceId, u8>,
-    /// Latest LFO readouts: (position 0..1, depth 0..1, cycle 0..1).
-    pub lfo: HashMap<DeviceId, (f32, f32, f32)>,
+    /// The selected track's modulators as they run: where each stands between its links' ends
+    /// (0..1), and an LFO's cycle (0..1).
+    pub live: HashMap<DeviceId, (f32, f32)>,
     /// Plugin card pages.
     pub pages: HashMap<DeviceId, usize>,
     /// Plugin parameter lists by device (filled on first use, dropped on change).
@@ -84,25 +101,48 @@ fn rgb(c: u32) -> slint::Color {
     slint::Color::from_rgb_u8((c >> 16) as u8, (c >> 8) as u8, c as u8)
 }
 
+const CLEAR: slint::Color = slint::Color::from_argb_u8(0, 0, 0, 0);
+
+fn white(alpha: f32) -> slint::Color {
+    slint::Color::from_argb_f32(alpha, 1.0, 1.0, 1.0)
+}
+
+fn path(commands: String, stroke: slint::Color, width: f32, fill: slint::Color) -> PanelPath {
+    PanelPath { commands: s(commands), stroke, width, fill, fill2: fill }
+}
+
+/// "25%", with one decimal when it is not a whole percent.
 fn pct(v: f32) -> String {
-    format!("{:.0}%", v * 100.0)
+    let p = v * 100.0;
+    if (p - p.round()).abs() < 0.05 { format!("{p:.0}%") } else { format!("{p:.1}%") }
+}
+
+/// The modulators there are to add, in menu order.
+fn modulators() -> impl Iterator<Item = &'static DeviceDef> {
+    builtin::all().iter().copied().filter(|d| d.is_modulator())
 }
 
 pub(crate) type MenuRows = Vec<(String, String, Option<MenuPick>, bool)>;
 
-/// LFO picture: two cycles of the shape (phase applied) in a w x h box, scaled by depth.
-fn wave_paths(shape: usize, phase: f64, depth: f32, w: f32, h: f32) -> (String, String) {
+/// Cycles the LFO's picture shows at a rate: more for a faster one, from about 1 to 7.
+fn picture_cycles(hz: f32) -> f64 {
+    3.2 * hz.max(0.001).powf(0.21) as f64
+}
+
+/// LFO picture: `cycles` of the shape (phase applied) in the box (x, y, w, h), scaled by depth: the
+/// line, and the area between it and the middle.
+fn wave_paths(shape: usize, phase: f64, cycles: f64, depth: f32, (x, y, w, h): (f32, f32, f32, f32)) -> (String, String) {
     use std::fmt::Write;
     let n = 160;
-    let mid = h / 2.0;
+    let mid = y + h / 2.0;
     let amp = (h / 2.0 - 3.0) * depth.max(0.04);
     let mut line = String::with_capacity(n * 14);
     for i in 0..=n {
-        let t = i as f64 / n as f64 * 2.0;
+        let t = i as f64 / n as f64 * cycles;
         let y = mid - amp * modu::lfo_wave(shape, t + phase);
-        let _ = write!(line, "{}{:.1} {y:.1}", if i == 0 { "M" } else { " L" }, w * i as f32 / n as f32);
+        let _ = write!(line, "{}{:.1} {y:.1}", if i == 0 { "M" } else { " L" }, x + w * i as f32 / n as f32);
     }
-    let fill = format!("{line} L{w:.1} {mid:.1} L0 {mid:.1} Z");
+    let fill = format!("{line} L{:.1} {mid:.1} L{x:.1} {mid:.1} Z", x + w);
     (line, fill)
 }
 
@@ -111,16 +151,12 @@ impl Controller {
         self.project().find_device(id).map(|(t, _)| t)
     }
 
-    /// Name of a link target ("Gate Threshold").
-    pub(crate) fn mod_param_name(&self, target: DeviceId, param: &ModParam) -> String {
-        let Some(d) = self.project().device(target) else {
-            return "Removed".into();
-        };
-        let p = match param {
+    /// Name of a parameter on its device ("Threshold").
+    fn param_name_on(&self, d: &Device, param: &ModParam) -> String {
+        match param {
             ModParam::Builtin(id) => builtin::def_of(d).and_then(|def| def.param(id)).map_or_else(|| id.clone(), |p| p.name.to_string()),
             ModParam::Plugin(id) => self.plugin_param_info(d.id, *id).map_or_else(|| format!("Parameter {id}"), |i| i.name),
-        };
-        format!("{} {p}", d.display_name())
+        }
     }
 
     fn plugin_param_info(&self, device: DeviceId, id: u32) -> Option<dstudio_engine::PluginParamInfo> {
@@ -156,11 +192,28 @@ impl Controller {
         if !card.builtin {
             card.accent = self.panel_color(t.color);
         }
-        let n = slint::Model::row_count(&card.knobs);
-        if n == 0 || modu::outputs(d) > 0 {
+        if modu::outputs(d) > 0 {
             return;
         }
+        // Map mode outlines what the armed source can move.
+        card.mapping = self.devices.modu.map.is_some_and(|(source, _)| {
+            t.devices.iter().any(|x| x.id == source && (modu::is_modulator(x) || modu::is_member(&t.devices, x.id, d.id)))
+        });
+        let n = slint::Model::row_count(&card.knobs);
         let def = builtin::def_of(d);
+        if let Some(def) = def.filter(|_| slint::Model::row_count(&card.sliders) > 0) {
+            let mut sliders: Vec<PanelSlider> = slint::Model::iter(&card.sliders).collect();
+            for sl in sliders.iter_mut() {
+                let Some(p) = usize::try_from(sl.param).ok().and_then(|i| def.params.get(i)) else { continue };
+                if let Some((lo, hi, now, color)) = self.mod_reach(t, d.id, &ModParam::Builtin(p.id.to_string()), sl.norm) {
+                    (sl.mod_on, sl.mod_lo, sl.mod_hi, sl.mod_now, sl.mod_color) = (true, lo, hi, now, color);
+                }
+            }
+            card.sliders = model(sliders);
+        }
+        if n == 0 {
+            return;
+        }
         let mut knobs: Vec<PanelKnob> = (0..n).filter_map(|i| slint::Model::row_data(&card.knobs, i)).collect();
         for k in knobs.iter_mut() {
             let param = match def {
@@ -208,9 +261,12 @@ impl Controller {
                 hi = l.min.max(l.max).clamp(0.0, 1.0);
                 now = modu::macro_target(l, self.macro_now(src, l.slot));
             } else {
-                let def = &builtin::lfo::LFO;
-                let depth = def.param("depth").map_or(1.0, |p| self.panel_value_of(src, def, p) / 100.0);
-                let pos = self.devices.modu.lfo.get(&sid).map_or(0.5, |r| r.0);
+                let depth = builtin::def_of(src)
+                    .and_then(|def| def.param("depth").map(|p| self.panel_value_of(src, def, p) / 100.0))
+                    .unwrap_or(1.0);
+                // At rest an LFO stands in the middle, a follower at the set value.
+                let rest = if modu::is_lfo(src) { 0.5 } else { 0.0 };
+                let pos = self.devices.modu.live.get(&sid).map_or(rest, |r| r.0);
                 lo += depth * l.min.min(l.max);
                 hi += depth * l.min.max(l.max);
                 add += depth * (l.min + (l.max - l.min) * pos);
@@ -226,24 +282,97 @@ impl Controller {
         def.params.get(slot as usize).map_or(0.0, |p| self.panel_value_of(head, def, p) / 100.0)
     }
 
-    // ---------------------------------------------------------------- LFO and chain bodies
+    // ---------------------------------------------------------------- modulator and chain bodies
 
-    /// Custom body of an LFO or chain head (the generic card is the base).
+    /// Custom body of a modulator or chain head (the generic card is the base).
     pub(crate) fn mod_body(&self, d: &Device, def: &'static DeviceDef, card: &mut DeviceCard) {
         match def.id {
             modu::LFO_ID => self.lfo_body(d, def, card),
+            modu::FOLLOWER_ID => self.follower_body(d, def, card),
             modu::RACK_ID => self.chain_body(d, def, card),
             _ => {}
         }
     }
 
-    fn targets(&self, src: &Device, slot: Option<u8>) -> Vec<ModTarget> {
-        src.links
-            .iter()
-            .enumerate()
-            .filter(|(_, l)| slot.is_none_or(|s| l.slot == s))
-            .map(|(i, l)| ModTarget { index: i as i32, name: s(self.mod_param_name(l.target, &l.param)), amount: s(pct(l.max)) })
-            .collect()
+    /// Rows of the target list of `src` (its output `slot`), one device after the other, and their height.
+    fn targets(&self, src: &Device, slot: Option<u8>) -> (Vec<ModTarget>, f32) {
+        let links = || src.links.iter().enumerate().filter(|(_, l)| slot.is_none_or(|s| l.slot == s));
+        let mut devices: Vec<DeviceId> = Vec::new();
+        for (_, l) in links() {
+            if !devices.contains(&l.target) {
+                devices.push(l.target);
+            }
+        }
+        let (mut rows, mut y) = (Vec::new(), 0.0);
+        for id in devices {
+            let d = self.project().device(id);
+            let group = d.map_or("Removed", |d| d.display_name());
+            y += TARGET_GROUP;
+            for (k, (i, l)) in links().filter(|(_, l)| l.target == id).enumerate() {
+                rows.push(ModTarget {
+                    index: i as i32,
+                    name: s(d.map_or_else(String::new, |d| self.param_name_on(d, &l.param))),
+                    amount: s(pct(l.max)),
+                    fill: l.max.clamp(0.0, 1.0),
+                    group: if k == 0 { s(group) } else { s("") },
+                    y: (y + TARGET_ROW / 2.0 - 4.0) * Z,
+                });
+                y += TARGET_ROW;
+            }
+        }
+        (rows, y * Z)
+    }
+
+    /// What the modulator cards share: the picture's well, the Depth slider, the dials under the
+    /// picture and the targets. `knobs` are parameter ids; the picture is (w, h) px.
+    fn modulator_card(&self, d: &Device, def: &'static DeviceDef, card: &mut DeviceCard, card_w: f32, picture_w: f32, knobs: &[&str]) {
+        let idx = |id: &str| def.index_of(id).map_or(-1, |i| i as i32);
+        let knob = |(k, id): (usize, &&str)| {
+            let p = def.param(id)?;
+            let v = self.panel_value_of(d, def, p);
+            let centre = PICTURE_X + picture_w / 2.0 + (k as f32 - (knobs.len() - 1) as f32 / 2.0) * MOD_DIAL_PITCH;
+            Some(PanelKnob {
+                param: idx(id),
+                x: (centre - 31.0) * Z,
+                y: MOD_DIAL_Y * Z,
+                label: s(p.label),
+                value: s(p.format(v)),
+                norm: p.to_normalized(v),
+                origin: p.origin(),
+                ..Default::default()
+            })
+        };
+        card.knobs = model(knobs.iter().enumerate().filter_map(knob).collect());
+        if let Some(p) = def.param("depth") {
+            let v = self.panel_value_of(d, def, p);
+            card.sliders = model(vec![PanelSlider {
+                param: idx("depth"),
+                x: (PICTURE_X + picture_w + DEPTH_GAP) * Z,
+                label: s(p.label),
+                value: s(p.format(v)),
+                norm: p.to_normalized(v),
+                ..Default::default()
+            }]);
+        }
+        (card.slider_top, card.slider_bottom) = (DEPTH_TOP * Z, DEPTH_BOTTOM * Z);
+        card.canvas = PanelCanvas {
+            visible: true,
+            well: true,
+            x: PICTURE_X * Z,
+            y: PICTURE_Y * Z,
+            w: picture_w * Z,
+            h: PICTURE_H * Z,
+            ..Default::default()
+        };
+        card.width = card_w * Z;
+        let (targets, h) = self.targets(d, None);
+        card.modv = ModCard {
+            kind: 1,
+            targets: model(targets),
+            targets_h: h,
+            map_armed: self.devices.modu.map.is_some_and(|(id, _)| id == d.id),
+            ..Default::default()
+        };
     }
 
     fn lfo_body(&self, d: &Device, def: &'static DeviceDef, card: &mut DeviceCard) {
@@ -251,16 +380,19 @@ impl Controller {
         let p = |id: &str| def.param(id).expect("lfo parameter");
         let val = |id: &str| self.panel_value_of(d, def, p(id));
         let sync = val("sync") >= 0.5;
-        let picks = vec![
+        let rate = if sync { "rateSync" } else { "rate" };
+        self.modulator_card(d, def, card, LFO_W, LFO_PICTURE_W, &[rate, "phase"]);
+        card.picks = model(vec![
             PanelPick {
                 kind: 2,
                 param: idx("shape"),
                 label: s("Shape"),
                 value: s(p("shape").format(val("shape"))),
                 enabled: true,
-                width: 118.0 * Z,
+                width: 104.0 * Z,
                 ..Default::default()
             },
+            PanelPick { kind: 4, ..Default::default() },
             PanelPick {
                 kind: 1,
                 param: idx("sync"),
@@ -270,104 +402,74 @@ impl Controller {
                 enabled: true,
                 ..Default::default()
             },
-        ];
-        let knob = |id: &str, x: f32| {
-            let v = val(id);
-            PanelKnob {
-                param: idx(id),
-                x: x * Z,
-                y: crate::devices_ui::panel::DIAL_Y * Z,
-                label: s(p(id).label),
-                value: s(p(id).format(v)),
-                norm: p(id).to_normalized(v),
-                ..Default::default()
-            }
+        ]);
+        let hz = if sync {
+            let last = builtin::DIVISION_QUARTERS.len() - 1;
+            builtin::synced_hz(
+                builtin::DIVISION_QUARTERS[(val("rateSync").round() as usize).min(last)],
+                self.project().transport.bpm as f32,
+            )
+        } else {
+            val("rate")
         };
-        let knobs = vec![knob(if sync { "rateSync" } else { "rate" }, 8.0), knob("phase", 80.0)];
-        let depth = val("depth");
-        let slider_x = LFO_LEFT_W - 8.0 - 62.0;
-        let sliders = vec![PanelSlider {
-            param: idx("depth"),
-            x: slider_x * Z,
-            label: s(p("depth").label),
-            value: s(p("depth").format(depth)),
-            norm: p("depth").to_normalized(depth),
-            zero: 0.0,
-        }];
-        let (w, h) = ((slider_x - 10.0 - WAVE_X) * Z, (WAVE_BOTTOM - WAVE_Y) * Z);
-        let phase = val("phase") as f64 / 100.0;
-        let (wave, wave_fill) = wave_paths(val("shape").round() as usize, phase, depth / 100.0, w, h);
-        // The dot: the live cycle position in the first drawn cycle.
-        let (cyc, pos) = self.devices.modu.lfo.get(&d.id).map_or((phase as f32, 0.5), |r| (r.2, r.0));
-        let dot_x = ((cyc as f64 - phase).rem_euclid(1.0) as f32) * w / 2.0;
-        let dot_y = h / 2.0 - (h / 2.0 - 3.0) * (depth / 100.0).max(0.04) * (pos * 2.0 - 1.0);
         // The picture is a canvas: drag sideways for Rate, up or down for Depth (one undo step).
-        let accent = card.accent;
-        let path = |commands: String, stroke: slint::Color, width: f32, fill: slint::Color| PanelPath {
-            commands: s(commands),
-            stroke,
-            width,
-            fill,
-            fill2: fill,
-        };
-        let clear = slint::Color::from_argb_u8(0, 0, 0, 0);
-        let r = 3.5 * Z;
-        card.canvas = PanelCanvas {
-            visible: true,
-            well: true,
-            x: WAVE_X * Z,
-            y: WAVE_Y * Z,
+        let (w, h) = (card.canvas.w, card.canvas.h);
+        let (px, py) = (PICTURE_PAD_X * Z, PICTURE_PAD_Y * Z);
+        let inside = (px, py, w - 2.0 * px, h - 2.0 * py);
+        let (wave, fill) =
+            wave_paths(val("shape").round() as usize, val("phase") as f64 / 100.0, picture_cycles(hz), val("depth") / 100.0, inside);
+        card.canvas.paths = model(vec![path(fill, CLEAR, 0.0, card.accent.with_alpha(0.3)), path(wave, white(1.0), 1.8 * Z, CLEAR)]);
+        card.canvas.zones = model(vec![PanelZone {
+            x: 0.0,
+            y: 0.0,
             w,
             h,
-            paths: model(vec![
-                path(
-                    format!("M0 {:.1} L{w:.1} {:.1} M{:.1} 0 L{:.1} {h:.1}", h / 2.0, h / 2.0, w / 2.0, w / 2.0),
-                    slint::Color::from_argb_u8(0x14, 255, 255, 255),
-                    0.5,
-                    clear,
-                ),
-                path(wave_fill, clear, 0.0, accent.with_alpha(0.18)),
-                path(wave, accent, 1.6 * Z, clear),
-                path(
-                    format!("M{:.1} {dot_y:.1} m-{r} 0 a{r} {r} 0 1 0 {} 0 a{r} {r} 0 1 0 -{} 0", dot_x, 2.0 * r, 2.0 * r),
-                    accent,
-                    1.0,
-                    slint::Color::from_rgb_u8(0xf2, 0xf2, 0xf2),
-                ),
-            ]),
-            texts: model(vec![PanelText {
-                x: w - 60.0 * Z,
-                y: 4.0 * Z,
-                w: 54.0 * Z,
-                h: 12.0 * Z,
-                text: s("Wave"),
-                color: slint::Color::from_argb_u8(0x8c, 255, 255, 255),
-                size: 10.0 * Z,
-                weight: 500,
-                align: 2,
-            }]),
-            zones: model(vec![PanelZone {
-                x: 0.0,
-                y: 0.0,
-                w,
-                h,
-                param_x: idx(if sync { "rateSync" } else { "rate" }),
-                param_y: idx("depth"),
-                rate_x: 1.0 / 200.0,
-                rate_y: 1.0 / 200.0,
-            }]),
-            ..Default::default()
+            param_x: idx(rate),
+            param_y: idx("depth"),
+            rate_x: 1.0 / 200.0,
+            rate_y: 1.0 / 200.0,
+        }]);
+    }
+
+    /// Envelope Follower: the sound it follows scrolling past, grey around the middle, and its
+    /// envelope rising from there.
+    fn follower_body(&self, d: &Device, def: &'static DeviceDef, card: &mut DeviceCard) {
+        self.modulator_card(d, def, card, FOLLOWER_W, FOLLOWER_PICTURE_W, &["attack", "release", "gain"]);
+        let source = match d.sidechain {
+            None => "This track".to_string(),
+            Some(t) => self.project().track(t).map_or_else(|| "Removed".to_string(), |t| t.name.clone()),
         };
-        card.width = LFO_W * Z;
-        card.picks = model(picks);
-        card.knobs = model(knobs);
-        card.sliders = model(sliders);
-        card.modv = ModCard {
-            kind: 1,
-            targets: model(self.targets(d, None)),
-            map_armed: self.devices.modu.map.is_some_and(|(id, _)| id == d.id),
+        card.picks = model(vec![PanelPick {
+            kind: 2,
+            param: -1,
+            label: s("Audio from"),
+            value: s(source),
+            enabled: true,
+            width: 135.0 * Z,
             ..Default::default()
+        }]);
+        let bars = FOLLOWER_PICTURE_W - 2.0 * PICTURE_PAD_X;
+        let (x0, x1) = (PICTURE_PAD_X * Z, (PICTURE_PAD_X + bars) * Z);
+        let mid = card.canvas.h / 2.0;
+        let reach = mid - PICTURE_PAD_X * Z;
+        let up = |v: f32| v.clamp(0.0, 1.0).sqrt() * reach;
+        let Some(px) = self.devices.panel.scopes.get(&d.id).filter(|h| !h.empty()).map(|h| h.pixels(bars, 2.0, FOLLOWER_SPAN)) else {
+            card.canvas.paths = model(vec![path(format!("M{x0:.1} {mid:.1} L{x1:.1} {mid:.1}"), card.accent, 1.8 * Z, CLEAR)]);
+            return;
         };
+        let x = |t: usize| ((PICTURE_PAD_X - 0.5 + t as f32 + px.offset) * Z).clamp(x0, x1);
+        let line = |points: &mut dyn Iterator<Item = (f32, f32)>| {
+            use std::fmt::Write;
+            let mut out = String::with_capacity(px.out.len() * 13);
+            for (x, y) in points {
+                let _ = write!(out, "{}{x:.1} {y:.1}", if out.is_empty() { "M" } else { " L" });
+            }
+            out
+        };
+        let n = px.out.len();
+        let sound = line(&mut (0..n).map(|t| (x(t), mid - up(px.out[t]))).chain((0..n).rev().map(|t| (x(t), mid + up(px.out[t])))));
+        let envelope = line(&mut (0..n).map(|t| (x(t), mid - up(px.gain[t]))).chain([(x1, mid - up(px.gain[n - 1]))]));
+        card.canvas.paths = model(vec![path(format!("{sound} Z"), CLEAR, 0.0, white(0.35)), path(envelope, card.accent, 1.8 * Z, CLEAR)]);
     }
 
     /// The LFO window's wave (w x h px): two cycles over phase quarters and a centre line,
@@ -378,18 +480,11 @@ impl Controller {
         let sync = val("sync") >= 0.5;
         let depth = val("depth");
         let phase = val("phase") as f64 / 100.0;
-        let (wave, wave_fill) = wave_paths(val("shape").round() as usize, phase, depth / 100.0, w, h);
-        let (cyc, pos) = self.devices.modu.lfo.get(&d.id).map_or((phase as f32, 0.5), |r| (r.2, r.0));
+        let (wave, wave_fill) = wave_paths(val("shape").round() as usize, phase, 2.0, depth / 100.0, (0.0, 0.0, w, h));
+        let (cyc, pos) = self.devices.modu.live.get(&d.id).map_or((phase as f32, 0.5), |r| (r.1, r.0));
         let dot_x = ((cyc as f64 - phase).rem_euclid(1.0) as f32) * w / 2.0;
         let dot_y = h / 2.0 - (h / 2.0 - 3.0) * (depth / 100.0).max(0.04) * (pos * 2.0 - 1.0);
-        let clear = slint::Color::from_argb_u8(0, 0, 0, 0);
-        let path = |commands: String, stroke: slint::Color, width: f32, fill: slint::Color| PanelPath {
-            commands: s(commands),
-            stroke,
-            width,
-            fill,
-            fill2: fill,
-        };
+        let clear = CLEAR;
         let mut grid = format!("M0 {:.1} L{w:.1} {:.1} ", h / 2.0, h / 2.0);
         let mut quarters = String::new();
         for q in 0..=8 {
@@ -444,6 +539,7 @@ impl Controller {
 
     fn chain_body(&self, d: &Device, def: &'static DeviceDef, card: &mut DeviceCard) {
         let open = self.devices.modu.macro_open.get(&d.id).copied();
+        let (targets, targets_h) = open.map(|o| self.targets(d, Some(o))).unwrap_or_default();
         let knobs = def
             .params
             .iter()
@@ -476,7 +572,8 @@ impl Controller {
         let slot = open.unwrap_or(0);
         card.modv = ModCard {
             kind: 2,
-            targets: model(open.map(|o| self.targets(d, Some(o))).unwrap_or_default()),
+            targets: model(targets),
+            targets_h,
             map_armed: self.devices.modu.map.is_some_and(|(id, m)| id == d.id && Some(m) == open),
             slot: slot as i32,
             macro_name: s(modu::macro_name(d, slot as usize)),
@@ -581,18 +678,19 @@ impl Controller {
 
     // ---------------------------------------------------------------- live positions
 
-    /// LFO readouts of the selected track (each poll tick).
+    /// The selected track's modulators, each poll tick.
     pub(crate) fn mod_poll(&mut self) {
         let Some(t) = self.selected_track.and_then(|t| self.project().track(t)) else {
             return;
         };
-        let ids: Vec<DeviceId> = t.devices.iter().filter(|d| modu::is_lfo(d)).map(|d| d.id).collect();
-        self.devices.modu.lfo.retain(|id, _| ids.contains(id));
+        let ids: Vec<(DeviceId, bool)> = t.devices.iter().filter(|d| modu::is_modulator(d)).map(|d| (d.id, modu::is_lfo(d))).collect();
+        self.devices.modu.live.retain(|id, _| ids.iter().any(|(i, _)| i == id));
         let mut out = Vec::new();
-        for id in ids {
-            if self.engine.builtin_readouts(id.0, &mut out).is_ok() && out.len() >= 3 {
-                let r = (out[0], out[1], out[2]);
-                if self.devices.modu.lfo.insert(id, r) != Some(r) {
+        for (id, lfo) in ids {
+            // LFO: position, depth, cycle. Envelope Follower: envelope, depth.
+            if self.engine.builtin_readouts(id.0, &mut out).is_ok() && out.len() >= if lfo { 3 } else { 1 } {
+                let r = (out[0], if lfo { out[2] } else { 0.0 });
+                if self.devices.modu.live.insert(id, r) != Some(r) {
                     self.ui_dirty = true;
                 }
             }
@@ -664,8 +762,10 @@ impl Controller {
             if checked(it) { "✓".to_string() } else { right }
         };
         let mut rows: MenuRows = vec![("Built-in".to_string(), String::new(), None, false)];
-        for def in
-            builtin::all().iter().copied().filter(|d| d.kind == PluginKind::Effect && builtin::listed(d) && d.is_note_effect() == notes)
+        for def in builtin::all()
+            .iter()
+            .copied()
+            .filter(|d| d.kind == PluginKind::Effect && builtin::listed(d) && !d.is_modulator() && d.is_note_effect() == notes)
         {
             let it = Item::Builtin(def);
             rows.push((def.name.to_string(), mark(&it, def.category.to_string()), Some(pick(it)), false));
@@ -706,8 +806,10 @@ impl Controller {
                 Item::BuiltinSynth(_) | Item::Chain(_) => false,
             },
         );
-        rows.push(("Modulation".to_string(), String::new(), None, true));
-        rows.push(("LFO".to_string(), "New".to_string(), Some(MenuPick::AddLfo(id)), false));
+        rows.push((builtin::MODULATOR_CATEGORY.to_string(), String::new(), None, true));
+        for def in modulators() {
+            rows.push((def.name.to_string(), "New".to_string(), Some(MenuPick::AddModulator(def, id)), false));
+        }
         self.devices.menu = Some(DevMenu { pos: (x, y), w: 220.0, rows });
         self.ui_dirty = true;
     }
@@ -730,17 +832,22 @@ impl Controller {
         self.execute(Command::ReplaceDevice { device: id, with });
     }
 
-    /// A new empty LFO at the start of the track's chain (after the LFOs there).
-    pub(crate) fn add_lfo_near(&mut self, near: DeviceId) -> Option<DeviceId> {
-        let t = self.track_of(near)?;
+    /// A new modulator for a track, named apart from the others there, and its place: at the start
+    /// of the chain, after the note effects and the modulators already there.
+    fn new_modulator(t: &dstudio_core::Track, def: &'static DeviceDef) -> (usize, Device) {
+        let notes = builtin::note_effects(&t.devices);
+        let index = notes + t.devices[notes..].iter().take_while(|d| modu::is_modulator(d)).count();
+        let mut device = def.instantiate();
+        device.label = Some(modu::next_name(t, def.name)).filter(|n| n != def.name);
+        (index, device)
+    }
+
+    /// A new modulator without targets on the track of `near`.
+    pub(crate) fn add_modulator_near(&mut self, def: &'static DeviceDef, near: DeviceId) {
+        let Some(t) = self.track_of(near) else { return };
         let track = t.id;
-        let index = t.devices.iter().take_while(|d| modu::is_lfo(d)).count();
-        let mut lfo = builtin::lfo::LFO.instantiate();
-        lfo.label = Some(modu::next_name(t, "LFO")).filter(|n| n != "LFO");
-        if !self.execute(Command::AddDevice { track, index: Some(index), device: lfo }) {
-            return None;
-        }
-        self.project().track(track).and_then(|t| t.devices.get(index)).map(|d| d.id)
+        let (index, device) = Self::new_modulator(t, def);
+        self.execute(Command::AddDevice { track, index: Some(index), device });
     }
 
     /// Removing a chain head removes its members with it (one undo step).
@@ -834,8 +941,8 @@ impl Controller {
         }
     }
 
-    /// Right-click on a control: Automate, Modulators (New LFO, the track's
-    /// LFOs, Remove), Macros (inside a chain). On a modulation source (LFO,
+    /// Right-click on a control: Automate, Modulators (a new one, the track's,
+    /// Remove), Macros (inside a chain). On a modulation source (modulator,
     /// chain head) only Automate. `param` POWER_PARAM is the device's power
     /// switch: Automate On.
     pub fn mod_menu(&mut self, device: DeviceId, param: i32, x: f32, y: f32) {
@@ -867,10 +974,12 @@ impl Controller {
             self.ui_dirty = true;
             return;
         }
-        rows.push(("Modulators".to_string(), String::new(), None, true));
-        rows.push(("New LFO".to_string(), String::new(), Some(MenuPick::NewLfo(device, mp.clone())), false));
+        rows.push((builtin::MODULATOR_CATEGORY.to_string(), String::new(), None, true));
+        for def in modulators() {
+            rows.push((format!("New {}", def.name), String::new(), Some(MenuPick::NewModulator(def, device, mp.clone())), false));
+        }
         let linked = |s: &Device, slot: u8| s.links.iter().position(|l| l.slot == slot && l.target == device && l.param == mp);
-        for s in t.devices.iter().filter(|s| modu::is_lfo(s)) {
+        for s in t.devices.iter().filter(|s| modu::is_modulator(s)) {
             rows.push(match linked(s, 0) {
                 Some(i) => (format!("Remove {}", s.display_name()), String::new(), Some(MenuPick::Unlink(s.id, i)), false),
                 None => (s.display_name().to_string(), String::new(), Some(MenuPick::Link(s.id, 0, device, mp.clone())), false),
@@ -912,7 +1021,8 @@ impl Controller {
             let base = self.mod_base_norm(target, &param);
             ModLink { slot, target, param, min: base, max: 1.0 }
         } else {
-            ModLink { slot, target, param, min: -DEFAULT_AMOUNT, max: DEFAULT_AMOUNT }
+            let (min, max) = modu::default_span(src);
+            ModLink { slot, target, param, min, max }
         };
         self.panel_commit(Command::AddModLink { source, index: None, link })
     }
@@ -929,30 +1039,29 @@ impl Controller {
         }
     }
 
-    /// Modulators > New LFO: a new LFO aimed at the control, one undo step.
-    pub(crate) fn mod_new_lfo(&mut self, device: DeviceId, param: ModParam) {
+    /// Modulators > New: a new modulator aimed at the control, one undo step.
+    pub(crate) fn mod_new(&mut self, def: &'static DeviceDef, device: DeviceId, param: ModParam) {
         let Some(t) = self.track_of(device) else {
             return;
         };
         let track = t.id;
-        let index = t.devices.iter().take_while(|d| modu::is_lfo(d)).count();
-        let mut lfo = builtin::lfo::LFO.instantiate();
-        lfo.id = DeviceId(self.project().next_id);
-        lfo.label = Some(modu::next_name(t, "LFO")).filter(|n| n != "LFO");
+        let (index, mut new) = Self::new_modulator(t, def);
+        new.id = DeviceId(self.project().next_id);
         if let Some(why) = {
             let mut probe = t.clone();
-            probe.devices.insert(index, lfo.clone());
-            modu::link_refusal(&probe, &lfo, 0, device, &param)
+            probe.devices.insert(index, new.clone());
+            modu::link_refusal(&probe, &new, 0, device, &param)
         } {
             self.set_status(why, 4);
             return;
         }
-        let source = lfo.id;
-        let link = ModLink { slot: 0, target: device, param, min: -DEFAULT_AMOUNT, max: DEFAULT_AMOUNT };
+        let source = new.id;
+        let (min, max) = modu::default_span(&new);
+        let link = ModLink { slot: 0, target: device, param, min, max };
         self.panel_commit(Command::Batch {
-            label: "New LFO".into(),
+            label: format!("New {}", def.name),
             commands: vec![
-                Command::AddDevice { track, index: Some(index), device: lfo },
+                Command::AddDevice { track, index: Some(index), device: new },
                 Command::AddModLink { source, index: None, link },
             ],
         });
@@ -1086,27 +1195,28 @@ impl Controller {
         self.ui_dirty = true;
     }
 
-    fn link_of(&self, source: DeviceId, index: usize) -> Option<(bool, ModLink)> {
-        let d = self.project().device(source)?;
-        Some((modu::is_rack(d), d.links.get(index)?.clone()))
+    fn link_of(&self, source: DeviceId, index: usize) -> Option<&ModLink> {
+        self.project().device(source)?.links.get(index)
     }
 
-    /// New (min, max) for an amount: an LFO spans -a..a, a macro moves its top.
-    fn amount_range(rack: bool, l: &ModLink, a: f32) -> (f32, f32) {
+    /// New (min, max) of a link for an amount: a macro moves its top (see also `modulator_span`).
+    fn amount_range(&self, source: DeviceId, index: usize, a: f32) -> Option<(f32, f32)> {
         let a = a.clamp(0.0, 1.0);
-        if rack { (l.min, a) } else { (-a, a) }
+        let d = self.project().device(source)?;
+        let l = d.links.get(index)?;
+        Some(if modu::is_rack(d) { (l.min, a) } else { modu::modulator_span(d, a) })
     }
 
     /// Amount drag: coalesced into one undo step; Escape restores.
     pub fn mod_amount_drag(&mut self, source: DeviceId, index: usize, phase: i32, dy: f32, fine: bool) {
         match phase {
             0 => {
-                let Some((_, l)) = self.link_of(source, index) else {
+                let Some((min, max)) = self.link_of(source, index).map(|l| (l.min, l.max)) else {
                     return;
                 };
                 self.doc.seal_coalescing();
                 self.devices.modu.amount =
-                    Some(AmountDrag { source, index, start: (l.min, l.max), value: l.max, active: false, travel: 0.0, held: 0.0 });
+                    Some(AmountDrag { source, index, start: (min, max), value: max, active: false, travel: 0.0, held: 0.0 });
             }
             1 => {
                 let Some(g) = self.devices.modu.amount.as_mut().filter(|g| g.source == source && g.index == index) else {
@@ -1120,10 +1230,9 @@ impl Controller {
                 g.active = true;
                 g.value = (g.value + std::mem::take(&mut g.held) / 150.0 * if fine { 0.2 } else { 1.0 }).clamp(0.0, 1.0);
                 let value = g.value;
-                let Some((rack, l)) = self.link_of(source, index) else {
+                let Some((min, max)) = self.amount_range(source, index, value) else {
                     return;
                 };
-                let (min, max) = Self::amount_range(rack, &l, value);
                 self.execute(Command::SetModLink { source, index, min, max });
             }
             2 => {
@@ -1144,22 +1253,17 @@ impl Controller {
     }
 
     pub fn mod_amount_text(&mut self, source: DeviceId, index: usize, text: &str) {
-        let Some((rack, l)) = self.link_of(source, index) else {
-            return;
-        };
         let Ok(v) = text.trim().trim_end_matches('%').trim().parse::<f32>() else {
             self.set_status(format!("Amount: can't read “{}”", text.trim()), 3);
             return;
         };
-        let (min, max) = Self::amount_range(rack, &l, v / 100.0);
+        let Some((min, max)) = self.amount_range(source, index, v / 100.0) else { return };
         self.panel_commit(Command::SetModLink { source, index, min, max });
     }
 
     pub fn mod_amount_step(&mut self, source: DeviceId, index: usize, delta: i32, fine: bool) {
-        let Some((rack, l)) = self.link_of(source, index) else {
-            return;
-        };
-        let (min, max) = Self::amount_range(rack, &l, l.max + delta as f32 * if fine { 0.002 } else { 0.01 });
+        let Some(now) = self.link_of(source, index).map(|l| l.max) else { return };
+        let Some((min, max)) = self.amount_range(source, index, now + delta as f32 * if fine { 0.002 } else { 0.01 }) else { return };
         self.panel_commit(Command::SetModLink { source, index, min, max });
     }
 
@@ -1460,11 +1564,11 @@ mod tests {
 
     #[test]
     fn wave_paths_span_the_box() {
-        let (line, fill) = wave_paths(0, 0.0, 1.0, 100.0, 50.0);
+        let (line, fill) = wave_paths(0, 0.0, 2.0, 1.0, (0.0, 0.0, 100.0, 50.0));
         assert!(line.starts_with("M0.0 25.0"), "{line}");
         assert!(fill.ends_with('Z'));
         // Square at depth 0 still draws a visible line around the middle.
-        let (flat, _) = wave_paths(4, 0.0, 0.0, 100.0, 50.0);
+        let (flat, _) = wave_paths(4, 0.0, 2.0, 0.0, (0.0, 0.0, 100.0, 50.0));
         assert!(flat.starts_with("M0.0 24.1"), "{flat}");
     }
 
@@ -1476,7 +1580,7 @@ mod tests {
         let n = 5000;
         let t0 = std::time::Instant::now();
         for i in 0..n {
-            std::hint::black_box(wave_paths(i % 7, 0.25, 0.8, 160.0, 128.0));
+            std::hint::black_box(wave_paths(i % 7, 0.25, 3.7, 0.8, (6.0, 11.0, 160.0, 128.0)));
         }
         println!("lfo picture: {:.2} us per refresh", t0.elapsed().as_secs_f64() * 1e6 / n as f64);
     }

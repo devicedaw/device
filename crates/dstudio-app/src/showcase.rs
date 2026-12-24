@@ -137,7 +137,7 @@ pub fn apply(c: &mut Controller, view: &str) -> Result<(), String> {
                     c.project().track(t).and_then(|tr| tr.devices.last()).map(|d| d.id).ok_or("--showcase lfo: no device")?
                 }
             };
-            c.mod_new_lfo(filter, dstudio_core::ModParam::Builtin("frequency".into()));
+            c.mod_new(&dstudio_core::builtin::lfo::LFO, filter, dstudio_core::ModParam::Builtin("frequency".into()));
             c.set_bottom_tab(BottomTab::Devices);
             c.seek_beats(bar(6.0));
         }

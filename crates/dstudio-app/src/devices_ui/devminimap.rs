@@ -82,8 +82,8 @@ impl Art {
     pub const PLUGIN: Art = Art { view: true, sliders: 0, knobs: 0 };
 
     pub fn of(d: &Device) -> Art {
-        if modulation::is_lfo(d) {
-            return Art { view: true, sliders: 0, knobs: 3 };
+        if modulation::is_modulator(d) {
+            return Art { view: true, sliders: 1, knobs: if modulation::is_lfo(d) { 2 } else { 3 } };
         }
         if modulation::is_rack(d) {
             return Art { view: false, sliders: 0, knobs: 8 };
@@ -892,7 +892,7 @@ mod tests {
         assert_eq!(comp.sliders as usize, def.layout.sliders.len().min(MAX_SLIDERS));
         assert!(comp.knobs > 0);
         assert_ne!(of("compressor"), of("reverb"), "different layouts give different pictures");
-        assert_eq!(of("lfo"), Art { view: true, sliders: 0, knobs: 3 });
+        assert_eq!(of("lfo"), Art { view: true, sliders: 1, knobs: 2 });
         assert_eq!(of("device-rack").knobs, 8);
     }
 
