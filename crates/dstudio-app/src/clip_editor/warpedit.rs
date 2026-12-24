@@ -429,6 +429,8 @@ impl Controller {
         if c.id != id {
             return;
         }
+        // Each typed value is its own undo step, however soon after the one before it.
+        self.doc.seal_coalescing();
         let v: f64 = text.trim().parse().unwrap_or(f64::NAN);
         match field {
             AcEdit::OriginalBpm if !v.is_finite() => {
