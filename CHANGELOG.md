@@ -16,6 +16,8 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 - Tempo and chords above the tracks: the button beside **Add track** shows a Tempo row, where you draw tempo changes and
   ramps, and a Chords row for the song's chords. Type a chord ("Gbm7b5/B") or build it in the chord editor, or let
   **Write chords** read the chords from your MIDI clips.
+- **Write chords** in an audio clip's menu hears the chords in a recording and writes them to the chord track or to a new
+  MIDI track.
 - **File › Collect All and Save** copies every audio file a project uses into the project folder, so you can move the
   project to another computer.
 - Project templates: **File › Save as Template…** keeps a project's tracks, effects and clips, and Projects › Templates in

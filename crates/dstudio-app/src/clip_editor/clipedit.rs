@@ -128,6 +128,7 @@ impl MenuAction {
             MenuAction::ChordSplit => "Split",
             MenuAction::ChordsClear => "Clear all chords",
             MenuAction::ClipChords => "Write chords to Chord Track",
+            MenuAction::AudioChords => "Write chords",
         }
     }
     pub(crate) fn shortcut(self) -> &'static str {
@@ -177,12 +178,18 @@ impl MenuAction {
                 | MenuAction::TempoFlatten
                 | MenuAction::ChordSplit
                 | MenuAction::ClipChords
+                | MenuAction::AudioChords
         )
     }
     fn submenu(self) -> bool {
         matches!(
             self,
-            MenuAction::Bounce | MenuAction::Takes | MenuAction::Transpose | MenuAction::SectionColor | MenuAction::SectionInsert
+            MenuAction::Bounce
+                | MenuAction::Takes
+                | MenuAction::Transpose
+                | MenuAction::AudioChords
+                | MenuAction::SectionColor
+                | MenuAction::SectionInsert
         )
     }
 }
@@ -197,6 +204,9 @@ fn take_rows(clip: Option<&dstudio_core::Clip>) -> Vec<(String, String, bool)> {
 /// Bounce submenu: (label, shortcut text, enabled): Bounce to new track, Bounce track in place
 /// (the clip's whole track, src/clip_render.rs).
 const BOUNCE: [(&str, &str, bool); 2] = [("Bounce to new track", "⌘ B", true), ("Bounce track in place", "", true)];
+
+/// Write chords submenu of an audio clip (src/song_rows.rs).
+const AUDIO_CHORDS: [&str; 2] = ["To Chord Track", "To new MIDI track"];
 
 /// Transpose submenu: (label, shortcut text, semitones).
 const TRANSPOSE: [(&str, &str, i32); 4] =
@@ -786,6 +796,8 @@ impl Controller {
         if midi {
             items.push(if pattern { ToMidi } else { ToPattern });
             items.push(ClipChords);
+        } else {
+            items.push(AudioChords);
         }
         items.push(Ask);
         self.menu.items = items
@@ -798,6 +810,7 @@ impl Controller {
                     Consolidate => self.can_render_clip(id, false),
                     Bounce | Export | Resample => self.can_render_clip(id, true),
                     RemoveSilence | SendToSampler => !midi,
+                    AudioChords => !midi && !disabled,
                     Transpose | Quantize | Humanize | ToPattern | ToMidi | ExportMidi | ClipChords => midi,
                     _ => false,
                 };
@@ -941,7 +954,7 @@ impl Controller {
             return;
         }
         let Some(id) = self.menu.clip else { return };
-        if matches!(action, MenuAction::Transpose | MenuAction::Bounce | MenuAction::Takes) {
+        if matches!(action, MenuAction::Transpose | MenuAction::Bounce | MenuAction::Takes | MenuAction::AudioChords) {
             self.menu.sub_open = !(self.menu.sub_open && self.menu.sub_for == Some(action));
             self.menu.sub_for = Some(action);
             self.ui_dirty = true;
@@ -1033,6 +1046,12 @@ impl Controller {
                     _ => self.bounce_clip(id),
                 }
             }
+            return;
+        }
+        if self.menu.sub_for == Some(MenuAction::AudioChords) {
+            self.menu_close();
+            self.selected_clip = Some(id);
+            self.write_audio_chords(id, index == 1);
             return;
         }
         let Some(&(_, _, semis)) = TRANSPOSE.get(index) else { return };
@@ -1402,6 +1421,8 @@ impl Controller {
                     take_rows(self.menu.clip.and_then(|id| p.clip(id)))
                 } else if sub_for == MenuAction::Bounce {
                     BOUNCE.iter().map(|&(l, k, on)| (l.to_string(), k.to_string(), on)).collect()
+                } else if sub_for == MenuAction::AudioChords {
+                    AUDIO_CHORDS.iter().map(|l| (l.to_string(), String::new(), true)).collect()
                 } else {
                     TRANSPOSE.iter().map(|(l, k, _)| (l.to_string(), k.to_string(), true)).collect()
                 };

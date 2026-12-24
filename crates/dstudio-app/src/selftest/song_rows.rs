@@ -1,9 +1,9 @@
 //! Self-test section: the Tempo and Chords rows and the chord editor (src/song_rows.rs).
 
 use super::harness::*;
-use crate::SongUi;
 use crate::controller::Controller;
 use crate::song_rows::{CHORDS_H, TEMPO_H};
+use crate::{AppWindow, SongUi};
 use dstudio_core::PPQ;
 use slint::platform::{Key, PointerEventButton, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition, SharedString};
@@ -11,11 +11,11 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 /// The rows' button, a tempo point added and dragged, a chord added by typing its symbol, moved,
-/// split and deleted, chords read from a MIDI clip; every step undone at the end.
+/// split and deleted, chords read from a MIDI clip and an audio clip; every step undone at the end.
 pub(super) fn song_row_steps() -> Vec<Step> {
     use Step::*;
     let undos = Rc::new(Cell::new(0usize));
-    let (u1, u2) = (undos.clone(), undos);
+    let (u1, u2, u3, u4) = (undos.clone(), undos.clone(), undos.clone(), undos);
     fn x(c: &Controller, beat: f64) -> f32 {
         lane_x() + c.view.x_of(beat)
     }
@@ -33,6 +33,20 @@ pub(super) fn song_row_steps() -> Vec<Step> {
         let got = chords(c);
         let same = got.len() == want.len() && got.iter().zip(want).all(|(g, w)| (g.0, g.1, g.2.as_str()) == *w);
         same.then_some(()).ok_or(format!("chords {got:?}, undo {:?}", c.doc.undo_label()))
+    }
+    fn write_from_menu(a: &AppWindow, ctl: &Ctl, to: &str) {
+        {
+            let mut c = ctl.borrow_mut();
+            let Some(id) = c.project().tracks.iter().flat_map(|t| &t.clips).find(|k| k.name == "audio-chords").map(|k| k.id) else {
+                return;
+            };
+            c.open_clip_menu(id, 500.0, 150.0, win());
+            c.update_ui(a);
+        }
+        if let Some((x, y)) = menu_row_xy(a, "Write chords") {
+            click(a, x, y);
+        }
+        click_submenu(a, to);
     }
     vec![
         DoC(
@@ -194,6 +208,58 @@ pub(super) fn song_row_steps() -> Vec<Step> {
                 (p.chords.is_empty() && p.transport.tempo.is_empty() && !a.global::<SongUi>().get_shown())
                     .then_some(())
                     .ok_or(format!("chords {:?}", chords(c)))
+            }),
+        ),
+        DoC(
+            "audio chords: a clip of a second each of C, F and Am with a bass, on a new track",
+            Box::new(move |_, ctl| {
+                let mut c = ctl.borrow_mut();
+                u3.set(c.doc.history_labels().len());
+                let song: [&[f32]; 3] = [&[36.0, 60.0, 64.0, 67.0], &[41.0, 60.0, 65.0, 69.0], &[45.0, 60.0, 64.0, 69.0]];
+                let tone = |pitch: f32, t: f32| {
+                    let hz = 440.0 * ((pitch - 69.0) / 12.0).exp2();
+                    (1..=8).map(|h| (std::f32::consts::TAU * hz * h as f32 * t).sin() / h as f32).sum::<f32>()
+                };
+                let s: Vec<f32> =
+                    (0..3 * 48_000).map(|i| 0.08 * song[i / 48_000].iter().map(|&p| tone(p, i as f32 / 48_000.0)).sum::<f32>()).collect();
+                let path = super::run_dir().join("audio-chords.wav");
+                crate::wavgen::write_wav_pcm(&path, 48_000, 1, 24, &s).unwrap();
+                c.import_files(vec![path], crate::controller::ImportTarget::NewTrack, Some(0));
+            }),
+        ),
+        DoC("audio chords: the clip's menu, Write chords, To Chord Track", Box::new(|a, ctl| write_from_menu(a, ctl, "To Chord Track"))),
+        Check("audio chords: read to the chord track", Box::new(|c, _| expect(c, &[(0.0, 2.0, "C"), (2.0, 2.0, "F"), (4.0, 2.0, "Am")]))),
+        DoC("audio chords: the same, To new MIDI track", Box::new(|a, ctl| write_from_menu(a, ctl, "To new MIDI track"))),
+        Check(
+            "audio chords: a new selected track under the clip's plays them as notes",
+            Box::new(|c, _| {
+                let p = c.project();
+                let t = p.tracks.iter().position(|t| t.clips.iter().any(|k| k.name == "audio-chords")).ok_or("clip gone")?;
+                let new = p.tracks.get(t + 1).ok_or("no track")?;
+                let notes: Vec<_> =
+                    new.midi_clips.iter().flat_map(|k| &k.notes).map(|n| (n.start / PPQ, n.length / PPQ, n.pitch % 12)).collect();
+                let want = [(0, 0), (0, 4), (0, 7), (2, 5), (2, 9), (2, 0), (4, 9), (4, 0), (4, 4)].map(|(at, class)| (at, 2, class));
+                (notes == want && c.selected_track == Some(new.id) && c.doc.undo_label() == Some("Write Chords"))
+                    .then_some(())
+                    .ok_or(format!("{} {notes:?} undo {:?}", new.name, c.doc.undo_label()))
+            }),
+        ),
+        DoC(
+            "audio chords: undo every step and hide the rows",
+            Box::new(move |a, ctl| {
+                {
+                    let mut c = ctl.borrow_mut();
+                    while c.doc.history_labels().len() > u4.get() {
+                        c.undo();
+                    }
+                }
+                a.global::<SongUi>().invoke_toggle();
+            }),
+        ),
+        Check(
+            "audio chords: nothing left",
+            Box::new(|c, a| {
+                (c.project().chords.is_empty() && !a.global::<SongUi>().get_shown()).then_some(()).ok_or(format!("chords {:?}", chords(c)))
             }),
         ),
     ]

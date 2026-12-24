@@ -143,6 +143,8 @@ pub enum JobResult {
     },
     /// A Consolidate, Bounce or Export render written and loaded (src/clip_render.rs).
     ClipRendered(Box<crate::clip_render::ClipRendered>),
+    /// The chords heard in an audio clip (src/song_rows.rs).
+    AudioChords(crate::song_rows::HeardChords),
     /// Voice input: the recognised text of a take (spec 024).
     Voice(Result<String, String>),
     /// Settings › Downloads: the speech model download finished.
@@ -349,6 +351,8 @@ pub enum MenuAction {
     ChordsClear,
     /// MIDI clips: their chords on the chord track.
     ClipChords,
+    /// The same for an audio clip: its submenu picks where the chords go.
+    AudioChords,
 }
 
 #[derive(Debug, Default)]
@@ -424,7 +428,7 @@ pub struct Controller {
     pub(crate) bottom_restore: std::collections::HashMap<&'static str, Option<f32>>,
     /// Docked-assistant width drag (src/splitters.rs).
     pub(crate) chat_drag: Option<crate::splitters::ChatDrag>,
-    status: Option<(String, Instant, Duration)>,
+    pub(crate) status: Option<(String, Instant, Duration)>,
     /// A notice ([`Controller::set_notice`]) shows until then, whatever background work reports.
     notice_until: Option<Instant>,
     pub project_dir: Option<PathBuf>,
@@ -1721,6 +1725,7 @@ impl Controller {
                 JobResult::Collected { dir, doc_epoch, result } => self.finish_collect(&dir, doc_epoch, result),
                 JobResult::TemplateSaved { name, result } => self.finish_template(&name, result),
                 JobResult::ClipRendered(r) => self.finish_clip_render(*r),
+                JobResult::AudioChords(r) => self.finish_audio_chords(r),
                 JobResult::Voice(r) => self.finish_voice(r),
                 JobResult::SpeechModel(r) => self.finish_speech_model(r),
                 JobResult::LiveSet(job) => self.finish_live_set(*job),
