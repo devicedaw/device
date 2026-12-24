@@ -37,6 +37,7 @@
 // Output: dry (delayed to match) / wet Mix, then Output gain.
 #include "builtin.hpp"
 #include "dsp.hpp"
+#include "shape_curve.hpp"
 
 #include <algorithm>
 #include <array>
@@ -50,7 +51,6 @@ namespace dstudio {
 namespace {
 
 constexpr int kLanes = 7;
-constexpr int kMaxPoints = 16;
 constexpr int kGlobals = 11;
 constexpr int kStride = 54;
 enum Global : uint32_t {
@@ -68,6 +68,9 @@ enum Global : uint32_t {
 };
 enum Lane : int { kVolume, kTime, kWidth, kPan, kFilter, kCrush, kPitch };
 enum LaneParam : int { kOn, kRate, kDepth, kBand, kSplit, kPoints, kPoint0 };
+using dsp::Crossover;
+using dsp::ShapeCurve;
+using dsp::Svf3;
 constexpr float kRest[kLanes] = {1.0f, 0.0f, 0.5f, 0.5f, 1.0f, 0.0f, 0.5f};
 // Processing order (see the header comment).
 constexpr int kOrder[kLanes] = {kTime, kPitch, kFilter, kCrush, kWidth, kPan, kVolume};
@@ -140,92 +143,6 @@ constexpr const char* kParamIds[kParamCount] = {
     "pitch_p16_bend",
 };
 static_assert(sizeof kParamIds / sizeof kParamIds[0] == 389);
-
-// One lane's shape: points with precomputed segment constants.
-struct Curve {
-    int n = 2;
-    float x[kMaxPoints]{};
-    float y[kMaxPoints]{};
-    float k[kMaxPoints]{};   // signed bend exponent of the segment starting at the point
-    float inv[kMaxPoints]{}; // 1 / (1 - e^-k), or 0 for a straight segment
-    float span_inv[kMaxPoints]{};
-
-    void load(const float* lp, int lane) noexcept {
-        n = std::clamp(static_cast<int>(std::lround(lp[kPoints])), 2, kMaxPoints);
-        float prev = 0.0f;
-        for (int i = 0; i < n; ++i) {
-            const float* q = lp + kPoint0 + 3 * i;
-            float xi = i == 0 ? 0.0f : i == n - 1 ? 1.0f : std::clamp(q[0], prev, 1.0f);
-            if (!(xi >= prev)) xi = prev;
-            prev = xi;
-            x[i] = xi;
-            const float yp = lane == kPitch ? (q[1] + 12.0f) / 24.0f : q[1] * 0.01f;
-            y[i] = std::clamp(yp, 0.0f, 1.0f);
-            k[i] = std::clamp(q[2] * 0.01f, -1.0f, 1.0f) * 12.0f;
-        }
-        for (int i = 0; i + 1 < n; ++i) {
-            if (y[i + 1] < y[i]) k[i] = -k[i];
-            inv[i] = std::fabs(k[i]) < 1e-4f ? 0.0f : 1.0f / (1.0f - std::exp(-k[i]));
-            const float span = x[i + 1] - x[i];
-            span_inv[i] = span > 1e-6f ? 1.0f / span : 0.0f;
-        }
-    }
-
-    float eval(float px) const noexcept {
-        if (!(px > 0.0f)) return y[0];
-        if (px >= 1.0f) return y[n - 1];
-        int i = 0;
-        while (i + 2 < n && px > x[i + 1]) ++i;
-        if (span_inv[i] == 0.0f) return y[i + 1];
-        const float t = std::clamp((px - x[i]) * span_inv[i], 0.0f, 1.0f);
-        const float f = inv[i] == 0.0f ? t : (1.0f - std::exp(-k[i] * t)) * inv[i];
-        return y[i] + (y[i + 1] - y[i]) * f;
-    }
-};
-
-// Topology-preserving state-variable filter (one channel).
-struct Svf {
-    float s1 = 0.0f, s2 = 0.0f;
-    // Low-, band- and high-pass outputs for g = tan(pi fc / fs), k = 1 / Q.
-    void run(float x, float g, float k, float& lp, float& bp, float& hp) noexcept {
-        const float a1 = 1.0f / (1.0f + g * (g + k));
-        const float v3 = x - s2;
-        const float v1 = a1 * (s1 + g * v3);
-        const float v2 = s2 + g * v1;
-        s1 = 2.0f * v1 - s1;
-        s2 = 2.0f * v2 - s2;
-        lp = v2;
-        bp = v1;
-        hp = x - k * v1 - v2;
-    }
-    void clear() noexcept { s1 = s2 = 0.0f; }
-    void flush() noexcept {
-        if (std::fabs(s1) < 1e-20f) s1 = 0.0f;
-        if (std::fabs(s2) < 1e-20f) s2 = 0.0f;
-    }
-};
-
-// Linkwitz-Riley 4th-order split (two Butterworth SVF stages per side).
-struct Crossover {
-    Svf lp[2], hp[2];
-    void split(float x, float g, float& lo, float& hi) noexcept {
-        constexpr float k = 1.41421356f;
-        float a, b, c;
-        lp[0].run(x, g, k, a, b, c);
-        lp[1].run(a, g, k, lo, b, c);
-        float d, e, f;
-        hp[0].run(x, g, k, d, e, f);
-        hp[1].run(f, g, k, d, e, hi);
-    }
-    void clear() noexcept {
-        for (Svf& s : lp) s.clear();
-        for (Svf& s : hp) s.clear();
-    }
-    void flush() noexcept {
-        for (Svf& s : lp) s.flush();
-        for (Svf& s : hp) s.flush();
-    }
-};
 
 // Stereo ring buffer with a power-of-two length.
 struct Ring {
@@ -334,7 +251,11 @@ public:
             quarters[lane] = kDivisionQuarters[std::clamp(static_cast<int>(std::lround(lp[kRate])), 0, kDivisions - 1)];
             band[lane] = std::clamp(static_cast<int>(std::lround(lp[kBand])), 0, 2);
             split_g[lane] = coef(std::clamp(lp[kSplit], 20.0f, 20000.0f));
-            if (on[lane]) curve_[lane].load(lp, lane);
+            // Heights are percentages, except the Pitch lane's -12..+12 semitones.
+            if (on[lane]) {
+                if (lane == kPitch) curve_[lane].load(lp[kPoints], lp + kPoint0, 12.0f, 1.0f / 24.0f);
+                else curve_[lane].load(lp[kPoints], lp + kPoint0);
+            }
         }
         pitch_on_.store(on[kPitch], std::memory_order_relaxed);
         const uint32_t latency = on[kPitch] ? pitch_latency_ : 0;
@@ -739,12 +660,12 @@ private:
     double sr_ = 48000.0;
     uint32_t pitch_latency_ = 962;
     std::atomic<bool> pitch_on_{false};
-    Curve curve_[kLanes];
+    ShapeCurve curve_[kLanes];
     float smooth_[kLanes]{};
     double audio_phase_[kLanes]{};
     Crossover xo_l_[kLanes], xo_r_[kLanes];
     Ring time_buf_, pitch_buf_, dry_delay_, rest_delay_;
-    Svf filt_l_, filt_r_;
+    Svf3 filt_l_, filt_r_;
     float filt_g_ = -1.0f;
     float filt_wet_ = -1.0f;
     float smooth_a_ = 0.0f;

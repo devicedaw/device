@@ -35,6 +35,8 @@ use std::time::Instant;
 pub(crate) const WIN_W: f32 = 960.0;
 /// Content inset of the display row and the control cards.
 const INSET: f32 = 16.0;
+/// Width the Ducker's Key meter adds before In and Out.
+const KEY_METER_W: f32 = 60.0;
 /// Width of the meter strip right of the display (and the gap before it).
 const METERS_W: f32 = 136.0;
 const METERS_GAP: f32 = 12.0;
@@ -119,6 +121,8 @@ const TUNER_WIN_H: f32 = 194.0;
 const WAVE_W: f32 = 960.0;
 /// Panel-menu code of the Delay's repeat-EQ band picker.
 pub(crate) const MENU_DELAY_BAND: i32 = -7;
+/// Panel-menu code of the Ducker's Trigger.
+pub(crate) const MENU_TRIGGER: i32 = -8;
 
 /// Character Compressor models (its `model` choices).
 const CC_CLEAN: i32 = 0;
@@ -129,7 +133,15 @@ const CC_RMS_VCA: i32 = 5;
 pub(crate) fn has_window(def: &DeviceDef) -> bool {
     matches!(
         def.id,
-        "auto-filter" | "channeleq" | "character-eq" | "transient-shaper" | "multiband-compressor" | "delay" | "reverb" | "echo"
+        "auto-filter"
+            | "channeleq"
+            | "character-eq"
+            | "depth-eq"
+            | "transient-shaper"
+            | "multiband-compressor"
+            | "delay"
+            | "reverb"
+            | "echo"
     ) || is_wave_window(def)
         || matches!(
             def.id,
@@ -140,8 +152,11 @@ pub(crate) fn has_window(def: &DeviceDef) -> bool {
                 | "trance-gate"
                 | "pitch-shifter"
                 | "grains"
+                | "weave"
                 | "pitch-corrector"
                 | "shaper"
+                | "ducker"
+                | "voice-shifter"
                 | "lfo"
         )
         || is_repair_window(def)
@@ -152,7 +167,7 @@ pub(crate) fn has_window(def: &DeviceDef) -> bool {
 
 /// The restoration graphs drawn at window size (src/devices_ui/panel_graph.rs).
 fn is_repair_window(def: &DeviceDef) -> bool {
-    matches!(def.id, "deesser" | "dehummer" | "denoiser")
+    matches!(def.id, "deesser" | "dehummer" | "denoiser" | "carve")
 }
 
 /// Windows of the level-history family (src/devices_ui/window_dynamics.rs).
@@ -212,6 +227,8 @@ pub(crate) fn kit(def: &DeviceDef) -> Kit {
     };
     match def.id {
         "character-eq" => eq(52.0, 346.0),
+        // Depth EQ: the stage over its Hz axis, the dB ladder left of it, the legend below.
+        "depth-eq" => Kit { w: 1048.0, display: (INSET, 56.0, 868.0, 456.0), plot: (48.0, 23.0, 16.0, 40.0), ..eq(56.0, 456.0) },
         // Delay: the field fills the display under its caption band.
         "delay" => Kit { plot: (8.0, 25.0, 8.0, 8.0), ..eq(56.0, 450.0) },
         // Echo: the tape strip above a display of the tail.
@@ -226,6 +243,12 @@ pub(crate) fn kit(def: &DeviceDef) -> Kit {
         "pitch-shifter" => field_kit(1200.0, 514.0, 12.0, 8.0),
         // Shaper: the lane tabs above the display (its canvas starts at the tabs, y 52).
         "shaper" => Kit { w: 1200.0, display: (INSET, 100.0, 1048.0, 466.0), plot: (0.0, 0.0, 0.0, 0.0), narrow: true, meters_h: 0.0 },
+        // Ducker: the curve fills the display, the ready shapes in a row below it.
+        "ducker" => Kit { w: 960.0, display: (INSET, 56.0, 742.0, 253.0), plot: (0.0, 0.0, 0.0, 0.0), narrow: true, meters_h: 0.0 },
+        // Voice Shifter: the sung note over the keys; the meters run down past the dials' card.
+        "voice-shifter" => {
+            Kit { w: 640.0, display: (INSET, 52.0, 482.0, 234.0), plot: (0.0, 0.0, 0.0, 0.0), narrow: true, meters_h: 346.0 }
+        }
         // LFO: two cycles of the wave across the whole width (it has no meters).
         "lfo" => Kit {
             w: 960.0,
@@ -238,11 +261,15 @@ pub(crate) fn kit(def: &DeviceDef) -> Kit {
         "pitch-corrector" => field_kit(1200.0, 514.0, 12.0, 8.0).with_plot_top(8.0),
         // Grains: the buffer over its time axis, the pitch axis down its right edge.
         "grains" => field_kit(1200.0, 402.0, 16.0, 24.0).with_plot_right(70.0),
+        // Weave: its buffer over the time axis, the pitch axis at the right.
+        "weave" => Kit { w: 960.0, display: (INSET, 52.0, 780.0, 262.0), plot: (16.0, 25.0, 40.0, 25.0), narrow: true, meters_h: 0.0 },
         // Waveshapers: the transfer square and the wave over a dB axis and legend.
         "distortion" | "tapesaturation" | "soft-clipper" => field_kit(WAVE_W, 454.0, 60.0, 44.0),
         // De-Esser, De-Hummer, De-Noiser: the graph over its ladder, the axis and legend below
         // (its plot is crate::devices_ui::panel_graph::WIN_PLOT).
         "deesser" | "dehummer" | "denoiser" => field_kit(1200.0, 510.0, 46.0, 44.0),
+        // Carve: its scale left of the plot, the axis and legend below.
+        "carve" => Kit { w: 864.0, display: (INSET, 56.0, 684.0, 350.0), plot: (48.0, 22.0, 16.0, 40.0), narrow: true, meters_h: 0.0 },
         // De-Clipper: the same picture on the wider face.
         "declipper" => field_kit(1200.0, 510.0, 60.0, 44.0),
         // Utility: three cards and no display; the meters run the window's height.
@@ -307,6 +334,8 @@ pub(crate) struct WinUi {
     loud_from: HashMap<DeviceId, f64>,
     /// Start of the histories' clock.
     epoch: Option<Instant>,
+    /// The Ducker's key level in its open windows.
+    key: HashMap<DeviceId, Meters>,
     /// Stereo Widener: input and output correlation of the open windows.
     pub(crate) corr: HashMap<DeviceId, std::collections::VecDeque<crate::devices_ui::window_widener::CorrSample>>,
     /// Spectrum: the frames each open window keeps for its 3D and Split views.
@@ -674,6 +703,8 @@ enum Item {
     Picker(i32, String, &'static str, f32, bool),
     /// Pill row column: parameter, labels with their values, name, width.
     Pills(&'static str, Vec<(&'static str, f32)>, &'static str, f32),
+    /// The same, inert while the flag is set.
+    PillsDim(&'static str, Vec<(&'static str, f32)>, &'static str, f32, bool),
     /// Pill row of window actions: action, labels, selected index, name, width, inert.
     ActionPills(i32, Vec<&'static str>, usize, &'static str, f32, bool),
     /// One unlit pill that runs a window action: action, label, name, width.
@@ -700,7 +731,7 @@ impl Item {
             Item::Action(.., w) => *w,
             Item::Button(.., w) => *w,
             Item::Picker(_, _, _, w, _) => *w,
-            Item::Pills(.., w) => *w,
+            Item::Pills(.., w) | Item::PillsDim(.., w, _) => *w,
             Item::ActionPills(_, _, _, _, w, _) => *w,
             Item::LatchPicker(.., w) => *w,
             Item::Pickers2(_, _, w, _) => *w,
@@ -735,6 +766,8 @@ impl Controller {
             _ if def.id == "widener" => self.widener_window_canvas(d, def, &k, accent),
             _ if def.id == "spectrum" => self.spectrum_window_canvas(d, def, &k, accent),
             _ if def.id == "shaper" => self.shaper_editor_window_canvas(d, def, accent, dw, dh + SH_TABS_H),
+            _ if def.id == "ducker" => self.ducker_window_canvas(d, def, accent, dw, dh + crate::devices_ui::editors::DUCK_SHAPES_H),
+            _ if def.id == "voice-shifter" => self.voice_window_canvas(d, def, accent, dw, dh),
             _ if def.id == "pitch-corrector" => {
                 let (w, h) = plot_size(def).unwrap_or_default();
                 self.trace_window_canvas(d, def, w, h, accent)
@@ -761,6 +794,7 @@ impl Controller {
             "auto-filter" => self.auto_filter_window(d, def, &mut b),
             "channeleq" => self.channel_eq_window(d, def, &mut b),
             "character-eq" => self.character_eq_window(d, def, &mut b),
+            "depth-eq" => self.depth_eq_window(d, def, &mut b, dy + dh + 12.0),
             _ if is_dynamics_window(def) => self.dynamics_window(d, def, &mut b, dy + dh + 12.0),
             "transient-shaper" => self.shaper_window(d, def, &mut b, dy + dh + 12.0),
             "multiband-compressor" => self.multiband_window(d, def, &mut b, dy + dh + 12.0),
@@ -770,8 +804,12 @@ impl Controller {
             "pitch-shifter" => self.pitch_shifter_window(d, def, &mut b, dy + dh + 12.0),
             "pitch-corrector" => self.pitch_corrector_window(d, def, &mut b, dy + dh + 12.0),
             "shaper" => self.shaper_lanes_window(d, def, &mut b, dy + dh + 12.0),
+            "ducker" => self.ducker_window(d, def, &mut b, dy + dh + crate::devices_ui::editors::DUCK_SHAPES_H + 12.0),
+            "voice-shifter" => self.voice_shifter_window(d, def, &mut b, dy + dh + 12.0),
             "lfo" => self.lfo_window(d, def, &mut b, &k, dy + dh + 12.0),
             "grains" => self.grains_window(d, def, &mut b, dy + dh + 12.0),
+            "weave" => self.weave_window(d, def, &mut b, dy + dh + 12.0),
+            "carve" => self.carve_window(d, def, &mut b, dy + dh + 12.0),
             _ if is_wave_window(def) || def.id == "bitcrusher" => self.wave_window(d, def, &mut b, dy + dh + 12.0),
             "utility" => self.utility_window(d, def, &mut b),
             "widener" => self.widener_window(d, def, &mut b, dy + dh + 12.0),
@@ -785,6 +823,10 @@ impl Controller {
         if def.id == "trance-gate" || def.id == "lfo" {
             meters.clear();
             ticks.clear();
+        }
+        if def.id == "ducker" {
+            self.add_key_meter(d, def, &mut meters);
+            ticks_x += KEY_METER_W;
         }
         // The Tuner meters its input only; the Spectrum its level.
         if matches!(def.id, "tuner" | "spectrum") {
@@ -809,6 +851,38 @@ impl Controller {
             ticks: model(ticks),
             ticks_x: ticks_x * Z,
         })
+    }
+
+    /// The Ducker's Key meter: a column before In and Out, dim while the curve follows the song,
+    /// with the level that starts it.
+    fn add_key_meter(&self, d: &Device, def: &'static DeviceDef, meters: &mut Vec<WinMeter>) {
+        use dstudio_core::builtin::ducker as dk;
+        let m = self.devices.wins.key.get(&d.id).cloned().unwrap_or_else(Meters::new);
+        let first = meters[0].clone();
+        for m in meters.iter_mut() {
+            m.x += KEY_METER_W * Z;
+            m.label_x += KEY_METER_W * Z;
+        }
+        let threshold = self.panel_value(d, def, &def.params[dk::THRESHOLD]);
+        // Levels below the column's foot keep the mark at the foot.
+        let mark = first.h * ((METER_TOP_DB - threshold) / (METER_TOP_DB - METER_MIN_DB)).min(1.0);
+        let synced = self.panel_value(d, def, &def.params[dk::TRIGGER]) < 0.5;
+        let level = |l: f32| if synced { 0.0 } else { meter_norm(l) };
+        meters.insert(
+            0,
+            WinMeter {
+                l: level(m.level[0]),
+                r: level(m.level[1]),
+                hold_l: level(m.hold[0]),
+                hold_r: level(m.hold[1]),
+                clip: false,
+                label: s("Key"),
+                value: s(meter_text(if synced { 0.0 } else { m.hold[0] })),
+                dim: synced,
+                mark,
+                ..first
+            },
+        );
     }
 
     /// In / Out meter columns in the strip right of the display, and the x of the ruler's
@@ -841,6 +915,8 @@ impl Controller {
                 clip: m.since_clip[k] < Meters::CLIP_HOLD,
                 label: s(label),
                 value: s(meter_text(m.hold[2 * k].max(m.hold[2 * k + 1]))),
+                dim: false,
+                mark: 0.0,
             })
             .collect();
         let ticks = METER_TICKS
@@ -888,6 +964,7 @@ impl Controller {
             .collect();
         self.devices.wins.meters.retain(|id, _| open.contains(id));
         self.devices.wins.history.retain(|id, _| open.contains(id));
+        self.devices.wins.key.retain(|id, _| open.contains(id));
         self.devices.wins.corr.retain(|id, _| open.contains(id));
         self.devices.wins.spec.retain(|id, _| open.contains(id));
         for &id in &open {
@@ -967,6 +1044,19 @@ impl Controller {
                     crate::devices_ui::window_widener::push_corr(self.devices.wins.corr.entry(id).or_default(), (t, c[0], c[1]));
                     self.ui_dirty = true;
                 }
+            }
+            if self.project().device(id).is_some_and(|d| d.plugin.id == dstudio_core::builtin::ducker::DUCKER.id) {
+                let db = self
+                    .devices
+                    .panel
+                    .canvas
+                    .readouts
+                    .get(&id)
+                    .and_then(|r| r.get(dstudio_core::builtin::ducker::READ_KEY))
+                    .copied()
+                    .unwrap_or(f32::NEG_INFINITY);
+                let key = 10f32.powf(db / 20.0);
+                self.devices.wins.key.entry(id).or_insert_with(Meters::new).push([key, key, 0.0, 0.0], dt);
             }
             let m = self.devices.wins.meters.entry(id).or_insert_with(Meters::new);
             let before = (m.level, m.hold, m.since_clip[0] < Meters::CLIP_HOLD, m.since_clip[1] < Meters::CLIP_HOLD);

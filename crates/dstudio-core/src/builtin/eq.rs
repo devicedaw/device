@@ -250,6 +250,39 @@ pub fn sections_db(s: &[Section], freq: f64, fs: f64) -> f64 {
     10.0 * m2.max(1e-24).log10()
 }
 
+/// What a band standing at `depth` (0 .. 1) does to the mid, or to the side: a boost leaves the
+/// side and a cut the mid the further back it stands. Returns the band there and how much of it is
+/// heard (filters without a gain are blended with the untouched sound).
+pub fn split(mut b: Band, depth: f32, side: bool) -> (Band, f64) {
+    let near = 1.0 - depth.clamp(0.0, 1.0);
+    let boost = b.shape.has_gain() && b.gain_db > 0.0;
+    let share = match (boost, side) {
+        (true, true) => near,
+        (false, false) => near * near,
+        _ => 1.0,
+    };
+    if b.shape.has_gain() {
+        b.gain_db *= share;
+        (b, 1.0)
+    } else {
+        (b, share as f64)
+    }
+}
+
+/// Magnitude (dB) of [`EqView::split_bands`] at `freq`: every section is heard by its band's amount
+/// over the untouched sound.
+pub fn split_db(bands: &[(Vec<Section>, f64)], freq: f64, fs: f64) -> f64 {
+    let mut m2 = 1.0;
+    for (sections, amount) in bands {
+        for section in sections {
+            let (re, im) = section.response(freq, fs);
+            let (re, im) = (1.0 + amount * (re - 1.0), amount * im);
+            m2 *= re * re + im * im;
+        }
+    }
+    10.0 * m2.max(1e-24).log10()
+}
+
 /// Log-spaced frequencies from 20 Hz to 20 kHz.
 pub fn log_freqs(n: usize) -> impl Iterator<Item = f64> {
     let n = n.max(2);
@@ -403,11 +436,26 @@ pub struct EqBand {
     /// Dynamic band switch and its range (dB): the panel draws the reach.
     pub dyn_on: Option<&'static str>,
     pub dyn_range: Option<&'static str>,
+    /// How far back the band stands (0..100 %): the panel shows the stage (see [`EqView::staged`]).
+    pub depth: Option<&'static str>,
 }
 
 impl EqBand {
     pub const fn new(on: &'static str, kind: &'static str, freq: &'static str, gain: &'static str, q: &'static str) -> EqBand {
-        EqBand { on, kind, freq, gain, q, slope: None, prop_q: None, overshoot: None, low_atten: None, dyn_on: None, dyn_range: None }
+        EqBand {
+            on,
+            kind,
+            freq,
+            gain,
+            q,
+            slope: None,
+            prop_q: None,
+            overshoot: None,
+            low_atten: None,
+            dyn_on: None,
+            dyn_range: None,
+            depth: None,
+        }
     }
 }
 
@@ -464,7 +512,7 @@ impl EqView {
         v.extend(self.auto_gain);
         for b in self.bands {
             v.extend([b.on, b.kind, b.freq, b.gain, b.q]);
-            v.extend([b.slope, b.prop_q, b.overshoot, b.low_atten, b.dyn_on, b.dyn_range].into_iter().flatten());
+            v.extend([b.slope, b.prop_q, b.overshoot, b.low_atten, b.dyn_on, b.dyn_range, b.depth].into_iter().flatten());
         }
         v
     }
@@ -523,6 +571,28 @@ impl EqView {
         value(self.bands[i].on) >= 0.5
     }
 
+    /// The bands stand at a depth: the panel has its Front, Stage and Top views and a Depth cell.
+    pub fn staged(&self) -> bool {
+        self.bands.first().is_some_and(|b| b.depth.is_some())
+    }
+
+    /// How far back band `i` stands (0 at the front .. 1).
+    pub fn band_depth(&self, i: usize, value: &dyn Fn(&str) -> f32) -> f32 {
+        self.bands[i].depth.map_or(0.0, |p| (value(p) / 100.0).clamp(0.0, 1.0))
+    }
+
+    /// The enabled bands of a staged EQ as one half of the sound hears them (`side`: what differs
+    /// between left and right, else what they share), for [`split_db`].
+    pub fn split_bands(&self, def: &DeviceDef, value: &dyn Fn(&str) -> f32, side: bool, fs: f64) -> Vec<(Vec<Section>, f64)> {
+        (0..self.bands.len())
+            .filter(|i| self.band_on(*i, value))
+            .map(|i| {
+                let (b, amount) = split(self.band(def, i, value, false), self.band_depth(i, value), side);
+                (sections(&b, fs), amount)
+            })
+            .collect()
+    }
+
     /// Sections of every enabled band, in band order.
     pub fn all_sections(&self, def: &DeviceDef, value: &dyn Fn(&str) -> f32, fs: f64) -> Vec<Section> {
         (0..self.bands.len()).filter(|i| self.band_on(*i, value)).flat_map(|i| sections(&self.band(def, i, value, false), fs)).collect()
@@ -553,6 +623,21 @@ mod tests {
         for f in [300.0, 800.0, 1500.0] {
             assert!((band_db(&up, f, FS) + band_db(&cut, f, FS)).abs() < 1e-6, "a cut mirrors a boost in dB");
         }
+    }
+
+    #[test]
+    fn depth_leaves_a_boost_on_the_mid_and_a_cut_on_the_side() {
+        let at = |shape, gain, depth, side| {
+            let (b, amount) = split(Band::new(shape, 1000.0, gain, 1.0), depth, side);
+            split_db(&[(sections(&b, FS), amount)], 1000.0, FS) as f32
+        };
+        for side in [false, true] {
+            assert!((at(Shape::Bell, 9.0, 0.0, side) - 9.0).abs() < 1e-3, "at the front a band is an ordinary one");
+        }
+        assert!((at(Shape::Bell, 9.0, 1.0, false) - 9.0).abs() < 1e-3 && at(Shape::Bell, 9.0, 1.0, true).abs() < 1e-3);
+        assert!(at(Shape::Bell, -9.0, 1.0, false).abs() < 1e-3 && (at(Shape::Bell, -9.0, 1.0, true) + 9.0).abs() < 1e-3);
+        // Half way a notch takes a quarter off the mid and all of the side.
+        assert!((at(Shape::Notch, 0.0, 0.5, false) + 2.499).abs() < 0.01 && at(Shape::Notch, 0.0, 0.5, true) < -100.0);
     }
 
     #[test]

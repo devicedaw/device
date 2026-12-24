@@ -1,4 +1,4 @@
-//! The EQ windows: Channel EQ and Character EQ.
+//! The EQ windows: Channel EQ, Character EQ and Depth EQ.
 
 use super::{
     ACT_ANALYZER, ACT_BAND_ON, ACT_DRIVE, ACT_HOLD, ACT_LISTEN, ACT_SECTION, ACT_TAME_BAND, Analyzer, BOX_HEADER_RULE, BOX_TRACK, Builder,
@@ -82,10 +82,21 @@ impl Controller {
         let slope_text = slope
             .and_then(|sp| def.param(sp).map(|p| format!("{} dB/oct", p.format(val(sp)).trim_end_matches(" dB/oct"))))
             .unwrap_or_else(|| "None".into());
-        let w = if v.bank.is_some() { 98.0 } else { 96.0 };
+        let w = if v.staged() {
+            113.0
+        } else if v.bank.is_some() {
+            98.0
+        } else {
+            96.0
+        };
+        let slope_name = match shape {
+            Shape::HighPass if v.staged() => "HP Slope",
+            Shape::LowPass if v.staged() => "LP Slope",
+            _ => "Slope",
+        };
         let pickers = vec![
             Item::Picker(idx(band.kind), shape.name().to_string(), "Type", w, false),
-            Item::Picker(slope.map_or(-1, idx), slope_text, "Slope", w, slope.is_none()),
+            Item::Picker(slope.map_or(-1, idx), slope_text, slope_name, w, slope.is_none()),
         ];
         (knobs, pickers)
     }
@@ -123,6 +134,34 @@ impl Controller {
         sq.well = true;
         b.square = sq;
         584.0
+    }
+
+    /// Depth EQ: the view, the bands, the selected band's switch and Listen in the header; its
+    /// knobs, its Depth, its Type and Slope and the Output below the stage.
+    pub(super) fn depth_eq_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder, y: f32) -> f32 {
+        let Some(View::Eq(v)) = def.layout.view else { return y };
+        let val = |id: &str| def.param(id).map_or(0.0, |p| self.panel_value(d, def, p));
+        let sel = self.eq_selected(d, v);
+        let left = Self::header_switch(b, ACT_LISTEN, val("listen").round() as usize == sel + 1, b.w - INSET);
+        let left = Self::header_name(b, "Listen", left - 8.0, false);
+        let right = Self::header_rule(b, left);
+        let left = Self::header_switch(b, ACT_BAND_ON, v.band_on(sel, &val), right);
+        let bands = self.eq_band_pills(d, def, v);
+        let w = Builder::row_w(&bands.iter().map(|b| b.0.as_str()).collect::<Vec<_>>(), 2.0);
+        let from = b.pills.len();
+        b.pill_row(PILL_BAND, -1, left - 8.0 - w, 7.5, &bands, 2.0, true);
+        self.dim_parked(d, def, v, b, from);
+        let left = Self::header_name(b, "Band", left - 16.0 - w, false);
+        let right = Self::header_rule(b, left);
+        self.header_views(d, def, b, right);
+
+        let (knobs, pickers) = self.eq_band_items(d, def, v, 62.0, 62.0);
+        let row = Row::rack(y);
+        let depth = Item::Knob(v.bands[sel].depth.unwrap_or_default(), "Depth", 1, 62.0, false);
+        let clusters =
+            vec![(knobs, 14.0), (vec![depth], 0.0), (pickers, 15.0), (vec![Item::Knob(v.output, "Output", 1, 62.0, false)], 0.0)];
+        self.win_card(d, def, b, row, clusters);
+        row.y + row.h + 16.0
     }
 
     pub(super) fn character_eq_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder) -> f32 {

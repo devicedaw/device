@@ -29,7 +29,7 @@
 ## What is Device DAW?
 
 Device DAW is a free, open-source digital audio workstation for macOS, Windows and Linux. You record or import audio,
-write parts in the piano roll, warp samples, shape sounds with 46 built-in instruments and effects or your own AU, VST3
+write parts in the piano roll, warp samples, shape sounds with 51 built-in instruments and effects or your own AU, VST3
 and CLAP plugins, automate anything, and mix in the mixer. Listen to a short demo track rendered directly in Device DAW
 on the [website](https://devicedaw.github.io/#listen).
 
@@ -37,7 +37,7 @@ on the [website](https://devicedaw.github.io/#listen).
 
 - **Focused single-window workflow.** Everything stays in one layout — timeline, piano roll, device chain and mixer —
   without nested dialogs or clutter getting between an idea and a finished track.
-- **Complete from the first launch.** Ships with 46 built-in instruments and effects, 100 Synth presets and 85
+- **Complete from the first launch.** Ships with 51 built-in instruments and effects, 100 Synth presets and 85
   ready-made effect chains, alongside crash-isolated AU, VST3 and CLAP plugin hosting and automatic delay compensation.
 - **Fast arrangement and optional assistance.** Fill gaps with Smart Fill, use built-in Teach/Assist guidance or connect
   your own AI app over MCP (all optional, with zero account or telemetry).
@@ -200,7 +200,7 @@ framed by <code>tools/art/render.mjs</code>.</sub>
 
 ### Built-in devices
 
-Device comes with 47 devices of its own. Each one is a single declarative definition (parameters, panel layout and
+Device comes with 52 devices of its own. Each one is a single declarative definition (parameters, panel layout and
 factory presets) that the model, undo, saving, automation, engine and panel all derive from, with a C++ DSP kernel
 behind it. Auto Filter, Channel EQ and Character EQ also open an expanded window with a large display and live analyser,
 In and Out meters and every control laid out in rows, and so do Tremolo, Auto-Panner, Chorus, Flanger, Phaser,
@@ -219,7 +219,9 @@ De-Noiser, whose window draws the card's graph at full size over a dB ladder, Pi
 interval against an A4 reference with the formant strip, Grains, whose window draws the buffer with its pitch and time
 axes over two cards of controls, Pitch Corrector, whose window draws the correction trace over labelled cent rules, and Shaper, whose window draws
 its lane tabs and curve editor across the display, and LFO, whose window draws two cycles of its wave across the
-window. Every effect has its window; the instruments and the Rack keep everything in their card. The Synth comes with
+window, Ducker, whose window lays its volume curve over a row of ready shapes, Carve, whose window draws both tracks and
+what is dipped, Depth EQ, whose window sets its bands on a stage, Voice Shifter, whose window shows the sung note over its
+keys, and Weave, whose window draws the buffer it reads. Every effect has its window; the instruments and the Rack keep everything in their card. The Synth comes with
 100 factory sounds in ten categories (bass, keys, plucks, leads, pads, brass, motion, textures, effects and drums);
 Devices › Instruments opens the Synth into those categories; clicking a sound plays a note with it in the preview
 bar, and dropping it adds the Synth with that sound.
@@ -229,13 +231,13 @@ bar, and dropping it adds the Synth with that sound.
 |---|---|
 | Instruments | Synth, Sampler, Drum Rack, Pad Sampler |
 | MIDI effects | Arpeggiator, Follow |
-| Dynamics and utility | Compressor, Character Compressor, Multiband Compressor, Glue Compressor, Limiter, Mastering Limiter, Gate, Transient Shaper, Utility, Stereo Widener |
-| EQ and filter | Channel EQ, Character EQ, Auto Filter |
+| Dynamics and utility | Compressor, Character Compressor, Multiband Compressor, Glue Compressor, Limiter, Mastering Limiter, Gate, Ducker, Carve, Transient Shaper, Utility, Stereo Widener |
+| EQ and filter | Channel EQ, Character EQ, Depth EQ, Auto Filter |
 | Saturation | Distortion, Tape Saturation, Soft Clipper, Bit Crusher |
 | Modulation | Chorus, Flanger, Phaser, Tremolo, Auto-Panner, Ring Mod, Character Mod, Trance Gate, Shaper |
-| Time and space | Delay, Echo, Reverb, Grains |
+| Time and space | Delay, Echo, Reverb, Grains, Weave |
 | Restoration | De-Noiser, De-Hummer, De-Clipper, De-Esser |
-| Pitch and analysis | Pitch Shifter, Pitch Corrector, Tuner, Spectrum |
+| Pitch and analysis | Pitch Shifter, Voice Shifter, Pitch Corrector, Tuner, Spectrum |
 | Modulators and containers | LFO, Envelope Follower, Chain |
 
 ### Project files

@@ -1,5 +1,5 @@
 //! Graph views of the restoration devices (De-Clipper, De-Esser, De-Hummer,
-//! De-Noiser): the `View::Custom` bodies their definitions name. Axes, drawing
+//! De-Noiser) and of Carve: the `View::Custom` bodies their definitions name. Axes, drawing
 //! laws and gestures follow the device specs; the curves are the responses the engine kernels implement.
 //!
 //! Slint (ui/device_panel.slint, DeviceCanvas with pointer = true) only draws what is built here and
@@ -16,7 +16,8 @@
 
 use crate::controller::Controller;
 use crate::devices_ui::model;
-use crate::devices_ui::panel::{VIEW_BOTTOM, VIEW_Y, Z};
+use crate::devices_ui::panel::{VIEW_BOTTOM, VIEW_Y, Z, view_right};
+use crate::devices_ui::window::plot_size;
 use crate::{PanelCanvas, PanelGrip, PanelPath, PanelText};
 use dstudio_core::builtin::{DeviceDef, ParamDef, View};
 use dstudio_core::{Command, Device, DeviceId};
@@ -49,6 +50,7 @@ pub(crate) enum Kind {
     Deesser,
     Dehummer,
     Denoiser,
+    Carve,
 }
 
 impl Kind {
@@ -58,12 +60,23 @@ impl Kind {
             Some(View::Custom("deesser-graph")) => Some(Kind::Deesser),
             Some(View::Custom("dehummer-graph")) => Some(Kind::Dehummer),
             Some(View::Custom("denoiser-graph")) => Some(Kind::Denoiser),
+            Some(View::Custom("carve-graph")) => Some(Kind::Carve),
             _ => None,
         }
     }
 
     fn has_spectrum(self) -> bool {
         self != Kind::Declipper
+    }
+
+    /// The first readout is how far the device turns the sound down (dB).
+    fn has_duck(self) -> bool {
+        matches!(self, Kind::Deesser | Kind::Denoiser)
+    }
+
+    /// Readouts a graph needs: its spectra (Carve: the sound, the other track and the cuts).
+    fn readouts(self) -> usize {
+        if self == Kind::Carve { 3 * BANDS } else { BANDS }
     }
 }
 
@@ -80,6 +93,10 @@ enum Zone {
     /// De-Noiser lines.
     Threshold,
     Floor,
+    /// Carve: the depth of its cuts, and the edges of the range it works in.
+    Amount,
+    LimitLo,
+    LimitHi,
 }
 
 impl Zone {
@@ -92,6 +109,9 @@ impl Zone {
             (Kind::Deesser, _) => &["bandwidth"],
             (Kind::Denoiser, Zone::Floor) => &["reduction"],
             (Kind::Denoiser, _) => &["threshold"],
+            (Kind::Carve, Zone::LimitLo) => &["low_limit"],
+            (Kind::Carve, Zone::LimitHi) => &["high_limit"],
+            (Kind::Carve, _) => &["amount"],
         }
     }
     fn cursor(self, listen: bool) -> i32 {
@@ -99,8 +119,8 @@ impl Zone {
             Zone::Plane => 1,
             Zone::Band if listen => 2,
             Zone::Band => 1,
-            Zone::EdgeLo | Zone::EdgeHi => 2,
-            Zone::Threshold | Zone::Floor => 3,
+            Zone::EdgeLo | Zone::EdgeHi | Zone::LimitLo | Zone::LimitHi => 2,
+            Zone::Threshold | Zone::Floor | Zone::Amount => 3,
         }
     }
 }
@@ -123,12 +143,49 @@ struct Drag {
     active: bool,
 }
 
+/// One spectrum as shown: it rises and falls with the analyser's ballistics.
 #[derive(Debug, Clone)]
-struct Spectrum {
+struct Trace {
     shown: [f32; BANDS],
     raw: [f32; BANDS],
-    duck: f32,
     changed: Instant,
+}
+
+impl Trace {
+    fn new(now: Instant) -> Trace {
+        Trace { shown: [SPEC_FLOOR_DB; BANDS], raw: [f32::NAN; BANDS], changed: now }
+    }
+
+    /// Moves towards the newest levels, or down while none come; returns whether that shows.
+    fn step(&mut self, raw: &[f32], live: bool, now: Instant, dt: f32) -> bool {
+        if raw != self.raw {
+            self.raw.copy_from_slice(raw);
+            self.changed = now;
+        }
+        let stale = !live && now - self.changed > STALE;
+        let mut moved = false;
+        for (b, r) in self.shown.iter_mut().zip(raw) {
+            let (before, target) = (*b, r.max(SPEC_FLOOR_DB));
+            *b = if stale {
+                (*b - DECAY_DB_PER_S * dt).max(SPEC_FLOOR_DB)
+            } else {
+                let tau = if target > *b { RISE_MS } else { FALL_MS };
+                *b + (target - *b) * (1.0 - (-dt * 1000.0 / tau).exp())
+            };
+            moved |= (*b - before).abs() > 0.05 && b.max(before) > -SPEC_SCALE_DB - 1.0;
+        }
+        moved
+    }
+}
+
+#[derive(Debug, Clone)]
+struct Spectrum {
+    /// The signal, and the track Carve makes room for.
+    own: Trace,
+    other: Trace,
+    /// Carve's cut in each band (dB, 0 or below).
+    cut: [f32; BANDS],
+    duck: f32,
     polled: Instant,
 }
 
@@ -200,12 +257,16 @@ impl Geo {
 
 /// Graph rectangle on the card (pt, card relative): the view row, under the picker row.
 fn placement(def: &DeviceDef) -> (f32, f32, f32, f32) {
-    (8.0, VIEW_Y, def.layout.width() - 16.0, VIEW_BOTTOM - VIEW_Y)
+    (8.0, VIEW_Y, view_right(def) - 8.0, VIEW_BOTTOM - VIEW_Y)
 }
 
 fn geo(kind: Kind, def: &DeviceDef) -> Geo {
     let (_, _, w, h) = placement(def);
-    let (w, h) = if in_window() { (WIN_PLOT.0 * Z, WIN_PLOT.1 * Z) } else { (w * Z, h * Z) };
+    let (w, h) = match kind {
+        _ if !in_window() => (w * Z, h * Z),
+        Kind::Carve => plot_size(def).unwrap_or_default(),
+        _ => (WIN_PLOT.0 * Z, WIN_PLOT.1 * Z),
+    };
     let full = |lo, hi, top, bottom| Geo { w, h, x0: 0.0, x1: w, y0: 0.0, y1: h, lo, hi, top, bottom };
     match kind {
         // Wave plot inset 8 pt in the well, amplitude axis +-1.25.
@@ -215,6 +276,7 @@ fn geo(kind: Kind, def: &DeviceDef) -> Geo {
         Kind::Deesser => full(1000.0, 20000.0, 0.0, -30.0),
         Kind::Dehummer => full(20.0, 2000.0, 0.0, -60.0),
         Kind::Denoiser => full(20.0, 20000.0, 0.0, -80.0),
+        Kind::Carve => full(20.0, 20000.0, 0.0, -53.0),
     }
 }
 
@@ -261,6 +323,12 @@ fn pill_width(p: &Pill) -> f32 {
 
 fn circle(x: f32, y: f32, r: f32) -> String {
     format!("M{:.2} {y:.2} a{r:.2} {r:.2} 0 1 0 {:.2} 0 a{r:.2} {r:.2} 0 1 0 {:.2} 0 Z", x - r, 2.0 * r, -2.0 * r)
+}
+
+/// A bar with round ends.
+fn round_rect(x: f32, y: f32, w: f32, h: f32) -> String {
+    let r = w / 2.0;
+    format!("M{x:.2} {:.2} a{r:.2} {r:.2} 0 0 1 {w:.2} 0 v{:.2} a{r:.2} {r:.2} 0 0 1 {:.2} 0 Z", y + r, h - w, -w)
 }
 
 fn polyline(pts: &[(f32, f32)]) -> String {
@@ -413,6 +481,11 @@ pub(crate) fn declipper_wave(x: f32, threshold_db: f32, ceiling_db: f32, mix: f3
     let peak = mix + (1.0 - mix) * t;
     let scale = if peak > c { c / peak } else { 1.0 };
     (scale * (mix * x + (1.0 - mix) * x.clamp(-t, t)), scale * peak)
+}
+
+/// Carve's deepest cut in dB.
+fn carve_depth(amount: f32, range: f32) -> f32 {
+    -amount / 100.0 * range
 }
 
 fn log_points(lo: f32, hi: f32, n: usize) -> Vec<f32> {
@@ -587,6 +660,43 @@ impl Controller {
                 caption = "Noise gate";
                 value = String::new();
             }
+            Kind::Carve => {
+                let y = g.y_of(carve_depth(v("amount"), v("range")));
+                rungs(&mut hrules, &[-12.0, -24.0]);
+                grid(&mut vrules, &[(100.0, "100"), (1000.0, "1k"), (10000.0, "10k")]);
+                if let Some(sp) = spectrum {
+                    let other = spectrum_points(&sp.other.shown, &g);
+                    if !other.is_empty() {
+                        layers.push(layer(area(&other, g.y1), none(), 0.0, alpha(accent, 0.14)));
+                        layers.push(layer(polyline(&other), alpha(accent, 0.55), 1.0, none()));
+                    }
+                    if sp.cut.iter().any(|c| *c < -0.05) {
+                        let cut: Vec<(f32, f32)> = (0..BANDS).map(|i| (g.x_of(band_hz(i)), g.y_of(sp.cut[i]))).collect();
+                        layers.push(layer(area(&cut, g.y_of(0.0)), none(), 0.0, alpha(accent, 0.34)));
+                        layers.push(layer(polyline(&cut), accent, 1.5, none()));
+                    }
+                }
+                let width = if hot(Zone::Amount) { 2.0 } else { 1.25 };
+                layers.push(layer(dashed(&[(0.0, y), (g.w, y)], 4.0 * Z, 3.0 * Z), alpha(accent, 0.8), width, none()));
+                for (id, z) in [("low_limit", Zone::LimitLo), ("high_limit", Zone::LimitHi)] {
+                    let x = g.x_of(v(id)).clamp(0.5, g.w - 0.5);
+                    let edge = format!("M{x:.2} 0 L{x:.2} {:.2}", g.h);
+                    if in_window() {
+                        layers.push(layer(edge, ink(if hot(z) { 0.8 } else { 0.4 }), 1.0, none()));
+                        let (gw, gy) = (5.0 * Z, 0.7 * g.h);
+                        layers.push(layer(round_rect(x - gw / 2.0, gy - 11.0 * Z, gw, 22.0 * Z), none(), 0.0, ink(1.0)));
+                    } else {
+                        layers.push(layer(edge, alpha(accent, if hot(z) { 0.9 } else { 0.5 }), 1.0, none()));
+                    }
+                }
+                if in_window() {
+                    let x = 0.85 * g.w - 50.0 * Z;
+                    let value = def.param("amount").map_or(String::new(), |p| p.format(v("amount")));
+                    pills.push(Pill { x, y: y.clamp(9.0 * Z, g.h - 9.0 * Z), label: "Amount", value, hot: hot(Zone::Amount) });
+                }
+                caption = "";
+                value = String::new();
+            }
         }
         let win = in_window();
         if win {
@@ -611,7 +721,7 @@ impl Controller {
                     ],
                 ),
                 _ => (
-                    10.0,
+                    if kind == Kind::Carve { 6.0 } else { 10.0 },
                     &[
                         (50.0, "50"),
                         (100.0, "100"),
@@ -628,8 +738,10 @@ impl Controller {
             hrules.clear();
             vrules.clear();
             let mut db = g.top;
-            while db >= g.bottom - 0.01 {
-                let t = if db == 0.0 { "0 dB".to_string() } else { axis_db(db) };
+            // Carve's scale ends at its deepest cut; what is below it belongs to the spectra.
+            let last = if kind == Kind::Carve { -24.0 } else { g.bottom };
+            while db >= last - 0.01 {
+                let t = if db == 0.0 && kind != Kind::Carve { "0 dB".to_string() } else { axis_db(db) };
                 hrules.push(Rule { pos: g.y_of(db).min(g.h - 1.0), text: s(t), strong: db == 0.0 });
                 db -= step;
             }
@@ -646,7 +758,7 @@ impl Controller {
         );
         paths.extend(vrules.iter().map(|r| rule(format!("M{:.2} 0 L{:.2} {wh:.2}", r.pos + 0.5, r.pos + 0.5), 0.05)));
         if let Some(sp) = spectrum.filter(|_| kind.has_spectrum()) {
-            let pts = spectrum_points(&sp.shown, &g);
+            let pts = spectrum_points(&sp.own.shown, &g);
             if !pts.is_empty() {
                 paths.push(layer(area(&pts, g.y1), none(), 0.0, ink(0.14)));
                 paths.push(PanelPath { commands: s(polyline(&pts)), stroke: ink(0.5), width: 1.0, fill: none(), fill2: none() });
@@ -752,9 +864,17 @@ impl Controller {
         texts.push(text(0.0, cy, 120.0 * Z, s(caption), Color::from_argb_u8(0x8c, 255, 255, 255), 12.0, 0));
         let at = (crate::text_measure::value_width(caption) + 12.0) * Z;
         texts.push(text(at, cy, 160.0 * Z, s(value), Color::from_argb_u8(0xeb, 255, 255, 255), 13.0, 0));
+        if kind == Kind::Carve {
+            if d.sidechain.is_none() {
+                let at = (w / 2.0, h / 2.0);
+                texts.push(text(at.0, at.1, 300.0 * Z, s("Pick a track to make room for"), ink(0.45), 12.0, 1));
+            } else if !self.engine.transport().playing {
+                texts.push(text(w, h + 31.0 * Z, 60.0 * Z, s("stopped"), ink(0.55), 10.0, 2));
+            }
+        }
         // Legend under the axis: the response line, the band it takes out, the signal.
         let spectrum = self.devices.panel.graph.spectra.get(&d.id);
-        let level = spectrum.and_then(|sp| sp.shown.iter().copied().reduce(f32::max)).filter(|db| *db > -120.0);
+        let level = spectrum.and_then(|sp| sp.own.shown.iter().copied().reduce(f32::max)).filter(|db| *db > -120.0);
         let signal = match level {
             Some(db) if kind != Kind::Denoiser => format!("Signal  {} dBFS", axis_db(db.round())),
             _ => "Signal".to_string(),
@@ -762,6 +882,7 @@ impl Controller {
         let items: Vec<(u8, String)> = match kind {
             Kind::Deesser => vec![(0, "Reach".into()), (1, "Removing".into()), (2, signal)],
             Kind::Dehummer => vec![(0, "Notches".into()), (2, signal)],
+            Kind::Carve => vec![(2, signal.replace("Signal", "This sound")), (1, "Other track".into()), (0, "Cut".into())],
             _ => vec![(1, "Gate".into()), (2, signal)],
         };
         let ly = h + 31.0 * Z;
@@ -802,59 +923,46 @@ impl Controller {
 
     pub(crate) fn panel_poll_graphs(&mut self) {
         let Some(t) = self.selected_track.and_then(|t| self.project().track(t)) else { return };
-        let ids: Vec<(DeviceId, bool, bool)> = t
+        let ids: Vec<(DeviceId, Kind, bool)> = t
             .devices
             .iter()
-            .filter_map(|d| {
-                dstudio_core::builtin::def_of(d)
-                    .and_then(Kind::of)
-                    .filter(|k| k.has_spectrum())
-                    .map(|k| (d.id, k != Kind::Dehummer, d.enabled))
-            })
+            .filter_map(|d| dstudio_core::builtin::def_of(d).and_then(Kind::of).filter(|k| k.has_spectrum()).map(|k| (d.id, k, d.enabled)))
             .collect();
         self.devices.panel.graph.spectra.retain(|id, _| ids.iter().any(|(i, _, _)| i == id));
         let now = Instant::now();
         let audio_running = self.engine.transport().playing || self.rec.recording || self.test_tone_active();
         let mut out = Vec::new();
         let mut dirty = false;
-        for (id, has_duck, enabled) in ids {
-            if self.engine.builtin_readouts(id.0, &mut out).is_err() || out.len() < BANDS {
+        for (id, kind, enabled) in ids {
+            if self.engine.builtin_readouts(id.0, &mut out).is_err() || out.len() < kind.readouts() {
                 continue;
             }
-            let mut raw = [SPEC_FLOOR_DB; BANDS];
-            raw.copy_from_slice(&out[out.len() - BANDS..]);
-            let duck = if has_duck { out[0].min(0.0) } else { 0.0 };
+            let duck = if kind.has_duck() { out[0].min(0.0) } else { 0.0 };
             let sp = self.devices.panel.graph.spectra.entry(id).or_insert_with(|| Spectrum {
-                shown: [SPEC_FLOOR_DB; BANDS],
-                raw: [f32::NAN; BANDS],
+                own: Trace::new(now),
+                other: Trace::new(now),
+                cut: [0.0; BANDS],
                 duck: 0.0,
-                changed: now,
                 polled: now,
             });
             let dt = (now - sp.polled).as_secs_f32().min(0.25);
             sp.polled = now;
-            if raw != sp.raw {
-                sp.raw = raw;
-                sp.changed = now;
+            let live = audio_running && enabled;
+            if kind == Kind::Carve {
+                let [own, other, cut] = [0, 1, 2].map(|i| &out[i * BANDS..(i + 1) * BANDS]);
+                dirty |= sp.own.step(own, live, now, dt);
+                dirty |= sp.other.step(other, live, now, dt);
+                for (shown, &cut) in sp.cut.iter_mut().zip(cut) {
+                    let step = (cut - *shown) * (1.0 - (-dt / 0.06).exp());
+                    *shown += step;
+                    dirty |= step.abs() > 0.02;
+                }
+                continue;
             }
-            let stale = !(audio_running && enabled) && now - sp.changed > STALE;
-            let before = sp.shown;
-            for (b, r) in sp.shown.iter_mut().zip(raw.iter()) {
-                let target = r.max(SPEC_FLOOR_DB);
-                *b = if stale {
-                    (*b - DECAY_DB_PER_S * dt).max(SPEC_FLOOR_DB)
-                } else {
-                    let tau = if target > *b { RISE_MS } else { FALL_MS };
-                    *b + (target - *b) * (1.0 - (-dt * 1000.0 / tau).exp())
-                };
-            }
-            let d_before = sp.duck;
-            sp.duck += (duck - sp.duck) * (1.0 - (-dt / 0.06).exp());
-            if (sp.duck - d_before).abs() > 0.02
-                || sp.shown.iter().zip(before.iter()).any(|(a, b)| (a - b).abs() > 0.05 && a.max(*b) > -SPEC_SCALE_DB - 1.0)
-            {
-                dirty = true;
-            }
+            dirty |= sp.own.step(&out[out.len() - BANDS..], live, now, dt);
+            let step = (duck - sp.duck) * (1.0 - (-dt / 0.06).exp());
+            sp.duck += step;
+            dirty |= step.abs() > 0.02;
         }
         if dirty {
             self.ui_dirty = true;
@@ -887,6 +995,18 @@ impl Controller {
                     (true, false) => Some(Zone::EdgeLo),
                     (false, true) => Some(Zone::EdgeHi),
                     _ => None,
+                }
+            }
+            Kind::Carve => {
+                let near = |id: &str| (x - g.x_of(v(id)).clamp(0.5, g.w - 0.5)).abs();
+                let (lo, hi, depth) = (near("low_limit"), near("high_limit"), (y - g.y_of(carve_depth(v("amount"), v("range")))).abs());
+                let tol = 7.0 * Z;
+                if depth <= tol {
+                    Some(Zone::Amount)
+                } else if lo.min(hi) <= tol {
+                    Some(if lo <= hi { Zone::LimitLo } else { Zone::LimitHi })
+                } else {
+                    None
                 }
             }
             Kind::Denoiser => {
@@ -1061,6 +1181,14 @@ impl Controller {
                 }
             }
             (Kind::Deesser, _) => set(&mut g, "bandwidth", deesser_q_for_edge(cur("frequency"), geo.hz_of(x))),
+            // The limits keep their order.
+            (Kind::Carve, Zone::LimitLo) => set(&mut g, "low_limit", geo.hz_of(x).min(cur("high_limit"))),
+            (Kind::Carve, Zone::LimitHi) => set(&mut g, "high_limit", geo.hz_of(x).max(cur("low_limit"))),
+            (Kind::Carve, _) => {
+                let moved = -(y - g.press.1) / (geo.y1 - geo.y0) * (geo.top - geo.bottom);
+                let v = get0(&g, "amount").unwrap_or(0.0) - 100.0 * moved / cur("range").max(0.1);
+                set(&mut g, "amount", v);
+            }
             (Kind::Denoiser, zone) => {
                 let delta = -(y - g.press.1) / (geo.y1 - geo.y0) * (geo.top - geo.bottom);
                 let id = if zone == Zone::Floor { "reduction" } else { "threshold" };
@@ -1109,6 +1237,11 @@ impl Controller {
     }
 }
 
+/// Centre frequency of a spectrum band.
+fn band_hz(i: usize) -> f32 {
+    BAND_LO_HZ * (BAND_HI_HZ / BAND_LO_HZ).powf(i as f32 / (BANDS - 1) as f32)
+}
+
 /// Spectrum trace points: 5-tap smoothing across bands, then the -72..0 dB
 /// display scale over the plot height; empty when everything is under it.
 fn spectrum_points(shown: &[f32; BANDS], g: &Geo) -> Vec<(f32, f32)> {
@@ -1118,7 +1251,6 @@ fn spectrum_points(shown: &[f32; BANDS], g: &Geo) -> Vec<(f32, f32)> {
     if sm.iter().all(|v| *v <= -SPEC_SCALE_DB) {
         return Vec::new();
     }
-    let band_hz = |i: usize| BAND_LO_HZ * (BAND_HI_HZ / BAND_LO_HZ).powf(i as f32 / (BANDS - 1) as f32);
     let y = |db: f32| g.y0 + (-db / SPEC_SCALE_DB).clamp(0.0, 1.0) * (g.y1 - g.y0);
     let mut pts = Vec::new();
     for (i, &level) in sm.iter().enumerate() {

@@ -70,7 +70,7 @@ paths are in `crates/dstudio-app/`.
   Flanger, Phaser, Ring Mod and Character Mod; and the dynamics family:
   Compressor, Limiter, Gate, Glue Compressor, Character Compressor and Mastering
   Limiter; Transient Shaper; Multiband Compressor; Delay, Echo and Reverb; Distortion, Tape Saturation,
-  Soft Clipper and Bit Crusher; Utility, Stereo Widener, Tuner and Spectrum; Trance Gate; De-Clipper, De-Esser, De-Hummer and De-Noiser; Pitch Shifter, Grains and Pitch Corrector; Shaper; LFO). Every built-in effect has one; the window button shows only on those cards. Instruments (Synth, Sampler, Drum Rack, Pad Sampler) and the Rack keep everything in their card and have no window button. A
+  Soft Clipper and Bit Crusher; Utility, Stereo Widener, Tuner and Spectrum; Trance Gate; De-Clipper, De-Esser, De-Hummer and De-Noiser; Pitch Shifter, Grains and Pitch Corrector; Shaper; LFO; Ducker, Carve, Depth EQ, Voice Shifter and Weave). Every built-in effect has one; the window button shows only on those cards. Instruments (Synth, Sampler, Drum Rack, Pad Sampler) and the Rack keep everything in their card and have no window button. A
   window is a face 960 pt wide (Ring Mod 860): a top bar (power, presets, the device's header pills), a
   large display (the card's canvas drawn at window size with its axis and
   legend), In / Out meters, and rows of controls laid out with the same
@@ -147,7 +147,12 @@ paths are in `crates/dstudio-app/`.
   `field_canvas` with `window` set (the field adds its axes, legend and
   readouts); Pitch Corrector draws `trace_window_canvas`, which shares
   `trace_layers` with the card. Shaper's window draws `sh_draw` under
-  `ShScope` (`SH_CARD` or `SH_WIN`), the same way as the Trance Gate. The
+  `ShScope` (`SH_CARD` or `SH_WIN`), the same way as the Trance Gate, and the
+  Ducker's draws the same curve in its own geometry (`editors/ducker.rs`).
+  Carve is one more kind of `panel_graph.rs`. Depth EQ is an EQ view with
+  `staged()` bands: `stage.rs` puts every point through one `Camera`, and a
+  change of view moves the camera's numbers. Weave's buffer
+  (`panel_fields/weave.rs`) shares its captured input with Grains. The
   meters read `se_builtin_set_metering` / `se_builtin_levels`
   (`Engine::builtin_levels(id, &mut [f32; 4])`): while a window is open the
   audio thread keeps the input and output peak of each block, and the app

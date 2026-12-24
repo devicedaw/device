@@ -2,6 +2,8 @@
 //  - RealFft: in-place radix-2 FFT of a real frame (split-radix packing of an
 //    N/2-point complex transform, per-stage contiguous twiddles so the
 //    butterflies vectorise), with an exact inverse.
+//  - StereoStft: the frames of a device that works on a stereo signal's
+//    spectrum, optionally beside a second signal it listens to.
 //  - SpectrumTap: the analyser behind the restoration devices' spectrum
 //    overlay. It reduces a Hann-windowed FFT of the input to kSpectrumBands
 //    log-spaced bands (20 Hz .. 20 kHz) in dB, where a full-scale sine reads
@@ -14,6 +16,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <vector>
 
 namespace dstudio::dsp {
@@ -133,6 +136,122 @@ inline uint32_t pow2_at_least(uint32_t v) noexcept {
     while (p < v) p <<= 1;
     return p;
 }
+
+// Overlapping frames of a stereo signal, hop N/4, with square-root Hann analysis and synthesis
+// windows: untouched frames give back the input, N samples later. The second pair of signals
+// (Key) is analysed in the same frames and not played.
+template <bool Key = false>
+class StereoStft {
+public:
+    static constexpr int kInputs = Key ? 4 : 2;
+
+    // Non-RT. `n` is the frame length, a power of two.
+    void prepare(uint32_t n) {
+        n_ = n;
+        hop_ = n / 4;
+        lat_ = n - hop_;
+        fft_.prepare(n);
+        win_.resize(n);
+        double wsum = 0.0;
+        for (uint32_t i = 0; i < n; ++i) {
+            win_[i] = static_cast<float>(std::sqrt(0.5 - 0.5 * std::cos(2.0 * kPiD * i / n)));
+            wsum += static_cast<double>(win_[i]);
+        }
+        // Sum of analysis * synthesis windows at one point over all overlapping frames.
+        double ola = 0.0;
+        for (uint32_t k = 0; k < n / hop_; ++k) {
+            const float w = win_[(k * hop_ + hop_ / 2) % n];
+            ola += static_cast<double>(w) * static_cast<double>(w);
+        }
+        ola_gain_ = static_cast<float>(1.0 / ola);
+        const double ref = wsum / 2.0;
+        level_norm_ = static_cast<float>(1.0 / (ref * ref));
+        for (int c = 0; c < kInputs; ++c) {
+            in_[c].assign(n, 0.0f);
+            re_[c].assign(fft_.bins(), 0.0f);
+            im_[c].assign(fft_.bins(), 0.0f);
+        }
+        for (int c = 0; c < 2; ++c) {
+            out_[c].assign(hop_, 0.0f);
+            acc_[c].assign(n, 0.0f);
+        }
+        frame_.assign(n, 0.0f);
+        rover_ = lat_;
+    }
+
+    void reset() noexcept {
+        for (auto& b : in_) std::fill(b.begin(), b.end(), 0.0f);
+        for (int c = 0; c < 2; ++c) {
+            std::fill(out_[c].begin(), out_[c].end(), 0.0f);
+            std::fill(acc_[c].begin(), acc_[c].end(), 0.0f);
+        }
+        rover_ = lat_;
+    }
+
+    uint32_t bins() const noexcept { return fft_.bins(); }
+    uint32_t hop() const noexcept { return hop_; }
+    uint32_t latency() const noexcept { return n_; }
+    // Bin power * level_norm() = level, where a full-scale sine reads 1.
+    float level_norm() const noexcept { return level_norm_; }
+    float* re(int input) noexcept { return re_[input].data(); }
+    float* im(int input) noexcept { return im_[input].data(); }
+
+    // Runs l / r through the frames in place; `edit` changes re / im of inputs 0 and 1 of each
+    // frame. The key may be null (silence).
+    template <class Edit>
+    void process(float* l, float* r, uint32_t n, const float* key_l, const float* key_r, Edit&& edit) noexcept {
+        uint32_t i = 0;
+        while (i < n) {
+            // Run up to the next frame boundary without a per-sample branch on it.
+            const uint32_t run = std::min(n - i, n_ - rover_);
+            const uint32_t o = rover_ - lat_;
+            std::memcpy(in_[0].data() + rover_, l + i, 4 * run);
+            std::memcpy(in_[1].data() + rover_, r + i, 4 * run);
+            if constexpr (Key) {
+                const float* key[2] = {key_l, key_r};
+                for (int c = 0; c < 2; ++c) {
+                    float* at = in_[2 + c].data() + rover_;
+                    if (key[c] != nullptr) std::memcpy(at, key[c] + i, 4 * run);
+                    else std::fill(at, at + run, 0.0f);
+                }
+            }
+            std::memcpy(l + i, out_[0].data() + o, 4 * run);
+            std::memcpy(r + i, out_[1].data() + o, 4 * run);
+            rover_ += run;
+            i += run;
+            if (rover_ == n_) {
+                rover_ = lat_;
+                frame(edit);
+            }
+        }
+    }
+
+private:
+    template <class Edit>
+    void frame(Edit& edit) noexcept {
+        for (int c = 0; c < kInputs; ++c) {
+            float* x = in_[c].data();
+            for (uint32_t k = 0; k < n_; ++k) frame_[k] = x[k] * win_[k];
+            fft_.forward(frame_.data(), re_[c].data(), im_[c].data());
+            std::memmove(x, x + hop_, 4 * lat_);
+        }
+        edit();
+        for (int c = 0; c < 2; ++c) {
+            fft_.inverse(re_[c].data(), im_[c].data(), frame_.data());
+            float* acc = acc_[c].data();
+            for (uint32_t k = 0; k < n_; ++k) acc[k] += frame_[k] * win_[k] * ola_gain_;
+            std::memcpy(out_[c].data(), acc, 4 * hop_);
+            std::memmove(acc, acc + hop_, 4 * (n_ - hop_));
+            std::fill(acc + (n_ - hop_), acc + n_, 0.0f);
+        }
+    }
+
+    RealFft fft_;
+    uint32_t n_ = 0, hop_ = 0, lat_ = 0, rover_ = 0;
+    float ola_gain_ = 0.5f, level_norm_ = 1.0f;
+    std::vector<float> win_, frame_;
+    std::vector<float> in_[kInputs], re_[kInputs], im_[kInputs], out_[2], acc_[2];
+};
 
 constexpr uint32_t kSpectrumBands = 48;
 constexpr float kSpectrumLoHz = 20.0f;

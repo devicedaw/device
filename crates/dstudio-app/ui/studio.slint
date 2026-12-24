@@ -121,9 +121,10 @@ export struct ChainGap { x: length, meter: bool, plus: bool, l: float, r: float 
 // selected 0 / 1; with a value, the label stands before it and the latch reads the value),
 // 6 action button, 7 view switch / tabs (choices = view names, selected = shown view; UI state).
 // glyphs: a picture per segment (16 x 16 path) in place of its text.
+// gap: space before every item but the first (0 = 16 pt).
 // bare: a segmented choice without its label. dim: a menu pill shown at 60% until hovered
 // (values that follow the project, e.g. the Pitch Corrector's key while Follow is Project).
-export struct PanelPick { kind: int, param: int, label: string, label-w: length, choices: [string], selected: int, value: string, enabled: bool, width: length, dim: bool, bare: bool, glyphs: [string] }
+export struct PanelPick { kind: int, param: int, label: string, label-w: length, choices: [string], selected: int, value: string, enabled: bool, width: length, dim: bool, bare: bool, glyphs: [string], gap: length }
 // Vertical slider column (x = column left, card relative).
 // zero: normalised position the fill starts from (0 = bottom; 0 dB on a range through zero).
 // mod-*: the reach of its modulation sources, as on PanelKnob.
@@ -240,6 +241,8 @@ export struct PanelEq {
     bank-param: int, bank-value: string, bank-x: length, bank-w: length,
     glyphs: [EqGlyph], glyph-selected: int, type-param: int,
     cells: [EqCell],
+    // The switch between a staged EQ's views (kind 0: none), its right edge at view-right.
+    view: PanelPick, view-right: length,
 }
 
 // ---- expanded device window (src/devices_ui/window/, ui/device_window.slint) ----
@@ -256,7 +259,8 @@ export struct WinBox { kind: int, x: length, y: length, w: length, h: length }
 // to 0 dB), the left and right levels and holds (0..1 of the -50..0 dB part), the overs
 // light, the label over it and the readout under it.
 // label-x: centre of the label and readout over / under the column.
-export struct WinMeter { label-x: length, x: length, y: length, w: length, h: length, zero-h: length, l: float, r: float, hold-l: float, hold-r: float, clip: bool, label: string, value: string }
+// dim: the column is not in use; mark: a level drawn across it in the accent (0: none).
+export struct WinMeter { label-x: length, x: length, y: length, w: length, h: length, zero-h: length, l: float, r: float, hold-l: float, hold-r: float, clip: bool, label: string, value: string, dim: bool, mark: length }
 export struct WinView {
     visible: bool,
     w: length, h: length,

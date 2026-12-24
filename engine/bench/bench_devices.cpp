@@ -50,6 +50,10 @@ const std::vector<float> kMultiband = {120.f, 2500.f, -18.f, 2.5f, 30.f, 200.f, 
                                        100.f, 0.f,    0.f,   -60.f, 1.f, 0.f,   -60.f, 1.f, 0.f, -60.f, 1.f, 0.f, 100.f, 100.f, 100.f, 100.f};
 
 // LFO: Sine, Sync off, 2 Hz, 1/4, depth 100 %, phase 0.
+// Depth EQ: per band its frequency, gain, Q, On, type and depth; the two cuts at the ends are off.
+const std::vector<float> kDepthEq = {20.f,   0.f, 0.71f, 0.f, 4.f, 0.f,  75.f,   6.f, 1.f,  1.f, 1.f, 50.f, 100.f,  -6.f, 0.6f, 1.f,
+                                     0.f,    50.f, 250.f, -4.f, 0.3f, 1.f, 0.f,  50.f, 1040.f, 4.f, 0.41f, 1.f, 0.f, 50.f, 2500.f, -4.f,
+                                     0.2f,   1.f, 0.f,   50.f, 7500.f, 6.f, 1.f, 1.f, 2.f, 50.f, 20000.f, 0.f, 0.71f, 0.f, 5.f, 50.f};
 const std::vector<float> kLfo = {0.f, 0.f, 2.f, 8.f, 100.f, 0.f};
 
 // v2 state: values, then routes moving parameter 0 (Threshold, -60..0 dB) of each target by +-25 %.
@@ -171,7 +175,7 @@ double us(Clock::duration d) { return std::chrono::duration<double, std::micro>(
 // so pitch-tracking devices run their voiced path.
 Stats bench_kernel(const char* id, std::vector<float> values, uint32_t blocks, uint32_t events_per_block,
                    const std::vector<dstudio::MidiEvent>& notes = {}, uint32_t event_param = 0, double base = -30.0,
-                   double step = 1.0, bool tone = false) {
+                   double step = 1.0, bool tone = false, bool keyed = false) {
     dstudio::PluginSpec spec;
     spec.device_id = 1;
     spec.format = dstudio::PluginFormat::Builtin;
@@ -185,7 +189,7 @@ Stats bench_kernel(const char* id, std::vector<float> values, uint32_t blocks, u
         std::fprintf(stderr, "%s: %s\n", id, err.c_str());
         std::exit(1);
     }
-    std::vector<float> l(kBlock), r(kBlock);
+    std::vector<float> l(kBlock), r(kBlock), key(kBlock, 0.1f);
     uint32_t seed = 7;
     double phase = 0.0;
     uint64_t frame = 0;
@@ -210,6 +214,7 @@ Stats bench_kernel(const char* id, std::vector<float> values, uint32_t blocks, u
             l[i] = 0.8f * n;
             r[i] = 0.7f * n;
         }
+        if (keyed) static_cast<dstudio::BuiltinInstance*>(inst.get())->set_sidechain(key.data(), key.data());
         const auto t0 = Clock::now();
         const bool first = b == 0 && !notes.empty();
         inst->run(l.data(), r.data(), kBlock, first ? notes.data() : nullptr, first ? static_cast<uint32_t>(notes.size()) : 0, tr,
@@ -382,6 +387,13 @@ int main(int argc, char** argv) {
     row("dehummer (listening)", bench_kernel("dehummer", {60.f, 4.f, 5.f, -30.f, 100.f, 1.f}, blocks, 0));
     row("dehummer (8 notches)", bench_kernel("dehummer", {60.f, 8.f, 5.f, -30.f, 100.f}, blocks, 0));
     row("denoiser (defaults)", bench_kernel("denoiser", {-40.f, -20.f, 50.f, 5.f, 50.f, 100.f}, blocks, 0));
+    // Another track makes room: the whole spectrum of both, every hop.
+    row("carve (keyed)", bench_kernel("carve", {50.f, 12.f, 50.f, 20.f, 20000.f, 1.f, 0.f, 0.f, 1.f}, blocks, 0, {}, 0, 0.0, 0.0, false, true));
+    row("ducker (defaults)", bench_kernel("ducker", {}, blocks, 0));
+    row("depth-eq (six bands, half deep)", bench_kernel("depth-eq", kDepthEq, blocks, 0));
+    row("voice-shifter (+4 st, on a voice)", bench_kernel("voice-shifter", {0.f, 0.f, 4.f, 2.f}, blocks, 0, {}, 0, 0.0, 0.0, true));
+    for (const auto& [style, name] : {std::pair{0.f, "weave (Stack)"}, {3.f, "weave (Mist, 50/s)"}, {11.f, "weave (Prism, 8 taps)"}})
+        row(name, bench_kernel("weave", {style, 100.f, 50.f}, blocks, 0));
 
     const char* models[] = {"Clean", "Vari-Mu", "Bus VCA", "FET", "Opto", "RMS VCA"};
     for (int m = 0; m < 6; ++m) {

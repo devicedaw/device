@@ -14,6 +14,7 @@
 use crate::controller::Controller;
 use crate::devices_ui::model;
 use crate::devices_ui::panel::{VIEW_BOTTOM, VIEW_Y, Z, view_right};
+use crate::devices_ui::stage::{Stage, StageArt};
 use crate::{EqCell, EqGlyph, EqTab, PanelCanvas, PanelDot, PanelEq, PanelGrip, PanelPath, PanelText};
 use dstudio_core::builtin::eq::{self, EqView, NodeDoubleClick, Shape};
 use dstudio_core::builtin::{DeviceDef, FilterSetting, ParamDef, View, dj_map};
@@ -28,6 +29,8 @@ const VIEW_GAP: f32 = 10.0;
 const EQ_FIELD_Y: f32 = 71.0;
 const EQ_FIELD_BOTTOM: f32 = 274.0;
 const EQ_TAB_X: f32 = 42.0;
+/// Width of the Depth cell of an EQ whose bands stand at a depth.
+const DEPTH_CELL: f32 = 80.0;
 pub const EQ_SLIDER_TOP: f32 = 75.0;
 pub const EQ_SLIDER_BOTTOM: f32 = 235.0;
 /// Left gutter of the dB labels (rules start after it).
@@ -52,7 +55,7 @@ pub(crate) fn white(a: f32) -> Color {
     rgba(Color::from_rgb_u8(255, 255, 255), a)
 }
 
-const AXIS: Color = Color::from_rgb_u8(0x8f, 0x8f, 0x93);
+pub(super) const AXIS: Color = Color::from_rgb_u8(0x8f, 0x8f, 0x93);
 
 /// What the pointer is over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,6 +65,8 @@ pub(crate) enum Hit {
     Node(usize),
     /// Q wing of an EQ band.
     Wing(usize),
+    /// Where a band of a staged EQ stands on the floor: its frequency and depth.
+    Foot(usize),
     /// Empty EQ field (Character EQ creates a band there).
     Empty,
     /// Auto Filter corner handle (frequency / DJ position + resonance).
@@ -106,6 +111,8 @@ pub(crate) struct CanvasUi {
     /// The pointer events in flight come from a device window's display (its geometry maps
     /// them), not from the card.
     pub(crate) window: bool,
+    /// Staged EQs whose camera is on its way: where it left (see `Controller::stage_view`) and when.
+    pub(super) stage_moves: HashMap<DeviceId, (f32, std::time::Instant)>,
 }
 
 impl CanvasUi {
@@ -254,7 +261,7 @@ pub(crate) fn text(x: f32, y: f32, w: f32, t: impl Into<SharedString>, color: Co
     PanelText { x: left, y: y - size * 0.7, w, h: size * 1.4, text: t.into(), color, size, weight: 600, align }
 }
 
-fn db_label(db: f32) -> String {
+pub(super) fn db_label(db: f32) -> String {
     if db > 0.0 {
         format!("+{db:.0}")
     } else if db < 0.0 {
@@ -282,7 +289,7 @@ fn grid(p: &Plot, rungs: &[f32], axis_strip: f32, paths: &mut Vec<PanelPath>, te
 }
 
 /// Rungs of a window's response ruler: the top, then every 6 dB (12 dB on a span over 60).
-fn win_ticks(top: f32, bottom: f32) -> Vec<f32> {
+pub(super) fn win_ticks(top: f32, bottom: f32) -> Vec<f32> {
     let step = if top - bottom > 60.0 { 12.0 } else { 6.0 };
     let mut out = vec![top];
     let mut db = (top / step).floor() * step;
@@ -326,7 +333,7 @@ fn win_grid(p: &Plot, ticks: &[f32], stopped: bool, paths: &mut Vec<PanelPath>, 
 
 /// Legend entry glyphs of a window's response plot.
 #[derive(Clone, Copy)]
-enum Legend {
+pub(super) enum Legend {
     /// The selected band's own curve (dotted).
     Band,
     /// Dynamic bands' reach (a region).
@@ -335,6 +342,8 @@ enum Legend {
     Sweep(bool),
     /// The response curve.
     Response,
+    /// The response of the sides, where a stage tells it from the middle's (dashed).
+    Side,
     /// The analyser's wash (dimmed while nothing is drawn); its label carries its floor.
     Analyzer(bool),
 }
@@ -348,7 +357,7 @@ const WASH_INK: Color = Color::from_rgb_u8(0xa6, 0xa8, 0xad);
 /// The analyser's wash: a body of energy standing off the plot's floor, brighter where it
 /// is loud, with a hairline along its top; bins are log spaced across the whole plot.
 /// "Analyzer held" in the top right while the frame is held.
-fn win_analyzer(p: &Plot, bins: &[f32], held: bool, accent: Color, paths: &mut Vec<PanelPath>, texts: &mut Vec<PanelText>) {
+pub(super) fn win_analyzer(p: &Plot, bins: &[f32], held: bool, accent: Color, paths: &mut Vec<PanelPath>, texts: &mut Vec<PanelText>) {
     let n = bins.len();
     if n < 2 {
         return;
@@ -368,7 +377,7 @@ fn win_analyzer(p: &Plot, bins: &[f32], held: bool, accent: Color, paths: &mut V
 }
 
 /// The legend row under the axis: a glyph and a name per entry.
-fn win_legend(p: &Plot, entries: &[(Legend, &str)], accent: Color, paths: &mut Vec<PanelPath>, texts: &mut Vec<PanelText>) {
+pub(super) fn win_legend(p: &Plot, entries: &[(Legend, &str)], accent: Color, paths: &mut Vec<PanelPath>, texts: &mut Vec<PanelText>) {
     let y = p.h + 30.0 * Z;
     let (glyph, gap, entry_gap) = (14.0 * Z, 6.0 * Z, 16.0 * Z);
     let mut x = 0.0;
@@ -405,6 +414,10 @@ fn win_legend(p: &Plot, entries: &[(Legend, &str)], accent: Color, paths: &mut V
                 paths.push(stroke(hline(y, x, x + glyph), accent, 1.75 * Z));
                 true
             }
+            Legend::Side => {
+                paths.push(stroke(dashed(&[(x, y), (x + glyph, y)], 4.0 * Z, 3.0 * Z), rgba(accent, 0.75), 1.25 * Z));
+                true
+            }
             Legend::Analyzer(shown) => {
                 paths.push(fill(
                     format!("M{x:.1} {:.1} h{glyph:.1} v{:.1} h{:.1} Z", y - 4.0 * Z, 8.0 * Z, -glyph),
@@ -434,7 +447,7 @@ pub(crate) const MUTE_TEXT: Color = Color::from_rgb_u8(0xa6, 0xa8, 0xad);
 // ---------------------------------------------------------------- EQ
 
 /// Half width (octaves) of a band's Q wing.
-fn wing_octaves(q: f32) -> f32 {
+pub(super) fn wing_octaves(q: f32) -> f32 {
     1.0 / (2.0 * q.max(0.05))
 }
 
@@ -467,12 +480,12 @@ fn slope_text(p: &ParamDef, v: f32) -> String {
     if name.contains("dB") { name.to_string() } else { format!("{name} dB/oct") }
 }
 
-struct Node {
-    band: usize,
-    x: f32,
-    y: f32,
-    r: f32,
-    on: bool,
+pub(super) struct Node {
+    pub band: usize,
+    pub x: f32,
+    pub y: f32,
+    pub r: f32,
+    pub on: bool,
 }
 
 impl Controller {
@@ -491,8 +504,9 @@ impl Controller {
         }
         let width = def.layout.width();
         let right = width - PAD - v.slider_w - VIEW_GAP;
-        let (x, y) = (PAD * Z, EQ_FIELD_Y * Z);
-        let (w, h) = ((right - PAD) * Z, (EQ_FIELD_BOTTOM - EQ_FIELD_Y) * Z);
+        let top = if v.staged() { VIEW_Y } else { EQ_FIELD_Y };
+        let (x, y) = (PAD * Z, top * Z);
+        let (w, h) = ((right - PAD) * Z, (EQ_FIELD_BOTTOM - top) * Z);
         (x, y, h, Plot { w, h, top_db: v.top_db, bottom_db: v.bottom_db, axis: 0.0, park: 19.0 * Z })
     }
 
@@ -551,111 +565,17 @@ impl Controller {
         let (fx, fy, fh, p) = self.eq_plot_on(def, v, win);
         let val = |id: &str| self.field_value(d, def, id);
         let sel = self.eq_selected(d, v);
-        let fs = self.rate;
 
-        let mut paths = Vec::new();
-        let mut texts = Vec::new();
-        let rungs: Vec<f32> = {
-            let mut r = Vec::new();
-            let mut db = (v.top_db / v.rung_db).floor() * v.rung_db;
-            while db > v.bottom_db {
-                if db < v.top_db {
-                    r.push(db);
-                }
-                db -= v.rung_db;
-            }
-            r
-        };
-        if win {
-            win_grid(&p, &win_ticks(v.top_db, v.bottom_db), !self.engine.transport().playing, &mut paths, &mut texts);
-            let spec = self.window_spectrum(d.id);
-            if let Some((bins, held)) = spec {
-                win_analyzer(&p, bins, held, accent, &mut paths, &mut texts);
-            }
-            let mut legend = vec![(Legend::Analyzer(spec.is_some()), "Analyzer"), (Legend::Band, "Band")];
-            if v.bands.iter().any(|b| b.dyn_on.is_some()) {
-                legend.push((Legend::Dynamic, "Dynamic"));
-            }
-            legend.push((Legend::Response, "Response"));
-            win_legend(&p, &legend, accent, &mut paths, &mut texts);
-        } else {
-            grid(&p, &rungs, 0.0, &mut paths, &mut texts);
-        }
-
-        // Bank detents along the bottom.
-        if let Some(bp) = v.bank {
-            for f in eq::bank(val(bp)).detents {
-                let x = p.x(*f as f64);
-                paths.push(stroke(vline(x, p.h - 4.0 * Z, p.h), white(0.3), 1.0));
-            }
-        }
-
-        // Curves: total (every enabled band, output and auto gain) and the selected band's own.
-        let freqs: Vec<f64> = eq::log_freqs(220).collect();
-        let sections = v.all_sections(def, &val, fs);
-        let mut offset = val(v.output) as f64;
-        if v.auto_gain.is_some_and(|a| val(a) >= 0.5) {
-            offset += eq::auto_gain_db(&sections, fs);
-        }
-        let total: Vec<(f32, f32)> =
-            freqs.iter().map(|&f| (p.x(f), p.y((eq::sections_db(&sections, f, fs) + offset) as f32).clamp(-2.0, p.h + 2.0))).collect();
+        let stage = v.staged().then(|| self.stage(d.id, p, win));
         let sel_band = self.eq_band(d, def, v, sel);
-        if v.band_on(sel, &val) {
-            let own = eq::sections(&sel_band, fs);
-            let pts: Vec<(f32, f32)> =
-                freqs.iter().map(|&f| (p.x(f), p.y(eq::sections_db(&own, f, fs) as f32).clamp(-2.0, p.h + 2.0))).collect();
-            paths.push(fill(area(&pts, p.y(0.0)), rgba(accent, 0.16)));
-        }
-        paths.push(fill(area(&total, p.y(0.0)), rgba(accent, 0.07)));
-        // Reach of dynamic bands: the curve with every dynamic band at its full range.
-        if (0..v.bands.len()).any(|i| v.band_on(i, &val) && v.bands[i].dyn_on.is_some_and(|p| val(p) >= 0.5)) {
-            let reach: Vec<eq::Section> =
-                (0..v.bands.len()).filter(|i| v.band_on(*i, &val)).flat_map(|i| eq::sections(&v.band(def, i, &val, true), fs)).collect();
-            let pts: Vec<(f32, f32)> =
-                freqs.iter().map(|&f| (p.x(f), p.y((eq::sections_db(&reach, f, fs) + offset) as f32).clamp(-2.0, p.h + 2.0))).collect();
-            paths.push(stroke(path(&pts), rgba(accent, 0.3), 1.0 * Z));
-        }
-        // Live picture (dynamic bands moved by the engine).
-        if let Some(ro) = self.devices.panel.canvas.readouts.get(&d.id).filter(|r| r.iter().take(v.bands.len()).any(|x| x.abs() > 0.05)) {
-            let live: Vec<eq::Section> = (0..v.bands.len())
-                .filter(|i| v.band_on(*i, &val))
-                .flat_map(|i| {
-                    let mut b = self.eq_band(d, def, v, i);
-                    b.gain_db += ro.get(i).copied().unwrap_or(0.0);
-                    eq::sections(&b, fs)
-                })
-                .collect();
-            let pts: Vec<(f32, f32)> =
-                freqs.iter().map(|&f| (p.x(f), p.y((eq::sections_db(&live, f, fs) + offset) as f32).clamp(-2.0, p.h + 2.0))).collect();
-            paths.push(stroke(path(&pts), rgba(accent, 0.45), 1.25 * Z));
-        }
-        paths.push(stroke(path(&total), accent, 1.75 * Z));
-
-        // Q wings of the selected band.
+        let (StageArt { paths, texts, dots }, nodes) = match &stage {
+            Some(st) => (self.stage_art(d, def, v, accent, st), self.stage_nodes(d, def, v, st)),
+            None => {
+                let nodes = self.eq_nodes(d, def, v, &p);
+                (self.eq_response(d, def, v, accent, win, &p, &nodes), nodes)
+            }
+        };
         let field = &self.devices.panel.canvas;
-        let hot = |h: Hit| field.drag.as_ref().is_some_and(|g| g.device == d.id && g.hit == h) || field.hover == Some((d.id, h));
-        if v.band_on(sel, &val) && sel_band.shape != Shape::DualLow {
-            let hw = wing_octaves(sel_band.q);
-            let h = hot(Hit::Wing(sel));
-            for side in [-1.0f32, 1.0] {
-                let x = p.x(sel_band.freq as f64 * 2f64.powf((side * hw) as f64));
-                if x > 0.5 && x < p.w - 0.5 {
-                    paths.push(stroke(vline(x, 0.0, p.h), white(if h { 0.35 } else { 0.12 }), if h { 2.0 } else { 1.0 }));
-                }
-            }
-        }
-
-        // Nodes.
-        let nodes = self.eq_nodes(d, def, v, &p);
-        let mut dots = Vec::new();
-        for n in &nodes {
-            let is_sel = n.band == sel;
-            let color = if n.on { accent } else { rgba(accent, 0.55) };
-            if is_sel {
-                dots.push(PanelDot { x: n.x, y: n.y, r: n.r + 3.5 * Z, fill: white(0.12), ring: 1.5 * Z, ring_color: color });
-            }
-            dots.push(PanelDot { x: n.x, y: n.y, r: n.r, fill: color, ring: 0.0, ring_color: color });
-        }
 
         // Value pill: dragged, else hovered, else selected band.
         let pill_band = field
@@ -663,22 +583,30 @@ impl Controller {
             .as_ref()
             .filter(|g| g.device == d.id)
             .and_then(|g| match g.hit {
-                Hit::Node(i) | Hit::Wing(i) => Some((i, true)),
+                Hit::Node(i) | Hit::Wing(i) | Hit::Foot(i) => Some((i, true)),
                 _ => None,
             })
             .or_else(|| match field.hover {
-                Some((id, Hit::Node(i) | Hit::Wing(i))) if id == d.id => Some((i, false)),
+                Some((id, Hit::Node(i) | Hit::Wing(i) | Hit::Foot(i))) if id == d.id => Some((i, false)),
                 _ => None,
             })
             .unwrap_or((sel, false));
         let mut pills = Vec::new();
         // A window marks the selected band by its ring; its pill shows while a node is under the pointer.
-        let show_pill = !win || pill_band.1 || field.hover.is_some_and(|h| h.0 == d.id);
+        // So does a stage seen from anywhere but its front.
+        let at_rest = !win && stage.as_ref().is_none_or(|st| st.is_front());
+        let show_pill = at_rest || pill_band.1 || field.hover.is_some_and(|h| h.0 == d.id);
         if let Some(n) = nodes.iter().find(|n| n.band == pill_band.0).filter(|_| show_pill) {
             let b = self.eq_band(d, def, v, n.band);
             let fp = def.param(v.bands[n.band].freq);
             let mut value = fp.map(|fp| fp.format(b.freq)).unwrap_or_default();
-            if pill_band.1 && b.shape.has_gain() && n.on {
+            let depth = v.bands[n.band].depth.and_then(|id| def.param(id)).filter(|_| {
+                let held = field.drag.as_ref().filter(|g| g.device == d.id).map(|g| g.hit);
+                matches!(held.or(field.hover.map(|h| h.1)), Some(Hit::Foot(_)))
+            });
+            if let Some(depth) = depth {
+                value = format!("{value}  {}", depth.format(val(depth.id)));
+            } else if pill_band.1 && b.shape.has_gain() && n.on {
                 value = format!(
                     "{value}  {}",
                     def.param(v.bands[n.band].gain).map(|g| g.format(val(v.bands[n.band].gain))).unwrap_or_default()
@@ -701,7 +629,7 @@ impl Controller {
         let cursor =
             match field.drag.as_ref().filter(|g| g.device == d.id).map(|g| g.hit).or(field.hover.filter(|h| h.0 == d.id).map(|h| h.1)) {
                 Some(Hit::Wing(_)) => 2,
-                Some(Hit::Node(_)) => 1,
+                Some(Hit::Node(_) | Hit::Foot(_)) => 1,
                 _ => 0,
             };
         let freq_text = def.param(v.bands[sel].freq).map(|fp| fp.format(sel_band.freq)).unwrap_or_default();
@@ -768,11 +696,13 @@ impl Controller {
             _ => cell("Q", band.q, true, None),
         };
         let mut cells = vec![cell("Freq", band.freq, true, None), second, third];
+        cells.extend(band.depth.map(|id| cell("Depth", id, true, None)));
+        let [freq, gain, q] = v.cells;
         let mut right = width - PAD;
-        for i in (0..3).rev() {
-            right -= v.cells[i];
-            cells[i].x = right * Z;
-            cells[i].w = v.cells[i] * Z;
+        for (cell, w) in cells.iter_mut().zip([freq, gain, q, DEPTH_CELL]).rev() {
+            right -= w;
+            cell.x = right * Z;
+            cell.w = w * Z;
             right -= 6.0;
         }
         let bank_w = 137.0;
@@ -792,12 +722,143 @@ impl Controller {
             glyph_selected,
             type_param: idx(band.kind),
             cells: model(cells),
+            view: if v.staged() { self.views_pick(d, def) } else { Default::default() },
+            view_right: fx + p.w,
         };
         (field_out, eq_out)
     }
 
+    /// An EQ's response in its plot: grid (in a window the axes, analyser and legend), the curve,
+    /// the selected band's own and its Q edges, and the bands' nodes.
+    #[allow(clippy::too_many_arguments)]
+    fn eq_response(
+        &self,
+        d: &Device,
+        def: &'static DeviceDef,
+        v: &'static EqView,
+        accent: Color,
+        win: bool,
+        p: &Plot,
+        nodes: &[Node],
+    ) -> StageArt {
+        let val = |id: &str| self.field_value(d, def, id);
+        let sel = self.eq_selected(d, v);
+        let fs = self.rate;
+        let mut paths = Vec::new();
+        let mut texts = Vec::new();
+        let rungs: Vec<f32> = {
+            let mut r = Vec::new();
+            let mut db = (v.top_db / v.rung_db).floor() * v.rung_db;
+            while db > v.bottom_db {
+                if db < v.top_db {
+                    r.push(db);
+                }
+                db -= v.rung_db;
+            }
+            r
+        };
+        if win {
+            win_grid(p, &win_ticks(v.top_db, v.bottom_db), !self.engine.transport().playing, &mut paths, &mut texts);
+            let spec = self.window_spectrum(d.id);
+            if let Some((bins, held)) = spec {
+                win_analyzer(p, bins, held, accent, &mut paths, &mut texts);
+            }
+            let mut legend = vec![(Legend::Analyzer(spec.is_some()), "Analyzer"), (Legend::Band, "Band")];
+            if v.bands.iter().any(|b| b.dyn_on.is_some()) {
+                legend.push((Legend::Dynamic, "Dynamic"));
+            }
+            legend.push((Legend::Response, "Response"));
+            win_legend(p, &legend, accent, &mut paths, &mut texts);
+        } else {
+            grid(p, &rungs, 0.0, &mut paths, &mut texts);
+        }
+
+        // Bank detents along the bottom.
+        if let Some(bp) = v.bank {
+            for f in eq::bank(val(bp)).detents {
+                let x = p.x(*f as f64);
+                paths.push(stroke(vline(x, p.h - 4.0 * Z, p.h), white(0.3), 1.0));
+            }
+        }
+
+        // Curves: total (every enabled band, output and auto gain) and the selected band's own.
+        let freqs: Vec<f64> = eq::log_freqs(220).collect();
+        let sections = v.all_sections(def, &val, fs);
+        let mut offset = val(v.output) as f64;
+        if v.auto_gain.is_some_and(|a| val(a) >= 0.5) {
+            offset += eq::auto_gain_db(&sections, fs);
+        }
+        let total: Vec<(f32, f32)> =
+            freqs.iter().map(|&f| (p.x(f), p.y((eq::sections_db(&sections, f, fs) + offset) as f32).clamp(-2.0, p.h + 2.0))).collect();
+        let sel_band = self.eq_band(d, def, v, sel);
+        if v.band_on(sel, &val) {
+            let own = eq::sections(&sel_band, fs);
+            let pts: Vec<(f32, f32)> =
+                freqs.iter().map(|&f| (p.x(f), p.y(eq::sections_db(&own, f, fs) as f32).clamp(-2.0, p.h + 2.0))).collect();
+            paths.push(fill(area(&pts, p.y(0.0)), rgba(accent, 0.16)));
+        }
+        paths.push(fill(area(&total, p.y(0.0)), rgba(accent, 0.07)));
+        // Reach of dynamic bands: the curve with every dynamic band at its full range.
+        if (0..v.bands.len()).any(|i| v.band_on(i, &val) && v.bands[i].dyn_on.is_some_and(|p| val(p) >= 0.5)) {
+            let reach: Vec<eq::Section> =
+                (0..v.bands.len()).filter(|i| v.band_on(*i, &val)).flat_map(|i| eq::sections(&v.band(def, i, &val, true), fs)).collect();
+            let pts: Vec<(f32, f32)> =
+                freqs.iter().map(|&f| (p.x(f), p.y((eq::sections_db(&reach, f, fs) + offset) as f32).clamp(-2.0, p.h + 2.0))).collect();
+            paths.push(stroke(path(&pts), rgba(accent, 0.3), 1.0 * Z));
+        }
+        // Live picture (dynamic bands moved by the engine).
+        if let Some(ro) = self.devices.panel.canvas.readouts.get(&d.id).filter(|r| r.iter().take(v.bands.len()).any(|x| x.abs() > 0.05)) {
+            let live: Vec<eq::Section> = (0..v.bands.len())
+                .filter(|i| v.band_on(*i, &val))
+                .flat_map(|i| {
+                    let mut b = self.eq_band(d, def, v, i);
+                    b.gain_db += ro.get(i).copied().unwrap_or(0.0);
+                    eq::sections(&b, fs)
+                })
+                .collect();
+            let pts: Vec<(f32, f32)> =
+                freqs.iter().map(|&f| (p.x(f), p.y((eq::sections_db(&live, f, fs) + offset) as f32).clamp(-2.0, p.h + 2.0))).collect();
+            paths.push(stroke(path(&pts), rgba(accent, 0.45), 1.25 * Z));
+        }
+        paths.push(stroke(path(&total), accent, 1.75 * Z));
+
+        // Q wings of the selected band.
+        let field = &self.devices.panel.canvas;
+        let hot = |h: Hit| field.drag.as_ref().is_some_and(|g| g.device == d.id && g.hit == h) || field.hover == Some((d.id, h));
+        if v.band_on(sel, &val) && sel_band.shape != Shape::DualLow {
+            let hw = wing_octaves(sel_band.q);
+            let h = hot(Hit::Wing(sel));
+            for side in [-1.0f32, 1.0] {
+                let x = p.x(sel_band.freq as f64 * 2f64.powf((side * hw) as f64));
+                if x > 0.5 && x < p.w - 0.5 {
+                    paths.push(stroke(vline(x, 0.0, p.h), white(if h { 0.35 } else { 0.12 }), if h { 2.0 } else { 1.0 }));
+                }
+            }
+        }
+
+        // Nodes.
+        let mut dots = Vec::new();
+        for n in nodes {
+            let is_sel = n.band == sel;
+            let color = if n.on { accent } else { rgba(accent, 0.55) };
+            if is_sel {
+                dots.push(PanelDot { x: n.x, y: n.y, r: n.r + 3.5 * Z, fill: white(0.12), ring: 1.5 * Z, ring_color: color });
+            }
+            dots.push(PanelDot { x: n.x, y: n.y, r: n.r, fill: color, ring: 0.0, ring_color: color });
+        }
+        StageArt { paths, texts, dots }
+    }
+
+    /// The stage the pointer events in flight are on.
+    fn eq_stage(&self, device: DeviceId, p: Plot) -> Stage {
+        self.stage(device, p, self.devices.panel.canvas.window)
+    }
+
     fn eq_hit(&self, d: &Device, def: &DeviceDef, v: &EqView, x: f32, y: f32) -> Hit {
         let (_, _, _, p) = self.eq_plot(def, v);
+        if v.staged() {
+            return self.stage_hit(d, def, v, &self.eq_stage(d.id, p), x, y);
+        }
         let nodes = self.eq_nodes(d, def, v, &p);
         let reach = |n: &Node| if v.prominent_nodes { (n.r + 4.0 * Z).max(13.0 * Z) } else { 10.0 * Z };
         if let Some(n) = nodes
@@ -1177,12 +1238,16 @@ impl Controller {
         let mut hit = hit;
         let mut select = None;
         match (eqv, hit) {
-            (Some(v), Hit::Node(i)) | (Some(v), Hit::Wing(i)) => {
+            (Some(v), Hit::Node(i) | Hit::Wing(i) | Hit::Foot(i)) => {
                 select = Some(i);
                 let b = &v.bands[i];
                 params.extend([idx(b.freq), idx(b.gain), idx(b.q), idx(b.on)]);
+                params.extend(b.depth.map(idx));
                 let (_, _, _, p) = self.eq_plot(def, v);
-                if let Some(n) = self.eq_nodes(d, def, v, &p).into_iter().find(|n| n.band == i) {
+                if v.staged() && v.band_on(i, &|id| self.field_value(d, def, id)) {
+                    let at = self.stage_point(d, def, v, &self.eq_stage(device, p), i, matches!(hit, Hit::Foot(_)));
+                    grab = (at.0 - x, at.1 - y);
+                } else if let Some(n) = self.eq_nodes(d, def, v, &p).into_iter().find(|n| n.band == i) {
                     grab = (n.x - x, n.y - y);
                     if !n.on && matches!(hit, Hit::Node(_)) {
                         // A parked band comes back at the clicked frequency.
@@ -1273,6 +1338,13 @@ impl Controller {
         let idx = |id: &str| def.index_of(id).unwrap_or(0);
         let mut out: Vec<(usize, f32)> = Vec::new();
         match (eqv, g.hit) {
+            (Some(v), Hit::Foot(i)) => {
+                let (_, _, _, p) = self.eq_plot(def, v);
+                let to = (g.ax + g.grab.0 + (x - g.ax) * scale, g.ay + g.grab.1 + (y - g.ay) * scale);
+                let (freq, depth) = self.stage_depth_at(&self.eq_stage(device, p), to);
+                out.push((idx(v.bands[i].freq), freq));
+                out.extend(v.bands[i].depth.zip(depth).map(|(id, z)| (idx(id), z)));
+            }
             (Some(v), Hit::Node(i)) => {
                 let (_, _, _, p) = self.eq_plot(def, v);
                 let b = &v.bands[i];
@@ -1281,8 +1353,14 @@ impl Controller {
                 let q_mode = free && v.shape(self.field_value(d, def, b.kind)) != Shape::DualLow;
                 let fx = g.ax + g.grab.0 + (x - g.ax) * scale;
                 let fy = g.ay + g.grab.1 + (y - g.ay) * scale;
+                let (staged_f, staged_db) = if v.staged() {
+                    let (f, db) = self.stage_gain_at(d, def, v, &self.eq_stage(device, p), i, (fx, fy));
+                    (Some(f), db)
+                } else {
+                    (None, None)
+                };
                 if !(q_mode && !v.create_on_click) {
-                    let mut f = p.f(fx) as f32;
+                    let mut f = staged_f.unwrap_or_else(|| p.f(fx) as f32);
                     if let (Some(bk), false) = (v.bank, free) {
                         f = eq::bank(self.field_value(d, def, bk)).snap(f);
                     }
@@ -1292,7 +1370,7 @@ impl Controller {
                     let q0 = anchor(idx(b.q));
                     out.push((idx(b.q), q0 * 2f32.powf((g.ay - y) * scale / (100.0 * Z))));
                 } else if shape.has_gain() {
-                    out.push((idx(b.gain), p.db(fy)));
+                    out.push((idx(b.gain), staged_db.unwrap_or_else(|| p.db(fy))));
                 }
             }
             (Some(v), Hit::Wing(i)) => {
@@ -1396,6 +1474,7 @@ impl Controller {
         };
         let cmds = match (eqv, hit) {
             (Some(v), Hit::Node(i)) if v.double_click == NodeDoubleClick::Park => set(&[(v.bands[i].on, Some(0.0))]),
+            (Some(v), Hit::Foot(i)) => set(&[(v.bands[i].depth.unwrap_or_default(), None)]),
             (None, Hit::Corner) => {
                 let dj = def.value(d, def.param("mode").unwrap()) >= 0.5;
                 set(&[(if dj { "dj_position" } else { "frequency" }, None), ("resonance", None)])
@@ -1416,7 +1495,7 @@ impl Controller {
     /// pixel scrolling per tick). Returns whether the field used it.
     pub fn panel_canvas_wheel(&mut self, device: DeviceId, x: f32, y: f32, dy: f32) -> bool {
         let Some((d, def, Some(v))) = self.field_kind(device) else { return false };
-        let Hit::Node(i) = self.eq_hit(d, def, v, x, y) else { return false };
+        let (Hit::Node(i) | Hit::Foot(i)) = self.eq_hit(d, def, v, x, y) else { return false };
         let b = &v.bands[i];
         let (Some(qp), Some(onp)) = (def.param(b.q), def.param(b.on)) else { return true };
         let (q, off) = (def.value(d, qp), def.value(d, onp) < 0.5);

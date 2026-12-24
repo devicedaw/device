@@ -16,6 +16,7 @@ pub(crate) mod panel_graph;
 pub(crate) mod panel_multiband;
 pub(crate) mod sampler_panel;
 pub(crate) mod shape_rack;
+pub(crate) mod stage;
 pub(crate) mod synth;
 pub(crate) mod views;
 pub(crate) mod window;

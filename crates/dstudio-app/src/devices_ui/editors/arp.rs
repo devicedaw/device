@@ -175,8 +175,7 @@ impl Controller {
 
     fn arp_draw(&self, d: &Device, def: &'static DeviceDef, v: &[f32], accent: Color, c: &mut Canvas) {
         let hot = |h: ArpHit| self.hover_of(d.id).0 == Hit::Arp(h);
-        let on_accent =
-            if crate::devices_ui::modulation::is_light(accent) { rgba(0x14, 0x15, 0x18, 1.0) } else { rgba(255, 255, 255, 1.0) };
+        let on_accent = crate::devices_ui::modulation::on_accent(accent);
         let well = rgba(0x18, 0x19, 0x1d, 1.0);
         let int = |i: usize| v[i].round().max(0.0) as usize;
         let text = |i: usize| def.params[i].format(v[i]);
