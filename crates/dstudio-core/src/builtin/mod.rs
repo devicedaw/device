@@ -46,6 +46,7 @@ pub mod drum_rack;
 pub mod echo;
 pub mod eq;
 mod flanger;
+pub mod follow;
 mod gate;
 mod glue_compressor;
 pub mod grains;
@@ -1187,7 +1188,7 @@ pub const VENDOR: &str = "Device";
 
 /// Every built-in device, in browser order.
 pub fn all() -> &'static [&'static DeviceDef] {
-    static ALL: [&DeviceDef; 45] = [
+    static ALL: [&DeviceDef; 46] = [
         &compressor::COMPRESSOR,
         &distortion::DISTORTION,
         &tape_saturation::TAPE_SATURATION,
@@ -1218,6 +1219,7 @@ pub fn all() -> &'static [&'static DeviceDef] {
         &character_compressor::CHARACTER_COMPRESSOR,
         &multiband_compressor::MULTIBAND_COMPRESSOR,
         &arpeggiator::ARPEGGIATOR,
+        &follow::FOLLOW,
         &lfo::LFO,
         &rack::RACK,
         &sampler::SAMPLER,
@@ -1525,6 +1527,10 @@ pub fn engine_device(device: &Device, key: Option<crate::model::ProjectKey>) -> 
     }
     if device.plugin.id == arpeggiator::ID && device.plugin.format == PluginFormat::Builtin {
         arpeggiator::engine_values(&mut d, key);
+    }
+    if device.plugin.id == follow::ID {
+        // The track whose chords it follows is read here (follow::lanes), not heard by the engine.
+        d.sidechain = None;
     }
     d
 }
@@ -1976,8 +1982,8 @@ mod tests {
         assert_eq!(find("widener").unwrap().layout.width(), 388.0);
         assert_eq!(find("utility").unwrap().layout.width(), 221.5);
         // Modulation sources (LFO, chain head) are not listed effects and show no presets;
-        // Tuner and Spectrum ship none.
-        for def in all().iter().filter(|d| listed(d) && !matches!(d.id, "tuner" | "spectrum")) {
+        // Tuner, Spectrum and Follow ship none.
+        for def in all().iter().filter(|d| listed(d) && !matches!(d.id, "tuner" | "spectrum" | "follow")) {
             assert!(!def.factory.is_empty(), "{} has factory presets", def.id);
         }
     }

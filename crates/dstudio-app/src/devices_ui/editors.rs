@@ -15,6 +15,7 @@
 //! picks) are single commands.
 
 mod arp;
+pub(crate) mod follow;
 
 use crate::controller::Controller;
 use crate::devices::{DevMenu, MenuPick};
@@ -25,6 +26,7 @@ use dstudio_core::builtin::shaper::{self as sh, Point};
 use dstudio_core::builtin::trance_gate as tg;
 use dstudio_core::{Command, Device, DeviceId, PPQ};
 use slint::{Color, ModelRc, SharedString, VecModel};
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt::Write;
 use std::rc::Rc;
@@ -104,6 +106,7 @@ enum Hit {
     FilterHigh,
     FilterLow,
     Arp(arp::ArpHit),
+    Follow(follow::FollowHit),
 }
 
 #[derive(Debug, Clone)]
@@ -135,6 +138,10 @@ pub struct ViewState {
     /// Trance Gate pattern clipboard (mask, steps) and Shaper shape clipboard,
     /// shared by every device of the kind.
     pattern_clip: Option<(u32, u32)>,
+    /// What each Follow makes of its track, worked out once per project change.
+    strips: RefCell<HashMap<DeviceId, (u64, Rc<follow::Strip>)>>,
+    /// Where the playhead was in Follow's strip when it was last drawn.
+    strip_at: i64,
     shape_clip: Option<Vec<Point>>,
     /// Window position of the press that may open a menu on release.
     menu_at: (f32, f32),
@@ -720,6 +727,7 @@ impl Controller {
             "trance-gate" => self.trance_gate_card(d, def, card),
             "shaper" => self.shaper_card(d, def, card),
             "arpeggiator" => self.arp_card(d, def, card),
+            "follow" => self.follow_card(d, def, card),
             _ => {}
         }
     }
@@ -1536,6 +1544,7 @@ impl Controller {
             "trance-gate" => self.tg_hit(d, def, p),
             "shaper" => self.sh_hit(d, def, p),
             "arpeggiator" => self.arp_hit(d, def, p),
+            "follow" => self.follow_hit(d, def, p),
             _ => Hit::None,
         };
         if e.kind == HOVER || e.kind == LEAVE {
@@ -1556,6 +1565,7 @@ impl Controller {
             _ => match name {
                 "trance-gate" => self.tg_event(device, def, e, hit),
                 "arpeggiator" => self.arp_event(device, def, e, hit),
+                "follow" => self.follow_event(device, def, e, hit),
                 _ => self.sh_event(device, def, e, hit),
             },
         }
@@ -1661,6 +1671,9 @@ const MENU_PATTERN: i32 = 0;
 const MENU_SHAPE: i32 = 1;
 const MENU_CURVE: i32 = 2;
 const MENU_TRIGGER: i32 = 3;
+const MENU_FOLLOW: i32 = 4;
+const MENU_FLATTEN: i32 = 5;
+const MENU_ARP: i32 = 6;
 /// Opens the choice menu of parameter (code - MENU_CHOICE).
 const MENU_CHOICE: i32 = 1000;
 
@@ -1886,6 +1899,10 @@ impl Controller {
                 }
                 w = 200.0;
             }
+            MENU_FOLLOW | MENU_FLATTEN | MENU_ARP => {
+                rows = self.follow_menu(d, which);
+                w = 200.0;
+            }
             _ => {
                 let Some(index) = usize::try_from(which - MENU_CHOICE).ok() else { return };
                 let Some(p) = def.params.get(index) else { return };
@@ -1908,6 +1925,7 @@ impl Controller {
     pub(crate) fn editor_pick(&mut self, device: DeviceId, code: i32) {
         let Some((d, def)) = self.panel_def(device) else { return };
         match def.id {
+            "follow" => self.follow_pick(device, code),
             "trance-gate" => {
                 let (pattern, steps, mask) = self.tg_pattern(d, def);
                 let full = if steps >= 32 { u32::MAX } else { (1u32 << steps) - 1 };

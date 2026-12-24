@@ -8,6 +8,7 @@
 //! metronome and the tempo and song position devices and plugins see.
 
 use crate::automation::AutomationTarget;
+use crate::builtin::follow;
 use crate::device::Device;
 use crate::model::{AssetId, Clip, Project};
 use crate::tempo::TempoMap;
@@ -321,7 +322,17 @@ pub fn build_full(
                 })
                 .collect(),
             instrument_plugin: if t.kind == crate::model::TrackKind::Instrument { t.instrument_plugin.clone() } else { None },
-            automation: lanes(&map, t.automation.iter().filter(|l| !t.is_master() || l.target != AutomationTarget::Volume), engine_rate),
+            automation: {
+                let mut v =
+                    lanes(&map, t.automation.iter().filter(|l| !t.is_master() || l.target != AutomationTarget::Volume), engine_rate);
+                for d in t.devices.iter().filter(|d| d.plugin.id == follow::ID) {
+                    v.extend(follow::lanes(project, t, d).map(|(target, points)| LaneSnapshot {
+                        target,
+                        points: points.iter().map(|&(at, value)| (map.ticks_to_frames(at, engine_rate), value, 0.0)).collect(),
+                    }));
+                }
+                v
+            },
             arm: t.arm,
             monitor: t.monitor,
             input: t.input,

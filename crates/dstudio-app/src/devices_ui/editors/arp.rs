@@ -115,13 +115,17 @@ fn octave_y(o: f32) -> f32 {
     LANE.3 - (o + 2.5) / 5.0 * (LANE.3 - LANE.1)
 }
 
+/// Left edge of the `rel`-th key from a C, in white keys, and whether it is black.
+pub(super) fn key_left(rel: i32) -> (f32, bool) {
+    const BEFORE: [f32; 12] = [0.0, 0.65, 1.0, 1.75, 2.0, 3.0, 3.6, 4.0, 4.68, 5.0, 5.75, 6.0];
+    let (o, pc) = (rel.div_euclid(12), rel.rem_euclid(12));
+    (o as f32 * 7.0 + BEFORE[pc as usize], matches!(pc, 1 | 3 | 6 | 8 | 10))
+}
+
 /// Left edge of a key and whether it is black.
 fn key_x(pitch: i32) -> (f32, bool) {
-    const BEFORE: [f32; 12] = [0.0, 0.65, 1.0, 1.75, 2.0, 3.0, 3.6, 4.0, 4.68, 5.0, 5.75, 6.0];
-    let rel = pitch - FIRST_KEY;
-    let (o, pc) = (rel.div_euclid(12), rel.rem_euclid(12));
-    let w = KEYS.1 / WHITE_KEYS as f32;
-    (KEYS.0 + (o as f32 * 7.0 + BEFORE[pc as usize]) * w, matches!(pc, 1 | 3 | 6 | 8 | 10))
+    let (at, black) = key_left(pitch - FIRST_KEY);
+    (KEYS.0 + at * KEYS.1 / WHITE_KEYS as f32, black)
 }
 
 /// Right edge of a key's white-key place (the range bar ends there).
@@ -135,6 +139,11 @@ fn pitch_at(x: f32) -> i32 {
     let w = KEYS.1 / WHITE_KEYS as f32;
     let k = ((x - KEYS.0) / w).floor().clamp(0.0, WHITE_KEYS as f32 - 1.0) as i32;
     FIRST_KEY + 12 * (k / 7) + [0, 2, 4, 5, 7, 9, 11][(k % 7) as usize]
+}
+
+/// The keys six readouts carry as bits, 22 to each.
+pub(super) fn key_bits(r: &[f32]) -> u128 {
+    r.iter().enumerate().fold(0, |m, (i, v)| m | u128::from(v.max(0.0) as u32) << (22 * i))
 }
 
 pub(super) fn cursor(hit: ArpHit) -> i32 {
@@ -352,15 +361,15 @@ impl Controller {
         let [white, white_on, black, black_on] = sets;
         c.fill(white, rgba(0x4a, 0x4b, 0x50, 1.0));
         c.fill(white_on, accent);
-        c.fill(black, rgba(0x16, 0x17, 0x1a, 1.0));
+        // See-through black stays darker than the white keys in the light theme too.
+        c.fill(black, rgba(0, 0, 0, 0.7));
         c.fill(black_on, accent);
     }
 
     /// The step that plays (-1 none) and the keys the pattern runs over, from the engine.
     fn arp_readout(&self, id: DeviceId) -> Option<(i32, u128)> {
         let r = self.devices.panel.canvas.readouts.get(&id).filter(|r| r.len() >= 7)?;
-        let keys = r[1..7].iter().enumerate().fold(0u128, |m, (i, v)| m | u128::from(v.max(0.0) as u32) << (22 * i));
-        Some((r[0].round() as i32, keys))
+        Some((r[0].round() as i32, key_bits(&r[1..7])))
     }
 
     pub(super) fn arp_hit(&self, d: &Device, def: &DeviceDef, p: (f32, f32)) -> Hit {

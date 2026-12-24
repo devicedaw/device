@@ -123,6 +123,30 @@ fn synth_test_state(device: dstudio_core::DeviceId) -> dstudio_core::Command {
     dstudio_core::Command::SetDeviceParams { device, params, preset: Some("Test: reference-synth".into()) }
 }
 
+/// Four chords on the Chords row, and under them a clip on `track` that walks over white keys.
+fn follow_review_song(track: dstudio_core::TrackId, id: dstudio_core::ClipId) -> dstudio_core::Command {
+    use dstudio_core::chord::{Chord, ChordEvent, Modifier, Quality};
+    use dstudio_core::{Command, MidiClip, PPQ};
+    let bar = 4 * PPQ;
+    let chords = [(0, Quality::Major), (9, Quality::Minor), (5, Quality::Major), (7, Quality::Major)];
+    let chords = (0..).zip(chords).map(|(i, (root, quality))| ChordEvent {
+        start: i * bar,
+        length: bar,
+        chord: Chord::new(root, quality, Modifier::None),
+    });
+    let notes = (0..).zip([60, 64, 62, 67, 60, 65, 64, 60]).map(|(i, pitch)| dstudio_core::midi::Note {
+        id: i as u32 + 1,
+        pitch,
+        start: i * bar / 2,
+        length: bar / 2 - PPQ / 4,
+        velocity: 100,
+        muted: false,
+    });
+    let clip = MidiClip { id, notes: notes.collect(), ..MidiClip::empty(0, 4 * bar) };
+    let commands = vec![Command::SetChords { chords: chords.collect() }, Command::AddMidiClip { track, clip }];
+    Command::Batch { label: "Review".into(), commands }
+}
+
 /// Set up the state `args` asks for, in the order the states build on each other. The returned
 /// timer opens `--clip-menu`; it runs while it is held.
 pub(crate) fn apply(args: &Args, app: &AppWindow, ctl: &Ctl) -> slint::Timer {
@@ -1274,6 +1298,10 @@ fn devices(args: &Args, ctl: &Ctl) {
             let added = c.project().track(t).and_then(|t| t.instrument_plugin.as_ref().filter(|_| id == "synth-v2")).map(|d| d.id);
             if let Some(device) = added {
                 c.execute(synth_test_state(device));
+            }
+            if id == dstudio_core::builtin::follow::ID {
+                let clip = dstudio_core::ClipId(c.project().next_id);
+                c.execute(follow_review_song(t, clip));
             }
             if args.device_window
                 && let Some(d) = c.project().track(t).and_then(|t| t.devices.last()).map(|d| d.id)

@@ -12,7 +12,8 @@
 
 use super::*;
 use crate::device::PluginKind;
-use crate::model::ProjectKey;
+use crate::midi::Note;
+use crate::model::{PPQ, ProjectKey, Ticks};
 use crate::scale::{ROOTS, SCALES, ScaleKey};
 
 pub const ID: &str = "arpeggiator";
@@ -144,6 +145,151 @@ pub(super) fn engine_values(device: &mut Device, project: Option<ProjectKey>) {
     let key = scale_key(device, project);
     let notes = (0..12).filter(|p| key.contains(*p)).fold(0u32, |m, p| m | 1 << p);
     device.params.insert("notes".into(), notes as f32);
+}
+
+/// A key held from `start` to `end`.
+#[derive(Debug, Clone, Copy)]
+pub struct Press {
+    pub start: Ticks,
+    pub end: Ticks,
+    pub pitch: u8,
+    pub velocity: u8,
+}
+
+/// The settings [`Run::play`] knows; everything else is at its default.
+#[derive(Debug, Clone, Copy)]
+pub struct Run {
+    pub pattern: i32,
+    pub rate: i32,
+    pub octaves: i32,
+    pub retrigger: bool,
+    pub low: i32,
+    pub high: i32,
+}
+
+/// The engine's 0..1 value for step seed `n` (SplitMix64).
+fn hash01(n: u64) -> f32 {
+    let mut x = n.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    ((x ^ (x >> 31)) >> 40) as f32 / 16_777_216.0
+}
+
+/// Which of `n` notes, low to high, is the pattern's `turn`-th.
+fn pattern_note(pattern: i32, turn: usize, n: usize, seed: u64) -> usize {
+    if n <= 1 {
+        return 0;
+    }
+    let last = n - 1;
+    match pattern {
+        1 => last - turn % n,
+        2 | 3 => {
+            let k = turn % (2 * last);
+            let up = if k <= last { k } else { 2 * last - k };
+            if pattern == 2 { up } else { last - up }
+        }
+        4 | 5 => {
+            let k = turn % (2 * n);
+            let up = if k <= last { k } else { 2 * n - 1 - k };
+            if pattern == 4 { up } else { last - up }
+        }
+        6 | 7 => {
+            let k = if pattern == 6 { turn % n } else { last - turn % n };
+            if k.is_multiple_of(2) { k / 2 } else { last - k / 2 }
+        }
+        8 => last.min((hash01(seed) * n as f32) as usize),
+        9 => {
+            let k = turn % (2 * last);
+            if k.is_multiple_of(2) { 0 } else { 1 + k / 2 }
+        }
+        10 => {
+            let k = turn % (2 * last);
+            if k.is_multiple_of(2) { k / 2 } else { last }
+        }
+        _ => turn % n,
+    }
+}
+
+impl Run {
+    /// The notes the engine makes of `keys` while the song plays from the start.
+    pub fn play(&self, mut keys: Vec<Press>) -> Vec<Note> {
+        const CHORD: i32 = 11;
+        const AS_PLAYED: i32 = 12;
+        let q = DIVISION_QUARTERS[(self.rate.max(0) as usize).min(DIVISION_QUARTERS.len() - 1)] as f64 * PPQ as f64;
+        let gate = PARAMS[GATE].default as f64 / 100.0;
+        keys.sort_by_key(|k| (k.start, k.pitch));
+        // Key ends before key starts on the same tick.
+        let mut events: Vec<(Ticks, bool, Press)> = keys.iter().flat_map(|k| [(k.start, true, *k), (k.end, false, *k)]).collect();
+        events.sort_by_key(|e| (e.0, e.1));
+        let mut out: Vec<Note> = Vec::new();
+        let mut down: Vec<Press> = Vec::new();
+        let (mut cell, mut next) = (0u64, 0.0f64);
+        for (i, &(at, on, key)) in events.iter().enumerate() {
+            if !on {
+                down.retain(|k| k.pitch != key.pitch);
+            } else {
+                let fresh = down.is_empty();
+                down.push(key);
+                if fresh {
+                    let now = at as f64;
+                    let k = if self.retrigger { 0.0 } else { (now / q - 0.1).ceil().max(0.0) };
+                    cell = k as u64;
+                    next = if self.retrigger { now } else { (k * q).max(now - 0.1 * q) };
+                }
+            }
+            if down.is_empty() {
+                continue;
+            }
+            // The steps up to the next key.
+            let until = events.get(i + 1).map_or(at, |e| e.0) as f64;
+            while next < until {
+                let start = next.max(at as f64);
+                let seed = next.round().max(0.0) as u64 * 2;
+                let mut pool: Vec<(i32, u8)> = Vec::new();
+                for o in 0..if self.pattern == CHORD { 1 } else { self.octaves } {
+                    for k in &down {
+                        if let Some(p) = self.inside(k.pitch as i32 + 12 * o)
+                            && pool.iter().all(|x| x.0 != p)
+                        {
+                            pool.push((p, k.velocity));
+                        }
+                    }
+                }
+                if self.pattern != AS_PLAYED {
+                    pool.sort_unstable();
+                }
+                let turn = cell as usize;
+                let note = |pitch: i32, velocity: u8| Note {
+                    id: 0,
+                    pitch: pitch as u8,
+                    start: start.round() as Ticks,
+                    length: ((gate * q).round() as Ticks).max(1),
+                    velocity: velocity.max(1),
+                    muted: false,
+                };
+                if self.pattern == CHORD {
+                    let up = 12 * (turn as i32 % self.octaves.max(1));
+                    out.extend(pool.iter().filter_map(|&(p, v)| Some(note(self.inside(p + up)?, v))));
+                } else if let Some(&(p, v)) = pool.get(pattern_note(self.pattern, turn, pool.len(), seed)) {
+                    out.push(note(p, v));
+                }
+                cell += 1;
+                next += q;
+            }
+        }
+        out
+    }
+
+    /// `pitch` moved by octaves into the range, if one of them is.
+    fn inside(&self, mut pitch: i32) -> Option<i32> {
+        while pitch < self.low {
+            pitch += 12;
+        }
+        while pitch > self.high {
+            pitch -= 12;
+        }
+        (pitch >= self.low.max(0) && pitch < 128).then_some(pitch)
+    }
 }
 
 pub static ARPEGGIATOR: DeviceDef = DeviceDef {

@@ -57,7 +57,9 @@ fn main() {
     }
 
     println!("\n{:<44} {:>10} {:>14}", "snapshot::build", "notes", "median us");
-    for (tracks, bars, extras) in [(8usize, 16i64, false), (32, 64, false), (32, 64, true)] {
+    for (tracks, bars, extras, follow) in
+        [(8usize, 16i64, false, false), (32, 64, false, false), (32, 64, true, false), (32, 64, false, true)]
+    {
         let mut d = Document::new(Project::default());
         let inst = d.project().tracks[1].id;
         for t in 0..tracks {
@@ -86,14 +88,23 @@ fn main() {
             }
             d.execute(Command::AddMidiClip { track, clip: c }, Origin::User).unwrap();
         }
+        if follow {
+            // It reads its chords from what the other tracks play.
+            let device = dstudio_core::builtin::follow::FOLLOW.instantiate();
+            d.execute(Command::AddDevice { track: inst, index: Some(0), device }, Origin::User).unwrap();
+        }
         let (snap, _) = snapshot::build(d.project(), 48_000.0, &HashMap::new());
         let n: usize = snap.tracks.iter().map(|t| t.notes.len()).sum();
         let us = median_us(51, || {
             black_box(snapshot::build(black_box(d.project()), 48_000.0, &HashMap::new()));
         });
-        println!(
-            "{:<44} {n:>10} {us:>14.1}",
-            format!("{tracks} pattern clips x {bars} bars ({})", if extras { "swing, controllers" } else { "repeats" })
-        );
+        let what = if follow {
+            "Follow"
+        } else if extras {
+            "swing, controllers"
+        } else {
+            "repeats"
+        };
+        println!("{:<44} {n:>10} {us:>14.1}", format!("{tracks} pattern clips x {bars} bars ({})", what));
     }
 }

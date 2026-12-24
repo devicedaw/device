@@ -1087,3 +1087,12 @@ engine `run_note_effects` (processor.cpp) passes a block's notes through them be
 `NoteGate` ends their notes when the running effects change. The Arpeggiator is `engine/src/devices/arpeggiator.cpp`,
 `builtin/arpeggiator.rs` and `devices_ui/editors/arp.rs`; the core works out its `notes` parameter from the scale. Self-test
 section `note_effect_steps`; review state `reference-arpeggiator`; bench table "Controllers in clips and note effects".
+
+### 2026-12-23: Follow (spec 043)
+
+`builtin/follow.rs` works out the song's chords for a track (`harmonies`: the Chords row, a chosen track, or all other MIDI
+tracks) and sends them to `engine/src/devices/follow.cpp` as two stepped lanes that `snapshot.rs` adds to the track. `play`
+is the same rule without the engine, for the strip on the card and for Flatten; the two must be changed together. Switch
+keys change what plays without writing parameters: the card reads it back from the device's readouts, and `touch` makes the
+engine take the panel's values again. Card: `devices_ui/editors/follow.rs`; self-test section `follow_steps`; review state
+`reference-follow`; benchmark rows "Follow" in `steps` (snapshot) and in the engine's table above.

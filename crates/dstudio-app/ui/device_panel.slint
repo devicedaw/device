@@ -480,7 +480,7 @@ export component DeviceCanvas inherits Rectangle {
         }
         for t in root.f.texts: Text {
             x: t.x; y: t.y; width: t.w; height: t.h;
-            text: t.text; color: Tokens.ink(t.color); font-size: t.size; font-weight: t.weight; letter-spacing: -0.04 * t.size;
+            text: t.text; color: Tokens.text-ink(t.color); font-size: t.size; font-weight: t.weight; letter-spacing: -0.04 * t.size;
             horizontal-alignment: t.align == 0 ? TextHorizontalAlignment.left : t.align == 1 ? TextHorizontalAlignment.center : TextHorizontalAlignment.right;
             vertical-alignment: center;
         }

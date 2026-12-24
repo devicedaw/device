@@ -20,6 +20,7 @@ extern const BuiltinDescriptor kGateDescriptor;
 extern const BuiltinDescriptor kTransientShaperDescriptor;
 extern const BuiltinDescriptor kLfoDescriptor;
 extern const BuiltinDescriptor kArpeggiatorDescriptor;
+extern const BuiltinDescriptor kFollowDescriptor;
 extern const BuiltinDescriptor kRackDescriptor;
 extern const BuiltinDescriptor kSamplerDescriptor;
 extern const BuiltinDescriptor kDrumRackDescriptor;
@@ -69,6 +70,7 @@ const BuiltinDescriptor* const kBuiltinRegistry[] = {
     &kTransientShaperDescriptor,
     &kLfoDescriptor,
     &kArpeggiatorDescriptor,
+    &kFollowDescriptor,
     &kRackDescriptor,
     &kSamplerDescriptor,
     &kDrumRackDescriptor,

@@ -12,6 +12,7 @@ mod clip_render;
 mod clips;
 mod devices;
 mod files;
+mod follow;
 mod harness;
 mod instruments;
 mod mixer;
@@ -43,6 +44,7 @@ use devices::{
     add_search_steps, default_instrument_steps, devminimap_steps, effect_select_steps, platform_device_steps, plugin_folder_steps,
 };
 use files::{browser_drop_steps, files_steps, live_convert_steps, live_import_steps, rename_project_steps};
+use follow::follow_steps;
 use harness::{APP, Ctl, Step};
 use instruments::{sampler_steps, synth_steps};
 use mixer::{master_steps, return_send_steps, returns_steps, strip_steps};
@@ -181,6 +183,7 @@ const SECTIONS: &[(usize, &str, fn() -> Vec<Step>)] = &[
     (3, "return_send_steps", return_send_steps),
     (3, "master_steps", master_steps),
     (3, "note_effect_steps", note_effect_steps),
+    (3, "follow_steps", follow_steps),
     (3, "plugin_folder_steps", plugin_folder_steps),
     (3, "default_instrument_steps", default_instrument_steps),
     (3, "settings_search_steps", settings_search_steps),
