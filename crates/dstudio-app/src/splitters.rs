@@ -3,6 +3,7 @@
 //! They are view changes, never undo steps: the first two are saved with the project,
 //! the chat width with the app preferences.
 
+use crate::clip_editor::pianoroll::{FOOTER_H, GRID_Y, PANEL_ORIGIN, ROW_H};
 use crate::controller::{BottomTab, Controller};
 use crate::highlight::{DEFAULT_BOTTOM_H, Layout, MIXER_BOTTOM_H};
 use crate::timeline::{MIN_TRACK_PITCH, TRACK_PITCH};
@@ -12,10 +13,13 @@ use dstudio_core::{Track, TrackId};
 pub const BOTTOM_COLLAPSED_H: f32 = 27.0;
 /// Below this the splitter snaps the panel shut.
 const BOTTOM_SNAP_H: f32 = 80.0;
-/// With the clip editor over the devices, the least of the clip editor a drag leaves on screen.
-const MIN_STACK_CLIP_H: f32 = 120.0;
+/// With the clip editor over the devices, the least of the clip editor on screen: its toolbar,
+/// ruler and footer, and two rows of notes.
+const MIN_STACK_CLIP_H: f32 = PANEL_ORIGIN.1 - BOTTOM_COLLAPSED_H + GRID_Y + 2.0 * ROW_H + FOOTER_H;
 /// Room always left for the browser / timeline row.
 const MIN_TOP_H: f32 = 150.0;
+/// What a window too short for both leaves of it over the two stacked panels.
+const MIN_STACKED_TOP_H: f32 = 40.0;
 /// Window chrome above and below the two rows (app.slint `top-h`).
 const CHROME_H: f32 = 88.4;
 
@@ -164,12 +168,13 @@ impl Controller {
     }
 
     fn clamp_bottom_h(&self, h: f32) -> f32 {
-        let max = (self.devices.win.1 - CHROME_H - MIN_TOP_H).max(BOTTOM_COLLAPSED_H);
+        let room = self.devices.win.1 - CHROME_H;
+        let max = (room - MIN_TOP_H).max(BOTTOM_COLLAPSED_H);
         if h < BOTTOM_SNAP_H {
             return BOTTOM_COLLAPSED_H;
         }
         let min = if self.panels_stacked() { DEFAULT_BOTTOM_H + MIN_STACK_CLIP_H } else { 0.0 };
-        h.max(min).min(max)
+        h.max(min).min(max.max(min.min(room - MIN_STACKED_TOP_H)))
     }
 
     /// Whether the bottom panel is shut down to its tab row.
@@ -355,6 +360,11 @@ mod tests {
         c.bottom_resize(1, 820.0);
         assert!(c.bottom_collapsed() && c.stack_h() == 0.0);
         c.bottom_resize(2, 820.0);
+        // A short window takes from the timeline before the notes go.
+        c.toggle_bottom_collapse();
+        c.devices.win.1 = 677.0;
+        assert_eq!(c.stack_h(), MIN_STACK_CLIP_H);
+        c.devices.win.1 = 820.0;
         // The mixer takes the whole panel, and the tabs come back at their own height.
         c.mixer_open = true;
         assert!(!c.device_panel_shown() && !c.clip_panel_shown() && c.stack_h() == 0.0);

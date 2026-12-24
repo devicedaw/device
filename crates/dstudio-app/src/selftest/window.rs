@@ -210,7 +210,7 @@ pub(super) fn stacked_panel_steps() -> Vec<Step> {
                 let v = ctl.borrow().pr_view();
                 // No header row over the editor: its grid starts at the panel's top.
                 let (x, y) = (pr_origin().0, pr_origin().1 - crate::splitters::BOTTOM_COLLAPSED_H);
-                let pitch = v.pitch_at(v.h.min(ctl.borrow().pr_panel_h()) * 0.5);
+                let pitch = v.pitch_at((crate::clip_editor::pianoroll::GRID_Y + v.h.min(ctl.borrow().pr_panel_h())) / 2.0);
                 double_click(a, x + v.x_of(1.1), y + v.y_of(pitch) + 5.0);
             }),
         ),

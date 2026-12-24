@@ -13,6 +13,7 @@ switching tabs back and forth.
   brings the two tabs back.
 - Stacked, the header row with the track's name stands between the two. **Clip** and **Devices** are dim, since both show.
 - The devices keep the height they have as a tab. The clip editor takes the rest, up to the least height of the timeline.
+  In a window too short for both, two rows of notes stay in view first.
   Dragging the panel's top edge changes the clip editor alone.
 - With no clip selected, the upper part says so, and the devices stay in use.
 - The mixer still takes the whole panel. After it closes, the two stand as before.
