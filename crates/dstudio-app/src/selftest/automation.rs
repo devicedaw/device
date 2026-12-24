@@ -120,7 +120,7 @@ pub(super) fn automation_steps() -> Vec<Step> {
             Box::new(|a| click(a, geo().timeline_x + geo().timeline_w - 296.9, geo().timeline_y + 14.0)),
         ),
         Check(
-            "automation: lanes shown; each header has the Track Volume pill and the disclosure; master row 64.5 pt; value labels (tracks +0.0, master at its static level)",
+            "automation: lanes shown; each header has the Track Volume pill and the disclosure; master row 64.5 pt; no value labels while the lanes have no points",
             Box::new(move |c, a| {
                 ah_set(c.doc.history_labels().len());
                 let s = a.global::<Studio>();
@@ -133,9 +133,7 @@ pub(super) fn automation_steps() -> Vec<Step> {
                     && r0.auto_param == "Volume"
                     && r0.auto_count == 1
                     && (s.get_master_h() - (crate::timeline::MASTER_H_AUTO - 0.5)).abs() < 1e-3
-                    && labels.len() == 3
-                    && labels[..2] == ["+0.0", "+0.0"]
-                    && labels[2] == crate::automation::volume_label(dstudio_core::gain_to_db(c.project().master.gain));
+                    && labels.is_empty();
                 ok.then_some(()).ok_or(format!(
                     "shown {} pill {:?} {:?} count {} master {} labels {labels:?}",
                     s.get_auto_shown(),
@@ -189,12 +187,12 @@ pub(super) fn automation_steps() -> Vec<Step> {
             }),
         ),
         Check(
-            "automation: first point (beat 4, C) creates the lane, one undo step",
+            "automation: first point (beat 4, C) creates the lane with a point at bar 1, one undo step",
             Box::new({
                 move |c, _| {
                     one(c, "Edit Pan Automation")?;
                     let p = lane_points(c, 0, &AT::Pan);
-                    (p == vec![(4 * PPQ, 0.0, 0.0)]).then_some(()).ok_or(format!("{p:?}"))
+                    (p == vec![(0, 0.0, 0.0), (4 * PPQ, 0.0, 0.0)]).then_some(()).ok_or(format!("{p:?}"))
                 }
             }),
         ),
@@ -211,7 +209,7 @@ pub(super) fn automation_steps() -> Vec<Step> {
                 move |c, _| {
                     one(c, "Edit Pan Automation")?;
                     let p = lane_points(c, 0, &AT::Pan);
-                    (p == vec![(4 * PPQ, 0.0, 0.0), (8 * PPQ, 0.0, 0.0)]).then_some(()).ok_or(format!("{p:?}"))
+                    (p == vec![(0, 0.0, 0.0), (4 * PPQ, 0.0, 0.0), (8 * PPQ, 0.0, 0.0)]).then_some(()).ok_or(format!("{p:?}"))
                 }
             }),
         ),
@@ -229,7 +227,7 @@ pub(super) fn automation_steps() -> Vec<Step> {
                 move |c, _| {
                     one(c, "Edit Pan Automation")?;
                     let p = lane_points(c, 0, &AT::Pan);
-                    (p.len() == 2 && p[1].0 == 10 * PPQ && p[1].1 > 0.4 && p[1].1 < 0.8).then_some(()).ok_or(format!("{p:?}"))
+                    (p.len() == 3 && p[2].0 == 10 * PPQ && p[2].1 > 0.4 && p[2].1 < 0.8).then_some(()).ok_or(format!("{p:?}"))
                 }
             }),
         ),
@@ -245,12 +243,12 @@ pub(super) fn automation_steps() -> Vec<Step> {
             }),
         ),
         Check(
-            "automation: segment curve changed (point 1 curve < 0: faster rise), one undo step",
+            "automation: segment curve changed (the beat-4 point's curve < 0: faster rise), one undo step",
             Box::new({
                 move |c, _| {
                     one(c, "Edit Pan Automation")?;
                     let p = lane_points(c, 0, &AT::Pan);
-                    (p.len() == 2 && p[0].2 < -0.2 && p[0].0 == 4 * PPQ).then_some(()).ok_or(format!("{p:?}"))
+                    (p.len() == 3 && p[1].2 < -0.2 && p[1].0 == 4 * PPQ).then_some(()).ok_or(format!("{p:?}"))
                 }
             }),
         ),
@@ -268,7 +266,7 @@ pub(super) fn automation_steps() -> Vec<Step> {
                 move |c, _| {
                     one(c, "Edit Pan Automation")?;
                     let p = lane_points(c, 0, &AT::Pan);
-                    (p.len() == 1 && p[0].0 == 10 * PPQ && c.project().tracks.len() == 2 && c.project().tracks[0].clips.len() == 1)
+                    (p.len() == 2 && p[1].0 == 10 * PPQ && c.project().tracks.len() == 2 && c.project().tracks[0].clips.len() == 1)
                         .then_some(())
                         .ok_or(format!("{p:?}, {} tracks", c.project().tracks.len()))
                 }
@@ -280,7 +278,7 @@ pub(super) fn automation_steps() -> Vec<Step> {
             Box::new(move |c, _| {
                 ah_set(c.doc.history_labels().len());
                 let p = lane_points(c, 0, &AT::Pan);
-                (p.len() == 2 && p[0].0 == 4 * PPQ && p[0].2 < -0.2).then_some(()).ok_or(format!("{p:?}"))
+                (p.len() == 3 && p[1].0 == 4 * PPQ && p[1].2 < -0.2).then_some(()).ok_or(format!("{p:?}"))
             }),
         ),
         DoC(
@@ -299,7 +297,7 @@ pub(super) fn automation_steps() -> Vec<Step> {
                 let snap = c.current_snapshot();
                 let in_snap = snap.tracks.iter().find(|s| s.track_id == t.0).map(|s| s.automation.len()).unwrap_or(9);
                 one(c, "Edit Pan Automation")?;
-                (!l.enabled && l.points.len() == 2 && st == 2 && in_snap == 0).then_some(()).ok_or(format!(
+                (!l.enabled && l.points.len() == 3 && st == 2 && in_snap == 0).then_some(()).ok_or(format!(
                     "enabled {} points {} state {st} snapshot lanes {in_snap}",
                     l.enabled,
                     l.points.len()
@@ -343,7 +341,7 @@ pub(super) fn automation_steps() -> Vec<Step> {
                 let (a0, a8, a16) = (l.value_at(0).unwrap_or(9.0), l.value_at(8 * PPQ).unwrap_or(9.0), l.value_at(16 * PPQ).unwrap_or(9.0));
                 let steps = c.doc.history_labels().len() - ah_get();
                 ah_set(c.doc.history_labels().len());
-                (a0 == 0.0 && (a8 + 30.0).abs() < 0.1 && a16 == -60.0 && steps == 3 && l.points.len() == 2)
+                (a0 == 0.0 && (a8 + 30.0).abs() < 0.1 && a16 == -60.0 && steps == 3 && l.points.len() == 3)
                     .then_some(())
                     .ok_or(format!("{a0} {a8} {a16}, {steps} steps, {:?}", l.points))
             }),
@@ -399,7 +397,7 @@ pub(super) fn automation_steps() -> Vec<Step> {
             Box::new(move |c, _| {
                 let p = lane_points(c, 0, &AT::Volume);
                 let n = c.doc.history_labels().len();
-                (p.len() == 1 && n == ah_get() + 1 && c.doc.undo_label() == Some("Edit Volume Automation"))
+                (p.len() == 2 && n == ah_get() + 1 && c.doc.undo_label() == Some("Edit Volume Automation"))
                     .then_some(())
                     .ok_or(format!("{p:?}"))
             }),
@@ -409,7 +407,7 @@ pub(super) fn automation_steps() -> Vec<Step> {
             "automation: point back",
             Box::new(|c, _| {
                 let p = lane_points(c, 0, &AT::Volume);
-                (p.len() == 2).then_some(()).ok_or(format!("{p:?}"))
+                (p.len() == 3).then_some(()).ok_or(format!("{p:?}"))
             }),
         ),
         DoC(
@@ -593,7 +591,7 @@ pub(super) fn tempo_steps() -> Vec<Step> {
             }),
         ),
         Check(
-            "tempo: the master row shows Song › Tempo at 120.00 BPM",
+            "tempo: the master row shows Song › Tempo, with no value label before the first change",
             Box::new(|c, a| {
                 let s = a.global::<Studio>();
                 let labels = s.get_auto_labels();
@@ -601,7 +599,7 @@ pub(super) fn tempo_steps() -> Vec<Step> {
                 (c.auto_target(None) == AutomationTarget::Tempo
                     && s.get_master_auto_cat() == "Song"
                     && s.get_master_auto_param() == "Tempo"
-                    && text.iter().any(|t| t == "120.00 BPM"))
+                    && text.iter().all(|t| !t.ends_with("BPM")))
                 .then_some(())
                 .ok_or(format!(
                     "target {:?} pill {} {} labels {text:?}",

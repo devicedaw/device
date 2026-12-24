@@ -96,16 +96,16 @@ pub(super) fn recording_steps() -> Vec<Step> {
         ),
         Do("rec: click the header record button with nothing armed", Box::new(|a| click(a, record_btn().0, record_btn().1))),
         Check(
-            "rec: record refused with a clear status + arm highlight, not recording, project unchanged",
+            "rec: the selected track is armed but has no input: refused with a clear status and a highlight, project unchanged",
             Box::new(move |c, a| {
                 let st = status(a);
-                let tid = c.project().tracks[0].id.0;
-                let want_target = format!("track:{tid}:arm");
-                let highlighted = c.assistant.highlights.iter().any(|h| h.target == want_target);
+                // Without an input device the settings come first.
+                let highlighted =
+                    c.assistant.highlights.iter().any(|h| ["header.settings", "inspector.input"].contains(&h.target.as_str()));
                 (!c.rec.recording
                     && !a.global::<Studio>().get_recording()
+                    && c.auto_armed() == Some(c.project().tracks[0].id)
                     && st.starts_with("Nothing to record")
-                    && st.contains("⇧R")
                     && highlighted
                     && c.doc.history_labels().len() == h2.get())
                 .then_some(())
@@ -208,7 +208,8 @@ pub(super) fn recording_steps() -> Vec<Step> {
             "rec: second R disarmed it, one undo step",
             Box::new(move |c, _| {
                 one(&h9, c, "Disarm Track")?;
-                c.armed_midi().is_empty().then_some(()).ok_or("still armed".into())
+                let armed = c.project().tracks.iter().any(|t| t.kind == TrackKind::Instrument && t.arm);
+                (!armed).then_some(()).ok_or("still armed".into())
             }),
         ),
         DoC(
@@ -843,11 +844,15 @@ fn midi_recording_steps() -> Vec<Step> {
     let (pk1, pk2) = (peak.clone(), peak.clone());
     vec![
         DoC(
-            "midi play: select the Instrument track (not armed or monitoring) and play a key",
+            "midi play: with no track armed, select the Instrument track and play a key",
             Box::new(move |_, ctl| {
                 let mut c = ctl.borrow_mut();
                 if !offline(&c) {
                     return;
+                }
+                let audio = c.project().tracks[0].id;
+                if c.project().tracks[0].arm {
+                    c.toggle_arm(audio);
                 }
                 let Some((t, quiet)) = inst(&c).map(|t| (t.id, !t.arm && !t.monitor)) else { return };
                 if !quiet {
@@ -866,23 +871,19 @@ fn midi_recording_steps() -> Vec<Step> {
             }),
         ),
         Check(
-            "midi play: a selected track that is not armed or monitoring does not play the keyboard",
+            "midi play: the selected track is armed, so it plays the keyboard",
             Box::new(move |c, _| {
                 if !offline(c) || pk2.get() < 0.0 {
                     return Ok(());
                 }
-                // Silence, up to tails of earlier steps (a played note peaks far above -60 dBFS).
-                (pk2.get() < 1e-3).then_some(()).ok_or(format!("peak {}", pk2.get()))
+                // A played note peaks far above -60 dBFS.
+                (pk2.get() > 1e-3).then_some(()).ok_or(format!("peak {}", pk2.get()))
             }),
         ),
         DoC(
-            "midi rec: disarm audio track 1, arm the Instrument track, select it, playhead at beat 4",
+            "midi rec: arm the Instrument track, playhead at beat 4",
             Box::new(|_, ctl| {
                 let mut c = ctl.borrow_mut();
-                let audio = c.project().tracks[0].id;
-                if c.project().tracks[0].arm {
-                    c.toggle_arm(audio);
-                }
                 if let Some(t) = inst(&c).map(|t| t.id) {
                     c.toggle_arm(t);
                     c.select_track(t);

@@ -542,11 +542,11 @@ pub(super) fn return_send_steps() -> Vec<Step> {
     use Step::*;
     let u = 0.85;
     // As in returns_steps: the first Sends tab knob, and a mixer send tag (row `r` of `n`) on
-    // the strip in `column`.
+    // the return strip in `column`, of two beside the master.
     let knob = move || (bottom_x() + 47.0, bottom_y() + 128.0 * u + 6.0 + 33.0);
     let tag = move |column: i32, r: usize, n: usize| {
         (
-            bottom_x() + column as f32 * 108.0 * u + 8.0 * u + 9.0 * u,
+            bottom_x() + geo().bottom_w + (column - 3) as f32 * 108.0 * u + 8.0 * u + 9.0 * u,
             bottom_end() - 302.0 * u - (n as f32 * 20.0 + 4.0) * u + r as f32 * 20.0 * u + 10.0 * u,
         )
     };

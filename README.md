@@ -2,7 +2,7 @@
 
 <div align="center">
 
-<h1><img alt="Device DAW. Your studio. No subscription. Record, write, arrange and mix whole songs in one focused workspace, for macOS, Windows and Linux, hosting AU, VST3 and CLAP, with 44 built-in devices." src="docs/assets/art/hero.png" width="100%"></h1>
+<h1><img alt="Device DAW. Your studio. No subscription. Record, write, arrange and mix whole songs in one focused workspace, for macOS, Windows and Linux, hosting AU, VST3 and CLAP, with 52 built-in devices." src="docs/assets/art/hero.png" width="100%"></h1>
 
 <p>
   <a href="https://github.com/devicedaw/device/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/devicedaw/device/actions/workflows/ci.yml/badge.svg?branch=main"></a>
@@ -129,7 +129,7 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   two-bar count-in: the click plays from that far back and the take starts where you pressed record. Record with the
   loop on and every pass becomes a take of one clip: pick one from the clip menu's Takes, or split the clip and pick
   a take for each part to comp.
-- **MIDI input.** Plug in a MIDI keyboard, arm (R) or monitor (I) instrument tracks to play them, and record
+- **MIDI input.** Plug in a MIDI keyboard and select an instrument track to play it, arm (R) or monitor (I) several, and record
   what you play into MIDI clips, looped passes included. Notes played over a clip join it, or replace what was there.
   Core MIDI, Windows MIDI and the ALSA sequencer. An Arpeggiator in front of the instrument turns the chords you hold or
   write into patterns, in the song's key if you like. Follow turns any keys into chords, melodies and bass lines that fit

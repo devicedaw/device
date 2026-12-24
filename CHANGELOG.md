@@ -83,6 +83,12 @@ Fixed or Removed. Write it for people who use Device, not for developers.
   its ready shapes in a row, and the Delay and the Reverb fit all their dials in one card.
 - Steps of the Trance Gate that are on in a row now play as one long step instead of starting the gate again on each, so
   a pattern with neighbouring steps sounds smoother than before.
+- The selected track is ready to play and record: with no track armed, select an instrument track and its keyboard sounds.
+  Its R is tinted. Arm a track with R and only the tracks you armed record.
+- Automation lines, their values and names have the colour of their track. A lane without points is a dashed line, and its
+  first point keeps the song before it as it was. Clip titles stay bright above the lanes.
+- Return tracks stand beside the master in the mixer and stay there while you scroll.
+- Settings › Shortcuts lists the key for voice input, **Talk**, with the assistant's keys.
 - The Shape tab shows all its controls at once, two to a row, with the curve brushes under them.
 - The Settings window is smaller and tidier. The plugin window switches moved to its Plugins page, and the assistant's
   voice input to its Audio page.
