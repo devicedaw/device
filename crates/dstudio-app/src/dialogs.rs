@@ -1272,6 +1272,7 @@ impl Controller {
     }
 
     pub(crate) fn push_dialogs(&self, s: &Studio) {
+        self.push_ask(s);
         s.set_export_open(self.export.open);
         s.set_unsaved_open(self.unsaved_open);
         s.set_relink_open(self.relink.open);

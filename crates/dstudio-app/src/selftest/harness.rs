@@ -249,9 +249,11 @@ pub(super) fn set_y() -> f32 {
 pub(super) fn set_w() -> f32 {
     geo().settings_w
 }
+/// The Settings sidebar: pages start at its right edge.
+pub(super) const SIDEBAR_W: f32 = 153.0;
 /// Settings panel sidebar row centres.
 pub(super) fn settings_row(i: usize) -> (f32, f32) {
-    (set_x() + 10.0 + 83.0, set_y() + 94.75 + i as f32 * 27.25 + 12.75)
+    (set_x() + 10.2 + 65.0, set_y() + 95.2 + i as f32 * 27.2 + 12.75)
 }
 
 // ------------------------------------------------------------------ plugin devices

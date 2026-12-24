@@ -38,12 +38,6 @@ pub const ENTRIES: &[Entry] = &[
     ),
     e(
         0,
-        "Projects folder",
-        &["folder", "save", "location", "directory"],
-        "Where Save starts and the folder the browser's Projects tab lists.",
-    ),
-    e(
-        0,
         "Playhead on stop",
         &["transport", "stop", "return to start", "stop in place"],
         "Whether stopping sends the playhead back to where playback began or leaves it where it stopped.",
@@ -51,23 +45,23 @@ pub const ENTRIES: &[Entry] = &[
     e(0, "Theme", &["appearance", "light", "dark", "mode", "colours", "colors"], "Shows Device in its dark or its light colours."),
     e(
         0,
+        "Copying clips brings automation",
+        &["duplicate", "paste", "envelope", "lanes"],
+        "Copies the automation under a clip along with it, for instance its volume moves.",
+    ),
+    e(
+        0,
+        "Moving clips brings automation",
+        &["drag", "envelope", "lanes"],
+        "Moves the automation under a clip along with it, for instance its volume moves.",
+    ),
+    e(0, "Deleting clips deletes automation", &["remove", "envelope", "lanes"], "Deletes the automation under a clip along with it."),
+    e(
+        0,
         "Sections move clips",
         &["markers", "arrangement", "timeline annotations"],
         "Moving, resizing, adding or deleting a section also moves the clips and automation after it.",
     ),
-    e(
-        0,
-        "Auto-show third-party effect windows",
-        &["plugin windows", "editor", "open"],
-        "Opens a plugin's own window as soon as you add it to a track.",
-    ),
-    e(
-        0,
-        "Auto-show built-in effect windows",
-        &["plugin windows", "device window", "open"],
-        "Opens a built-in effect's large window as soon as you add it to a track.",
-    ),
-    e(0, "Keep plugin windows on top", &["float", "front", "editor"], "Keeps plugin windows in front of the main window."),
     e(
         0,
         "Let the assistant listen to audio",
@@ -93,7 +87,6 @@ pub const ENTRIES: &[Entry] = &[
         "Listens only while you hold the talk key, instead of until you press it again.",
     ),
     e(0, "Auto-send", &["voice", "dictation", "send"], "Sends what you said to the assistant straight away, without a chance to edit it."),
-    e(0, "Voice input", &["voice", "microphone", "mic", "input"], "The audio input Device listens to when you talk to the assistant."),
     e(0, "Language", &["voice", "speech", "dictation"], "The language you speak; Automatic recognises it for you."),
     // Audio
     e(
@@ -108,6 +101,7 @@ pub const ENTRIES: &[Entry] = &[
         &["microphone", "mic", "interface", "sound card", "recording"],
         "The interface or microphone that audio tracks record from.",
     ),
+    e(1, "Voice input", &["voice", "microphone", "mic", "input"], "The audio input Device listens to when you talk to the assistant."),
     e(
         1,
         "Mute audio input",
@@ -164,11 +158,49 @@ pub const ENTRIES: &[Entry] = &[
         &["scan", "rescan", "check for new plugins", "blocklist", "failed", "vst3", "clap"],
         "Looks for plugins added since the last scan, or checks every plugin again from scratch.",
     ),
+    e(
+        3,
+        "Auto-show third-party effect windows",
+        &["plugin windows", "editor", "open"],
+        "Opens a plugin's own window as soon as you add it to a track.",
+    ),
+    e(
+        3,
+        "Auto-show built-in effect windows",
+        &["plugin windows", "device window", "open"],
+        "Opens a built-in effect's large window as soon as you add it to a track.",
+    ),
+    e(3, "Keep plugin windows on top", &["float", "front", "editor"], "Keeps plugin windows in front of the main window."),
     // Shortcuts
     e(4, "Preset", &["keys", "keyboard", "key commands", "keymap", "other app"], ""),
     e(4, "Reset to defaults", &["keys", "keyboard", "shortcuts", "restore"], ""),
+    // Files & projects
+    e(
+        FILES_PAGE,
+        "Projects folder",
+        &["folder", "save", "location", "directory"],
+        "Where Save starts and the folder the browser's Projects tab lists.",
+    ),
+    e(
+        FILES_PAGE,
+        "When importing multiple files",
+        &["import", "drop", "drag", "audio files", "tracks", "samples"],
+        "Whether several audio files go on a track each or one after the other on one track.",
+    ),
+    e(
+        FILES_PAGE,
+        "When adding clips to track groups",
+        &["paste", "folded group", "collapsed", "tracks"],
+        "Where clips pasted or dragged into a folded group go: on its tracks or on new ones.",
+    ),
+    e(
+        FILES_PAGE,
+        "Automatically warp imported audio",
+        &["tempo", "stretch", "bpm", "sync", "loops"],
+        "Imported audio whose tempo Device finds plays at the project's tempo.",
+    ),
     // Downloads
-    e(5, "Speech recognition", &["download", "voice", "speech", "dictation", "model", "install", "microphone"], ""),
+    e(6, "Speech recognition", &["download", "voice", "speech", "dictation", "model", "install", "microphone"], ""),
     // Privacy
     e(
         PRIVACY_PAGE,
@@ -185,7 +217,9 @@ pub const ENTRIES: &[Entry] = &[
 ];
 
 /// Settings › Privacy (spec 018).
-pub const PRIVACY_PAGE: usize = 6;
+pub const PRIVACY_PAGE: usize = 7;
+/// Settings › Files & projects.
+pub const FILES_PAGE: usize = 5;
 
 /// The (i) sentence for the setting labelled `label` ("" when it has none).
 pub fn help(label: &str) -> &'static str {
@@ -262,13 +296,14 @@ impl Controller {
 mod tests {
     use super::*;
 
-    const PAGE_COMPONENTS: [(&str, usize); 7] = [
+    const PAGE_COMPONENTS: [(&str, usize); 8] = [
         ("GeneralPage", 0),
         ("AudioPage", 1),
         ("MidiPage", 2),
         ("PluginsPage", 3),
         ("ShortcutsPage", 4),
-        ("DownloadsPage", 5),
+        ("FilesPage", FILES_PAGE),
+        ("DownloadsPage", 6),
         ("PrivacyPage", PRIVACY_PAGE),
     ];
 
@@ -290,9 +325,9 @@ mod tests {
         })
     }
 
-    /// Pages whose rows have an (i) with help (roadmap G12): General, Audio, MIDI, Plugins, Privacy.
+    /// Pages whose rows have an (i) with help (roadmap G12): General, Audio, MIDI, Plugins, Files & projects, Privacy.
     fn page_has_help(page: usize) -> bool {
-        page <= 3 || page == PRIVACY_PAGE
+        page <= 3 || page == FILES_PAGE || page == PRIVACY_PAGE
     }
 
     fn hits(q: &str) -> Vec<&'static str> {
@@ -305,20 +340,20 @@ mod tests {
         assert_eq!(hits("latency"), ["Sample rate", "Buffer size", "Plugin delay compensation", "Recording offset"]);
         assert_eq!(hits("calib"), ["Recording offset"]);
         assert_eq!(hits("synth"), ["Default instrument"]);
-        assert_eq!(hits("folder"), ["Projects folder", "Scan directories"]);
+        assert_eq!(hits("folder"), ["Scan directories", "Projects folder"]);
         assert!(hits("zzz").is_empty() && hits("").is_empty() && hits("   ").is_empty());
         assert!(page_matches(1, " AUDIO "), "the page name matches");
         assert_eq!(page_slots(""), (0..PAGES.len() as i32).collect::<Vec<_>>());
-        assert_eq!(page_slots("instr"), [-1, -1, 0, -1, -1, -1, -1]);
-        assert_eq!(page_slots("latency"), [-1, 0, -1, -1, -1, -1, -1]);
-        assert_eq!(page_slots("downloads"), [-1, -1, -1, -1, -1, 0, -1], "the page name matches");
-        assert_eq!(page_slots("model"), [-1, -1, -1, -1, -1, 0, -1]);
+        assert_eq!(page_slots("instr"), [-1, -1, 0, -1, -1, -1, -1, -1]);
+        assert_eq!(page_slots("latency"), [-1, 0, -1, -1, -1, -1, -1, -1]);
+        assert_eq!(page_slots("downloads"), [-1, -1, -1, -1, -1, -1, 0, -1], "the page name matches");
+        assert_eq!(page_slots("model"), [-1, -1, -1, -1, -1, -1, 0, -1]);
         assert_eq!(hits("push to talk"), ["Hold talk key to record"]);
         assert_eq!(
             hits("microphone"),
-            ["Talk key", "Hold talk key to record", "Voice input", "Input device", "Mute audio input", "Speech recognition"]
+            ["Talk key", "Hold talk key to record", "Input device", "Voice input", "Mute audio input", "Speech recognition"]
         );
-        assert_eq!(page_slots("telemetry"), [-1, -1, -1, -1, -1, -1, 0]);
+        assert_eq!(page_slots("telemetry"), [-1, -1, -1, -1, -1, -1, -1, 0]);
         assert_eq!(PAGES[PRIVACY_PAGE], "Privacy");
         assert!(!PAGES.contains(&"Account") && !PAGES.contains(&"Usage"), "hidden (roadmap Q3)");
         assert!(page_slots("zzz").iter().all(|&s| s < 0));
@@ -332,8 +367,9 @@ mod tests {
         for (name, page) in PAGE_COMPONENTS {
             let body = page_body(name);
             for part in body.split("SearchHit {").skip(1) {
-                let Some(l) = part.find("label: \"") else { continue };
-                let rest = &part[l + 8..];
+                let fields = &part[..part.find('}').unwrap()];
+                let Some(l) = fields.find("label: \"") else { continue };
+                let rest = &fields[l + 8..];
                 found.push((page, rest[..rest.find('"').unwrap()].to_string()));
             }
             found.extend(general_switch_rows(body).map(|l| (page, l.to_string())));
@@ -371,6 +407,11 @@ mod tests {
                 }
                 let key = if fields.contains("setting: \"") { "setting: \"" } else { "text: \"" };
                 let rest = &fields[fields.find(key).unwrap_or_else(|| panic!("{name}: {fields}")) + key.len()..];
+                found.push((*page, rest[..rest.find('"').unwrap()].to_string()));
+            }
+            // A SettingSelect's label is a RowLabel.
+            for part in body.split("SettingSelect {").skip(1) {
+                let rest = &part[part.find("label: \"").unwrap() + 8..];
                 found.push((*page, rest[..rest.find('"').unwrap()].to_string()));
             }
             found.extend(general_switch_rows(body).map(|l| (*page, l.to_string())));

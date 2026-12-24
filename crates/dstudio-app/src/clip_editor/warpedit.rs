@@ -150,6 +150,23 @@ fn slide(c: &Clip, w: &ClipWarp, source: u64, to: u64, rate: f64) -> Option<Clip
     w.slide_marker(source, to).then_some(w)
 }
 
+/// An asset's onsets and the tempo they give (None: no steady one).
+pub struct Analysis {
+    pub onsets: Result<Vec<dstudio_engine::Onset>, String>,
+    pub tempo: Option<f64>,
+}
+
+/// Find the onsets and tempo of engine asset `ea`, on a worker thread: ms per minute of audio.
+pub fn analyse(engine: &dstudio_engine::Engine, ea: u64, rate: f64) -> Analysis {
+    let onsets = engine.detect_onsets(ea).map_err(|e| e.to_string());
+    let tempo = onsets.as_ref().ok().and_then(|v| {
+        let tr: Vec<Transient> =
+            v.iter().map(|o| Transient { source: o.frame.max(0) as u64, strength: o.strength, percussive: o.percussive }).collect();
+        dstudio_core::warp::estimate_bpm(&tr, rate)
+    });
+    Analysis { onsets, tempo }
+}
+
 impl Controller {
     fn asset_rate(&self, asset: AssetId) -> f64 {
         self.project().asset(asset).map_or(48_000.0, |a| a.sample_rate)
@@ -217,16 +234,8 @@ impl Controller {
             self.pending_jobs += 1;
             let (engine, tx, rate) = (self.engine.clone(), self.jobs_tx.clone(), self.rate);
             let _ = std::thread::Builder::new().name("onsets".into()).spawn(move || {
-                let result = engine.detect_onsets(ea).map_err(|e| e.to_string());
-                // Tempo from the same onsets (engine frames), here off the UI thread: ms per minute.
-                let tempo = result.as_ref().ok().and_then(|v| {
-                    let tr: Vec<Transient> = v
-                        .iter()
-                        .map(|o| Transient { source: o.frame.max(0) as u64, strength: o.strength, percussive: o.percussive })
-                        .collect();
-                    dstudio_core::warp::estimate_bpm(&tr, rate)
-                });
-                let _ = tx.send(JobResult::Onsets { engine_asset: ea, result, tempo });
+                let Analysis { onsets, tempo } = analyse(&engine, ea, rate);
+                let _ = tx.send(JobResult::Onsets { engine_asset: ea, result: onsets, tempo });
             });
         }
     }

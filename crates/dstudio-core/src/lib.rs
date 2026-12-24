@@ -5,6 +5,7 @@
 //! * [`history`]: undo/redo document wrapper
 //! * [`persist`]: versioned project files with external media references
 //! * [`snapshot`]: derivation of immutable engine session descriptions
+//! * [`clip_automation`]: automation that goes along with a moved, copied or deleted clip
 //! * [`chord`]: chord symbols along the song (the chord track)
 //! * [`tempo`]: the tempo map (tempo changes during a song) and every time conversion
 //! * [`warp`]: audio clip warping (tempo following, speed, markers, transients)
@@ -14,6 +15,7 @@ pub mod automation;
 pub mod builtin;
 pub mod chains;
 pub mod chord;
+pub mod clip_automation;
 pub mod command;
 pub mod device;
 pub mod effect_edit;

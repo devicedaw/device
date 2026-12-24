@@ -270,6 +270,39 @@ export component KeyChangeModal inherits Rectangle {
     PillButton { x: keep.x - 6.8px - self.width; y: transpose.y; width: self.preferred-width; height: 27.2px; text: "Cancel"; clicked => { Studio.key-change-choose(0); } }
 }
 
+// A question about an edit (src/ask.rs), under the clip it is about: 400 x 153 pt, 20 pt padding.
+// A click outside leaves the edit as it is.
+export component AskPopup inherits Rectangle {
+    width: 340px; height: 130px;
+    border-radius: 17px; background: DialogTokens.surface;
+    border-width: 0.45px; border-color: Tokens.ink(#ffffff22);
+    drop-shadow-blur: 21px; drop-shadow-offset-y: 6.8px; drop-shadow-color: Tokens.ink(#00000080);
+    accessible-role: groupbox; accessible-label: Studio.ask-title;
+    TouchArea { }
+    Text { x: 17px; y: 15px; height: 14px; text: Studio.ask-title; color: Tokens.ink(#ffffff); font-size: 13.6px; font-weight: 700; letter-spacing: -0.54px; vertical-alignment: center; }
+    before := Text { x: 17px; y: 40px; height: 14px; text: Studio.ask-text; color: Tokens.ink(#c8c9cc); font-size: 10.2px; font-weight: 500; letter-spacing: -0.2px; vertical-alignment: center; }
+    bold := Text {
+        x: before.x + before.preferred-width; y: before.y; height: 14px; width: min(self.preferred-width, root.width - 17px - self.x - tail.preferred-width); overflow: elide;
+        text: Studio.ask-bold; color: Tokens.ink(#ffffff); font-size: 10.2px; font-weight: 700; letter-spacing: -0.2px; vertical-alignment: center;
+    }
+    tail := Text { x: bold.x + bold.width; y: before.y; height: 14px; text: Studio.ask-tail; color: Tokens.ink(#c8c9cc); font-size: 10.2px; font-weight: 500; letter-spacing: -0.2px; vertical-alignment: center; }
+    Rectangle {
+        x: 17px; y: 62px; width: 120px; height: 16px;
+        accessible-role: checkbox; accessible-label: "Remember my choice"; accessible-checked: Studio.ask-remember;
+        accessible-action-default => { Studio.ask-toggle-remember(); }
+        Rectangle {
+            x: 0; y: 2.5px; width: 11px; height: 11px; border-radius: 3px;
+            background: Studio.ask-remember ? DialogTokens.accent : Tokens.ink(#ffffff14);
+            border-width: 0.85px; border-color: Studio.ask-remember ? DialogTokens.accent : Tokens.ink(#ffffff33);
+            if Studio.ask-remember: Icon { x: 1.5px; y: 1.5px; width: 8px; height: 8px; d: Icons.check; ink: #ffffff; stroke-width: 1.6px; }
+        }
+        Text { x: 17px; height: parent.height; text: "Remember my choice"; color: Tokens.ink(#c8c9cc); font-size: 10.2px; font-weight: 500; letter-spacing: -0.2px; vertical-alignment: center; }
+        TouchArea { clicked => { Studio.ask-toggle-remember(); } }
+    }
+    yes := PillButton { x: root.width - 13.6px - self.width; y: 86.4px; width: self.preferred-width; height: 27.2px; text: Studio.ask-yes; primary: true; clicked => { Studio.ask-answer(true); } }
+    PillButton { x: yes.x - 6.8px - self.width; y: yes.y; width: self.preferred-width; height: 27.2px; text: Studio.ask-no; clicked => { Studio.ask-answer(false); } }
+}
+
 component HistoryButton inherits Rectangle {
     in property <string> text;
     in property <bool> enabled;

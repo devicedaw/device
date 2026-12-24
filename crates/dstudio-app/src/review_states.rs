@@ -1116,6 +1116,42 @@ fn timeline_edits(args: &Args, app: &AppWindow, ctl: &Ctl) {
         c.auto_choose(None, dstudio_core::AutomationTarget::Tempo);
         c.seek_beats(12.0);
     }
+    if args.ask_review == 1 {
+        use dstudio_core::automation::{AutoPoint, AutomationLane, AutomationTarget};
+        let mut c = ctl.borrow_mut();
+        let ppq = dstudio_core::PPQ;
+        if let Some(track) = c.project().tracks.iter().find(|t| t.kind == dstudio_core::TrackKind::Instrument).map(|t| t.id) {
+            let id = dstudio_core::ClipId(c.project().next_id);
+            let notes = [(0, 60), (4, 63), (8, 67), (12, 63)];
+            let mut clip = dstudio_core::MidiClip { id, name: "Pad".into(), ..dstudio_core::MidiClip::empty(0, 16 * ppq) };
+            clip.notes = (1..)
+                .zip(notes)
+                .map(|(id, (at, pitch))| dstudio_core::Note { id, start: at * ppq, length: 4 * ppq, pitch, velocity: 90 })
+                .collect();
+            c.execute(dstudio_core::Command::AddMidiClip { track, clip });
+            let point = |beat: i64, value| AutoPoint { time: beat * ppq, value, curve: 0.0 };
+            let target = AutomationTarget::Volume;
+            let points = vec![point(0, -24.0), point(8, 0.0), point(16, -6.0)];
+            let lane = Some(AutomationLane { target: target.clone(), enabled: true, points });
+            c.execute(dstudio_core::Command::SetAutomationLane { track: Some(track), target, lane });
+            c.view.px_per_beat = 12.0;
+            c.select_clip(Some(id));
+            c.duplicate_clip();
+        }
+    } else if args.ask_review > 1 {
+        let mut c = ctl.borrow_mut();
+        c.open_settings();
+        c.settings_page(if args.ask_review == 4 { 0 } else { crate::settings_search::FILES_PAGE });
+        if args.ask_review == 3 {
+            // The list opens under its pill, which tells where it is when it is clicked.
+            let aw = app.as_weak();
+            slint::Timer::single_shot(Duration::ZERO, move || {
+                let Some(a) = aw.upgrade() else { return };
+                a.global::<Studio>().set_settings_menu_top(a.get_anchors().settings_y + 150.45);
+                a.global::<Studio>().invoke_settings_dropdown(crate::settings::Field::ImportMany as i32);
+            });
+        }
+    }
     if args.song_rows_review > 0 {
         let mut c = ctl.borrow_mut();
         let ppq = dstudio_core::PPQ;
@@ -1534,9 +1570,9 @@ fn settings_details(args: &Args, app: &AppWindow, ctl: &Ctl) {
             let Some(a) = aw.upgrade() else { return };
             let g = a.get_anchors();
             let full = a.window().size().to_logical(a.window().scale_factor()).height;
-            let y = g.settings_y + 292.5 + 7.0 + (full - a.get_content_height()).max(0.0);
+            let y = g.settings_y + 331.3 + 7.0 + (full - a.get_content_height()).max(0.0);
             for dx in 0..300 {
-                let position = slint::LogicalPosition::new(g.settings_x + 187.0 + 20.5 + dx as f32, y);
+                let position = slint::LogicalPosition::new(g.settings_x + 153.0 + 20.5 + dx as f32, y);
                 a.window().dispatch_event(WindowEvent::PointerMoved { position });
                 if !a.global::<Studio>().get_settings_tip().is_empty() {
                     break;

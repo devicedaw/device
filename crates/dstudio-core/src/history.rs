@@ -134,6 +134,21 @@ impl Document {
         Ok(())
     }
 
+    /// Run `cmd` as part of the last undo step, which keeps its name (the answer to a question
+    /// asked about that edit). On its own when there is nothing to undo.
+    pub fn amend(&mut self, cmd: Command) -> Result<(), EditError> {
+        self.execute(cmd, Origin::User)?;
+        if self.undo.len() > 1
+            && let Some(extra) = self.undo.pop()
+            && let Some(last) = self.undo.last_mut()
+        {
+            let batch = |a: Command, b: Command| Command::Batch { label: last.label.clone(), commands: vec![a, b] };
+            let (undo, redo) = (batch(extra.undo, last.undo.clone()), batch(last.redo.clone(), extra.redo));
+            (last.undo, last.redo, last.coalesce_key) = (undo, redo, None);
+        }
+        Ok(())
+    }
+
     /// Hold the last undo entry open for the gesture that made it (a knob drag): later commands
     /// with its coalesce key merge into it even after a pause longer than the coalescing window,
     /// until [`seal_coalescing`](Self::seal_coalescing) ends the gesture or another entry is made.

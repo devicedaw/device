@@ -29,7 +29,7 @@ import { StripMetrics, StripCanvas, StripReadout, StripButton } from "channel_st
 import { AssistantPanel, HighlightOverlay, CoachMark } from "assistant.slint";
 import { SynthDevice, SynthMenuList } from "synth.slint";
 import { SettingsPanel, ChoiceList } from "settings.slint";
-import { ExportModal, UnsavedPrompt, UpdatesModal, UndoHistoryModal, KeyChangeModal, FeedbackModal, McpAskModal, RelinkModal } from "dialogs.slint";
+import { AskPopup, ExportModal, UnsavedPrompt, UpdatesModal, UndoHistoryModal, KeyChangeModal, FeedbackModal, McpAskModal, RelinkModal } from "dialogs.slint";
 import { PluginCard, AddDeviceCard, DevMenuList } from "devices.slint";
 import { BuiltinCard, FoldedStrip } from "device_panel.slint";
 import { DeviceWindowFace } from "device_window.slint";
@@ -1512,9 +1512,10 @@ export component AppWindow inherits Window {
     property <bool> chat-full: Studio.assistant-open && Studio.assistant-full;
     property <length> bottom-w: root.width - 10px - (root.chat-full ? root.chat-w + 5px : 0px);
     property <length> chat-h: root.chat-full ? root.height - 5px - root.top-y : root.top-h;
-    property <length> settings-x: max(0px, min(216.75px, root.width - 816px));
-    property <length> settings-y: 5.5px;
-    property <length> settings-w: min(816px, root.width);
+    property <length> settings-w: min(705.5px, root.width);
+    property <length> settings-h: min(571.2px, root.height - 2 * 5.5px);
+    property <length> settings-x: round((root.width - self.settings-w) / 2 / 1px) * 1px;
+    property <length> settings-y: round((root.height - self.settings-h) / 2 / 1px) * 1px;
     // Where the panels are, in window units: the self-test aims its clicks from these.
     // The content's top in window coordinates: the in-window menu bar's height (see Studio.menu-dy).
     content-origin := Rectangle { x: 0; y: 0; width: 0; height: 0; }
@@ -1918,11 +1919,21 @@ export component AppWindow inherits Window {
                 done => { fs.focus(); }
             }
         }
+        // A question about an edit (src/ask.rs): under its clip, else mid-window.
+        if Studio.ask-open: Rectangle {
+            property <bool> mid: Studio.ask-y < 0;
+            x: 0; y: 0; width: root.width; height: root.height;
+            TouchArea { clicked => { Studio.ask-dismiss(); fs.focus(); } }
+            AskPopup {
+                x: parent.mid ? (parent.width - self.width) / 2 : clamp(root.anchors.lanes-x + Studio.ask-x - self.width / 2, 5px, root.width - 5px - self.width);
+                y: parent.mid ? (parent.height - self.height) / 2 : min(root.anchors.lanes-y + Studio.ask-y + 8.5px, root.height - 5px - self.height);
+            }
+        }
         // Settings window (in-app modal panel at the settings window rect; outside click closes).
         if Studio.settings-open: Rectangle {
             x: 0; y: 0; width: root.width; height: root.height;
             TouchArea { clicked => { Studio.close-settings(); fs.focus(); } }
-            SettingsPanel { x: root.settings-x; y: root.settings-y; width: root.settings-w; height: root.height - 5.5px + 12px; focus-main => { fs.focus(); } }
+            SettingsPanel { x: root.settings-x; y: root.settings-y; width: root.settings-w; height: root.settings-h; focus-main => { fs.focus(); } }
         }
         // Export dialog (centred) and the unsaved-changes prompt (over the timeline);
         // both are modal: clicks outside them are swallowed.

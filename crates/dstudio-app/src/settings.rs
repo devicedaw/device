@@ -6,7 +6,7 @@
 //! be part of `take_snapshot()`
 //! (screenshots), would need its own wgpu/notifier wiring, and the
 //! self-test drives one window's event queue. The panel is drawn at a
-//! fixed window rect (x 255, y 7, 960 pt wide) with its own traffic-light
+//! fixed window size (830 x 672 pt), in the middle of the window, with its own traffic-light
 //! close button, blocks the main window while open, and closes with Escape,
 //! ⌘, or the close button.
 //!
@@ -14,14 +14,14 @@
 //! persisted as an app preference (`src/prefs.rs`).
 
 use crate::controller::{Controller, JobResult, sync_model};
-use crate::prefs::{self, Preferences};
+use crate::prefs::{self, Bring, ImportMany, IntoGroups, Preferences};
 use crate::{ChoiceItem, Studio};
 use dstudio_engine::AssetInfo;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 /// Account and Usage pages are hidden: they need an online service Device doesn't have (roadmap Q3).
-pub const PAGES: [&str; 7] = ["General", "Audio", "MIDI", "Plugins", "Shortcuts", "Downloads", "Privacy"];
+pub const PAGES: [&str; 8] = ["General", "Audio", "MIDI", "Plugins", "Shortcuts", "Files & projects", "Downloads", "Privacy"];
 pub const AUDIO_PAGE: usize = 1;
 pub const PLUGINS_PAGE: usize = 3;
 pub const BUFFER_SIZES: [u32; 6] = [64, 128, 256, 512, 1024, 2048];
@@ -37,9 +37,32 @@ pub enum Field {
     ShortcutPreset = 4,
     /// Settings › MIDI › Default instrument (src/default_instrument.rs).
     DefaultInstrument = 5,
-    /// Settings › General › Voice › Input and Language (spec 024).
+    /// Settings › Audio › Assistant voice input and General › Language (spec 024).
     VoiceInput = 6,
     VoiceLanguage = 7,
+    /// Settings › General.
+    PlayheadOnStop = 8,
+    Theme = 9,
+    CopyAutomation = 10,
+    MoveAutomation = 11,
+    DeleteAutomation = 12,
+    /// Settings › Files & projects.
+    ImportMany = 13,
+    IntoGroups = 14,
+}
+
+/// The choices of the dropdowns with a fixed list, as the rows show them.
+const STOP_CHOICES: [(&str, bool); 2] = [("Return to start", false), ("Stop in place", true)];
+const THEME_CHOICES: [(&str, bool); 2] = [("Dark", false), ("Light", true)];
+const BRING_CHOICES: [(&str, Bring); 3] = [("Always", Bring::Always), ("Ask", Bring::Ask), ("Never", Bring::Never)];
+const IMPORT_CHOICES: [(&str, ImportMany); 3] =
+    [("Ask", ImportMany::Ask), ("Create separate tracks", ImportMany::SeparateTracks), ("Use one track", ImportMany::OneTrack)];
+const GROUP_CHOICES: [(&str, IntoGroups); 3] =
+    [("Ask", IntoGroups::Ask), ("Use existing tracks", IntoGroups::ExistingTracks), ("Create new tracks", IntoGroups::NewTracks)];
+
+/// The name shown for `v` in one of those lists.
+fn choice_name<T: PartialEq>(list: &[(&'static str, T)], v: T) -> slint::SharedString {
+    list.iter().find(|(_, x)| *x == v).map_or("", |c| c.0).into()
 }
 
 impl Field {
@@ -53,6 +76,13 @@ impl Field {
             Field::DefaultInstrument,
             Field::VoiceInput,
             Field::VoiceLanguage,
+            Field::PlayheadOnStop,
+            Field::Theme,
+            Field::CopyAutomation,
+            Field::MoveAutomation,
+            Field::DeleteAutomation,
+            Field::ImportMany,
+            Field::IntoGroups,
         ]
         .into_iter()
         .find(|f| *f as i32 == i)
@@ -72,6 +102,12 @@ pub enum Choice {
     VoiceInput(dstudio_core::model::InputSource),
     /// Voice input's language (a code from voice::LANGUAGES).
     Language(&'static str),
+    /// Playhead on stop: Stop in place.
+    StopInPlace(bool),
+    LightTheme(bool),
+    Bring(Bring),
+    ImportMany(ImportMany),
+    IntoGroups(IntoGroups),
     /// A heading row; can't be picked.
     Header,
 }
@@ -246,7 +282,8 @@ impl Controller {
     /// Settings › General switches, in page order: 0 Always load last session, 1 Auto-show
     /// third-party effect windows, 2 Auto-show built-in effect windows, 3 Keep plugin windows
     /// on top, 4 Sections move clips, 5 Check for updates at launch, 6 Let AI apps control
-    /// Device (starts or stops the MCP server), 7 Let the assistant listen to audio. Saved at once.
+    /// Device (starts or stops the MCP server), 7 Let the assistant listen to audio,
+    /// 8 Hold talk key to record, 9 Auto-send, 10 Automatically warp imported audio. Saved at once.
     pub fn general_toggle(&mut self, i: i32) {
         let g = &mut self.settings.prefs.general;
         let flag = match i {
@@ -260,6 +297,7 @@ impl Controller {
             7 => &mut g.assistant_listen,
             8 => &mut self.settings.prefs.voice.hold_to_talk,
             9 => &mut self.settings.prefs.voice.auto_send,
+            10 => &mut g.auto_warp_imports,
             _ => return,
         };
         *flag = !*flag;
@@ -270,7 +308,7 @@ impl Controller {
         self.ui_dirty = true;
     }
 
-    /// Settings › General › Projects folder › Choose…: save it, list it in the browser's
+    /// Settings › Files & projects › Projects folder › Choose…: save it, list it in the browser's
     /// Projects tab and start Save there.
     pub fn set_projects_folder(&mut self, dir: std::path::PathBuf) {
         self.settings.prefs.general.projects_folder = Some(dir.clone());
@@ -379,6 +417,9 @@ impl Controller {
     // ---------------------------------------------------------------- dropdowns
 
     fn choices(&self, f: Field) -> Vec<(String, Choice)> {
+        fn list<T: Copy>(items: &[(&str, T)], f: impl Fn(T) -> Choice) -> Vec<(String, Choice)> {
+            items.iter().map(|&(name, v)| (name.to_string(), f(v))).collect()
+        }
         let devs = self.device_list().unwrap_or_default();
         match f {
             Field::Output => {
@@ -420,12 +461,25 @@ impl Controller {
             Field::DefaultInstrument => self.instrument_choices(),
             Field::VoiceInput => self.voice_input_choices(),
             Field::VoiceLanguage => crate::voice::LANGUAGES.iter().map(|(c, n)| (n.to_string(), Choice::Language(c))).collect(),
+            Field::PlayheadOnStop => list(&STOP_CHOICES, Choice::StopInPlace),
+            Field::Theme => list(&THEME_CHOICES, Choice::LightTheme),
+            Field::CopyAutomation | Field::MoveAutomation | Field::DeleteAutomation => list(&BRING_CHOICES, Choice::Bring),
+            Field::ImportMany => list(&IMPORT_CHOICES, Choice::ImportMany),
+            Field::IntoGroups => list(&GROUP_CHOICES, Choice::IntoGroups),
         }
     }
 
     fn is_current(&self, f: Field, c: &Choice) -> bool {
         let a = &self.settings.prefs.audio;
+        let g = &self.settings.prefs.general;
         match (f, c) {
+            (Field::PlayheadOnStop, Choice::StopInPlace(on)) => *on == g.stop_in_place,
+            (Field::Theme, Choice::LightTheme(on)) => *on == self.light_theme(),
+            (Field::CopyAutomation, Choice::Bring(b)) => *b == g.copy_automation,
+            (Field::MoveAutomation, Choice::Bring(b)) => *b == g.move_automation,
+            (Field::DeleteAutomation, Choice::Bring(b)) => *b == g.delete_automation,
+            (Field::ImportMany, Choice::ImportMany(v)) => *v == g.import_many,
+            (Field::IntoGroups, Choice::IntoGroups(v)) => *v == g.into_groups,
             (Field::Output, Choice::Device(d)) => d.as_ref().map(|d| &d.0) == a.output.as_ref(),
             (Field::Input, Choice::Device(d)) => d.as_ref().map(|d| &d.0) == a.input.as_ref(),
             (Field::SampleRate, Choice::Rate(r)) => (r - self.current_rate()).abs() < 0.5,
@@ -499,6 +553,21 @@ impl Controller {
         }
         if let Choice::Language(code) = c {
             self.settings.prefs.voice.language = code.to_string();
+            self.save_prefs();
+            return;
+        }
+        let g = &mut self.settings.prefs.general;
+        match (f, &c) {
+            (Field::PlayheadOnStop, Choice::StopInPlace(on)) => return self.general_stop_in_place(*on),
+            (Field::Theme, Choice::LightTheme(on)) => return self.set_light_theme(*on),
+            (Field::CopyAutomation, Choice::Bring(b)) => g.copy_automation = *b,
+            (Field::MoveAutomation, Choice::Bring(b)) => g.move_automation = *b,
+            (Field::DeleteAutomation, Choice::Bring(b)) => g.delete_automation = *b,
+            (Field::ImportMany, Choice::ImportMany(v)) => g.import_many = *v,
+            (Field::IntoGroups, Choice::IntoGroups(v)) => g.into_groups = *v,
+            _ => {}
+        }
+        if matches!(c, Choice::Bring(_) | Choice::ImportMany(_) | Choice::IntoGroups(_)) {
             self.save_prefs();
             return;
         }
@@ -805,7 +874,14 @@ impl Controller {
         if (0..on.len()).any(|i| slint::Model::row_data(&shown, i) != Some(on[i])) {
             s.set_general_on(slint::ModelRc::new(slint::VecModel::from(on.to_vec())));
         }
-        s.set_general_stop_in_place(g.stop_in_place);
+        s.set_general_stop_text(choice_name(&STOP_CHOICES, g.stop_in_place));
+        s.set_general_theme_text(choice_name(&THEME_CHOICES, self.light_theme()));
+        s.set_general_copy_auto_text(choice_name(&BRING_CHOICES, g.copy_automation));
+        s.set_general_move_auto_text(choice_name(&BRING_CHOICES, g.move_automation));
+        s.set_general_delete_auto_text(choice_name(&BRING_CHOICES, g.delete_automation));
+        s.set_files_import_text(choice_name(&IMPORT_CHOICES, g.import_many));
+        s.set_files_group_text(choice_name(&GROUP_CHOICES, g.into_groups));
+        s.set_files_auto_warp(g.auto_warp_imports);
         // The talk key's badges: ⌃ ⌥ on macOS (the default), Ctrl Alt elsewhere.
         if !cfg!(target_os = "macos") && slint::Model::row_data(&s.get_voice_talk_key_parts(), 0).as_deref() != Some("Ctrl") {
             s.set_voice_talk_key_parts(slint::ModelRc::new(slint::VecModel::from(vec!["Ctrl".into(), "Alt".into()])));

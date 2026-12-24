@@ -734,6 +734,10 @@ impl Controller {
                 let p = self.project();
                 let index = track.and_then(|t| p.track_index(t)).map(|i| i + 1);
                 match d.item {
+                    FileItem::Audio(path) if track.is_some_and(|t| self.is_folded_group(t)) => {
+                        let Some(group) = track else { return };
+                        self.add_to_group(group, crate::ask::Incoming::Files(vec![path], at));
+                    }
                     FileItem::Audio(path) => {
                         let target = track
                             .filter(|t| p.track(*t).is_some_and(|t| t.kind == TrackKind::Audio))
