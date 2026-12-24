@@ -182,7 +182,7 @@ fn midi_clip(args: &Args, app: &AppWindow, ctl: &Ctl) {
             c.select_clip(clip);
             c.seek_beats(22.0); // 00:11.000
         }
-        if let (5..=7 | 10..=14 | 17..=19, Some(id)) = (args.midi_state, clip) {
+        if let (5..=7 | 10..=14 | 17..=20, Some(id)) = (args.midi_state, clip) {
             // REVIEW STATE: an E minor line with one out-of-scale note (F4), the clip's scale set
             // to E Minor with the footer Scale on; 6 adds scale rows, 7 opens the Scale type menu.
             let line = [(64u8, 0i64), (67, 1), (71, 2), (69, 3), (67, 4), (65, 5), (66, 6), (64, 7), (59, 8), (62, 10), (64, 12), (71, 14)];
@@ -228,7 +228,7 @@ fn midi_clip(args: &Args, app: &AppWindow, ctl: &Ctl) {
                 c.pr.selected = [4, 5].into();
                 c.pr.pen = true;
             }
-            if args.midi_state >= 18 {
+            if (18..=19).contains(&args.midi_state) {
                 // REVIEW STATE: a mod wheel swell in its lane, the last points selected; 19 opens
                 // the lane list.
                 let points = (0..16)
@@ -242,6 +242,9 @@ fn midi_clip(args: &Args, app: &AppWindow, ctl: &Ctl) {
                 if args.midi_state == 19 {
                     c.clip_menu_open(10);
                 }
+            }
+            if args.midi_state == 20 {
+                c.toggle_panels_stacked();
             }
             if args.midi_state == 11 {
                 // REVIEW STATE: zoomed in with both toolbar sliders, panned a beat in, snap 1/8.
@@ -274,6 +277,10 @@ fn midi_clip(args: &Args, app: &AppWindow, ctl: &Ctl) {
                 c.pr.selected = [5, 6].into();
                 c.pr_action("velocity_lane");
             }
+        }
+        if args.midi_state == 21 {
+            c.select_clip(None);
+            c.toggle_panels_stacked();
         }
         if let (8..=9, Some(id)) = (args.midi_state, clip) {
             // REVIEW STATE: a one-bar line in a four-bar clip that loops beats 2 to 4 of the

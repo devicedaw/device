@@ -113,6 +113,9 @@ pub struct Preferences {
     /// Browser › Devices: keys of the rows the user liked, oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub liked_devices: Vec<String>,
+    /// The bottom panel shows the clip editor over the devices (its header button).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub panels_stacked: bool,
     /// The docked assistant spans the full window height, over the bottom panel's right end
     /// (its header button), instead of the timeline row only.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -418,6 +421,7 @@ mod tests {
             preview_volume: Some(0.5),
             assistant_width: 400.0,
             liked_devices: vec!["b/delay".into()],
+            panels_stacked: true,
             recent_devices: vec![dstudio_core::builtin::find("delay").unwrap().plugin_ref()],
             assistant_full: true,
             ai_apps: true,

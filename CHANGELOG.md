@@ -64,6 +64,8 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 - Multi-output instrument plugins (drum kits, samplers): play each extra output on its own audio track. Pick the output
   in an audio track's **In** menu, or choose **Create Tracks for Outputs** in the instrument menu to add a track for
   every output at once.
+- Work on notes and sound together: the stack button in the bottom panel's header shows the clip editor above the devices
+  instead of one or the other.
 
 ### Changed
 

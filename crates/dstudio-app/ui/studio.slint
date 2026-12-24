@@ -663,6 +663,10 @@ export global Studio {
     in property <length> bottom-h: 306px;
     in property <bool> bottom-collapsed;
     callback bottom-collapse-toggle();
+    // The clip editor stands over the devices' header row, `stack-h` high (0 while they are tabs).
+    in property <bool> panels-stacked;
+    in property <length> stack-h;
+    callback panels-stack-toggle();
     callback bottom-resize(int, length);
     callback track-resize(int, int, length);                // track id, phase, window y
     // Track header: right press opens the track menu (window x, y); a press and drag reorders

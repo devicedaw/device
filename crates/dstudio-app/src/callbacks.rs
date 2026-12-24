@@ -410,6 +410,7 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
     on!(on_master_fader_moved, |c, f: f32| c.set_master_fader(f));
     on!(on_master_mute_toggle, |c| c.toggle_master_mute());
     on!(on_bottom_collapse_toggle, |c| c.toggle_bottom_collapse());
+    on!(on_panels_stack_toggle, |c| c.toggle_panels_stacked());
     on!(on_reset_peaks, |c| c.reset_peaks());
     on!(on_chat_send, |c, text: slint::SharedString| {
         c.assistant_send(text.as_str());

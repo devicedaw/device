@@ -111,7 +111,7 @@ impl Controller {
     /// meters are on screen, read their peaks and update the gap levels.
     /// True while any chain meter shows a level.
     pub(crate) fn chain_meters_tick(&mut self) -> bool {
-        let shown = self.bottom_tab == crate::controller::BottomTab::Devices && !self.bottom_collapsed();
+        let shown = self.device_panel_shown() && !self.bottom_collapsed();
         let want: HashSet<DeviceId> = if shown { self.devices.gaps.iter().filter_map(|g| g.meter).collect() } else { HashSet::new() };
         let m = &mut self.devices.gap_meters;
         m.since_assert += 1;

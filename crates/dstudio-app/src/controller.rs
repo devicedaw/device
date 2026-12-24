@@ -2869,8 +2869,7 @@ impl Controller {
         let coach = if self.tour.coach && !self.settings.prefs.assistant_tour.closed {
             let scale = app.window().scale_factor();
             let size = app.window().size();
-            let layout =
-                self.highlight_layout(size.width as f32 / scale, size.height as f32 / scale - s.get_menu_dy(), s.get_sounds_visible());
+            let layout = self.layout_at(size.width as f32 / scale, size.height as f32 / scale - s.get_menu_dy(), s.get_sounds_visible());
             crate::tour::coach_rect(&layout, &self.settings.prefs.assistant_tour)
         } else {
             None
@@ -2890,8 +2889,7 @@ impl Controller {
             let scale = app.window().scale_factor();
             let size = app.window().size();
             // The in-window menu bar (Linux, Windows) sits above the layout highlight.rs mirrors.
-            let layout =
-                self.highlight_layout(size.width as f32 / scale, size.height as f32 / scale - s.get_menu_dy(), s.get_sounds_visible());
+            let layout = self.layout_at(size.width as f32 / scale, size.height as f32 / scale - s.get_menu_dy(), s.get_sounds_visible());
             let rects = self.highlight_rects(&layout);
             sync_model(&self.highlights_model, rects);
         }
@@ -3143,6 +3141,8 @@ impl Controller {
         self.push_marquee(&s);
         s.set_bottom_h(self.bottom_h());
         s.set_bottom_collapsed(self.bottom_collapsed());
+        s.set_panels_stacked(self.panels_stacked());
+        s.set_stack_h(self.stack_h());
         let status = if self.show_status { self.status.as_ref().map(|s| s.0.clone()).unwrap_or_default() } else { String::new() };
         s.set_status_text(status.into());
         self.ruler_key.0 = i64::MIN; // force label refresh

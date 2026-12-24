@@ -7,7 +7,7 @@
 //! The metrics here are pure and work in 100%-zoom px (design units / 0.85); the
 //! Controller methods at the bottom convert and keep the drag, the pointer and the Slint model.
 
-use crate::controller::{BottomTab, Controller, sync_model};
+use crate::controller::{Controller, sync_model};
 use crate::devices::CHAIN_AREA_X;
 use crate::minimap::CSS;
 use crate::{AppWindow, DevTile, DeviceCard, Studio};
@@ -540,10 +540,7 @@ impl Controller {
 
     /// Whether the strip is on screen: the Devices tab, a panel wide enough, and a chain that scrolls.
     fn devmm_shown(&self) -> bool {
-        self.bottom_tab == BottomTab::Devices
-            && !self.mixer_open
-            && self.devices.win.0 - 10.0 >= MIN_PANEL_W
-            && self.dm.chain.as_ref().is_some_and(Chain::scrollable)
+        self.device_panel_shown() && self.devices.win.0 - 10.0 >= MIN_PANEL_W && self.dm.chain.as_ref().is_some_and(Chain::scrollable)
     }
 
     /// Pointer on the strip: kind 0 press, 1 move, 2 release; x and y in strip coordinates and (ox, oy) the

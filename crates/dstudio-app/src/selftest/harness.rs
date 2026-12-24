@@ -155,6 +155,11 @@ pub(super) fn track0_y() -> f32 {
 pub(super) fn bottom_y() -> f32 {
     geo().bottom_y
 }
+/// Top of its part with the header row, the inspector and the devices: under the clip editor when
+/// the two are stacked.
+pub(super) fn devices_y() -> f32 {
+    geo().devices_y
+}
 pub(super) fn bottom_x() -> f32 {
     geo().bottom_x
 }

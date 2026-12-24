@@ -66,7 +66,7 @@ use timeline::{
     minimap_steps, ruler_zoom_steps, section_steps, snap_steps, tool_steps, transport_fields_steps, zoom_fit_steps, zoom_slider_steps,
 };
 use tracks::{group_steps, track_menu_steps, track_rename_steps};
-use window::{chat_dock_steps, menu_bar_steps, splitter_steps, updates_steps};
+use window::{chat_dock_steps, menu_bar_steps, splitter_steps, stacked_panel_steps, updates_steps};
 
 /// This run's scratch folder: every file the self-test writes (exports, saved projects, WAVs,
 /// recordings, clip renders, its plugin cache) lives under it, so runs that overlap on one
@@ -142,6 +142,7 @@ const SECTIONS: &[(usize, &str, fn() -> Vec<Step>)] = &[
     (2, "step_sequencer_steps", step_sequencer_steps),
     (2, "pattern_library_steps", pattern_library_steps),
     (2, "splitter_steps", splitter_steps),
+    (2, "stacked_panel_steps", stacked_panel_steps),
     (2, "chat_dock_steps", chat_dock_steps),
     (2, "files_steps", files_steps),
     (2, "browser_drop_steps", browser_drop_steps),

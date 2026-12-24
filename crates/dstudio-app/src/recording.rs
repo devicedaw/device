@@ -299,7 +299,7 @@ impl Controller {
                 self.set_status("Nothing to record: choose an input device in Settings › Audio, then pick an input under In", 7);
             } else {
                 self.select_track(track_id);
-                if self.bottom_tab != crate::controller::BottomTab::Devices {
+                if !self.device_panel_shown() {
                     self.set_bottom_tab(crate::controller::BottomTab::Devices);
                 }
                 self.assistant.highlights = vec![Highlight {

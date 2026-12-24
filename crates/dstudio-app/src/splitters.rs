@@ -3,8 +3,9 @@
 //! They are view changes, never undo steps: the first two are saved with the project,
 //! the chat width with the app preferences.
 
+use crate::clip_editor::pianoroll::{FOOTER_H, GRID_Y, PANEL_ORIGIN, ROW_H};
 use crate::controller::{BottomTab, Controller};
-use crate::highlight::{DEFAULT_BOTTOM_H, MIXER_BOTTOM_H};
+use crate::highlight::{DEFAULT_BOTTOM_H, Layout, MIXER_BOTTOM_H};
 use crate::timeline::{MIN_TRACK_PITCH, TRACK_PITCH};
 use dstudio_core::{Track, TrackId};
 
@@ -12,8 +13,13 @@ use dstudio_core::{Track, TrackId};
 pub const BOTTOM_COLLAPSED_H: f32 = 27.0;
 /// Below this the splitter snaps the panel shut.
 const BOTTOM_SNAP_H: f32 = 80.0;
+/// With the clip editor over the devices, the least of the clip editor on screen: its toolbar,
+/// ruler and footer, and two rows of notes.
+const MIN_STACK_CLIP_H: f32 = PANEL_ORIGIN.1 - BOTTOM_COLLAPSED_H + GRID_Y + 2.0 * ROW_H + FOOTER_H;
 /// Room always left for the browser / timeline row.
 const MIN_TOP_H: f32 = 150.0;
+/// What a window too short for both leaves of it over the two stacked panels.
+const MIN_STACKED_TOP_H: f32 = 40.0;
 /// Window chrome above and below the two rows (app.slint `top-h`).
 const CHROME_H: f32 = 88.4;
 
@@ -85,10 +91,62 @@ impl Controller {
     fn bottom_kind(&self) -> &'static str {
         if self.mixer_open {
             "mixer"
+        } else if self.panels_stacked() {
+            "stacked"
         } else if self.bottom_tab == BottomTab::Clip {
             "clip"
         } else {
             "devices"
+        }
+    }
+
+    /// The bottom panel shows the clip editor over the devices instead of one of the two.
+    pub fn panels_stacked(&self) -> bool {
+        self.settings.prefs.panels_stacked && !self.mixer_open
+    }
+
+    /// The clip editor is on screen (its tab, or stacked over the devices).
+    pub fn clip_panel_shown(&self) -> bool {
+        !self.mixer_open && (self.panels_stacked() || self.bottom_tab == BottomTab::Clip)
+    }
+
+    /// The devices are on screen (their tab, or under the clip editor).
+    pub fn device_panel_shown(&self) -> bool {
+        !self.mixer_open && (self.panels_stacked() || self.bottom_tab == BottomTab::Devices)
+    }
+
+    /// The panel header's stack button.
+    pub fn toggle_panels_stacked(&mut self) {
+        self.bottom_drag = None;
+        self.settings.prefs.panels_stacked = !self.settings.prefs.panels_stacked;
+        self.save_prefs();
+        self.pr_sync_clip();
+        self.ui_dirty = true;
+    }
+
+    /// Height of the clip editor above the devices' header row; 0 unless the two are stacked.
+    /// The devices keep their default height, so the clip editor takes every change.
+    pub fn stack_h(&self) -> f32 {
+        if self.panels_stacked() { (self.bottom_h() - DEFAULT_BOTTOM_H).max(0.0) } else { 0.0 }
+    }
+
+    /// The height the clip editor has as if it stood under a header row of its own.
+    pub fn clip_panel_h(&self) -> f32 {
+        if self.panels_stacked() { self.stack_h() + BOTTOM_COLLAPSED_H } else { self.bottom_h() }
+    }
+
+    /// The window's panels as they are laid out now, for a window of `w` x `h`.
+    pub fn layout_at(&self, w: f32, h: f32, sounds: bool) -> Layout {
+        Layout {
+            w,
+            h,
+            sounds,
+            assistant: self.assistant_open,
+            chat_w: self.chat_w_at(w, sounds),
+            devices: self.device_panel_shown(),
+            scroll_y: self.view.scroll_y as f32,
+            bottom: self.bottom_h(),
+            stack: self.stack_h(),
         }
     }
 
@@ -99,15 +157,24 @@ impl Controller {
             return d.h;
         }
         // The clip editor and Devices tab share one height (the tab row at 454 pt in a
-        // 820 pt window); only the mixer is taller.
-        let default = if self.mixer_open { MIXER_BOTTOM_H } else { DEFAULT_BOTTOM_H };
+        // 820 pt window); the mixer is taller, and the two stacked take all there is.
+        let default = match self.bottom_kind() {
+            "mixer" => MIXER_BOTTOM_H,
+            "stacked" => f32::MAX,
+            _ => DEFAULT_BOTTOM_H,
+        };
         let saved = self.project().bottom_panel_heights.get(self.bottom_kind()).copied().unwrap_or(default);
         self.clamp_bottom_h(saved)
     }
 
     fn clamp_bottom_h(&self, h: f32) -> f32 {
-        let max = (self.devices.win.1 - CHROME_H - MIN_TOP_H).max(BOTTOM_COLLAPSED_H);
-        if h < BOTTOM_SNAP_H { BOTTOM_COLLAPSED_H } else { h.min(max) }
+        let room = self.devices.win.1 - CHROME_H;
+        let max = (room - MIN_TOP_H).max(BOTTOM_COLLAPSED_H);
+        if h < BOTTOM_SNAP_H {
+            return BOTTOM_COLLAPSED_H;
+        }
+        let min = if self.panels_stacked() { DEFAULT_BOTTOM_H + MIN_STACK_CLIP_H } else { 0.0 };
+        h.max(min).min(max.max(min.min(room - MIN_STACKED_TOP_H)))
     }
 
     /// Whether the bottom panel is shut down to its tab row.
@@ -269,6 +336,41 @@ mod tests {
         let w_closed = 262.65 + 5.0 + TIMELINE_ZOOM_W + 0.01;
         assert!(!zoom_hidden(w_closed, true, false));
         assert!(zoom_hidden(w_closed - 0.5, true, false));
+    }
+
+    /// Stacked, the devices keep their height at every size and the clip editor takes the rest.
+    #[test]
+    fn the_clip_editor_stacks_over_the_devices() {
+        let engine = std::sync::Arc::new(dstudio_engine::Engine::new(dstudio_engine::Config::default()).unwrap());
+        let mut c = Controller::new(engine, dstudio_core::Project::default());
+        c.devices.win = (1440.0, 820.0);
+        assert!(c.device_panel_shown() && !c.clip_panel_shown());
+        c.toggle_panels_stacked();
+        assert!(c.device_panel_shown() && c.clip_panel_shown());
+        // All the room there is over the timeline's least height.
+        let most = 820.0 - CHROME_H - MIN_TOP_H;
+        assert_eq!((c.bottom_h(), c.stack_h()), (most, most - DEFAULT_BOTTOM_H));
+        let l = c.layout();
+        assert_eq!((l.devices_y(), l.devices_h()), (l.bottom_y() + c.stack_h(), DEFAULT_BOTTOM_H));
+        // A drag down stops at the least clip editor; at the bottom edge the panel shuts.
+        let top = l.bottom_y();
+        c.bottom_resize(0, top);
+        c.bottom_resize(1, top + most - DEFAULT_BOTTOM_H);
+        assert_eq!(c.stack_h(), MIN_STACK_CLIP_H);
+        c.bottom_resize(1, 820.0);
+        assert!(c.bottom_collapsed() && c.stack_h() == 0.0);
+        c.bottom_resize(2, 820.0);
+        // A short window takes from the timeline before the notes go.
+        c.toggle_bottom_collapse();
+        c.devices.win.1 = 677.0;
+        assert_eq!(c.stack_h(), MIN_STACK_CLIP_H);
+        c.devices.win.1 = 820.0;
+        // The mixer takes the whole panel, and the tabs come back at their own height.
+        c.mixer_open = true;
+        assert!(!c.device_panel_shown() && !c.clip_panel_shown() && c.stack_h() == 0.0);
+        c.mixer_open = false;
+        c.toggle_panels_stacked();
+        assert_eq!(c.bottom_h(), DEFAULT_BOTTOM_H);
     }
 
     #[test]

@@ -1404,7 +1404,7 @@ impl Controller {
         if audio.is_empty() {
             return self.set_status("Only audio files (WAV, AIFF, FLAC, Ogg Vorbis, MP3) can be loaded", 4);
         }
-        let Some(device) = self.selected_sampler().filter(|_| self.bottom_tab == crate::controller::BottomTab::Devices) else {
+        let Some(device) = self.selected_sampler().filter(|_| self.device_panel_shown()) else {
             return self.import_many(audio, ImportTarget::Selected, None, crate::keys::primary_held());
         };
         self.load_into_sampler(device, audio);
@@ -1437,7 +1437,7 @@ impl Controller {
     pub(crate) fn sampler_drop_rect(&self) -> Option<(f32, f32, f32, f32)> {
         let l = self.layout();
         let (x, chain) = (crate::devices::PANEL_X, crate::devices::CHAIN_AREA_X);
-        Some((x + chain, l.bottom_y() + 27.0, l.w - 2.0 * x - chain, l.bottom_h() - 27.0))
+        Some((x + chain, l.devices_y() + 27.0, l.w - 2.0 * x - chain, l.devices_h() - 27.0))
     }
 
     /// Finish loading a file into a device: the asset and the sample in one

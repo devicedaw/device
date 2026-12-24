@@ -221,12 +221,12 @@ mod tests {
             w: 1440.0,
             h: 820.0,
             sounds: true,
-            mixer: false,
             assistant: true,
             chat_w: crate::splitters::CHAT_MIN_W,
-            clip_tab: false,
+            devices: true,
             scroll_y: 0.0,
             bottom: highlight::DEFAULT_BOTTOM_H,
+            stack: 0.0,
         };
         for i in 0..STEPS.len() {
             let p = TourPrefs { step: i as u8, closed: false };

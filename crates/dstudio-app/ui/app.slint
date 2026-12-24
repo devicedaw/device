@@ -1188,24 +1188,33 @@ component Inspector inherits Rectangle {
 
 component BottomPanel inherits Panel {
     callback focus-main();
-    if Studio.bottom-tab == 0: Inspector { x: 0; y: 0; width: 254.5px; height: root.height; focus-main => { root.focus-main(); } }
-    if Studio.bottom-tab == 1: ClipSidebar { x: 0; y: 0; width: 254.5px; height: root.height; focus-main => { root.focus-main(); } }
+    property <bool> clip-on: Studio.panels-stacked || Studio.bottom-tab == 1;
+    property <bool> devices-on: Studio.panels-stacked || Studio.bottom-tab == 0;
+    // Stacked, the clip editor has no header row: what stands under one moves up by its height.
+    property <length> clip-y: Studio.panels-stacked ? 0px : 27px;
+    property <length> clip-h: (Studio.panels-stacked ? Studio.stack-h : root.height) - self.clip-y;
+    // The header row, with the devices' part under it.
+    property <length> head-y: Studio.panels-stacked ? Studio.stack-h : 0px;
+    if root.devices-on: Inspector { x: 0; y: root.head-y; width: 254.5px; height: root.height - root.head-y; focus-main => { root.focus-main(); } }
+    if root.clip-on && root.clip-h > 0px: ClipSidebar { x: 0; y: root.clip-y - 27px; width: 254.5px; height: root.clip-h + 27px; focus-main => { root.focus-main(); } }
     Rectangle { x: 254.5px; y: 0; width: 0.5px; height: root.height; background: Tokens.line-separator; }
-    Rectangle { x: 0; y: 26.5px; width: root.width; height: 0.5px; background: Tokens.line-separator; }
+    if root.head-y > 0px: Rectangle { x: 0; y: root.head-y; width: root.width; height: 0.5px; background: Tokens.line-separator; }
+    Rectangle { x: 0; y: root.head-y + 26.5px; width: root.width; height: 0.5px; background: Tokens.line-separator; }
     // Clip / Devices tabs (real: switch the bottom panel content)
     // The master has no clips, so only Devices.
     if !Studio.sel-master: Label {
-        x: 261px; y: 7px; text: "Clip";
-        color: Studio.bottom-tab == 1 ? Tokens.text-bright : Tokens.text-tertiary; font-size: 10px; font-weight: Studio.bottom-tab == 1 ? 600 : 500;
+        x: 261px; y: root.head-y + 7px; text: "Clip";
+        color: !Studio.panels-stacked && Studio.bottom-tab == 1 ? Tokens.text-bright : Tokens.text-tertiary; font-size: 10px; font-weight: !Studio.panels-stacked && Studio.bottom-tab == 1 ? 600 : 500;
         TouchArea { clicked => { Studio.set-bottom-tab(1); } }
     }
     Label {
-        x: Studio.sel-master ? 261px : 286px; y: 7px; text: "Devices";
-        color: Studio.bottom-tab == 0 ? Tokens.text-bright : Tokens.text-tertiary; font-size: 10px; font-weight: Studio.bottom-tab == 0 ? 600 : 500;
+        x: Studio.sel-master ? 261px : 286px; y: root.head-y + 7px; text: "Devices";
+        color: !Studio.panels-stacked && Studio.bottom-tab == 0 ? Tokens.text-bright : Tokens.text-tertiary; font-size: 10px; font-weight: !Studio.panels-stacked && Studio.bottom-tab == 0 ? 600 : 500;
         TouchArea { clicked => { Studio.set-bottom-tab(0); } }
     }
     // Pattern clips: Sequencer / Piano roll tabs.
-    if Studio.bottom-tab == 1 && Studio.seq-tabs: Rectangle {
+    if root.clip-on && Studio.seq-tabs: Rectangle {
+        y: root.head-y;
         Rectangle { x: 336px; y: 8px; width: 0.5px; height: 11px; background: Tokens.line-separator; }
         Label {
             x: 347px; y: 7px; text: "Sequencer";
@@ -1218,18 +1227,19 @@ component BottomPanel inherits Panel {
             TouchArea { clicked => { Studio.seq-tab(true); } }
         }
     }
-    if Studio.bottom-tab == 1 && Studio.seq-visible: StepSequencer { x: 255px; y: 27px; width: root.width - 255px; height: root.height - 27px; }
-    if Studio.bottom-tab == 1 && !Studio.seq-visible && (Studio.pr-visible || Studio.ac-visible): PianoRoll { x: 255px; y: 27px; width: root.width - 255px; height: root.height - 27px; }
-    if Studio.bottom-tab == 1 && !Studio.pr-visible && !Studio.ac-visible: ClipEmpty { x: 255px; y: 27px; width: root.width - 255px; height: root.height - 27px; }
-    if Studio.bottom-tab == 0 && Studio.devmm-visible: DevMinimap { x: root.width - 252.45px; y: 3.4px; width: 192.95px; height: 20.4px; }
-    IconButton { x: root.width - 53px; y: 3px; width: 21px; height: 21px; icon: Icons.panel-bottom; ink: Tokens.ink(#6b6c70); icon-size: 14px; }
-    IconButton { x: root.width - 29px; y: 3px; width: 21px; height: 21px; icon: Studio.bottom-collapsed ? Icons.upload : Icons.download; ink: Tokens.ink(#6b6c70); icon-size: 14px;
+    if root.clip-on && root.clip-h > 0px && Studio.seq-visible: StepSequencer { x: 255px; y: root.clip-y; width: root.width - 255px; height: root.clip-h; }
+    if root.clip-on && root.clip-h > 0px && !Studio.seq-visible && (Studio.pr-visible || Studio.ac-visible): PianoRoll { x: 255px; y: root.clip-y; width: root.width - 255px; height: root.clip-h; }
+    if root.clip-on && root.clip-h > 0px && !Studio.pr-visible && !Studio.ac-visible: ClipEmpty { x: 255px; y: root.clip-y; width: root.width - 255px; height: root.clip-h; }
+    if root.devices-on && Studio.devmm-visible: DevMinimap { x: root.width - 252.45px; y: root.head-y + 3.4px; width: 192.95px; height: 20.4px; }
+    IconButton { x: root.width - 53px; y: root.head-y + 3px; width: 21px; height: 21px; icon: Icons.panels-stacked; filled: true; ink: Studio.panels-stacked ? Tokens.text-bright : Tokens.ink(#6b6c70); icon-size: 14px;
+        tooltip: Studio.panels-stacked ? "Show the clip editor and devices as tabs" : "Show the clip editor above the devices"; clicked => { Studio.panels-stack-toggle(); } }
+    IconButton { x: root.width - 29px; y: root.head-y + 3px; width: 21px; height: 21px; icon: Studio.bottom-collapsed ? Icons.upload : Icons.download; ink: Studio.panels-stacked && !Studio.bottom-collapsed ? Tokens.ink(#4a4b50) : Tokens.ink(#6b6c70); icon-size: 14px;
         tooltip: Studio.bottom-collapsed ? "Expand the bottom panel" : "Collapse the bottom panel"; clicked => { Studio.bottom-collapse-toggle(); } }
     // Device chain (Devices tab): built-in Synth card (instrument tracks without an instrument
     // plugin; src/devices_ui/synth/), plugin cards (src/devices.rs), then "Add device". Positions come
     // from Rust (bottom-panel relative, scroll included); the area clips at the inspector edge.
-    if Studio.bottom-tab == 0: Rectangle {
-        x: 255px; y: 27px; width: root.width - 255px; height: root.height - 27px;
+    if root.devices-on: Rectangle {
+        x: 255px; y: root.head-y + 27px; width: root.width - 255px; height: root.height - self.y;
         clip: true;
         TouchArea {
             scroll-event(e) => { Studio.chain-scroll-by(e.delta-x != 0 ? e.delta-x / 1px : e.delta-y / 1px); accept }
@@ -1331,7 +1341,7 @@ export struct LayoutAnchors {
     tracks-x: length, tracks-y: length,
     browser-x: length, browser-y: length,
     chat-x: length, chat-y: length, chat-w: length, chat-h: length,
-    bottom-x: length, bottom-y: length, bottom-w: length,
+    bottom-x: length, bottom-y: length, bottom-w: length, devices-y: length,
     settings-x: length, settings-y: length, settings-w: length,
 }
 
@@ -1616,7 +1626,7 @@ export component AppWindow inherits Window {
         tracks-x: timeline.x, tracks-y: timeline.y + timeline.tracks-y,
         browser-x: 5px, browser-y: root.top-y,
         chat-x: root.chat-x, chat-y: root.top-y, chat-w: root.chat-w, chat-h: root.top-h,
-        bottom-x: 5px, bottom-y: root.bottom-y, bottom-w: root.bottom-w,
+        bottom-x: 5px, bottom-y: root.bottom-y, bottom-w: root.bottom-w, devices-y: root.bottom-y + Studio.stack-h,
         settings-x: root.settings-x, settings-y: root.settings-y, settings-w: root.settings-w,
     };
 

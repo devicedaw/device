@@ -2,8 +2,9 @@
 
 use super::harness::*;
 use super::run_dir;
-use crate::Studio;
-use crate::controller::Controller;
+use crate::controller::{BottomTab, Controller};
+use crate::{AppWindow, Studio};
+use dstudio_core::TrackKind;
 use slint::platform::Key;
 use slint::{ComponentHandle, Model};
 use std::cell::Cell;
@@ -154,6 +155,107 @@ pub(super) fn splitter_steps() -> Vec<Step> {
                     c.doc.set_bottom_panel_height(&k, None);
                 }
                 c.ui_dirty = true;
+            }),
+        ),
+    ]
+}
+
+/// The panel header's stack button: the clip editor over the devices, both in use, the splitter
+/// and the way back (leaves the project as it found it).
+pub(super) fn stacked_panel_steps() -> Vec<Step> {
+    use crate::highlight::DEFAULT_BOTTOM_H;
+    use Step::*;
+    fn stack_button(a: &AppWindow) {
+        click(a, win().0 - 5.0 - 53.0 + 10.5, devices_y() + 3.0 + 10.5);
+    }
+    fn state(c: &Controller) -> (usize, bool) {
+        let notes = c.pr_clip().map_or(0, |m| m.notes.len());
+        (notes, c.selected_track.and_then(|t| c.project().track(t)).is_some_and(|t| t.mono))
+    }
+    let undo_n = Rc::new(Cell::new(0usize));
+    let (u1, u2) = (undo_n.clone(), undo_n.clone());
+    vec![
+        DoC(
+            "stack: a MIDI clip open in the piano roll",
+            Box::new(move |_, ctl| {
+                let mut c = ctl.borrow_mut();
+                u1.set(c.doc.undo_depth());
+                let t = c.project().tracks.iter().find(|t| t.kind == TrackKind::Instrument).map(|t| t.id);
+                if let Some(t) = t {
+                    c.select_track(t);
+                }
+                let clip = c.insert_midi_clip();
+                c.select_clip(clip);
+            }),
+        ),
+        Do("click the stack button", Box::new(stack_button)),
+        Check(
+            "the piano roll stands over the devices, which keep their height",
+            Box::new(|c, a| {
+                let s = a.global::<Studio>();
+                let lower = c.bottom_h() - c.stack_h();
+                let ok = s.get_panels_stacked()
+                    && s.get_pr_visible()
+                    && c.synth_device().is_some()
+                    && c.stack_h() >= 120.0
+                    && approx(lower, DEFAULT_BOTTOM_H, 0.5)
+                    && approx(devices_y() - bottom_y(), c.stack_h(), 0.5)
+                    && c.project().bottom_panel_heights.is_empty();
+                ok.then_some(()).ok_or(format!("h {} stack {} pr {}", c.bottom_h(), c.stack_h(), s.get_pr_visible()))
+            }),
+        ),
+        DoC(
+            "double-click a cell of the piano roll",
+            Box::new(|a, ctl| {
+                let v = ctl.borrow().pr_view();
+                // No header row over the editor: its grid starts at the panel's top.
+                let (x, y) = (pr_origin().0, pr_origin().1 - crate::splitters::BOTTOM_COLLAPSED_H);
+                let pitch = v.pitch_at((crate::clip_editor::pianoroll::GRID_Y + v.h.min(ctl.borrow().pr_panel_h())) / 2.0);
+                double_click(a, x + v.x_of(1.1), y + v.y_of(pitch) + 5.0);
+            }),
+        ),
+        Do("click the inspector's Mono switch under it", Box::new(|a| click(a, bottom_x() + 122.5, devices_y() + 210.5))),
+        Check(
+            "the clip has a note and the track is mono",
+            Box::new(|c, _| (state(c) == (1, true)).then_some(()).ok_or(format!("{:?}", state(c)))),
+        ),
+        DoC(
+            "drag the splitter 60 pt down",
+            Box::new(|a, ctl| {
+                let y = win().1 - 5.0 - ctl.borrow().bottom_h() - 1.0;
+                drag(a, lane_x() + 246.35, y, lane_x() + 246.35, y + 60.0);
+            }),
+        ),
+        Check(
+            "the piano roll gave the room, not the devices",
+            Box::new(|c, _| {
+                let saved = c.project().bottom_panel_heights.get("stacked").copied();
+                (approx(c.bottom_h() - c.stack_h(), DEFAULT_BOTTOM_H, 0.5) && saved == Some(c.bottom_h())).then_some(()).ok_or(format!(
+                    "h {} stack {} saved {saved:?}",
+                    c.bottom_h(),
+                    c.stack_h()
+                ))
+            }),
+        ),
+        Do("click the stack button again", Box::new(stack_button)),
+        Check(
+            "one tab again at the height it had",
+            Box::new(|c, a| {
+                let s = a.global::<Studio>();
+                (!s.get_panels_stacked() && approx(c.bottom_h(), DEFAULT_BOTTOM_H, 0.5) && s.get_pr_visible() && c.synth_device().is_none())
+                    .then_some(())
+                    .ok_or(format!("h {} tab {}", c.bottom_h(), s.get_bottom_tab()))
+            }),
+        ),
+        DoC(
+            "undo the note, the switch and the clip",
+            Box::new(move |_, ctl| {
+                let mut c = ctl.borrow_mut();
+                c.doc.set_bottom_panel_height("stacked", None);
+                while c.doc.undo_depth() > u2.get() && c.doc.can_undo() {
+                    c.undo();
+                }
+                c.set_bottom_tab(BottomTab::Devices);
             }),
         ),
     ]

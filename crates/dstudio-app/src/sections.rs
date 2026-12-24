@@ -289,6 +289,7 @@ impl Controller {
                     return false;
                 }
                 self.select_clip(None);
+                self.pr.focused = false;
                 match self.section_hit(x) {
                     SectionHit::Add => {
                         self.insert_section(None);

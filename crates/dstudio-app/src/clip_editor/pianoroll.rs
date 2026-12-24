@@ -14,7 +14,7 @@
 //! like the Devices tab's).
 
 use crate::clip_editor::lanes;
-use crate::controller::{BottomTab, Controller};
+use crate::controller::Controller;
 use crate::gpu::{DrawList, RectInst};
 use crate::selection::Nudge;
 use crate::timeline::{Px, REF, RulerSteps, rgb};
@@ -847,7 +847,7 @@ fn renumber(existing: &[Note], extra: &mut [Note]) {
 impl Controller {
     /// The MIDI clip shown in the piano roll (selected clip, Clip tab).
     pub fn pr_clip(&self) -> Option<&MidiClip> {
-        if self.bottom_tab != BottomTab::Clip || self.mixer_open {
+        if !self.clip_panel_shown() {
             return None;
         }
         self.project().midi_clip(self.selected_clip?)
@@ -859,7 +859,7 @@ impl Controller {
 
     /// The audio clip shown in the audio clip editor (selected audio clip, Clip tab).
     pub fn ac_clip(&self) -> Option<&Clip> {
-        if self.bottom_tab != BottomTab::Clip || self.mixer_open {
+        if !self.clip_panel_shown() {
             return None;
         }
         self.project().clip(self.selected_clip?)
@@ -1011,7 +1011,7 @@ impl Controller {
     /// Height of the clip editor's texture (grid, plus the velocity lane when open) in the
     /// bottom panel as it is laid out now.
     pub fn pr_panel_h(&self) -> f32 {
-        (self.bottom_h() - PANEL_ORIGIN.1 - FOOTER_H).max(1.0)
+        (self.clip_panel_h() - PANEL_ORIGIN.1 - FOOTER_H).max(1.0)
     }
 
     pub fn pr_view(&self) -> PrView {
@@ -2078,7 +2078,7 @@ mod tests {
         c.execute(Command::AddMidiClip { track, clip: MidiClip { id: dstudio_core::ClipId(900), notes, ..MidiClip::empty(0, 4 * PPQ) } });
         c.pr.size = (1000.0, 900.0); // stale: the panel is shorter now
         c.pr.vel_lane = true;
-        c.set_bottom_tab(BottomTab::Clip);
+        c.set_bottom_tab(crate::controller::BottomTab::Clip);
         c.select_clip(Some(dstudio_core::ClipId(900)));
         c.pr.clip = None;
         c.pr_sync_clip();
