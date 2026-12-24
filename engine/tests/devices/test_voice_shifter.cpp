@@ -3,6 +3,8 @@
 #include "device_harness.hpp"
 #include "sampler_defaults.hpp"
 
+#include <numbers>
+
 using namespace devtest;
 using namespace testutil;
 
@@ -19,13 +21,13 @@ Signal voice(double midi, double vibrato = 0.0) {
     Signal s(kFrames, 0.0f);
     double phase = 0.0;
     for (std::size_t i = 0; i < kFrames; ++i) {
-        const double f0 = midi_hz(midi + vibrato * std::sin(2.0 * M_PI * 5.0 * static_cast<double>(i) / kRate));
+        const double f0 = midi_hz(midi + vibrato * std::sin(2.0 * std::numbers::pi * 5.0 * static_cast<double>(i) / kRate));
         phase += f0 / kRate;
         for (int k = 1; k <= 24; ++k) {
             const double d = (k * f0 - 1000.0) / 200.0;
-            s[i] += static_cast<float>(0.2 / (1.0 + d * d) * std::sin(2.0 * M_PI * k * phase));
+            s[i] += static_cast<float>(0.2 / (1.0 + d * d) * std::sin(2.0 * std::numbers::pi * k * phase));
         }
-        s[i] += static_cast<float>(0.2 * std::sin(2.0 * M_PI * phase)); // a clear fundamental
+        s[i] += static_cast<float>(0.2 * std::sin(2.0 * std::numbers::pi * phase)); // a clear fundamental
     }
     return s;
 }

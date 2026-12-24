@@ -4,6 +4,8 @@
 #include "device_harness.hpp"
 #include "shaper_layout.hpp"
 
+#include <numbers>
+
 using namespace devtest;
 using namespace testutil;
 
@@ -30,7 +32,7 @@ Signal dc(std::size_t n) { return Signal(n, 1.0f); }
 // Full-scale 1 kHz burst of 20 ms at `at`.
 Signal burst(std::size_t n, std::size_t at, double hz = 1000.0) {
     Signal s(n, 0.0f);
-    for (std::size_t i = 0; i < 960; ++i) s[at + i] = static_cast<float>(std::sin(2.0 * M_PI * hz * static_cast<double>(i) / kRate));
+    for (std::size_t i = 0; i < 960; ++i) s[at + i] = static_cast<float>(std::sin(2.0 * std::numbers::pi * hz * static_cast<double>(i) / kRate));
     return s;
 }
 

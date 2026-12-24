@@ -269,7 +269,7 @@ pub(crate) fn kit(def: &DeviceDef) -> Kit {
         // (its plot is crate::devices_ui::panel_graph::WIN_PLOT).
         "deesser" | "dehummer" | "denoiser" => field_kit(1200.0, 510.0, 46.0, 44.0),
         // Carve: its scale left of the plot, the axis and legend below.
-        "carve" => Kit { w: 864.0, display: (INSET, 56.0, 684.0, 350.0), plot: (48.0, 22.0, 16.0, 40.0), narrow: true, meters_h: 0.0 },
+        "carve" => Kit { w: 864.0, display: (INSET, 56.0, 684.0, 344.0), plot: (48.0, 22.0, 16.0, 40.0), narrow: true, meters_h: 0.0 },
         // De-Clipper: the same picture on the wider face.
         "declipper" => field_kit(1200.0, 510.0, 60.0, 44.0),
         // Utility: three cards and no display; the meters run the window's height.
