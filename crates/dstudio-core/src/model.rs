@@ -662,11 +662,11 @@ impl Project {
 
     /// The track `id`, or the master ([TrackId::MASTER]).
     pub fn track(&self, id: TrackId) -> Option<&Track> {
-        self.with_master().find(|t| t.id == id)
+        if id == TrackId::MASTER { Some(&self.master) } else { self.tracks.iter().find(|t| t.id == id) }
     }
 
     pub fn track_mut(&mut self, id: TrackId) -> Option<&mut Track> {
-        self.with_master_mut().find(|t| t.id == id)
+        if id == TrackId::MASTER { Some(&mut self.master) } else { self.tracks.iter_mut().find(|t| t.id == id) }
     }
 
     /// The tracks, then the master.

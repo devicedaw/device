@@ -723,18 +723,22 @@ pub(super) fn master_steps() -> Vec<Step> {
     use Step::*;
     let master = dstudio_core::TrackId::MASTER;
     vec![
+        // On its own, so that the timeline is laid out again before the click.
+        DoC(
+            "master: close the mixer",
+            Box::new(|a, ctl| {
+                let mut c = ctl.borrow_mut();
+                c.mixer_open = false;
+                c.set_bottom_tab(BottomTab::Clip);
+                c.update_ui(a);
+            }),
+        ),
         DoC(
             "master: click its row under the tracks",
-            Box::new(|a, ctl| {
-                let y = {
-                    let mut c = ctl.borrow_mut();
-                    c.mixer_open = false;
-                    c.set_bottom_tab(BottomTab::Clip);
-                    c.update_ui(a);
-                    // On its name at the top of the row, left of the pan knob: with automation shown,
-                    // the parameter picker fills the lower part.
-                    78.0 + c.layout().top_h() - a.global::<Studio>().get_master_h() + 10.0
-                };
+            Box::new(|a, _| {
+                // Above the pan knob and the fader, which take their own clicks; with automation
+                // shown, the parameter picker fills the lower part.
+                let y = bottom_y() - 5.2 - a.global::<Studio>().get_master_h() + 6.0;
                 click(a, tracks_x() + 50.0, y);
             }),
         ),

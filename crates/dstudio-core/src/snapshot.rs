@@ -216,8 +216,9 @@ pub fn build_full(
     let one_tempo = |t: crate::model::Ticks| crate::tempo::nearest(t as f64 / crate::PPQ as f64 * 60.0 / bpm * engine_rate);
     let on_map = |t: crate::model::Ticks| map.ticks_to_frames(t, engine_rate);
     let tracks = project
-        .with_master()
-        .filter(|t| !t.is_master() || has_master_bus(t))
+        .tracks
+        .iter()
+        .chain(has_master_bus(&project.master).then_some(&project.master))
         .map(|t| TrackSnapshot {
             track_id: if t.is_master() { MASTER_BUS } else { t.id.0 },
             gain: if t.is_master() { crate::render_plan::CENTRE_UNITY_GAIN } else { t.gain },
