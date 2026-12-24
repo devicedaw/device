@@ -1,4 +1,4 @@
-// Reverb: six algorithms on one engine. Parameters in the order of
+// Reverb: seven algorithms on one engine. Parameters in the order of
 // dstudio_core::builtin::reverb (checked by a Rust test).
 //
 //   input -> pre-delay line (also feeds the early-reflection taps)
@@ -16,7 +16,9 @@
 // (stretched allpass chirps in a feedback loop) over a quiet diffuse bed;
 // Shimmer feeds the tail through two pitch shifters (the Pitch Shifter's
 // phase vocoder) back into the network; Haze smears the onset with long
-// diffusion set by Diffusion.
+// diffusion set by Diffusion; Granular does so too and plays the network's output back as
+// overlapping grains, each detuned, panned and possibly reversed, so the
+// tail breaks into a cloud that still fades at Decay.
 //
 // When the input has been silent for longer than the tail can ring, the
 // network is cleared once and skipped (dry pass-through) until sound returns.
@@ -36,10 +38,11 @@ namespace {
 
 enum Param : uint32_t {
     kSize, kDecay, kDamping, kPredelay, kMix, kWidth, kMode, kHighCut, kLowCut, kDry, kModDepth, kModRate,
-    kShift1, kShift2, kShimmer, kDiffusion, kOutputGain, kParamCount
+    kShift1, kShift2, kShimmer, kDiffusion, kOutputGain, kGrain, kDensity, kDetune, kReverse, kParamCount
 };
 constexpr const char* kParamIds[kParamCount] = {"size", "decay", "damping", "predelay", "mix", "width", "mode2", "highcut2",
-                                                "lowcut2", "dry", "moddepth", "modrate", "shift1", "shift2", "shimmer", "diffusion", "output_gain"};
+                                                "lowcut2", "dry", "moddepth", "modrate", "shift1", "shift2", "shimmer", "diffusion", "output_gain",
+                                                "grain", "density", "detune", "reverse"};
 // Readouts: wet peak (dB), then the wet spectrum bands (dB, dsp::SpectrumTap).
 constexpr uint32_t kBands = dsp::kSpectrumBands;
 struct ReadoutIds {
@@ -49,7 +52,7 @@ struct ReadoutIds {
     }
 };
 constexpr ReadoutIds kReadouts{};
-enum Mode : int { kRoom, kHall, kPlate, kSpring, kShimmerMode, kHaze };
+enum Mode : int { kRoom, kHall, kPlate, kSpring, kShimmerMode, kHaze, kGranular };
 
 constexpr int kLines = 16;
 // Base line lengths (ms) at scale 1: spread over ~1:3.2, mutually detuned.
@@ -68,15 +71,18 @@ struct ModeSpec {
     float first_s, spacing_s;   // early-reflection model (tail model constants)
     float gain;                 // wet level trim
 };
-constexpr ModeSpec kModes[6] = {
+constexpr ModeSpec kModes[7] = {
     {0.12f, 0.50f, 0.65f, 0.62f, 0.00f, 0.18f, 0.60f, 0.060f, 0.0060f, 0.95f}, // Room
     {0.35f, 1.00f, 0.42f, 0.66f, 0.00f, 0.45f, 0.45f, 0.045f, 0.0120f, 0.85f}, // Hall
     {0.15f, 0.48f, 0.12f, 0.75f, 0.55f, 0.30f, 0.80f, 0.005f, 0.0030f, 0.90f}, // Plate
     {0.20f, 0.50f, 0.00f, 0.50f, 0.00f, 0.40f, 0.50f, 0.040f, 0.0220f, 0.85f}, // Spring
     {0.35f, 1.00f, 0.25f, 0.66f, 0.00f, 0.60f, 0.35f, 0.000f, 0.0100f, 0.80f}, // Shimmer
     {0.40f, 1.20f, 0.10f, 0.60f, 0.45f, 1.20f, 0.25f, 0.000f, 0.0015f, 0.80f}, // Haze
+    {0.30f, 1.10f, 0.10f, 0.68f, 0.40f, 0.60f, 0.30f, 0.000f, 0.0080f, 0.80f}, // Granular
 };
 constexpr float kMaxScale = 1.2f;
+constexpr float kMaxGrainMs = 500.0f;
+constexpr std::size_t kMaxGrains = 64;
 
 // b(f) of the T60 law.
 inline float law_b(float f) noexcept { return 0.5f * std::log2(1.0f + (f / 250.0f) * (f / 250.0f)); }
@@ -110,6 +116,14 @@ struct StretchedAp {
     }
 };
 
+// One grain of the Granular tail: a stretch of the network's recent output.
+struct Grain {
+    float back = 0.0f;  // samples behind the newest one
+    float drift = 0.0f; // change of `back` per sample: 0 at the original pitch, about 2 reversed
+    float phase = 0.0f, step = 0.0f; // 0..1 through the grain
+    float gl = 1.0f, gr = 1.0f;
+};
+
 class Reverb final : public BuiltinProcessor {
 public:
     void prepare(double sample_rate, uint32_t max_block) override {
@@ -124,6 +138,8 @@ public:
             for (int k = 0; k < 4; ++k) side[k].allocate(ms(kDiffMs[k] * 6.0f + 2.0f));
         for (auto& s : spring_) s.prepare(ms(90.0f));
         for (auto& s : shifter_) s.prepare(sample_rate > 60000.0 ? 2048 : 1024);
+        // A reversed grain ends more than twice its length back; a scattered start adds half of one.
+        for (auto& d : grain_line_) d.prepare(ms(kMaxGrainMs * 2.7f));
         wet_mono_.assign(max_block, 0.0f);
         tap_.prepare(sample_rate);
         mix_.set_time(25.0f, sr_);
@@ -150,6 +166,8 @@ public:
         for (auto& f : spring_lp_) f.reset();
         for (auto& s : shifter_) s.reset();
         shim_fb_ = 0.0f;
+        clear_grains();
+        rng_.seed(0x51f15e5du);
         for (auto& f : lc_) f.reset();
         for (auto& f : hc_) f.reset();
         tap_.reset();
@@ -159,7 +177,7 @@ public:
     }
 
     void process(float* l, float* r, uint32_t n, const float* p, const BuiltinContext&, float* ro) noexcept override {
-        const int mode = std::clamp(static_cast<int>(std::lround(p[kMode])), 0, 5);
+        const int mode = std::clamp(static_cast<int>(std::lround(p[kMode])), 0, 6);
         const ModeSpec& ms = kModes[mode];
         const float size = std::clamp(p[kSize], 0.0f, 100.0f) * 0.01f;
         const float decay = std::clamp(p[kDecay], 0.05f, 20.0f);
@@ -187,7 +205,7 @@ public:
 
         // Silence gate: skip the network once the tail has surely died out.
         const float in_peak = dsp::stereo_peak(l, r, n);
-        const double ring_s = 1.5 * static_cast<double>(decay) * (mode == kShimmerMode ? 1.0 + 3.0 * static_cast<double>(shimmer) : 1.0) + 0.6;
+        const double ring_s = 1.5 * static_cast<double>(decay) * (mode == kShimmerMode ? 1.0 + 3.0 * static_cast<double>(shimmer) : 1.0) + (mode == kGranular ? 2.0 : 0.6);
         if (in_peak > 1e-6f) {
             quiet_ = 0;
             sleeping_ = false;
@@ -231,9 +249,10 @@ public:
         }
         const float mod_samples = ms.mod_ms * mod_depth * 0.001f * static_cast<float>(sr_);
         const float lfo_inc = ms.mod_hz * mod_rate / static_cast<float>(sr_);
-        const float loop_ap_g = mode == kHaze ? 0.35f + 0.35f * diffusion : ms.loop_ap;
-        const float diff_g = mode == kHaze ? 0.45f + 0.3f * diffusion : ms.diffusion;
-        const float diff_len_scale = mode == kHaze ? 1.0f + 5.0f * diffusion : (0.6f + 0.6f * size);
+        const bool smeared = mode == kHaze || mode == kGranular; // Diffusion at work
+        const float loop_ap_g = smeared ? 0.35f + 0.35f * diffusion : ms.loop_ap;
+        const float diff_g = smeared ? 0.45f + 0.3f * diffusion : ms.diffusion;
+        const float diff_len_scale = smeared ? 1.0f + 5.0f * diffusion : (0.6f + 0.6f * size);
         // Early reflections: 8 arrivals per side (tail model).
         float er_t[8], er_g[8];
         for (int i = 0; i < 8; ++i) {
@@ -259,6 +278,15 @@ public:
             shifter_[1].set_ratio(s2 > 0 ? std::exp2(kShiftSt[s2 - 1] / 12.0f) : 1.0f);
         }
         const float shim_gain = shimmer * 0.55f;
+        // Grains: as loud together as the tail they are cut from, however many overlap (a grain's
+        // window passes 3/8 of the power).
+        const bool grains_on = mode == kGranular;
+        const float grain_len = std::clamp(p[kGrain], 20.0f, kMaxGrainMs) * 0.001f * static_cast<float>(sr_);
+        const float at_once = std::clamp(p[kDensity], 2.0f, 32.0f);
+        const float grain_gap = grain_len / at_once;
+        const float grain_cents = std::clamp(p[kDetune], 0.0f, 75.0f);
+        const float grain_reverse = std::clamp(p[kReverse], 0.0f, 100.0f) * 0.01f;
+        const float grain_gain = 1.0f / std::sqrt(0.375f * at_once);
         const float out_gain = ms.gain * 0.7f;
         const uint32_t cap = static_cast<uint32_t>(wet_mono_.size());
 
@@ -336,6 +364,28 @@ public:
                 if (s2 > 0) shifter_[1].process(&mono, &b, 1);
                 shim_fb_ = dsp::soft_clip((s2 > 0 ? 0.5f * (a + b) : a) * 1.6f) * 0.625f;
             }
+            if (grains_on) {
+                grain_line_[0].push(tl);
+                grain_line_[1].push(tr);
+                next_grain_ -= 1.0f;
+                if (next_grain_ <= 0.0f) {
+                    next_grain_ += grain_gap * (0.5f + rng_.uni());
+                    start_grain(grain_len, grain_cents, grain_reverse);
+                }
+                tl = tr = 0.0f;
+                for (std::size_t g = 0; g < grain_count_;) {
+                    Grain& v = grains_[g];
+                    const float w = dsp::fast_sin(0.5f * v.phase);
+                    tl += grain_line_[0].read(v.back) * w * w * v.gl;
+                    tr += grain_line_[1].read(v.back) * w * w * v.gr;
+                    v.back += v.drift;
+                    v.phase += v.step;
+                    if (v.phase >= 1.0f) v = grains_[--grain_count_];
+                    else ++g;
+                }
+                tl *= grain_gain;
+                tr *= grain_gain;
+            }
             // Width, filters, mix.
             const float wm = 0.5f * (tl + tr), wsd = 0.5f * (tl - tr) * width_.next(width);
             tl = wm + wsd;
@@ -363,6 +413,8 @@ public:
             for (auto& s : shifter_) s.reset();
         }
         shim_was_on_ = shim_on;
+        if (!grains_on && grains_were_on_) clear_grains();
+        grains_were_on_ = grains_on;
         output_.apply(l, r, n, p[kOutputGain]);
         tap_.push(wet_mono_.data(), wet_mono_.data(), m_cap);
         ro[0] = dsp::gain_to_db(wet_peak);
@@ -383,6 +435,27 @@ private:
             for (auto& a : side) a.reset();
         for (auto& s : shifter_) s.reset();
         shim_fb_ = 0.0f;
+        clear_grains();
+    }
+
+    void clear_grains() noexcept {
+        for (auto& d : grain_line_) d.reset();
+        grain_count_ = 0;
+        next_grain_ = 0.0f;
+    }
+
+    void start_grain(float len, float cents, float reverse) noexcept {
+        if (grain_count_ == kMaxGrains) return;
+        const float ratio = std::exp2(rng_.bi() * cents / 1200.0f);
+        Grain& v = grains_[grain_count_++];
+        v.drift = rng_.uni() < reverse ? 1.0f + ratio : 1.0f - ratio;
+        // Scattered a little into the past; a grain that reads faster than sound arrives starts further back.
+        v.back = 2.0f + rng_.uni() * 0.5f * len + len * std::max(0.0f, -v.drift);
+        v.phase = 0.0f;
+        v.step = 1.0f / len;
+        const float pan = 0.5f * rng_.bi();
+        v.gl = std::sqrt(1.0f - pan);
+        v.gr = std::sqrt(1.0f + pan);
     }
 
     double sr_ = 48000.0;
@@ -399,6 +472,12 @@ private:
     std::vector<float> wet_mono_;
     float shim_fb_ = 0.0f;
     bool shim_was_on_ = false;
+    dsp::DelayLine grain_line_[2];
+    std::array<Grain, kMaxGrains> grains_;
+    std::size_t grain_count_ = 0;
+    float next_grain_ = 0.0f; // samples until the next one starts
+    bool grains_were_on_ = false;
+    dsp::UnitRng rng_;
     dsp::ExpOnePole lc_[2], hc_[2];
     dsp::SpectrumTap tap_;
     dsp::Smoother mix_, width_, pre_ms_;
@@ -420,7 +499,7 @@ struct IdleReadouts {
     }
 };
 constexpr IdleReadouts kIdle{};
-constexpr float kDefaults[kParamCount] = {50.f, 2.f, 50.f, 10.f, 30.f, 100.f, 1.f, 12000.f, 20.f, 1.f, 20.f, 1.f, 7.f, 10.f, 60.f, 50.f, 0.f};
+constexpr float kDefaults[kParamCount] = {50.f, 2.f, 50.f, 10.f, 30.f, 100.f, 1.f, 12000.f, 20.f, 1.f, 20.f, 1.f, 7.f, 10.f, 60.f, 50.f, 0.f, 120.f, 16.f, 25.f, 0.f};
 const BuiltinDescriptor kReverbDescriptor{"reverb", kParamIds, kReadouts.ids, &create, kIdle.v, kDefaults};
 
 } // namespace dstudio

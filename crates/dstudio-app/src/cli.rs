@@ -209,8 +209,9 @@ pub(crate) struct Args {
     pub track_rename_review: bool,
     /// reference-<built-in device id>: that device alone in an audio track's chain (an instrument on an instrument track).
     pub device_state: Option<&'static str>,
-    /// A parameter the device-window review sets first (review-window-spectrum-2d / -split).
-    pub window_param: Option<(&'static str, f32)>,
+    /// A parameter the device review sets first (review-window-spectrum-2d / -split, review-reverb-granular
+    /// and review-window-reverb-granular).
+    pub device_param: Option<(&'static str, f32)>,
     /// window-<built-in device id>: as reference-<id>, with the device's window open.
     pub device_window: bool,
     /// review-window-<id>: a test signal runs through the device so its window's meters and
@@ -814,7 +815,14 @@ pub(crate) fn parse_args() -> Result<Args, String> {
                     a.device_state = Some("spectrum");
                     a.device_window = true;
                     a.window_signal = true;
-                    a.window_param = Some(("display_mode", if st.ends_with("2d") { 0.0 } else { 2.0 }));
+                    a.device_param = Some(("display_mode", if st.ends_with("2d") { 0.0 } else { 2.0 }));
+                }
+                st @ ("review-reverb-granular" | "review-window-reverb-granular") => {
+                    a.reference_default = true;
+                    a.device_state = Some("reverb");
+                    a.device_window = st.starts_with("review-window-");
+                    a.window_signal = a.device_window;
+                    a.device_param = Some(("mode2", dstudio_core::builtin::reverb::GRANULAR as f32));
                 }
                 s if s.strip_prefix("review-window-").and_then(dstudio_core::builtin::find).is_some() => {
                     a.reference_default = true;

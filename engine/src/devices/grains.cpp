@@ -7,11 +7,14 @@
 //              fired with Chance; Freeze in Rhythm waits for the next step
 //   each grain: reaches back Position (+ random Spray), plays Size (Cloud) or
 //              Gate x step (Rhythm) at Pitch + a random Spread snapped to the
-//              Scale, reversed with probability Reverse, panned within
-//              Width, enveloped by Shape (hard -> Hann -> soft bell), with
-//              slow random Drift of position and pitch
+//              Scale, an octave up or down with probability Octaves, reversed
+//              with probability Reverse, panned within Width, enveloped by
+//              Shape (hard -> Hann -> soft bell), with slow random Drift of
+//              position and pitch; Swell moves the peak of the envelope
+//              towards the end
 //   grain bus -> Character (clean / tape wobble + saturation / 12-bit
 //              26 kHz sampler) -> Blur (allpass diffusion) -> Tone (tilt)
+//              -> with Follow on, the loudness of the input
 //              -> Space (small reverb) -> Output gain -> Mix with the dry.
 //
 // Up-pitched grains read faster than the write head; their start is pushed
@@ -32,11 +35,12 @@ namespace {
 
 enum Param : uint32_t {
     kMode, kFreeze, kPosition, kPositionNote, kSize, kGate, kDensity, kRate, kChance, kSpray, kPitch, kSpread, kScale, kReverse,
-    kShape, kWidth, kDrift, kFeedback, kBlur, kTone, kSpace, kCharacter, kMix, kMixLock, kOutput, kParamCount
+    kShape, kWidth, kDrift, kFeedback, kBlur, kTone, kSpace, kCharacter, kMix, kMixLock, kOutput, kSwell, kOctaves, kFollow, kParamCount
 };
 constexpr const char* kParamIds[kParamCount] = {"mode", "freeze", "position", "position_note", "size", "gate", "density", "rate",
                                                 "chance", "spray", "pitch", "spread", "scale", "reverse", "shape", "width",
-                                                "drift", "feedback", "blur", "tone", "space", "character", "mix", "mix_lock", "output"};
+                                                "drift", "feedback", "blur", "tone", "space", "character", "mix", "mix_lock", "output",
+                                                "swell", "octaves", "follow"};
 constexpr uint32_t kShown = 8; // grains reported to the card
 // Readouts: input peak (dB), active grain count, then per shown grain:
 // distance back from now (s), pitch (st), envelope level (0..1).
@@ -56,6 +60,8 @@ struct Voice {
     float ratio = 1.0f;
     float phase = 0.0f; // 0..1 through the grain
     float dphase = 0.0f;
+    // Where in the grain its envelope is highest, and how fast the envelope is read before and after that.
+    float peak = 0.5f, rise = 1.0f, fall = 1.0f;
     float gl = 1.0f, gr = 1.0f;
     float st = 0.0f;
     uint32_t born = 0;
@@ -105,43 +111,17 @@ public:
         len_ = 1;
         while (static_cast<double>(len_) < static_cast<double>(kBufferSeconds) * sr_) len_ <<= 1;
         mask_ = len_ - 1;
-        buf_[0].assign(len_, 0.0f);
-        buf_[1].assign(len_, 0.0f);
+        for (auto& b : buf_) b.assign(len_, 0.0f);
         for (auto& side : blur_)
             for (auto& a : side) a.allocate(static_cast<std::size_t>(0.06 * sr_));
         for (auto& d : space_) d.prepare(static_cast<std::size_t>(0.12 * sr_));
         tone_lo_[0].set(dsp::Biquad::kLowShelf, 700.0f, 0.6f, 0.0f, sr_);
-        reset();
+        restart(); // the buffer above is new, so still silent
     }
 
     void reset() noexcept override {
-        std::fill(buf_[0].begin(), buf_[0].end(), 0.0f);
-        std::fill(buf_[1].begin(), buf_[1].end(), 0.0f);
-        w_ = 0;
-        for (auto& v : voices_) v = Voice{};
-        next_onset_ = 0.0;
-        clock_beats_ = 0.0;
-        last_step_ = -1;
-        frozen_ = false;
-        for (auto& side : blur_)
-            for (auto& a : side) a.clear();
-        for (auto& d : space_) d.reset();
-        for (float& s : space_lp_) s = 0.0f;
-        for (int c = 0; c < 2; ++c) {
-            tone_lo_[c].reset();
-            tone_hi_[c].reset();
-            char_lp_[c].reset();
-            hold_[c] = 0.0f;
-        }
-        hold_phase_ = 0.0f;
-        wob_ = 0.0f;
-        drift_pos_ = drift_st_ = 0.0f;
-        fb_l_ = fb_r_ = 0.0f;
-        rng_.seed(0xa5a5f00du);
-        shape_key_ = -1.0f;
-        tone_key_ = -1000.0f;
-        clock_ = 0;
-        primed_ = false;
+        for (auto& b : buf_) std::fill(b.begin(), b.end(), 0.0f);
+        restart();
     }
 
     void process(float* l, float* r, uint32_t n, const float* p, const BuiltinContext& ctx, float* ro) noexcept override {
@@ -170,6 +150,10 @@ public:
         const int character = choice(kCharacter, 2);
         const float mix = std::clamp(p[kMix], 0.0f, 100.0f) * 0.01f;
         const float out_gain = dsp::db_to_gain(std::clamp(p[kOutput], -24.0f, 12.0f));
+        const float peak = 0.5f + 0.45f * std::clamp(p[kSwell], 0.0f, 100.0f) * 0.01f;
+        const float octaves = std::clamp(p[kOctaves], -100.0f, 100.0f) * 0.01f;
+        const bool follow = p[kFollow] >= 0.5f;
+        const float rise = 1.0f - dsp::pole(5.0f, sr_), fall = 1.0f - dsp::pole(150.0f, sr_);
         update_window(std::clamp(p[kShape], 0.0f, 100.0f) * 0.01f);
         if (tone != tone_key_) {
             tone_key_ = tone;
@@ -223,12 +207,12 @@ public:
             } else {
                 next_onset_ -= 1.0;
                 if (next_onset_ <= 0.0) {
-                    fire = true;
+                    fire = chance >= 1.0f || rng_.uni() < chance;
                     const float u = std::max(rng_.uni(), 1e-4f);
                     next_onset_ += static_cast<double>(std::clamp(-std::log(u), 0.2f, 4.0f)) * sr_ / static_cast<double>(density);
                 }
             }
-            if (fire) spawn(pos_s, spray_s, grain_s, pitch, spread, scale, reverse, width, drift);
+            if (fire) spawn(pos_s, spray_s, grain_s, pitch, spread, scale, octaves, reverse, width, drift, peak);
 
             // Play voices.
             float gl = 0.0f, gr = 0.0f;
@@ -236,7 +220,7 @@ public:
             if (wob_ >= 1.0f) wob_ -= 1.0f;
             for (Voice& v : voices_) {
                 if (!v.active) continue;
-                const float env = window_[static_cast<std::size_t>(std::min(v.phase, 0.9999f) * (kWindow - 1))];
+                const float env = envelope(v);
                 const float sl = read(0, v.pos), sr = read(1, v.pos);
                 gl += sl * env * v.gl;
                 gr += sr * env * v.gr;
@@ -276,6 +260,13 @@ public:
             gr = tone_hi_[1].process(tone_lo_[1].process(gr));
             fb_l_ = dsp::soft_clip(gl);
             fb_r_ = dsp::soft_clip(gr);
+            // Follow: as loud as the input, in full from -18 dB on.
+            if (follow) {
+                const float level = std::min(1.0f, 8.0f * std::max(std::fabs(xl), std::fabs(xr)));
+                loud_ += (level - loud_) * (level > loud_ ? rise : fall);
+                gl *= loud_;
+                gr *= loud_;
+            }
             // Space: 4-line feedback network.
             if (space > 0.0f) {
                 constexpr float kMs[4] = {37.3f, 47.9f, 61.1f, 73.7f};
@@ -320,19 +311,54 @@ public:
             const double back = static_cast<double>((w_ - static_cast<uint32_t>(static_cast<int64_t>(std::floor(v.pos)) & mask_)) & mask_);
             ro[2 + 3 * k] = static_cast<float>(back / sr_);
             ro[3 + 3 * k] = v.st;
-            ro[4 + 3 * k] = window_[static_cast<std::size_t>(std::min(v.phase, 0.9999f) * (kWindow - 1))];
+            ro[4 + 3 * k] = envelope(v);
             ++k;
         }
         for (; k < kShown; ++k) ro[2 + 3 * k] = ro[3 + 3 * k] = ro[4 + 3 * k] = 0.0f;
     }
 
 private:
+    /// Everything but the audio buffers back to the start.
+    void restart() noexcept {
+        w_ = 0;
+        for (auto& v : voices_) v = Voice{};
+        next_onset_ = 0.0;
+        clock_beats_ = 0.0;
+        last_step_ = -1;
+        frozen_ = false;
+        for (auto& side : blur_)
+            for (auto& a : side) a.clear();
+        for (auto& d : space_) d.reset();
+        for (float& s : space_lp_) s = 0.0f;
+        for (int c = 0; c < 2; ++c) {
+            tone_lo_[c].reset();
+            tone_hi_[c].reset();
+            char_lp_[c].reset();
+            hold_[c] = 0.0f;
+        }
+        hold_phase_ = 0.0f;
+        wob_ = 0.0f;
+        drift_pos_ = drift_st_ = 0.0f;
+        fb_l_ = fb_r_ = 0.0f;
+        loud_ = 0.0f;
+        rng_.seed(0xa5a5f00du);
+        shape_key_ = -1.0f;
+        tone_key_ = -1000.0f;
+        clock_ = 0;
+        primed_ = false;
+    }
+
     float read(int c, double pos) const noexcept {
         const double f = std::floor(pos);
         const auto i = static_cast<uint32_t>(static_cast<int64_t>(f)) & mask_;
         const auto t = static_cast<float>(pos - f);
         const std::vector<float>& b = buf_[c];
         return dsp::hermite(b[(i - 1) & mask_], b[i], b[(i + 1) & mask_], b[(i + 2) & mask_], t);
+    }
+
+    float envelope(const Voice& v) const noexcept {
+        const float x = v.phase < v.peak ? v.phase * v.rise : 1.0f + (v.phase - 1.0f) * v.fall;
+        return window_[static_cast<std::size_t>(x * (kWindow - 1))]; // a sounding grain's phase is below 1
     }
 
     void update_window(float shape) noexcept {
@@ -354,11 +380,12 @@ private:
     // neither overruns the write head nor reaches audio older than the buffer.
     float max_read() const noexcept { return 0.5f * static_cast<float>(len_) - 0.002f * static_cast<float>(sr_) - 8.0f; }
 
-    void spawn(float pos_s, float spray_s, float grain_s, float pitch, float spread, int scale, float reverse, float width, float drift) noexcept {
+    void spawn(float pos_s, float spray_s, float grain_s, float pitch, float spread, int scale, float octaves, float reverse, float width, float drift, float peak) noexcept {
         Voice& v = voices_[static_cast<std::size_t>(next_voice_)];
         next_voice_ = (next_voice_ + 1) % kVoices;
         float st = pitch + drift * 0.5f * drift_st_;
         if (spread > 0.0f) st += snap_to_scale(rng_.bi() * spread, spread, scale);
+        if (octaves != 0.0f && rng_.uni() < std::fabs(octaves)) st += std::copysign(12.0f, octaves);
         st = std::clamp(st, -48.0f, 48.0f);
         const float ratio = std::exp2(st / 12.0f);
         const bool rev = rng_.uni() < reverse;
@@ -378,6 +405,9 @@ private:
         v.active = true;
         v.ratio = ratio;
         v.st = st;
+        v.peak = peak;
+        v.rise = 0.5f / peak;
+        v.fall = 0.5f / (1.0f - peak);
         v.inc = rev ? -ratio : ratio;
         v.pos = static_cast<double>(w_) - static_cast<double>(back) + static_cast<double>(len_);
         v.phase = 0.0f;
@@ -405,6 +435,7 @@ private:
     dsp::ExpOnePole char_lp_[2];
     float hold_[2] = {}, hold_phase_ = 0.0f, wob_ = 0.0f;
     float drift_pos_ = 0.0f, drift_st_ = 0.0f, fb_l_ = 0.0f, fb_r_ = 0.0f, mix_ = 0.0f;
+    float loud_ = 0.0f; // 0..1, for Follow
     uint32_t clock_ = 0;
     dsp::UnitRng rng_;
     bool primed_ = false;
@@ -417,7 +448,7 @@ std::unique_ptr<BuiltinProcessor> create() { return std::make_unique<Grains>(); 
 extern const BuiltinDescriptor kGrainsDescriptor;
 constexpr float kIdle[2 + 3 * kShown] = {-120.0f};
 constexpr float kDefaults[kParamCount] = {0.f, 0.f, 250.f, 3.f, 120.f, 100.f, 24.f, 8.f, 100.f, 40.f, 0.f, 0.f, 4.f,
-                                          0.f, 50.f, 50.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 50.f, 0.f, 0.f};
+                                          0.f, 50.f, 50.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 50.f, 0.f, 0.f, 0.f, 0.f, 0.f};
 const BuiltinDescriptor kGrainsDescriptor{"grains", kParamIds, kReadoutIds, &create, kIdle, kDefaults};
 
 } // namespace dstudio

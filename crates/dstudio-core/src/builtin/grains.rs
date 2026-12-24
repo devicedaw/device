@@ -55,9 +55,39 @@ pub fn spread_text(v: f32) -> String {
     format!("{v:.1} st")
 }
 
+/// "Off", "40% up", "40% down".
+pub fn octaves_text(v: f32) -> String {
+    match v.round() {
+        0.0 => "Off".into(),
+        v if v > 0.0 => format!("{v:.0}% up"),
+        v => format!("{:.0}% down", v.abs()),
+    }
+}
+
+fn read_octaves(t: &str) -> Option<f32> {
+    let t = t.trim();
+    if t == "off" {
+        return Some(0.0);
+    }
+    let (number, down) = match t.strip_suffix("down") {
+        Some(number) => (number, true),
+        None => (t.trim_end_matches("up"), false),
+    };
+    let share: f32 = number.trim().trim_end_matches('%').trim().parse().ok()?;
+    Some(if down { -share } else { share })
+}
+
+const OCTAVES: Format = Format::Custom(TextFn(octaves_text));
 const MS: Format = Format::Custom(TextFn(ms_text));
 
-pub(super) static BEHAVIOR: Behavior = Behavior { read: |_, _, p, t| if p.format == MS { read_ms(t) } else { None }, ..Behavior::NONE };
+pub(super) static BEHAVIOR: Behavior = Behavior {
+    read: |_, _, p, t| match p.format {
+        f if f == MS => read_ms(t),
+        f if f == OCTAVES => read_octaves(t),
+        _ => None,
+    },
+    ..Behavior::NONE
+};
 const CLOUD: &[u32] = &[0];
 
 pub static GRAINS: DeviceDef = DeviceDef {
@@ -82,7 +112,7 @@ pub static GRAINS: DeviceDef = DeviceDef {
             .help("Grains per second (Cloud)."),
         ParamDef::choice("rate", "Rate", RATES, 8).help("Step length (Rhythm)."),
         ParamDef::new("chance", "Chance", 0.0, 100.0, 100.0, LINEAR, "%", Format::Percent)
-            .help("Probability that a step fires a grain (Rhythm)."),
+            .help("Probability that a grain plays when its turn comes."),
         ParamDef::new("spray", "Spray", 0.0, 2000.0, 40.0, Taper::Linear { skew: 0.35 }, "ms", MS)
             .help("Random extra reach back in time for each grain."),
         ParamDef::new("pitch", "Pitch", -24.0, 24.0, 0.0, LINEAR, "st", Format::Custom(TextFn(pitch_text)))
@@ -104,6 +134,11 @@ pub static GRAINS: DeviceDef = DeviceDef {
         ParamDef::new("mix", "Mix", 0.0, 100.0, 50.0, LINEAR, "%", Format::Percent).help("Level of the grains against the dry signal."),
         ParamDef::choice("mix_lock", "Mix Lock", OFF_ON, 0).locks(&["mix"]).help("Keep Mix when loading presets."),
         ParamDef::new("output", "Output", -24.0, 12.0, 0.0, LINEAR, "dB", Format::DbNoPlus).help("Output level of the grains."),
+        ParamDef::new("swell", "Swell", 0.0, 100.0, 0.0, LINEAR, "%", Format::Percent)
+            .help("Moves the loudest point of each grain towards its end."),
+        ParamDef::new("octaves", "Octaves", -100.0, 100.0, 0.0, LINEAR, "%", OCTAVES)
+            .help("How many grains play an octave higher or, to the left, lower."),
+        ParamDef::choice("follow", "Follow", OFF_ON, 0).help("Grains are as loud as the sound coming in, so they fall silent with it."),
     ],
     layout: Layout {
         picker: &[Control::Menu("mode"), Control::Dropdown("scale"), Control::Dropdown("character"), Control::Toggle("freeze")],

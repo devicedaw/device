@@ -53,7 +53,7 @@ pub(super) fn switch(id: &'static str, name: &'static str) -> Item {
 fn rests_in_the_middle(device: &str, param: &str) -> bool {
     matches!(
         (device, param),
-        ("ring-mod", "rectify") | ("shaper", "output") | ("grains", "pitch" | "tone") | ("character-mod", "voice" | "trim")
+        ("ring-mod", "rectify") | ("shaper", "output") | ("grains", "pitch" | "tone" | "octaves") | ("character-mod", "voice" | "trim")
     )
 }
 

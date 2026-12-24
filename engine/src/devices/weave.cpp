@@ -96,34 +96,13 @@ public:
         reverb_readouts_.assign(kReverbDescriptor.readouts.size(), 0.0f);
         for (auto* v : {&wet_l_, &wet_r_, &room_l_, &room_r_}) v->assign(max_block, 0.0f);
         output_.prepare(sr_);
-        reset();
+        restart(); // the buffers above are new, so still silent
     }
 
     void reset() noexcept override {
         for (auto& b : ring_) std::fill(b.begin(), b.end(), 0.0f);
-        voices_ = {};
-        next_ = 0;
-        write_ = 0;
-        beats_ = 0.0;
-        tick_ = -1;
-        onset_ = 0.0;
-        wobble_phase_ = 0.0f;
-        rng_.seed(0x51a7u);
-        side_ = 1.0f;
-        tone_key_ = 1000.0f;
-        color_ = -1;
-        for (int c = 0; c < 2; ++c) {
-            low_[c].reset();
-            high_[c].reset();
-            color_a_[c].reset();
-            color_b_[c].reset();
-            held_[c] = 0.0f;
-        }
-        crush_phase_ = 0.0f;
         reverb_->reset();
-        room_rests_ = true;
-        mix_ = space_ = -1.0f;
-        output_.reset();
+        restart();
     }
 
     void process(float* l, float* r, uint32_t n, const float* p, const BuiltinContext& ctx, float* ro) noexcept override {
@@ -190,6 +169,32 @@ public:
     }
 
 private:
+    /// Everything but the audio buffers back to the start.
+    void restart() noexcept {
+        voices_ = {};
+        next_ = 0;
+        write_ = 0;
+        beats_ = 0.0;
+        tick_ = -1;
+        onset_ = 0.0;
+        wobble_phase_ = 0.0f;
+        rng_.seed(0x51a7u);
+        side_ = 1.0f;
+        tone_key_ = 1000.0f;
+        color_ = -1;
+        for (int c = 0; c < 2; ++c) {
+            low_[c].reset();
+            high_[c].reset();
+            color_a_[c].reset();
+            color_b_[c].reset();
+            held_[c] = 0.0f;
+        }
+        crush_phase_ = 0.0f;
+        room_rests_ = true;
+        mix_ = space_ = -1.0f;
+        output_.reset();
+    }
+
     // ---- voices ----
 
     // A stretch to play: from `back` samples ago, `length` samples long, `semitones` away.

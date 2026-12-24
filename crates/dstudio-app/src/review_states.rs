@@ -1303,13 +1303,13 @@ fn devices(args: &Args, ctl: &Ctl) {
                 let clip = dstudio_core::ClipId(c.project().next_id);
                 c.execute(follow_review_song(t, clip));
             }
-            if args.device_window
-                && let Some(d) = c.project().track(t).and_then(|t| t.devices.last()).map(|d| d.id)
-            {
-                if let Some((param, value)) = args.window_param {
+            if let Some(d) = c.project().track(t).and_then(|t| t.devices.last()).map(|d| d.id) {
+                if let Some((param, value)) = args.device_param {
                     c.execute(dstudio_core::Command::SetDeviceParam { device: d, param: param.into(), value });
                 }
-                c.device_window(d);
+                if args.device_window {
+                    c.device_window(d);
+                }
             }
             if args.window_signal {
                 // The test signal (WindowSignal) is injected as the track's monitored input and
