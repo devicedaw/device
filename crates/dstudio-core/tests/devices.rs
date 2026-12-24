@@ -318,8 +318,8 @@ fn pitch_corrector_follows_the_project_key_undoably_and_persists_it() {
 fn analyzer_formats_and_tuner_strings() {
     let sp = builtin::find("spectrum").unwrap();
     let slope = sp.param("slope").unwrap();
-    assert_eq!(slope.format(4.5), "+4.5 dB/oct");
-    assert_eq!(slope.format(-3.0), "\u{2212}3.0 dB/oct");
+    assert_eq!(slope.format(4.5), "+4.5");
+    assert_eq!(slope.format(-3.0), "\u{2212}3.0");
     assert_eq!(slope.parse("-1.5"), Some(-1.5));
     let tu = builtin::find("tuner").unwrap();
     assert_eq!(tu.param("tuning").unwrap().choices.len(), builtin::TUNING_STRINGS.len());

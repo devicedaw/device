@@ -1826,7 +1826,7 @@ mod tests {
         assert_eq!(rect.parse("−20"), Some(-20.0));
         let fb = find("flanger").unwrap().param("feedback").unwrap();
         assert_eq!(fb.format(-45.0), "−45%");
-        assert_eq!(fb.format(60.0), "60%");
+        assert_eq!(fb.format(60.0), "+60%");
         let st = find("tremolo").unwrap().param("stereo_phase").unwrap();
         assert_eq!(st.format(90.0), "90\u{b0}");
         let sync = find("chorus").unwrap().param("rate_sync").unwrap();
