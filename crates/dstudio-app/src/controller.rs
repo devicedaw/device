@@ -62,13 +62,41 @@ pub enum JobResult {
     Mcp(crate::mcp::McpCall),
     /// A file import finished. `doc_epoch` is the project it was started in: a
     /// result from a project that has since been closed is dropped.
-    Imported { path: PathBuf, target: ImportTarget, at: Ticks, doc_epoch: u64, result: Result<(AssetInfo, Pyramid), String> },
+    Imported {
+        path: PathBuf,
+        target: ImportTarget,
+        at: Ticks,
+        doc_epoch: u64,
+        result: Result<(AssetInfo, Pyramid), String>,
+    },
     /// Media of an opened project reloaded into the engine.
-    Reloaded { asset: AssetId, doc_epoch: u64, result: Result<(AssetInfo, Pyramid), String> },
+    Reloaded {
+        asset: AssetId,
+        doc_epoch: u64,
+        result: Result<(AssetInfo, Pyramid), String>,
+    },
     /// A Relink Media search finished (`relink.rs`).
-    Relinked { doc_epoch: u64, folder: PathBuf, found: crate::relink::Found },
+    Relinked {
+        doc_epoch: u64,
+        folder: PathBuf,
+        found: crate::relink::Found,
+    },
     /// Assistant provider reply (raw `AssistantTurn` JSON) for a request started at `started`.
-    Assistant { started: Instant, mode: dstudio_core::assistant::Mode, result: Result<String, String> },
+    Assistant {
+        started: Instant,
+        mode: dstudio_core::assistant::Mode,
+        result: Result<String, String>,
+    },
+    /// Collect All and Save copied its files, or a template was written (collect.rs).
+    Collected {
+        dir: PathBuf,
+        doc_epoch: u64,
+        result: crate::collect::Collected,
+    },
+    TemplateSaved {
+        name: String,
+        result: Result<(), String>,
+    },
     /// A bug report or feedback was posted (feedback.rs).
     Feedback(Result<(), String>),
     /// The latest release was looked up (updates.rs).
@@ -90,11 +118,21 @@ pub enum JobResult {
     /// Plugin catalogue scan finished (src/devices.rs).
     PluginScan(Result<dstudio_engine::ScanReport, String>),
     /// Transients of an engine asset (warped clips, src/clip_editor/warpedit.rs).
-    Onsets { engine_asset: u64, result: Result<Vec<dstudio_engine::Onset>, String>, tempo: Option<f64> },
+    Onsets {
+        engine_asset: u64,
+        result: Result<Vec<dstudio_engine::Onset>, String>,
+        tempo: Option<f64>,
+    },
     /// A file clicked in Browser › Files, decoded for the preview voice (src/files.rs).
-    Auditioned { path: PathBuf, result: Result<AssetInfo, String> },
+    Auditioned {
+        path: PathBuf,
+        result: Result<AssetInfo, String>,
+    },
     /// A file dragged from Browser › Files, decoded to measure its length (src/files.rs).
-    Measured { path: PathBuf, result: Result<AssetInfo, String> },
+    Measured {
+        path: PathBuf,
+        result: Result<AssetInfo, String>,
+    },
     /// A Consolidate, Bounce or Export render written and loaded (src/clip_render.rs).
     ClipRendered(Box<crate::clip_render::ClipRendered>),
     /// Voice input: the recognised text of a take (spec 024).
@@ -394,6 +432,8 @@ pub struct Controller {
     /// Where takes and renders made before the first save go (src/unsaved_media.rs): the
     /// system temp folder, or the app's data folder in a normal session (main.rs).
     pub unsaved_root: PathBuf,
+    /// Project templates (collect.rs).
+    pub templates: crate::collect::Templates,
     jobs_rx: Receiver<JobResult>,
     pub pending_jobs: usize,
     pub(crate) doc_epoch: u64,
@@ -610,6 +650,7 @@ impl Controller {
             undo_history_model: Rc::new(VecModel::default()),
             jobs_tx,
             unsaved_root: crate::unsaved_media::temp_root(),
+            templates: Default::default(),
             jobs_rx,
             pending_jobs: 0,
             doc_epoch: 0,
@@ -863,6 +904,7 @@ impl Controller {
             }
             "options.check_plugins" => self.start_plugin_scan(false),
             "options.rescan_plugins" => self.start_plugin_scan(true),
+            "file.save_template" => self.template_name_open(),
             "file.relink_missing" => self.relink_reopen(),
             "file.show_in_finder" => {
                 let Some(dir) = &self.project_dir else { return };
@@ -1558,6 +1600,8 @@ impl Controller {
                 JobResult::Onsets { engine_asset, result, tempo } => self.finish_onsets(engine_asset, result, tempo),
                 JobResult::Auditioned { path, result } => self.finish_audition(path, result),
                 JobResult::Measured { path, result } => self.finish_measure(path, result),
+                JobResult::Collected { dir, doc_epoch, result } => self.finish_collect(&dir, doc_epoch, result),
+                JobResult::TemplateSaved { name, result } => self.finish_template(&name, result),
                 JobResult::ClipRendered(r) => self.finish_clip_render(*r),
                 JobResult::Voice(r) => self.finish_voice(r),
                 JobResult::SpeechModel(r) => self.finish_speech_model(r),
@@ -1726,6 +1770,12 @@ impl Controller {
             moved.extend(more);
             failed.extend(more_failed);
         }
+        // A project started from a template takes copies of the template's audio.
+        if let Some(templates) = &self.templates.dir {
+            let (more, more_failed) = crate::unsaved_media::adopt(templates, &paths, dir);
+            moved.extend(more);
+            failed.extend(more_failed);
+        }
         for (from, to) in &moved {
             self.doc.relocate_asset_file(from, to);
         }
@@ -1829,8 +1879,12 @@ impl Controller {
         self.bottom_restore.clear();
         self.doc = Document::new(loaded.project);
         self.devices.modu.bases_pending = true;
-        self.project_dir = Some(dir.to_path_buf());
-        self.remember_recent(dir);
+        if crate::collect::is_template(self.templates.dir.as_deref(), dir) {
+            self.detach_template();
+        } else {
+            self.project_dir = Some(dir.to_path_buf());
+            self.remember_recent(dir);
+        }
         self.selected_track = self.project().tracks.first().map(|t| t.id);
         self.selected_clip = None;
         self.extra_clips.clear();

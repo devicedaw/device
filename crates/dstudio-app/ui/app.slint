@@ -259,17 +259,21 @@ component Header inherits Rectangle {
 // #63656d details, 11 px #63656d group labels and notes.
 component FilesPane inherits Rectangle {
     property <length> list-y: Studio.files-list-y - 59px;
-    if Studio.files-tab == 1: HorizontalLayout {
+    // Sub-tabs: Projects and Templates in the Projects section, Folders in Files.
+    HorizontalLayout {
         x: 10.2px; y: 0; width: self.preferred-width; height: 16.7px; spacing: 10.2px;
-        // Projects is its own section tab; Files shows one sub-tab, Folders.
-        for t in ["Folders"]: Rectangle {
+        for t[i] in Studio.files-tab == 1 ? ["Folders"] : ["Projects", "Templates"]: sub-tab := Rectangle {
+            property <int> tab-id: Studio.files-tab == 1 ? 1 : i * 2;
+            property <bool> on: Studio.files-tab == self.tab-id;
             width: label.preferred-width;
-            accessible-role: tab; accessible-label: t; accessible-checked: true;
+            accessible-role: tab; accessible-label: t; accessible-checked: sub-tab.on;
+            accessible-action-default => { Studio.files-tab-select(sub-tab.tab-id); }
+            TouchArea { clicked => { Studio.files-tab-select(sub-tab.tab-id); } }
             label := Text {
-                x: 0; y: 0; height: 15px; text: t; color: Tokens.ink(#ffffff);
+                x: 0; y: 0; height: 15px; text: t; color: sub-tab.on ? Tokens.ink(#ffffff) : Tokens.ink(#63656d);
                 font-size: 9.35px; font-weight: 600; letter-spacing: -0.28px; vertical-alignment: center;
             }
-            Rectangle { x: 0; y: 15px; width: parent.width; height: 1.7px; background: Tokens.ink(#ffffff); }
+            if sub-tab.on: Rectangle { x: 0; y: 15px; width: parent.width; height: 1.7px; background: Tokens.ink(#ffffff); }
         }
     }
     // "+ Add folder": 10 px weight 500 #81838a, an 8 px plus 4 px before it, 12 px from the right.
@@ -390,12 +394,12 @@ component Browser inherits Panel {
     Field {
         x: 8.5px; y: 34px; width: 235px; height: 20px; border-radius: 10px;
         Icon { x: 8px; width: 13px; height: 13px; d: Icons.search; ink: Tokens.ink(#b0b0b3); }
-        if Studio.browser-search == "": Text { x: 27px; text: Studio.browser-top == 2 ? "Search projects" : Studio.browser-section == 3 ? "Search files" : "Search devices"; color: Tokens.ink(#a5a5a8); font-size: 9px; vertical-alignment: center; }
+        if Studio.browser-search == "": Text { x: 27px; text: Studio.browser-top == 2 ? (Studio.files-tab == 2 ? "Search templates" : "Search projects") : Studio.browser-section == 3 ? "Search files" : "Search devices"; color: Tokens.ink(#a5a5a8); font-size: 9px; vertical-alignment: center; }
         TextInput {
             x: 27px; width: parent.width - 34px; height: parent.height;
             text: Studio.browser-search; color: Tokens.text-primary; font-size: 9px; vertical-alignment: center;
             single-line: true;
-            accessible-label: Studio.browser-top == 2 ? "Search projects" : Studio.browser-section == 3 ? "Search files" : "Search devices";
+            accessible-label: Studio.browser-top == 2 ? (Studio.files-tab == 2 ? "Search templates" : "Search projects") : Studio.browser-section == 3 ? "Search files" : "Search devices";
             edited => { Studio.browser-search = self.text; Studio.browser-search-edited(self.text); }
             changed has-focus => { Studio.search-focused = self.has-focus; }
         }
@@ -1428,6 +1432,8 @@ export component AppWindow inherits Window {
             MenuSeparator { }
             MenuItem { title: "Save Project"; enabled: !Studio.menu-replay; shortcut: @keys(Control + S); activated => { Studio.menu-key("s", true, false); } }
             MenuItem { title: "Save Project As…"; enabled: !Studio.menu-replay; shortcut: @keys(Control + Shift + S); activated => { Studio.menu-key("s", true, true); } }
+            MenuItem { title: "Collect All and Save"; enabled: !Studio.menu-replay; activated => { Studio.menu-action("file.collect"); } }
+            MenuItem { title: "Save as Template…"; enabled: !Studio.menu-replay; activated => { Studio.menu-action("file.save_template"); } }
             MenuSeparator { }
             MenuItem { title: "Open Project…"; enabled: !Studio.menu-replay; shortcut: @keys(Control + O); activated => { Studio.menu-key("o", true, false); } }
             Menu {

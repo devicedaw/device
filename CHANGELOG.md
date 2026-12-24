@@ -16,6 +16,10 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 - Tempo and chords above the tracks: the button beside **Add track** shows a Tempo row, where you draw tempo changes and
   ramps, and a Chords row for the song's chords. Type a chord ("Gbm7b5/B") or build it in the chord editor, or let
   **Write chords** read the chords from your MIDI clips.
+- **File › Collect All and Save** copies every audio file a project uses into the project folder, so you can move the
+  project to another computer.
+- Project templates: **File › Save as Template…** keeps a project's tracks, effects and clips, and Projects › Templates in
+  the browser starts new projects from them.
 - Multi-output instrument plugins (drum kits, samplers): play each extra output on its own audio track. Pick the output
   in an audio track's **In** menu, or choose **Create Tracks for Outputs** in the instrument menu to add a track for
   every output at once.

@@ -1,10 +1,11 @@
-//! Browser › Projects and Browser › Files (Folders), and the browser's Back / Forward history.
+//! Browser › Projects (Projects, Templates) and Browser › Files (Folders), and the browser's Back / Forward history.
 //!
-//! Both are the Files section internally (tabs [TAB_PROJECTS] and [TAB_FOLDERS]); the browser
+//! Both are the Files section internally (tabs [TAB_PROJECTS], [TAB_TEMPLATES] and [TAB_FOLDERS]); the browser
 //! shows them as two of its three section tabs: Projects, Devices, Files.
 //!
 //! Projects lists the `.dsproj` folders in the projects folder; a project expands to the
-//! tracks, audio files and MIDI clips it held when last saved. Folders lists folders the user
+//! tracks, audio files and MIDI clips it held when last saved. Templates lists the saved project
+//! templates (src/collect.rs) the same way. Folders lists folders the user
 //! added (kept in the preferences) and the audio files (WAV, AIFF, FLAC, Ogg, MP3) and subfolders
 //! inside them. Clicking an audio file plays it in the browser's preview bar (the engine's preview
 //! voice, `Audition`). Rows are laid
@@ -23,13 +24,11 @@ pub const SECTION_DEVICES: usize = 2;
 pub const SECTION_FILES: usize = 3;
 pub const TAB_PROJECTS: usize = 0;
 pub const TAB_FOLDERS: usize = 1;
+pub const TAB_TEMPLATES: usize = 2;
 
 /// Panel-relative y of the rule under the tabs (no count row) and under the count row.
 pub const LIST_Y: f32 = 81.0;
 pub const LIST_Y_META: f32 = 96.0;
-/// The same for Projects, which has no sub-tab row under its search field.
-pub const PROJECTS_LIST_Y: f32 = 62.0;
-pub const PROJECTS_LIST_Y_META: f32 = 81.0;
 /// Row metrics (100%-zoom px × 0.85): 24 px rows 2 px apart, 20 px group labels, 4 px list padding.
 pub const ROW_H: f32 = 20.4;
 pub const GAP: f32 = 1.7;
@@ -103,7 +102,7 @@ pub enum FileItem {
 }
 
 impl FileItem {
-    fn key(&self) -> String {
+    pub(crate) fn key(&self) -> String {
         match self {
             FileItem::Folder(p) | FileItem::Audio(p) | FileItem::Project(p) => p.to_string_lossy().into_owned(),
             FileItem::Track { project, track } => format!("{}#t{}", project.display(), track.0),
@@ -168,6 +167,8 @@ pub struct FilesUi {
     pub projects_dir: Option<PathBuf>,
     /// Projects found in `projects_dir` with their modification time.
     pub projects: Vec<(PathBuf, SystemTime)>,
+    /// The project templates, the same way.
+    pub templates: Vec<(PathBuf, SystemTime)>,
     /// Expanded rows by key (`FileItem::key`).
     pub expanded: HashSet<String>,
     pub selected: Option<String>,
@@ -197,6 +198,7 @@ impl Default for FilesUi {
             search: String::new(),
             projects_dir,
             projects: Vec::new(),
+            templates: Vec::new(),
             expanded: HashSet::new(),
             selected: None,
             scroll: 0.0,
@@ -433,8 +435,8 @@ impl Builder<'_> {
 /// Top-level items of the open tab in display order: Recent (projects by last save, folders
 /// by last added) or Name.
 fn top_items(ui: &FilesUi, folders: &[String]) -> Vec<(FileItem, String)> {
-    let mut top: Vec<(FileItem, String)> = if ui.tab == TAB_PROJECTS {
-        let mut ps = ui.projects.clone();
+    let mut top: Vec<(FileItem, String)> = if ui.tab != TAB_FOLDERS {
+        let mut ps = if ui.tab == TAB_TEMPLATES { ui.templates.clone() } else { ui.projects.clone() };
         ps.sort_by_key(|p| std::cmp::Reverse(p.1));
         ps.into_iter()
             .map(|(p, _)| {
@@ -489,7 +491,7 @@ impl Controller {
     fn browser_go(&mut self, loc: Loc) {
         self.files.section = loc.section;
         if loc.section == SECTION_FILES {
-            self.files.tab = loc.tab.min(TAB_FOLDERS);
+            self.files.tab = loc.tab.min(TAB_TEMPLATES);
             self.files.scroll = 0.0;
             self.files_refresh();
         } else {
@@ -538,7 +540,7 @@ impl Controller {
     /// The top tab (as in `browser_top`) of the section shown.
     pub fn browser_top_index(&self) -> usize {
         match (self.files.section, self.files.tab) {
-            (SECTION_FILES, TAB_PROJECTS) => 2,
+            (SECTION_FILES, TAB_PROJECTS | TAB_TEMPLATES) => 2,
             (SECTION_FILES, _) => 4,
             (SECTION_DEVICES, _) => 3,
             (s, _) => s,
@@ -546,12 +548,13 @@ impl Controller {
     }
 
     pub fn files_tab(&mut self, tab: usize) {
-        self.browser_visit(Loc { section: SECTION_FILES, tab: tab.min(TAB_FOLDERS) });
+        self.browser_visit(Loc { section: SECTION_FILES, tab: tab.min(TAB_TEMPLATES) });
     }
 
     /// Rescan the projects folder and reread expanded folders and projects.
     pub fn files_refresh(&mut self) {
         self.files.projects = self.files.projects_dir.as_deref().map(scan_projects).unwrap_or_default();
+        self.files.templates = self.templates.dir.as_deref().map(scan_projects).unwrap_or_default();
         let folders: Vec<PathBuf> = self.files.listings.drain().map(|(d, _)| d).collect();
         let projects: Vec<PathBuf> = self.files.project_cache.drain().map(|(p, _)| p).collect();
         for item in folders.into_iter().map(FileItem::Folder).chain(projects.into_iter().map(FileItem::Project)) {
@@ -682,12 +685,7 @@ impl Controller {
     /// Panel-relative y of the rule above the rows.
     pub fn files_list_y(&self) -> f32 {
         let meta = !top_items(&self.files, &self.settings.prefs.browser_folders).is_empty();
-        match (self.files.tab == TAB_PROJECTS, meta) {
-            (true, false) => PROJECTS_LIST_Y,
-            (true, true) => PROJECTS_LIST_Y_META,
-            (false, false) => LIST_Y,
-            (false, true) => LIST_Y_META,
-        }
+        if meta { LIST_Y_META } else { LIST_Y }
     }
 
     /// Row drag: phase 0 press, 1 move, 2 release (window coordinates).
@@ -1043,7 +1041,11 @@ impl Controller {
         s.set_files_scroll(self.files.scroll);
         s.set_files_list_y(list_y);
         let total = top_items(&self.files, &self.settings.prefs.browser_folders).len();
-        let (one, many) = if self.files.tab == TAB_PROJECTS { ("project", "projects") } else { ("folder", "folders") };
+        let (one, many) = match self.files.tab {
+            TAB_PROJECTS => ("project", "projects"),
+            TAB_TEMPLATES => ("template", "templates"),
+            _ => ("folder", "folders"),
+        };
         s.set_files_meta(
             if total == 0 { String::new() } else { format!("{} {}", built.count, if built.count == 1 { one } else { many }) }.into(),
         );
@@ -1053,6 +1055,8 @@ impl Controller {
         let q = self.files.search.trim();
         let (title, hint) = if total == 0 && self.files.tab == TAB_PROJECTS {
             ("No projects yet".to_string(), "Projects you save show up here.")
+        } else if total == 0 && self.files.tab == TAB_TEMPLATES {
+            ("No templates yet".to_string(), "Projects you save as templates show up here.")
         } else if total == 0 {
             ("No folders yet".to_string(), "Add a folder of your own samples to browse it here.")
         } else if built.count == 0 {

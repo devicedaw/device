@@ -235,10 +235,13 @@ path relative to the project (when both are on the same drive) and by its absolu
 media with it and keep the same layout around the project folder, or leave the media at its original absolute path
 (always the case for media on another Windows drive). If files are missing when a project opens, the Missing media
 dialog lists them: Locate… searches a folder you pick, and the folders inside it, for files with the same name and length,
-and relinks them in one undo step. A backup of the project folder alone
-does not include the audio, so back up the media too. The format is versioned, but it isn't frozen until the first release.
+and relinks them in one undo step. File › Collect All and Save copies every audio file the project uses into the
+project folder, so the folder alone is a complete backup and opens on any computer. The format is versioned, but it isn't frozen until the first release.
 A project with tempo changes is saved in a newer version of the format, which 0.2.x builds refuse to open rather than
 play at one tempo; projects without them stay readable by 0.2.x.
+File › Save as Template… keeps a project, with its audio, as a template. Projects › Templates in the browser starts new
+projects from it.
+
 Click the project name in the title bar to rename it: a saved project's folder is renamed on disk; an unsaved one
 keeps the name for its first save.
 
