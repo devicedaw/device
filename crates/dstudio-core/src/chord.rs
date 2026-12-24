@@ -6,7 +6,7 @@
 //! and never overlapping. [detect] names the chord a set of notes makes, and [chords_in_clips]
 //! reads the chords the song's MIDI clips play.
 
-use crate::model::{PPQ, Project, Ticks, TrackKind};
+use crate::model::{PPQ, Project, Ticks, Track, TrackKind};
 use serde::{Deserialize, Serialize};
 
 /// Most chords a song may have.
@@ -640,8 +640,18 @@ pub fn chords_in(notes: &[(Ticks, Ticks, u8)], from: Ticks, to: Ticks, bar: Tick
     let mut out: Vec<ChordEvent> = Vec::new();
     let bar = bar.max(PPQ);
     let mut at = from.div_euclid(bar) * bar;
+    let mut sorted: Vec<_> = notes.iter().filter(|n| n.0 < to && n.1 > from).copied().collect();
+    sorted.sort_unstable();
+    let (mut next, mut here) = (0, Vec::new());
     while at < to {
-        window(notes, at.max(from), (at + bar).min(to), flats, &mut out);
+        let end = (at + bar).min(to);
+        // Only the notes of this bar: a song has thousands.
+        here.retain(|n: &(Ticks, Ticks, u8)| n.1 > at);
+        while next < sorted.len() && sorted[next].0 < end {
+            here.push(sorted[next]);
+            next += 1;
+        }
+        window(&here, at.max(from), end, flats, &mut out);
         at += bar;
     }
     out
@@ -694,8 +704,13 @@ fn push_joined(out: &mut Vec<ChordEvent>, c: ChordEvent) {
 /// What the enabled MIDI clips of the song's instrument tracks play in `from..to`, as
 /// (start, end, pitch) on the timeline. Pattern clips on drum pads are left out.
 pub fn sounding_notes(p: &Project, from: Ticks, to: Ticks) -> Vec<(Ticks, Ticks, u8)> {
+    sounding_notes_of(p.tracks.iter().filter(|t| t.kind == TrackKind::Instrument && !t.mute), from, to)
+}
+
+/// [`sounding_notes`] of these tracks.
+pub fn sounding_notes_of<'a>(tracks: impl Iterator<Item = &'a Track>, from: Ticks, to: Ticks) -> Vec<(Ticks, Ticks, u8)> {
     let mut out = Vec::new();
-    for t in p.tracks.iter().filter(|t| t.kind == TrackKind::Instrument && !t.mute) {
+    for t in tracks {
         for c in t.midi_clips.iter().filter(|c| !c.disabled && c.start < to && c.end() > from) {
             let drums = c.pattern.as_ref().is_some_and(|p| p.rows == crate::steps::StepRows::Pads);
             if drums {

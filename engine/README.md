@@ -738,14 +738,16 @@ table for it.
 
 ### Note effects
 
-Built-in devices with `note_effect` in their descriptor (`arpeggiator`) stand first in an instrument track's insert chain.
+Built-in devices with `note_effect` in their descriptor (`arpeggiator`, `follow`) stand first in an instrument track's insert chain.
 Each block, `run_note_effects` in `processor.cpp` gathers the track's notes (live, clip and controller events, in time
 order) and passes them through every enabled note effect, then the instrument gets the result, built-in or plugin, in
 offline renders too. All buffers are fixed: an effect that would overflow one drops note-ons, never note-offs.
 `note_gate.hpp` tracks which notes sound on each side. When the set of running effects changes (bypass, removal, a new
 one), it ends the effects' notes and presses the held keys again, so nothing hangs. A track without note effects skips all
 of this. The Arpeggiator puts its steps on the song's grid while it plays and on its own clock while stopped.
-`dstudio_engine_bench` has a row for it in "Controllers in clips and note effects".
+Follow gets the song's chords as two stepped automation lanes (`chord` and `tones`), which the core works out, and drives an
+Arpeggiator of its own when its chords are played as patterns.
+`dstudio_engine_bench` has a row for each in "Controllers in clips and note effects".
 
 ### MIDI input (`se_midi_*`)
 

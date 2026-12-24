@@ -39,6 +39,9 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 - Arpeggiator, the first MIDI effect: it stands before the instrument and plays the chords you hold, live or in clips, as a
   pattern. Thirteen patterns, up to 32 steps with their own velocity, octave, gate, chance, swing and ties, and modes that
   keep the notes in the song's key.
+- Follow, a MIDI effect that keeps you in the song's chords: any key gives a chord, a melody note or a bass note that fits
+  the Chords row, or what the other tracks play. Pick the part with switch keys or give each its own zone of the keyboard,
+  and flatten the result into clips.
 - Effects on the master: click the Master row or strip to select it, then add effects, plugins and chains as on any track.
   It also has a trim and a pan knob, and all of it can be automated.
 - Record options beside the record button: the count-in, and whether notes recorded over a MIDI clip join it or replace the

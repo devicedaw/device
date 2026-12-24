@@ -1045,3 +1045,41 @@ fn note_effects_stay_in_front_of_the_instrument() {
     assert!(d.execute(Command::MoveDevice { device: arp, track: audio, index: 0 }, Origin::User).is_err());
     assert_eq!(*d.project(), before);
 }
+
+#[test]
+fn follow_takes_the_chords_row_to_the_engine_and_into_clips() {
+    use dstudio_core::builtin::follow::{self, FOLLOW};
+    use dstudio_core::chord::{Chord, ChordEvent, Modifier, Quality};
+    let mut p = Project::default();
+    let track = p.tracks.iter().position(|t| t.kind == TrackKind::Instrument).unwrap();
+    let note = Note { id: 1, pitch: 60, start: 0, length: 960, velocity: 90, muted: false };
+    p.tracks[track].midi_clips = vec![MidiClip {
+        id: ClipId(7),
+        clip_loop: Some(midi::ClipLoop { on: true, start: 0, end: 1920, span: 0 }),
+        notes: vec![note],
+        ..MidiClip::empty(0, 3840)
+    }];
+    let mut d = FOLLOW.instantiate();
+    d.id = DeviceId(99);
+    d.sidechain = Some(TrackId(1));
+    p.tracks[track].devices.push(d.clone());
+    p.chords = vec![
+        ChordEvent { start: 0, length: 960, chord: Chord::default() },
+        ChordEvent { start: 1920, length: 960, chord: Chord::new(9, Quality::Minor, Modifier::None) },
+    ];
+    // A track to follow is set, so the row doesn't count: that track plays nothing, the key's tonic stays.
+    assert_eq!(follow::harmonies(&p, &p.tracks[track], &d).len(), 1);
+    p.tracks[track].devices[0].sidechain = None;
+    let d = p.tracks[track].devices[0].clone();
+    let (snap, _) = dstudio_core::snapshot::build(&p, 48_000.0, &Default::default());
+    let lanes = &snap.tracks[track].automation;
+    assert_eq!(lanes.len(), 2);
+    // A step on the frame of the second chord, at 120 BPM.
+    let frames: Vec<i64> = lanes[1].points.iter().map(|q| q.0).collect();
+    assert_eq!(frames, [0, 48_000, 48_000]);
+    assert_eq!((lanes[1].points[1].1, lanes[1].points[2].1), (145.0, 137.0));
+    let flat = follow::flattened_clips(&p, &p.tracks[track], &d);
+    let got: Vec<(u8, i64)> = flat[0].notes.iter().map(|n| (n.pitch, n.start)).collect();
+    assert_eq!(got, [(60, 0), (64, 0), (67, 0), (57, 1920), (60, 1920), (64, 1920)]);
+    assert!(flat[0].clip_loop.is_none());
+}

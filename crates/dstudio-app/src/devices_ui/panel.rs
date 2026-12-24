@@ -1223,8 +1223,9 @@ impl Controller {
             .devices
             .iter()
             .filter(|d| {
-                dstudio_core::builtin::def_of(d)
-                    .is_some_and(|def| matches!(def.layout.view, Some(View::Eq(_)) | Some(View::Custom("auto-filter" | "arpeggiator"))))
+                dstudio_core::builtin::def_of(d).is_some_and(|def| {
+                    matches!(def.layout.view, Some(View::Eq(_)) | Some(View::Custom("auto-filter" | "arpeggiator" | "follow")))
+                })
             })
             .map(|d| d.id)
             .collect();
@@ -1244,6 +1245,7 @@ impl Controller {
                 self.ui_dirty = true;
             }
         }
+        self.follow_tick();
         let now_ms = self.devices.panel.scope_clock.get_or_insert_with(std::time::Instant::now).elapsed().as_secs_f64() * 1e3;
         for id in scopes {
             // Hold view (the expanded window) freezes the scope.
