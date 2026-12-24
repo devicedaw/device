@@ -85,6 +85,18 @@ impl Item {
             Item::Chain(_) => PluginKind::Effect,
         }
     }
+    /// A built-in that changes the notes on their way to the instrument.
+    pub fn is_note_effect(&self) -> bool {
+        matches!(self, Item::Builtin(d) if d.is_note_effect())
+    }
+    /// Heading of its group in the device menus.
+    fn group(&self) -> &'static str {
+        match self.kind() {
+            PluginKind::Instrument => "Instruments",
+            _ if self.is_note_effect() => "MIDI effects",
+            _ => "Audio effects",
+        }
+    }
 }
 
 /// A new Synth device, with factory sound `preset` loaded when given.
@@ -601,7 +613,7 @@ pub fn build_tree(
     let leaf_icon = if kind == PluginKind::Instrument { 1 } else { 2 };
     // Built-in: our devices of this kind (dstudio_core::builtin) and, for instruments, the Synth
     // (its own row, Item::BuiltinSynth).
-    let builtins: Vec<&'static DeviceDef> = dstudio_core::builtin::all()
+    let all: Vec<&'static DeviceDef> = dstudio_core::builtin::all()
         .iter()
         .copied()
         .filter(|d| {
@@ -611,15 +623,20 @@ pub fn build_tree(
                 && (q.is_empty() || d.name.to_lowercase().contains(&q) || d.category.to_lowercase().contains(&q))
         })
         .collect();
-    if kind == PluginKind::Effect && !builtins.is_empty() {
-        let key = format!("{tp}/builtin");
+    type Defs = Vec<&'static dstudio_core::builtin::DeviceDef>;
+    let (midi, builtins): (Defs, Defs) = all.into_iter().partition(|d| d.is_note_effect());
+    for (key, name, list) in [("builtin", "Built-in", &builtins), ("midi", "MIDI", &midi)] {
+        if kind != PluginKind::Effect || list.is_empty() {
+            continue;
+        }
+        let key = format!("{tp}/{key}");
         let o = open(&key);
         push(
             TreeEntry { key: key.clone(), item: None, folder: true },
-            row(0, "Built-in", count_text(builtins.len()), 0, if o { 2 } else { 1 }, false),
+            row(0, name, count_text(list.len()), 0, if o { 2 } else { 1 }, false),
         );
         if o {
-            for d in &builtins {
+            for d in list {
                 push(
                     TreeEntry { key: format!("{tp}/b/{}", d.id), item: Some(Item::Builtin(d)), folder: false },
                     row(1, d.name, String::new(), leaf_icon, 0, true),
@@ -1039,6 +1056,10 @@ impl Controller {
         let Some(t) = self.project().track(track) else { return false };
         let (kind, has_synth) = (t.kind, t.instrument_plugin.as_ref().is_some_and(is_builtin_synth));
         let ok = match (item.kind(), item) {
+            (PluginKind::Effect, Item::Builtin(d)) if d.is_note_effect() && kind != TrackKind::Instrument => {
+                self.set_status(format!("{} works on notes: choose an instrument track", d.name), 4);
+                false
+            }
             (PluginKind::Effect, Item::Chain(r)) => self.add_chain(r, track, index),
             (PluginKind::Effect, Item::Plugin(p)) => self.execute(Command::AddDevice { track, index, device: Device::new(p.clone()) }),
             (PluginKind::Effect, Item::Builtin(d)) => self.execute(Command::AddDevice { track, index, device: d.instantiate() }),
@@ -1151,7 +1172,17 @@ impl Controller {
     pub fn chain_insert_menu(&mut self, gap: usize, x: f32, y: f32) {
         let Some(at) = self.devices.gaps.get(gap).and_then(|g| g.plus) else { return };
         let mut rows: Vec<(String, String, Option<MenuPick>, bool)> = Vec::new();
-        let recent = self.recent_items();
+        // In front of a note effect only another one fits.
+        let notes = self.project().track(at.track).map_or(0, |t| dstudio_core::builtin::note_effects(&t.devices));
+        if at.index < notes {
+            for d in dstudio_core::builtin::all().iter().filter(|d| d.is_note_effect()) {
+                rows.push((d.name.to_string(), String::new(), Some(MenuPick::Insert(at, Item::Builtin(d))), false));
+            }
+            self.devices.menu = Some(DevMenu { pos: (x, y), w: 200.0, rows });
+            self.ui_dirty = true;
+            return;
+        }
+        let recent: Vec<Item> = self.recent_items().into_iter().filter(|i| !i.is_note_effect()).collect();
         if !recent.is_empty() {
             rows.push(("Recent".to_string(), String::new(), None, false));
             for it in recent {
@@ -1189,7 +1220,7 @@ impl Controller {
                 2 => Some(PluginFormat::Vst3),
                 _ => Some(PluginFormat::Clap),
             };
-            for it in self.offered(fmt, "").into_iter().filter(|i| i.kind() == PluginKind::Effect) {
+            for it in self.offered(fmt, "").into_iter().filter(|i| i.kind() == PluginKind::Effect && !i.is_note_effect()) {
                 let right = match &it {
                     Item::Builtin(d) => d.category.to_string(),
                     Item::Plugin(p) => p.vendor.clone(),
@@ -1426,7 +1457,7 @@ impl Controller {
         let l = self.layout();
         let (tx, tw) = (l.timeline_x(), l.timeline_w());
         let (mx, my, mw, mh) = self.master_rect();
-        if item.kind() == PluginKind::Effect && x >= mx && x < mx + mw && y >= my && y < my + mh {
+        if item.kind() == PluginKind::Effect && !item.is_note_effect() && x >= mx && x < mx + mw && y >= my && y < my + mh {
             return Some(DropTarget::Track(TrackId::MASTER));
         }
         let (top, bottom) = (78.0 + 66.5, my);
@@ -1494,24 +1525,30 @@ impl Controller {
     }
 
     /// Cards of the selected track WITHOUT scroll or drag offsets:
-    /// ((x, card), add_x, synth_visible). x is bottom-panel relative.
-    pub(crate) fn chain_layout_unscrolled(&self) -> (Vec<(f32, DeviceCard)>, f32, bool) {
-        let synth = self.synth_track().is_some();
+    /// ((x, card), add_x, x of the built-in Synth's card). x is bottom-panel relative. Note
+    /// effects stand before the instrument they play, audio effects after it.
+    pub(crate) fn chain_layout_unscrolled(&self) -> (Vec<(f32, DeviceCard)>, f32, Option<f32>) {
         let mut out = Vec::new();
-        let Some(t) = self.selected_track.and_then(|t| self.project().track(t)) else { return (out, ADD_X_ALONE, synth) };
+        let Some(t) = self.selected_track.and_then(|t| self.project().track(t)) else { return (out, ADD_X_ALONE, None) };
+        let synth = self.synth_track().is_some();
         let synth_folded = synth && t.instrument_plugin.as_ref().is_some_and(|d| d.folded);
         // The built-in Synth is drawn by its own card (src/devices_ui/synth/).
         let inst = if t.kind == TrackKind::Instrument { t.instrument_plugin.as_ref().filter(|d| !is_builtin_synth(d)) } else { None };
-        let mut x = CHAIN_X0
-            + if !synth {
-                // A chain that starts with an effect leaves room for the "+" in front of it.
-                if inst.is_none() { crate::devices_ui::chain_gaps::FIRST_FX_SHIFT } else { 0.0 }
-            } else if synth_folded {
-                crate::devices_ui::modulation::FOLDED_W + CARD_GAP
-            } else {
-                SYNTH_W + CARD_GAP
-            };
-        let inserts = t.devices.iter().enumerate().map(|(i, d)| (Some(i), d, false));
+        let notes = dstudio_core::builtin::note_effects(&t.devices);
+        // A chain that starts with an effect leaves room for the "+" in front of it.
+        let starts_with_effect = notes > 0 || (!synth && inst.is_none());
+        let mut x = CHAIN_X0 + if starts_with_effect { crate::devices_ui::chain_gaps::FIRST_FX_SHIFT } else { 0.0 };
+        for d in &t.devices[..notes] {
+            let card = self.card_for(d, false);
+            let w = card.width;
+            out.push((x, card));
+            x += w + CARD_GAP;
+        }
+        let synth_x = synth.then_some(x);
+        if synth {
+            x += if synth_folded { crate::devices_ui::modulation::FOLDED_W } else { SYNTH_W } + CARD_GAP;
+        }
+        let inserts = t.devices.iter().enumerate().skip(notes).map(|(i, d)| (Some(i), d, false));
         for (i, d, instrument) in inst.into_iter().map(|d| (None, d, true)).chain(inserts) {
             // A collapsed chain hides its members; an empty one leaves room for "Add effect".
             if i.and_then(|i| dstudio_core::modulation::head_of(&t.devices, i))
@@ -1532,7 +1569,7 @@ impl Controller {
             }
         }
         let add_x = if out.is_empty() && !synth { ADD_X_ALONE } else { x };
-        (out, add_x, synth)
+        (out, add_x, synth_x)
     }
 
     /// The view model of one device card in the chain: name, format, kind,
@@ -1546,6 +1583,7 @@ impl Controller {
             // Built-ins: only devices with an expanded window show the window button.
             card.has_editor = dstudio_core::builtin::def_of(d).is_some_and(crate::devices_ui::window::has_window);
         }
+        card.note_effect = dstudio_core::builtin::is_note_effect(d);
         card.accent_light = crate::devices_ui::modulation::is_light(card.accent);
         card.accent_text = crate::devices_ui::modulation::accent_text(card.accent);
         card
@@ -1620,15 +1658,28 @@ impl Controller {
         anchor.and_then(|a| order.iter().position(|x| *x == a)).unwrap_or(order.len())
     }
 
-    /// Marker x (bottom-panel relative, scrolled) for an insert index. `cards`, `add_x` and `synth`
-    /// are the unscrolled layout.
-    fn chain_marker_x(&self, cards: &[(f32, DeviceCard)], add_x: f32, synth: bool, index: usize, moving: Option<DeviceId>) -> f32 {
+    /// Marker x (bottom-panel relative, scrolled) for an insert index of a note effect (`note`) or
+    /// an audio effect, each of which stays on its side of the instrument. `cards`, `add_x` and
+    /// `synth` are the unscrolled layout.
+    fn chain_marker_x(
+        &self,
+        (cards, add_x, synth): (&[(f32, DeviceCard)], f32, Option<f32>),
+        note: bool,
+        index: usize,
+        moving: Option<DeviceId>,
+    ) -> f32 {
+        let notes = cards.iter().filter(|(_, c)| c.note_effect && Some(DeviceId(c.id as u64)) != moving).count();
+        if note && index >= notes {
+            let instrument = synth.or(cards.iter().find(|(_, c)| c.instrument).map(|(x, _)| *x));
+            return instrument.unwrap_or(add_x) - CARD_GAP / 2.0 - self.devices.chain_scroll;
+        }
+        let index = if note { index } else { index.max(notes) };
         let inserts: Vec<(f32, f32)> =
             cards.iter().filter(|(_, c)| !c.instrument && Some(DeviceId(c.id as u64)) != moving).map(|(x, c)| (*x, c.width)).collect();
-        let first = cards.iter().find(|(_, c)| !c.instrument).map(|(x, _)| *x).unwrap_or(add_x);
+        let first = cards.iter().find(|(_, c)| !c.instrument && !c.note_effect).map(|(x, _)| *x).unwrap_or(add_x);
         let x = match inserts.get(index) {
             Some((x, _)) => x - CARD_GAP / 2.0,
-            None => inserts.last().map(|(x, w)| x + w + CARD_GAP / 2.0).unwrap_or(if synth || !cards.is_empty() {
+            None => inserts[notes..].last().map(|(x, w)| x + w + CARD_GAP / 2.0).unwrap_or(if synth.is_some() || !cards.is_empty() {
                 first - CARD_GAP / 2.0
             } else {
                 first - 4.0
@@ -1764,6 +1815,7 @@ impl Controller {
                 .filter(|d| dstudio_core::builtin::listed(d) && d.id != dstudio_core::builtin::synth_v2::SYNTH_V2.id)
             {
                 if kinds.contains(&d.kind)
+                    && (inst_track || !d.is_note_effect())
                     && (q.is_empty()
                         || d.name.to_lowercase().contains(&q)
                         || d.category.to_lowercase().contains(&q)
@@ -1800,18 +1852,12 @@ impl Controller {
             _ => return self.chain_folders_menu(None, x, y),
         };
         let mut rows = Vec::new();
-        let mut kind = None;
-        let both = items.iter().any(|i| i.kind() == PluginKind::Instrument) && items.iter().any(|i| i.kind() == PluginKind::Effect);
+        let mut group = None;
+        let groups = items.iter().any(|i| i.group() != items[0].group());
         for it in items {
-            if both && kind != Some(it.kind()) {
-                kind = Some(it.kind());
-                let sep = !rows.is_empty();
-                rows.push((
-                    if it.kind() == PluginKind::Instrument { "Instruments" } else { "Audio effects" }.to_string(),
-                    String::new(),
-                    None,
-                    sep,
-                ));
+            if groups && group != Some(it.group()) {
+                group = Some(it.group());
+                rows.push((it.group().to_string(), String::new(), None, !rows.is_empty()));
             }
             let right = match &it {
                 Item::BuiltinSynth(_) => "Built-in".to_string(),
@@ -1997,7 +2043,8 @@ impl Controller {
                 s.set_dnd_y(d.pos.1);
                 let target = self.drop_target(d.pos.0, d.pos.1, &d.item);
                 let ok_kind = |t: TrackId| {
-                    d.item.kind() == PluginKind::Effect || self.project().track(t).is_some_and(|t| t.kind == TrackKind::Instrument)
+                    (d.item.kind() == PluginKind::Effect && !d.item.is_note_effect())
+                        || self.project().track(t).is_some_and(|t| t.kind == TrackKind::Instrument)
                 };
                 let (ok, rect, marker) = match target {
                     Some(DropTarget::Track(t)) => (ok_kind(t), self.track_rect(t), None),
@@ -2008,7 +2055,7 @@ impl Controller {
                         (
                             ok_kind(track),
                             if index.is_none() { Some(r) } else { None },
-                            index.map(|i| self.chain_marker_x(&cards, add_x, synth, i, None)),
+                            index.map(|i| self.chain_marker_x((&cards, add_x, synth), d.item.is_note_effect(), i, None)),
                         )
                     }
                     None => (false, None, None),
@@ -2038,8 +2085,8 @@ impl Controller {
         // ---- device chain ----
         self.clamp_chain_scroll_to(add_x);
         let scroll = self.devices.chain_scroll;
-        self.devmm_sync_chain(&cards, add_x);
-        self.devices.gaps = self.chain_gaps(&cards);
+        self.devmm_sync_chain(&cards, add_x, synth);
+        self.devices.gaps = self.chain_gaps(&cards, synth);
         let frames: Vec<crate::ChainFrame> = self
             .chain_frames(&cards)
             .into_iter()
@@ -2062,7 +2109,7 @@ impl Controller {
             let centre = x0 - scroll + (d.cur_x - d.start_x) + c.width / 2.0;
             let idx = self.chain_insert_index(&cards, centre, Some(d.id));
             s.set_chain_marker_visible(true);
-            s.set_chain_marker_x(self.chain_marker_x(&cards, add_x, synth, idx, Some(d.id)));
+            s.set_chain_marker_x(self.chain_marker_x((&cards, add_x, synth), c.note_effect, idx, Some(d.id)));
         }
         let cards: Vec<DeviceCard> = cards
             .into_iter()
@@ -2126,7 +2173,7 @@ impl Controller {
             }
         }
         sync_model(&self.window_cards_model, wins);
-        s.set_chain_scroll(scroll);
+        s.set_synth_x(synth.unwrap_or(CHAIN_X0) - scroll);
         s.set_add_device_x(add_x - scroll);
         // Inspector instrument name.
         let sel = self.selected_track.and_then(|t| self.project().track(t));
@@ -2469,12 +2516,14 @@ mod tests {
         let (_, rows) = build_tree(&c, &Default::default(), 1, "", &open);
         let l = |d: i32, s: &str, n: &str| (d, s.to_string(), n.to_string());
         // Every built-in effect is listed under Built-in (more arrive with each device family).
-        let n = dstudio_core::builtin::all().iter().filter(|d| d.kind == PluginKind::Effect && dstudio_core::builtin::listed(d)).count();
-        let built_in = n.to_string();
+        let effects = || dstudio_core::builtin::all().iter().filter(|d| d.kind == PluginKind::Effect && dstudio_core::builtin::listed(d));
+        let n = effects().filter(|d| !d.is_note_effect()).count();
+        let (built_in, midi) = (n.to_string(), effects().filter(|d| d.is_note_effect()).count().to_string());
         assert_eq!(
             labels(&rows),
             vec![
                 l(0, "Built-in", &built_in),
+                l(0, "MIDI", &midi),
                 l(0, "Audio Units", "3"),
                 l(1, "Acme", "1"),
                 l(1, "Apple", "2"),
@@ -2483,16 +2532,16 @@ mod tests {
                 l(0, "CLAP", "0")
             ]
         );
-        assert_eq!(rows[6].expander, 0, "empty folder has no expander");
+        assert_eq!(rows[7].expander, 0, "empty folder has no expander");
         open.insert("e/au/Apple".into());
         open.insert("e/builtin".into());
         let (entries, rows) = build_tree(&c, &Default::default(), 1, "", &open);
         assert!(matches!(&entries[1].item, Some(Item::Builtin(d)) if d.id == "compressor"));
         // One row per built-in device under the open Built-in folder.
-        assert_eq!(rows[4 + n].label, "AUDelay");
-        assert_eq!(rows[5 + n].label, "AULowpass");
-        assert!(rows[5 + n].leaf && rows[5 + n].icon == 2);
-        assert!(matches!(&entries[5 + n].item, Some(Item::Plugin(p)) if p.name == "AULowpass"));
+        assert_eq!(rows[5 + n].label, "AUDelay");
+        assert_eq!(rows[6 + n].label, "AULowpass");
+        assert!(rows[6 + n].leaf && rows[6 + n].icon == 2);
+        assert!(matches!(&entries[6 + n].item, Some(Item::Plugin(p)) if p.name == "AULowpass"));
     }
 
     #[test]

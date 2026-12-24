@@ -1259,11 +1259,11 @@ fn devices(args: &Args, ctl: &Ctl) {
     }
     if let Some(id) = args.device_state {
         // reference-<id>: the built-in device at its
-        // defaults, alone in an audio track's chain (an instrument on an instrument track),
+        // defaults, alone in an audio track's chain (an instrument or a note effect on an instrument track),
         // transport stopped.
         let mut c = ctl.borrow_mut();
         let def = dstudio_core::builtin::find(id).expect("built-in is registered");
-        let kind = if def.kind == dstudio_core::PluginKind::Instrument {
+        let kind = if def.kind == dstudio_core::PluginKind::Instrument || def.is_note_effect() {
             dstudio_core::TrackKind::Instrument
         } else {
             dstudio_core::TrackKind::Audio

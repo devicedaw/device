@@ -8,7 +8,7 @@
 
 use crate::DeviceCard;
 use crate::controller::{Controller, header_meter};
-use crate::devices::{CARD_GAP, CHAIN_X0, SYNTH_W};
+use crate::devices::{CARD_GAP, SYNTH_W};
 use dstudio_core::modulation as modu;
 use dstudio_core::{DeviceId, TrackId, db_to_gain};
 use std::collections::{HashMap, HashSet};
@@ -58,7 +58,7 @@ impl Controller {
     /// The gaps of the selected track's chain for laid-out `cards` (see
     /// `chain_layout_unscrolled`): one after every device (its meter, plus the
     /// "+" when an effect follows), and a "+" before a first card that is an effect.
-    pub(crate) fn chain_gaps(&self, cards: &[(f32, DeviceCard)]) -> Vec<Gap> {
+    pub(crate) fn chain_gaps(&self, cards: &[(f32, DeviceCard)], synth: Option<f32>) -> Vec<Gap> {
         let Some(t) = self.selected_track.and_then(|t| self.project().track(t)) else { return Vec::new() };
         let half = CARD_GAP / 2.0;
         struct Slot {
@@ -66,21 +66,23 @@ impl Controller {
             w: f32,
             id: DeviceId,
             effect: bool,
+            note: bool,
             empty_chain: bool,
         }
         let mut slots = Vec::new();
-        if let Some(id) = self.synth_device() {
-            let folded = t.instrument_plugin.as_ref().is_some_and(|d| d.folded);
-            let w = if folded { crate::devices_ui::modulation::FOLDED_W } else { SYNTH_W };
-            slots.push(Slot { x: CHAIN_X0, w, id, effect: false, empty_chain: false });
-        }
         for (x, c) in cards {
             let id = DeviceId(c.id as u64);
             let empty_chain = t.devices.iter().position(|d| d.id == id).is_some_and(|i| {
                 let d = &t.devices[i];
                 modu::is_rack(d) && !d.collapsed && !d.folded && modu::members(&t.devices, i).is_empty()
             });
-            slots.push(Slot { x: *x, w: c.width, id, effect: !c.instrument, empty_chain });
+            slots.push(Slot { x: *x, w: c.width, id, effect: !c.instrument, note: c.note_effect, empty_chain });
+        }
+        if let (Some(id), Some(x)) = (self.synth_device(), synth) {
+            let folded = t.instrument_plugin.as_ref().is_some_and(|d| d.folded);
+            let w = if folded { crate::devices_ui::modulation::FOLDED_W } else { SYNTH_W };
+            let notes = slots.iter().filter(|s| s.note).count();
+            slots.insert(notes, Slot { x, w, id, effect: false, note: false, empty_chain: false });
         }
         let before = |id: DeviceId| {
             t.devices.iter().position(|d| d.id == id).map(|index| InsertAt { track: t.id, index, chain: t.devices[index].chain })
@@ -98,7 +100,8 @@ impl Controller {
                     gaps.push(Gap { x: n.x - half, meter: None, plus: before(n.id) });
                 }
             } else {
-                gaps.push(Gap { x: s.x + s.w + half, meter: Some(s.id), plus: next.and_then(|n| before(n.id)) });
+                // Notes have no level to meter.
+                gaps.push(Gap { x: s.x + s.w + half, meter: (!s.note).then_some(s.id), plus: next.and_then(|n| before(n.id)) });
             }
         }
         gaps
@@ -193,6 +196,7 @@ impl Controller {
 mod tests {
     use super::*;
     use crate::controller::BottomTab;
+    use crate::devices::CHAIN_X0;
     use dstudio_core::{Command, Project, TrackKind, builtin};
 
     fn controller(kind: TrackKind, effects: &[&str]) -> (Controller, TrackId) {
@@ -209,8 +213,8 @@ mod tests {
     }
 
     fn refresh(c: &mut Controller) {
-        let (cards, _, _) = c.chain_layout_unscrolled();
-        c.devices.gaps = c.chain_gaps(&cards);
+        let (cards, _, synth) = c.chain_layout_unscrolled();
+        c.devices.gaps = c.chain_gaps(&cards, synth);
     }
 
     fn ids(c: &Controller, t: TrackId) -> Vec<DeviceId> {

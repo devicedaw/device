@@ -29,7 +29,7 @@
 ## What is Device DAW?
 
 Device DAW is a free, open-source digital audio workstation for macOS, Windows and Linux. You record or import audio,
-write parts in the piano roll, warp samples, shape sounds with 44 built-in instruments and effects or your own AU, VST3
+write parts in the piano roll, warp samples, shape sounds with 45 built-in instruments and effects or your own AU, VST3
 and CLAP plugins, automate anything, and mix in the mixer. Listen to a short demo track rendered directly in Device DAW
 on the [website](https://devicedaw.github.io/#listen).
 
@@ -37,7 +37,7 @@ on the [website](https://devicedaw.github.io/#listen).
 
 - **Focused single-window workflow.** Everything stays in one layout — timeline, piano roll, device chain and mixer —
   without nested dialogs or clutter getting between an idea and a finished track.
-- **Complete from the first launch.** Ships with 44 built-in instruments and effects, 100 Synth presets and 85
+- **Complete from the first launch.** Ships with 45 built-in instruments and effects, 100 Synth presets and 85
   ready-made effect chains, alongside crash-isolated AU, VST3 and CLAP plugin hosting and automatic delay compensation.
 - **Fast arrangement and optional assistance.** Fill gaps with Smart Fill, use built-in Teach/Assist guidance or connect
   your own AI app over MCP (all optional, with zero account or telemetry).
@@ -131,7 +131,8 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   a take for each part to comp.
 - **MIDI input.** Plug in a MIDI keyboard, arm (R) or monitor (I) instrument tracks to play them, and record
   what you play into MIDI clips, looped passes included. Notes played over a clip join it, or replace what was there.
-  Core MIDI, Windows MIDI and the ALSA sequencer.
+  Core MIDI, Windows MIDI and the ALSA sequencer. An Arpeggiator in front of the instrument turns the chords you hold or
+  write into patterns, in the song's key if you like.
 - **Mixer.** Faders, pan, mute, solo and stereo meters with peak hold. The master has its own effects, trim, pan and
   mute: select it like a track. Each
   track's channel strip adds a trim (±24 dB), a stereo width knob (0 to 200 %) and a mono switch. Return
@@ -198,7 +199,7 @@ framed by <code>tools/art/render.mjs</code>.</sub>
 
 ### Built-in devices
 
-Device comes with 44 devices of its own. Each one is a single declarative definition (parameters, panel layout and
+Device comes with 45 devices of its own. Each one is a single declarative definition (parameters, panel layout and
 factory presets) that the model, undo, saving, automation, engine and panel all derive from, with a C++ DSP kernel
 behind it. Auto Filter, Channel EQ and Character EQ also open an expanded window with a large display and live analyser,
 In and Out meters and every control laid out in rows, and so do Tremolo, Auto-Panner, Chorus, Flanger, Phaser,
@@ -226,6 +227,7 @@ bar, and dropping it adds the Synth with that sound.
 | Kind | Devices |
 |---|---|
 | Instruments | Synth, Sampler, Drum Rack, Pad Sampler |
+| MIDI effects | Arpeggiator |
 | Dynamics and utility | Compressor, Character Compressor, Multiband Compressor, Glue Compressor, Limiter, Mastering Limiter, Gate, Transient Shaper, Utility, Stereo Widener |
 | EQ and filter | Channel EQ, Character EQ, Auto Filter |
 | Saturation | Distortion, Tape Saturation, Soft Clipper, Bit Crusher |

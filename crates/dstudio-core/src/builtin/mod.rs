@@ -26,6 +26,7 @@
 //! stepped linear parameters snap in the plain domain. Discrete parameters
 //! store the choice index as their plain value (`min` = 0, `max` = choices - 1).
 
+pub mod arpeggiator;
 mod auto_filter;
 mod autopanner;
 mod bitcrusher;
@@ -1167,12 +1168,26 @@ pub struct DeviceDef {
 /// Ids of the hidden switch that follows a device's sidechain picker.
 pub const SIDECHAIN_ENABLE_IDS: [&str; 3] = ["sidechainEnable", "sidechain", "sc_source"];
 
+/// Category of the note effects: they change the notes on their way to the
+/// track's instrument, so they sit in front of it.
+pub const MIDI_CATEGORY: &str = "MIDI";
+
+/// Whether a device is a note effect.
+pub fn is_note_effect(d: &Device) -> bool {
+    def_of(d).is_some_and(DeviceDef::is_note_effect)
+}
+
+/// How many note effects a chain starts with: they stand before the instrument, everything else after.
+pub fn note_effects(devices: &[Device]) -> usize {
+    devices.iter().take_while(|d| is_note_effect(d)).count()
+}
+
 /// The vendor shown for built-in devices.
 pub const VENDOR: &str = "Device";
 
 /// Every built-in device, in browser order.
 pub fn all() -> &'static [&'static DeviceDef] {
-    static ALL: [&DeviceDef; 44] = [
+    static ALL: [&DeviceDef; 45] = [
         &compressor::COMPRESSOR,
         &distortion::DISTORTION,
         &tape_saturation::TAPE_SATURATION,
@@ -1202,6 +1217,7 @@ pub fn all() -> &'static [&'static DeviceDef] {
         &pitch_shifter::PITCH_SHIFTER,
         &character_compressor::CHARACTER_COMPRESSOR,
         &multiband_compressor::MULTIBAND_COMPRESSOR,
+        &arpeggiator::ARPEGGIATOR,
         &lfo::LFO,
         &rack::RACK,
         &sampler::SAMPLER,
@@ -1328,6 +1344,11 @@ pub fn def_of(d: &Device) -> Option<&'static DeviceDef> {
 }
 
 impl DeviceDef {
+    /// Changes the notes on their way to the instrument ([MIDI_CATEGORY]).
+    pub fn is_note_effect(&self) -> bool {
+        self.category == MIDI_CATEGORY
+    }
+
     pub fn param(&self, id: &str) -> Option<&'static ParamDef> {
         self.params.iter().find(|p| p.id == id)
     }
@@ -1501,6 +1522,9 @@ pub fn engine_device(device: &Device, key: Option<crate::model::ProjectKey>) -> 
     {
         d.params.insert("key".into(), k);
         d.params.insert("scale".into(), s);
+    }
+    if device.plugin.id == arpeggiator::ID && device.plugin.format == PluginFormat::Builtin {
+        arpeggiator::engine_values(&mut d, key);
     }
     d
 }

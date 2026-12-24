@@ -512,8 +512,13 @@ int32_t Engine::publish(const se_session_desc_v14& desc14, std::string& err) {
     for (uint32_t t = 0; t < desc.track_count; ++t) {
         const se_track_desc_v6& td = desc.tracks[t];
         TrackNode& node = built->tracks[t];
-        for (uint32_t i = 0; i < td.device_count; ++i)
-            built->fx[node.fx_begin + i].inst = plugins_.use(td.devices[i], false, td.track_name);
+        for (uint32_t i = 0; i < td.device_count; ++i) {
+            FxSlot& slot = built->fx[node.fx_begin + i];
+            slot.inst = plugins_.use(td.devices[i], false, td.track_name);
+            const BuiltinInstance* const b = slot.inst != nullptr ? slot.inst->as_builtin() : nullptr;
+            slot.note_effect = b != nullptr && b->note_effect();
+            node.note_fx_count += slot.note_effect ? 1u : 0u;
+        }
         if (node.has_instrument_plugin)
             node.instrument_plugin = plugins_.use(*td.instrument_plugin, true, td.track_name);
     }

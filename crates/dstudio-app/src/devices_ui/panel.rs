@@ -997,7 +997,7 @@ impl Controller {
             name: s(def.name),
             vendor: s(dstudio_core::builtin::VENDOR),
             format: s("Built-in"),
-            kind: s("Audio effect"),
+            kind: s(if def.is_note_effect() { "MIDI effect" } else { "Audio effect" }),
             enabled: self.device_on_now(d),
             builtin: true,
             width: width * Z,
@@ -1224,7 +1224,7 @@ impl Controller {
             .iter()
             .filter(|d| {
                 dstudio_core::builtin::def_of(d)
-                    .is_some_and(|def| matches!(def.layout.view, Some(View::Eq(_)) | Some(View::Custom("auto-filter"))))
+                    .is_some_and(|def| matches!(def.layout.view, Some(View::Eq(_)) | Some(View::Custom("auto-filter" | "arpeggiator"))))
             })
             .map(|d| d.id)
             .collect();

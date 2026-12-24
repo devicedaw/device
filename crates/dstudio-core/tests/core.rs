@@ -1022,3 +1022,26 @@ fn chords_are_one_undo_step_and_survive_saving() {
     }
     assert_eq!(*d.project(), before);
 }
+
+#[test]
+fn note_effects_stay_in_front_of_the_instrument() {
+    let mut d = Document::new(Project::default());
+    let (audio, inst) = (d.project().tracks[0].id, d.project().tracks[1].id);
+    let make = |id: &str| builtin::find(id).unwrap().instantiate();
+    let names = |d: &Document| d.project().tracks[1].devices.iter().map(|x| x.plugin.id.clone()).collect::<Vec<_>>();
+    let add = |d: &mut Document, track, index, id: &str| d.execute(Command::AddDevice { track, index, device: make(id) }, Origin::User);
+    add(&mut d, inst, None, "reverb").unwrap();
+    // The place asked for gives way to the instrument between notes and sound.
+    add(&mut d, inst, None, "arpeggiator").unwrap();
+    add(&mut d, inst, Some(0), "delay").unwrap();
+    assert_eq!(names(&d), ["arpeggiator", "delay", "reverb"]);
+    let (arp, reverb) = (d.project().tracks[1].devices[0].id, d.project().tracks[1].devices[2].id);
+    d.execute(Command::MoveDevice { device: arp, track: inst, index: 2 }, Origin::User).unwrap();
+    d.execute(Command::MoveDevice { device: reverb, track: inst, index: 0 }, Origin::User).unwrap();
+    assert_eq!(names(&d), ["arpeggiator", "reverb", "delay"]);
+    // Only an instrument has notes to change.
+    let before = d.project().clone();
+    assert!(add(&mut d, audio, None, "arpeggiator").is_err());
+    assert!(d.execute(Command::MoveDevice { device: arp, track: audio, index: 0 }, Origin::User).is_err());
+    assert_eq!(*d.project(), before);
+}

@@ -36,6 +36,9 @@ Fixed or Removed. Write it for people who use Device, not for developers.
   you can change or remove it at any time.
 - **Remove silence** in an audio clip's menu cuts out the pauses and leaves the parts you can hear where they were.
 - Fine tuning for audio clips: the editor's footer has Cents beside Semitones.
+- Arpeggiator, the first MIDI effect: it stands before the instrument and plays the chords you hold, live or in clips, as a
+  pattern. Thirteen patterns, up to 32 steps with their own velocity, octave, gate, chance, swing and ties, and modes that
+  keep the notes in the song's key.
 - Effects on the master: click the Master row or strip to select it, then add effects, plugins and chains as on any track.
   It also has a trim and a pan knob, and all of it can be automated.
 - Record options beside the record button: the count-in, and whether notes recorded over a MIDI clip join it or replace the

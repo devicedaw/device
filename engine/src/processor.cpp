@@ -477,6 +477,32 @@ BlockPeaks render_block(const RenderGraph* graph, int64_t position, bool playing
         return n + r;
     };
 
+    // The track's note effects, in chain order, rewrite the instrument's events; returns the new count.
+    // pl/pr: silent buffers.
+    const auto run_note_effects = [&](const TrackNode& tn, PluginInstance& instrument, MidiEvent* ev, uint32_t n,
+                                      float* pl, float* pr) -> uint32_t {
+        const FxSlot* const slots = graph->fx.data() + tn.fx_begin;
+        const auto running = [&](const FxSlot& s) -> BuiltinInstance* {
+            return s.note_effect && s.inst != nullptr && slot_on(s, 0) ? s.inst->as_builtin() : nullptr;
+        };
+        uint64_t chain = 0; // FNV-1a over the running effects' ids
+        for (uint32_t i = 0; i < tn.fx_count; ++i)
+            if (running(slots[i]) != nullptr) chain = ((chain == 0 ? 0xCBF29CE484222325u : chain) ^ slots[i].device_id) * 0x100000001B3u;
+        bool changed = false;
+        n = instrument.note_gate().before(chain, ev, n, PluginInstance::kMaxEvents, changed);
+        for (uint32_t i = 0; i < tn.fx_count; ++i) {
+            const FxSlot& s = slots[i];
+            BuiltinInstance* const b = running(s);
+            if (b == nullptr) continue;
+            if (changed) b->reset_notes();
+            const ModTarget* const sm = s.mod_count > 0 ? graph->mod_targets.data() + s.mod_begin : nullptr;
+            const uint32_t np = s.lane_count > 0 ? plugin_events(s.lane_begin, s.lane_count, 0, sm, s.mod_count) : 0;
+            if (s.mod_count > 0) bind_builtin(b, s.mod_begin, s.mod_count);
+            n = b->run_notes(ev, n, PluginInstance::kMaxEvents, pl, pr, frames, *inst.transport, ctx.param_events(), np);
+        }
+        return instrument.note_gate().after(ev, n, PluginInstance::kMaxEvents);
+    };
+
     float* const tl = ctx.track_l();
     float* const tr = ctx.track_r();
     float* const sb = ctx.synth();
@@ -720,7 +746,8 @@ BlockPeaks render_block(const RenderGraph* graph, int64_t position, bool playing
             MidiEvent* const ev = iplug->event_scratch();
             // MIDI input follows them, also at the first frame; live notes leave it room.
             const uint32_t live_cap = PluginInstance::kMaxEvents - std::min(n_midi, PluginInstance::kMaxEvents);
-            uint32_t nl = iplug->as_builtin() != nullptr ? 0 : iplug->take_live(ev, live_cap);
+            const bool note_fx = track.note_fx_count > 0 || iplug->note_gate().engaged();
+            uint32_t nl = iplug->as_builtin() != nullptr && !note_fx ? 0 : iplug->take_live(ev, live_cap);
             const uint32_t ni = std::min(n_midi, PluginInstance::kMaxEvents - nl);
             if (ni > 0) std::memcpy(ev + nl, midi_ev, sizeof(MidiEvent) * ni);
             nl += ni;
@@ -733,9 +760,10 @@ BlockPeaks render_block(const RenderGraph* graph, int64_t position, bool playing
                                                       position, frames, playing, ev + nl,
                                                       (PluginInstance::kMaxEvents - nl) / 2);
             }
-            const uint32_t ne = nl + iplug->feeder().build(graph->notes.data() + track.note_begin, track.note_count,
+            uint32_t ne = nl + iplug->feeder().build(graph->notes.data() + track.note_begin, track.note_count,
                                                            graph->seq, inst.transport_gen, position, frames, playing,
                                                            ev + nl, PluginInstance::kMaxEvents - nl, nc);
+            if (note_fx) [[unlikely]] ne = run_note_effects(track, *iplug, ev, ne, pl, pr);
             const ModTarget* const im = track.imod_count > 0 ? graph->mod_targets.data() + track.imod_begin : nullptr;
             uint32_t np = track.iplug_lane_count > 0 ? plugin_events(track.iplug_lane_begin, track.iplug_lane_count, 0, im, track.imod_count) : 0;
             if (track.imod_count > 0) np = plugin_mod_events(track.imod_begin, track.imod_count, np, 0);
@@ -801,6 +829,7 @@ BlockPeaks render_block(const RenderGraph* graph, int64_t position, bool playing
                 DelayLine* const bypass = lines != nullptr && slot->pdc_bypass_delay != 0
                                               ? lines[graph->pdc.slot_index(track_count, track.fx_begin + i)]
                                               : nullptr;
+                if (slot->note_effect) continue; // ran ahead of the instrument
                 if (slot->inst != nullptr && slot_on(*slot, lines != nullptr ? slot->auto_delay : 0)) {
                     if (slot->sc_wanted)
                         if (BuiltinInstance* b = slot->inst->as_builtin()) {
