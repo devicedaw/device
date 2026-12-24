@@ -4,9 +4,10 @@
 use super::*;
 use crate::device::PluginKind;
 
-pub const MODES: &[&str] = &["Room", "Hall", "Plate", "Spring", "Shimmer", "Haze"];
+pub const MODES: &[&str] = &["Room", "Hall", "Plate", "Spring", "Shimmer", "Haze", "Granular"];
 pub const SHIMMER: u32 = 4;
 pub const HAZE: u32 = 5;
+pub const GRANULAR: u32 = 6;
 const SHIFT1: &[&str] = &["-Oct", "-5th", "-4th", "-10c", "+10c", "+4th", "+5th", "+Oct", "+Oct+5th", "+2 Oct"];
 const SHIFT2: &[&str] = &["Off", "-Oct", "-5th", "-4th", "-10c", "+10c", "+4th", "+5th", "+Oct", "+Oct+5th", "+2 Oct"];
 
@@ -51,7 +52,9 @@ pub(super) static BEHAVIOR: Behavior = Behavior {
     },
     ..Behavior::NONE
 };
-const ALL_BUT_SHIMMER: &[u32] = &[0, 1, 2, 3, 5];
+const DAMPED: &[u32] = &[0, 1, 2, 3, 5];
+const SIZED: &[u32] = &[0, 1, 2, 3, 5, 6];
+const WITH_PREDELAY: &[u32] = &[0, 1, 2, 3, 4, 5];
 const CLASSIC: &[u32] = &[0, 1, 2, 3];
 
 pub static REVERB: DeviceDef = DeviceDef {
@@ -59,7 +62,7 @@ pub static REVERB: DeviceDef = DeviceDef {
     name: "Reverb",
     kind: PluginKind::Effect,
     category: "Reverb",
-    purpose: "Places the sound in a space: rooms, halls, plates and springs, plus a pitch-shifted shimmer and a diffuse haze.",
+    purpose: "Places the sound in a space: rooms, halls, plates and springs, plus a pitch-shifted shimmer, a diffuse haze and a cloud of grains.",
     params: &[
         ParamDef::new("size", "Size", 0.0, 100.0, 50.0, LINEAR, "%", Format::Percent)
             .help("Size of the space: spacing of reflections and density of the tail."),
@@ -87,32 +90,42 @@ pub static REVERB: DeviceDef = DeviceDef {
         ParamDef::new("shimmer", "Shimmer", 0.0, 100.0, 60.0, LINEAR, "%", Format::Percent)
             .help("How much pitch-shifted sound feeds the tail."),
         ParamDef::new("diffusion", "Diffusion", 0.0, 100.0, 50.0, LINEAR, "%", Format::Percent)
-            .help("How smeared and cloud-like the haze builds up."),
+            .help("How smeared and cloud-like the haze and the grains build up."),
         ParamDef::new("output_gain", "Output", -12.0, 12.0, 0.0, LINEAR, "dB", Format::Db)
             .help("Final level after Mix; it still trims when Mix is at 0%."),
+        ParamDef::new("grain", "Grain", 20.0, 500.0, 120.0, Taper::Log, "ms", Format::Ms(0)).help("Length of each grain of the tail."),
+        ParamDef::new("density", "Density", 2.0, 32.0, 16.0, Taper::Log, "", Format::Plain(0)).help("How many grains sound at once."),
+        ParamDef::new("detune", "Detune", 0.0, 75.0, 25.0, LINEAR, "ct", Format::Plain(0))
+            .help("How far grains may stray in pitch, up or down."),
+        ParamDef::new("reverse", "Reverse", 0.0, 100.0, 0.0, LINEAR, "%", Format::Percent).help("How many of the grains play backwards."),
     ],
     layout: Layout {
         picker: &[Control::Dropdown("mode2"), Control::Views, Control::Toggle("dry")],
         view: Some(View::Custom("reverb")),
         sliders: &[Control::Slider("output_gain")],
         // Hidden dials drop out and empty clusters disappear: [3,3,1] (Room..Spring),
-        // [1,2,3,1] (Shimmer), [3,2,1,1] (Haze).
+        // [1,2,3,1] (Shimmer), [3,2,1,1] (Haze), [2,1,3,1] (Granular).
         clusters: &[
             &[Control::Knob("decay"), Control::Knob("damping"), Control::Knob("size")],
             &[Control::Knob("predelay"), Control::Knob("width"), Control::Knob("moddepth")],
             &[Control::Knob("shift1"), Control::Knob("shift2"), Control::Knob("shimmer")],
             &[Control::Knob("diffusion")],
+            &[Control::Knob("grain"), Control::Knob("density"), Control::Knob("detune")],
             &[Control::Knob("mix")],
         ],
         min_height: 196.0,
         shown_when: &[
-            ("damping", "mode2", ALL_BUT_SHIMMER),
-            ("size", "mode2", ALL_BUT_SHIMMER),
+            ("damping", "mode2", DAMPED),
+            ("size", "mode2", SIZED),
+            ("predelay", "mode2", WITH_PREDELAY),
             ("width", "mode2", CLASSIC),
             ("shift1", "mode2", &[SHIMMER]),
             ("shift2", "mode2", &[SHIMMER]),
             ("shimmer", "mode2", &[SHIMMER]),
             ("diffusion", "mode2", &[HAZE]),
+            ("grain", "mode2", &[GRANULAR]),
+            ("density", "mode2", &[GRANULAR]),
+            ("detune", "mode2", &[GRANULAR]),
         ],
         // Widest of the mode layouts: [1,2,3,1] / [3,2,1,1] = 543 (the card sizing rule).
         fixed_width: 543.0,
@@ -454,6 +467,35 @@ pub static REVERB: DeviceDef = DeviceDef {
                 ("moddepth", 110.0),
                 ("modrate", 1.4),
                 ("diffusion", 60.0),
+            ],
+        },
+        FactoryPreset {
+            name: "Scattered Glass",
+            values: &[
+                ("size", 60.0),
+                ("decay", 3.6),
+                ("predelay", 12.0),
+                ("mix", 40.0),
+                ("mode2", 6.0),
+                ("lowcut2", 260.0),
+                ("grain", 55.0),
+                ("density", 7.0),
+                ("detune", 12.0),
+            ],
+        },
+        FactoryPreset {
+            name: "Backwards Cloud",
+            values: &[
+                ("size", 85.0),
+                ("decay", 6.0),
+                ("mix", 45.0),
+                ("mode2", 6.0),
+                ("highcut2", 7500.0),
+                ("lowcut2", 170.0),
+                ("grain", 320.0),
+                ("density", 20.0),
+                ("detune", 30.0),
+                ("reverse", 70.0),
             ],
         },
         FactoryPreset {

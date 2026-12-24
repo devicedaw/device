@@ -348,7 +348,7 @@ TEST_CASE(reverb_tail_decays_at_the_decay_time) {
 }
 
 TEST_CASE(reverb_every_mode_rings_and_stays_bounded) {
-    for (float mode = 0; mode < 6; mode += 1) {
+    for (float mode = 0; mode < 7; mode += 1) {
         DeviceRig r("reverb", kReverb, kRate, 256);
         r.set("mode2", mode);
         r.set("mix", 100.f);
@@ -362,6 +362,34 @@ TEST_CASE(reverb_every_mode_rings_and_stays_bounded) {
         CHECK(rms(y, 48000, 96000) > 1e-3);
         CHECK(peak(y) < 4.0);
     }
+}
+
+TEST_CASE(reverb_granular_tail_fades_at_the_decay_time_and_detunes) {
+    const auto play = [](float detune, float reverse, const Signal& x) {
+        DeviceRig r("reverb", kReverb, kRate, 256);
+        r.set("mode2", 6.f);
+        r.set("mix", 100.f);
+        r.set("dry", 0.f);
+        r.set("decay", 2.f);
+        r.set("damping", 0.f);
+        r.set("moddepth", 0.f);
+                r.set("detune", detune);
+        r.set("reverse", reverse);
+        return r.run_mono(x);
+    };
+    const Signal burst = concat(noise(4800, 0.5f, 5), Signal(48000 * 3, 0.0f));
+    for (const float reverse : {0.0f, 100.0f}) {
+        const auto y = play(25.f, reverse, burst);
+        const double a = rms(y, 28800, 48000), b = rms(y, 28800 + 48000, 48000 + 48000);
+        CHECK_NEAR(db(b / a), -30.0, 6.0);
+    }
+    // Detuned grains spread a steady tone around its pitch; at 0 ct they keep it.
+    const Signal steady = tone(48000 * 3, 1000.0, kRate, 0.3);
+    const auto off_pitch = [&](float detune) {
+        const auto y = play(detune, 0.f, steady);
+        return db(tone_level(y, 1030.0, kRate, 96000) / tone_level(y, 1000.0, kRate, 96000));
+    };
+    CHECK(off_pitch(75.f) > off_pitch(0.f) + 6.0);
 }
 
 TEST_CASE(reverb_predelay_dry_and_silence_gate) {
@@ -476,6 +504,40 @@ TEST_CASE(grains_frozen_fast_grains_stay_in_the_capture) {
     const auto held = r.run_mono(Signal(48000 * 3, 0.0f));
     CHECK(rms(held, 48000, 48000 * 3) > 0.05);
     CHECK(peak(held) < 4.0);
+}
+
+TEST_CASE(grains_octaves_swell_and_follow) {
+    const auto play = [](const char* param, float value, const Signal& x) {
+        DeviceRig r("grains", kGrains, kRate, 256);
+        r.set("mix", 100.f);
+        r.set("spray", 0.f);
+        r.set(param, value);
+        return r.run_mono(x);
+    };
+    const Signal steady = tone(48000 * 2, 300.0, kRate, 0.5);
+    CHECK_NEAR(dominant_hz(play("octaves", 100.f, steady), 48000), 600.0, 12.0);
+    CHECK_NEAR(dominant_hz(play("octaves", -100.f, steady), 48000), 150.0, 6.0);
+
+    // One grain per second of 400 ms: with Swell its second half is the loud one.
+    const auto halves = [&](float swell) {
+        DeviceRig r("grains", kGrains, kRate, 256);
+        r.set("mode", 1.f);
+        r.set("mix", 100.f);
+        r.set("rate", 0.f); // 1/2 = 1 s at 120 BPM
+        r.set("gate", 40.f);
+        r.set("spray", 0.f);
+        r.set("swell", swell);
+        const auto y = r.run_mono(steady);
+        return rms(y, 48000 + 9600, 48000 + 19200) / rms(y, 48000, 48000 + 9600);
+    };
+    CHECK_NEAR(halves(0.f), 1.0, 0.1);
+    CHECK(halves(100.f) > 1.8);
+
+    // Grains reach back 250 ms: without Follow they outlast the input, with it they stop with it.
+    const Signal burst = concat(tone(48000, 300.0, kRate, 0.5), Signal(48000, 0.0f));
+    const auto after = [&](float follow) { return rms(play("follow", follow, burst), 48000 + 4800, 48000 + 9600); };
+    CHECK(after(0.f) > 0.05);
+    CHECK(after(1.f) < 0.5 * after(0.f));
 }
 
 TEST_CASE(grains_pitch_and_rhythm_steps) {

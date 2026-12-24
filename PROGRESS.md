@@ -1127,3 +1127,9 @@ control cards from lists of `Head` and `Item`, and `window/{dynamics,effects,fie
 `ACT_*` pills carry what is not a parameter (bands, sections, Hold view). The Trance Gate's steps that are on in a row are one
 gate in `trance_gate.cpp` and in its picture. A Slint `Path` fits its viewbox inside its own stroke, so the canvases grow
 their paths by the stroke width. Review states `window-<id>`; tests in `window/tests.rs`.
+
+### 2026-12-24: Granular reverb and three new Grains controls (spec 048)
+
+The Granular mode reads the Haze network's output back as grains (`start_grain` in `reverb.cpp`), so its decay law stays
+that of the network. `GRAINS_DRAWN` in `panel_fields.rs` sets how many dashes the picture has. Swell warps the position in a
+grain's window, Octaves comes after the scale, and Follow scales the grains by the input's level.

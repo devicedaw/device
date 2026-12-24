@@ -572,6 +572,8 @@ int main(int argc, char** argv) {
         {"reverb (Spring)", tweak("reverb", {{"mode2", 3.f}})},
         {"reverb (Shimmer)", tweak("reverb", {{"mode2", 4.f}})},
         {"reverb (Haze)", tweak("reverb", {{"mode2", 5.f}})},
+        {"reverb (Granular)", tweak("reverb", {{"mode2", 6.f}})},
+        {"reverb (Granular, dense)", tweak("reverb", {{"mode2", 6.f}, {"density", 32.f}})},
         {"pitch-shifter (+7 st)", tweak("pitch-shifter", {{"semitones", 7.f}})},
         {"pitch-shifter (+7 st, formant)", tweak("pitch-shifter", {{"semitones", 7.f}, {"formant_preserve", 1.f}})},
         {"grains (Cloud)", tweak("grains", {{"mode", 0.f}})},

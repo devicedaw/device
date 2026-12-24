@@ -410,6 +410,7 @@ fn reverb_dials_follow_the_mode() {
     assert_eq!(shown(1.0), [3, 3, 1], "Hall");
     assert_eq!(shown(4.0), [1, 2, 3, 1], "Shimmer");
     assert_eq!(shown(5.0), [3, 2, 1, 1], "Haze");
+    assert_eq!(shown(6.0), [2, 1, 3, 1], "Granular");
 }
 
 #[test]

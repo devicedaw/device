@@ -52,6 +52,9 @@ Fixed or Removed. Write it for people who use Device, not for developers.
   the middle or at the sides of the sound, and shows them on a stage. **Voice Shifter** changes a voice's pitch and character
   apart from each other, moves it into the key or holds it on one note. **Weave** plays back what it has just heard as
   loops, clouds, cuts or echoes, in twelve styles.
+- **Granular**, a seventh Reverb mode: the tail breaks into short overlapping grains, detuned and, if you like, reversed.
+- Grains has three more controls: **Swell** makes each grain rise towards its end, **Octaves** plays some of them an octave
+  higher or lower, and **Follow** keeps them as loud as the sound coming in.
 - Effects on the master: click the Master row or strip to select it, then add effects, plugins and chains as on any track.
   It also has a trim and a pan knob, and all of it can be automated.
 - Record options beside the record button: the count-in, and whether notes recorded over a MIDI clip join it or replace the

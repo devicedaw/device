@@ -199,10 +199,17 @@ impl Controller {
 
     /// The dials a Reverb mode has to itself: the side card's title and its rows.
     pub(super) fn reverb_side(&self, d: &Device, def: &'static DeviceDef) -> Option<(&'static str, Vec<Vec<Item>>)> {
-        use dstudio_core::builtin::reverb::SHIMMER;
-        let mode = def.param("mode2").map_or(0, |p| self.panel_value(d, def, p).round() as u32);
-        (mode == SHIMMER)
-            .then(|| ("Shimmer", vec![vec![knob("shift1", "Shift 1"), knob("shift2", "Shift 2")], vec![knob("shimmer", "Shimmer")]]))
+        use dstudio_core::builtin::reverb::{GRANULAR, SHIMMER};
+        match def.param("mode2").map_or(0, |p| self.panel_value(d, def, p).round() as u32) {
+            SHIMMER => {
+                Some(("Shimmer", vec![vec![knob("shift1", "Shift 1"), knob("shift2", "Shift 2")], vec![knob("shimmer", "Shimmer")]]))
+            }
+            GRANULAR => Some((
+                "Granular",
+                vec![vec![knob("grain", "Grain"), knob("density", "Density")], vec![knob("detune", "Detune"), knob("reverse", "Reverse")]],
+            )),
+            _ => None,
+        }
     }
 
     /// Pitch Shifter: Semitones and Cents, the Formant switch, Mix.
@@ -249,7 +256,12 @@ impl Controller {
     /// often, pitch) over the sound card (texture, Character, Mix, Output). Rhythm swaps Position,
     /// Size and Density for its note, Gate and Rate.
     pub(super) fn grains_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder) {
-        self.win_header(d, def, b, vec![vec![Head::Choice("mode", "")], vec![Head::Switch("freeze", "Freeze")]]);
+        self.win_header(
+            d,
+            def,
+            b,
+            vec![vec![Head::Choice("mode", "")], vec![Head::Switch("freeze", "Freeze")], vec![Head::Switch("follow", "Follow")]],
+        );
         let mode = def.param("mode").map_or(0, |p| self.panel_value(d, def, p).round() as u32);
         let rhythm = mode == dstudio_core::builtin::grains::RHYTHM;
         let pick = |id, name| Item::Picker(self.menu(d, def, id), name, false);
@@ -261,11 +273,11 @@ impl Controller {
         let grain = vec![
             vec![position, knob("spray", "Spray"), knob("drift", "Drift")],
             vec![length, rate, knob("chance", "Chance"), knob("shape", "Shape")],
-            vec![knob("pitch", "Pitch"), Item::Knob("spread", "Spread", rhythm), pick("scale", "Scale"), knob("reverse", "Reverse")],
+            vec![knob("pitch", "Pitch"), knob("spread", "Spread"), pick("scale", "Scale"), knob("reverse", "Reverse")],
         ];
         self.win_card(d, def, b, 26.0, grain);
         let sound = vec![
-            vec![knob("width", "Width")],
+            vec![knob("swell", "Swell"), knob("octaves", "Octaves"), knob("width", "Width")],
             vec![knob("feedback", "Feedback"), knob("blur", "Blur"), knob("tone", "Tone"), knob("space", "Space")],
             vec![pick("character", "Character")],
             vec![knob("mix", "Mix"), switch("mix_lock", "Mix Lock")],

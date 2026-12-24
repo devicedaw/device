@@ -308,9 +308,13 @@ fn delay_handle(b: usize, band: &dyn Fn(usize, usize) -> f32, well: Well) -> (f3
     (log_x(f, 20.0, 20000.0, left, right).clamp(left + 6.0 * Z, right - 6.0 * Z), delay_eq_y(db.clamp(-30.0, 15.0), well))
 }
 
-/// Reverb tail model constants per mode (Room, Hall, Plate, Spring, Shimmer, Haze).
-const ARRIVAL_SPACING: [f32; 6] = [0.006, 0.012, 0.003, 0.022, 0.01, 0.0015];
-const FIRST_ARRIVAL: [f32; 6] = [0.06, 0.045, 0.005, 0.04, 0.0, 0.0];
+/// Reverb tail model constants per mode (Room, Hall, Plate, Spring, Shimmer, Haze, Granular).
+const ARRIVAL_SPACING: [f32; 7] = [0.006, 0.012, 0.003, 0.022, 0.01, 0.0015, 0.008];
+const FIRST_ARRIVAL: [f32; 7] = [0.06, 0.045, 0.005, 0.04, 0.0, 0.0, 0.0];
+/// The Granular picture: how much of the wash stays under the grains, and the grains drawn over the
+/// whole tail for each one that sounds at once.
+const GRAIN_BED: f32 = 0.2;
+const GRAINS_DRAWN: f32 = 16.0;
 
 fn reverb_b(f: f32) -> f32 {
     0.5 * (1.0 + (f / 250.0).powi(2)).log2()
@@ -775,13 +779,15 @@ impl Controller {
         let v = |id: &str| self.fv_named(d, def, id);
         let (left, right, top, bottom) = well.reverb();
         let (decay, damping, pre) = (v("decay"), v("damping") / 100.0, v("predelay") / 1000.0);
-        let mode = (v("mode2").round() as usize).min(5);
+        let mode = (v("mode2").round() as usize).min(FIRST_ARRIVAL.len() - 1);
         let size = v("size") / 100.0;
         let span = drag.map_or_else(|| reverb_span(decay, damping, pre), |g| g.span);
         let x_of = |t: f32| left + t / span * (right - left);
         let y_of = |hz: f32| reverb_y(hz, top, bottom);
         let (low, high) = (v("lowcut2"), v("highcut2"));
         let shimmer = if mode as u32 == reverb::SHIMMER { 0.6 } else { 0.0 };
+        // Granular: (grain length in seconds, how many sound at once).
+        let grains = (mode as u32 == reverb::GRANULAR).then(|| (v("grain") / 1000.0, v("density")));
         let arrivals: Vec<f32> = (1..=8)
             .map(|i| FIRST_ARRIVAL[mode] * (0.6 + size) / 1.1 + ARRIVAL_SPACING[mode] * (i as f32).powf(1.1) * (0.4 + 1.2 * size))
             .collect();
@@ -793,6 +799,7 @@ impl Controller {
         const BAND_ROWS: usize = 6;
         let key: Vec<u32> = [decay, damping, pre, mode as f32, size, span, low, high, left, top, right, bottom, shimmer]
             .iter()
+            .chain(grains.iter().flat_map(|(len, density)| [len, density]))
             .map(|v| v.to_bits())
             .chain([u32::from_be_bytes([accent.red(), accent.green(), accent.blue(), accent.alpha()])])
             .collect();
@@ -817,6 +824,7 @@ impl Controller {
                     };
                     let x2 = (ci as f32 + 0.5) * (right - left) / WASH_COLS as f32 / (2.0 * Z);
                     (intensity * 0.85 * (1.0 + shimmer * 0.3 * (0.45 * x2 + 1.3 * b as f32).sin()) * filt).clamp(0.0, 0.9)
+                        * if grains.is_some() { GRAIN_BED } else { 1.0 }
                 };
                 let rows = &mut pixels[(BANDS - 1 - b) * BAND_ROWS * WASH_COLS..][..BAND_ROWS * WASH_COLS];
                 let (row, copies) = rows.split_at_mut(WASH_COLS);
@@ -824,6 +832,28 @@ impl Controller {
                     *p = slint::Rgba8Pixel { r: ar, g: ag, b: ab, a: (level_at(ci) * 255.0).round() as u8 };
                 }
                 copies.chunks_exact_mut(WASH_COLS).for_each(|copy| copy.copy_from_slice(row));
+            }
+            if let Some((len, density)) = grains {
+                let mut rng = 0x2f6e_2b1du32;
+                let mut uni = || {
+                    rng ^= rng << 13;
+                    rng ^= rng >> 17;
+                    rng ^= rng << 5;
+                    (rng >> 8) as f32 / 16_777_216.0
+                };
+                let per_col = span / WASH_COLS as f32;
+                for _ in 0..(density * GRAINS_DRAWN) as usize {
+                    let (row, at, loud) = ((uni() * (BANDS * BAND_ROWS) as f32) as usize, uni().powi(2), 0.35 + 0.65 * uni());
+                    let f = band_hz(BANDS as f32 - row as f32 / BAND_ROWS as f32);
+                    let t60 = reverb_t60(decay, damping, f).max(0.01);
+                    let level = loud * (1.0 - at).powi(2) * 10f32.powf(reverb_filter_db(low, high, f) / 20.0);
+                    let from = pre + first + at * t60;
+                    for ci in (from / per_col) as usize..(((from + len) / per_col) as usize + 1).min(WASH_COLS) {
+                        let window = (std::f32::consts::PI * ((ci as f32 + 0.5) * per_col - from) / len).sin().max(0.0).powi(2);
+                        let p = &mut pixels[row * WASH_COLS + ci];
+                        p.a = p.a.max((255.0 * level * window) as u8);
+                    }
+                }
             }
             c.wash = Some(Wash { img: slint::Image::from_rgba8(px), rect: [left, top, right - left, bottom - top], key });
         }
@@ -858,7 +888,9 @@ impl Controller {
                 seg(&mut arr, x, top + (bottom - top) * 0.15, x, bottom);
             }
         }
-        c.stroke(arr, accent.with_alpha(0.6), 1.0);
+        if grains.is_none() {
+            c.stroke(arr, accent.with_alpha(0.6), 1.0);
+        }
         let t60x = x_of(pre + reverb_t60(decay, damping, 1000.0));
         if t60x < right {
             let mut dash = String::new();

@@ -231,8 +231,8 @@ fn grains_window_shows_the_buffer_and_both_cards() {
     assert_eq!(
         knob_names(&v),
         [
-            "Position", "Spray", "Drift", "Size", "Density", "Chance", "Shape", "Pitch", "Spread", "Reverse", "Width", "Feedback", "Blur",
-            "Tone", "Space", "Mix", "Output"
+            "Position", "Spray", "Drift", "Size", "Density", "Chance", "Shape", "Pitch", "Spread", "Reverse", "Swell", "Octaves", "Width",
+            "Feedback", "Blur", "Tone", "Space", "Mix", "Output"
         ]
     );
     let grips: Vec<String> = v.display.grips.iter().map(|g| g.label.to_string()).collect();
@@ -241,7 +241,9 @@ fn grains_window_shows_the_buffer_and_both_cards() {
     for t in ["Buffer", "+24", "\u{2212}24", "s", "st"] {
         assert!(texts.iter().any(|x| x == t), "missing {t}: {texts:?}");
     }
-    assert!(v.pills.iter().any(|p| p.param == def.index_of("freeze").unwrap() as i32), "Freeze in the header");
+    for id in ["freeze", "follow"] {
+        assert!(v.pills.iter().any(|p| p.param == def.index_of(id).unwrap() as i32), "{id} in the header");
+    }
     for l in ["Cloud", "Rhythm"] {
         assert!(v.pills.iter().any(|p| p.label == l), "header {l}");
     }
@@ -250,8 +252,8 @@ fn grains_window_shows_the_buffer_and_both_cards() {
     assert_eq!(
         knob_names(&v),
         [
-            "Spray", "Drift", "Gate", "Chance", "Shape", "Pitch", "Spread", "Reverse", "Width", "Feedback", "Blur", "Tone", "Space", "Mix",
-            "Output"
+            "Spray", "Drift", "Gate", "Chance", "Shape", "Pitch", "Spread", "Reverse", "Swell", "Octaves", "Width", "Feedback", "Blur",
+            "Tone", "Space", "Mix", "Output"
         ]
     );
     for k in v.knobs.iter() {
@@ -459,7 +461,7 @@ fn delay_window_shows_the_field_and_the_selected_band() {
 /// Reverb: one card with every dial, the cuts labelled in the picture, and the shimmer dials
 /// only in Shimmer mode.
 #[test]
-fn reverb_window_labels_its_cuts_and_shows_shimmer_in_its_mode() {
+fn reverb_window_labels_its_cuts_and_shows_each_modes_own_dials() {
     use slint::Model;
     let (mut c, did, def) = controller_with("reverb");
     let v = view(&c, did, def);
@@ -475,6 +477,12 @@ fn reverb_window_labels_its_cuts_and_shows_shimmer_in_its_mode() {
     assert!(v.knobs.iter().any(|k| k.param == idx("shift1") && k.x > v.display.x + v.display.w));
     let side = v.knobs.iter().filter(|k| k.param == idx("shift2")).map(|k| k.x).fold(0.0, f32::max);
     assert!(v.meters.iter().all(|m| m.x > side), "the meters stand right of the dials");
+    c.execute(Command::SetDeviceParam { device: did, param: "mode2".into(), value: dstudio_core::builtin::reverb::GRANULAR as f32 });
+    let v = view(&c, did, def);
+    for id in ["grain", "density", "detune", "reverse"] {
+        assert!(v.knobs.iter().any(|k| k.param == idx(id) && k.x > v.display.x + v.display.w), "{id} beside the picture");
+    }
+    assert!(!v.knobs.iter().any(|k| k.param == idx("shift1")), "one side card at a time");
     // The picture's Low Cut label follows the dial.
     let at = |c: &Controller| view(c, did, def).display.grips.iter().find(|g| g.label == "Low Cut").map(|g| g.value.to_string());
     let before = at(&c).expect("a Low Cut label");
