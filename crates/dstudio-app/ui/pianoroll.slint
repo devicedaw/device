@@ -114,6 +114,96 @@ component ShapeTools inherits Rectangle {
     }
 }
 
+global PatternLook {
+    out property <length> row-h: 22.2px;
+    out property <length> controls-h: ceil(Studio.composer-controls.length / 2) * self.row-h + 28px;
+}
+
+// Type or Genre: the field's name, what it holds (nothing for Any) and a chevron in one pill.
+component PatternField inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <int> menu;
+    width: 114px; height: 18px; border-radius: 9px; background: ta.has-hover ? Tokens.ink(#303136) : Tokens.ink(#2a2b30);
+    accessible-role: button; accessible-label: root.label + " " + root.value;
+    accessible-action-default => { Studio.clip-menu-open(root.menu); }
+    name := Text { x: 9px; text: root.label; color: Tokens.ink(#7d7f85); font-size: 9.5px; font-weight: 500; vertical-alignment: center; }
+    if root.value != "Any": Text {
+        x: 9px + name.preferred-width + 4px; width: parent.width - self.x - 18px; text: root.value; overflow: elide;
+        color: Tokens.ink(#e0e0e3); font-size: 9.5px; font-weight: 600; vertical-alignment: center;
+    }
+    Icon { x: parent.width - 15px; y: 5px; width: 8px; height: 8px; d: Icons.chevron-down; ink: Tokens.ink(#9a9ba0); }
+    ta := TouchArea { clicked => { Studio.clip-menu-open(root.menu); } }
+}
+
+// The Patterns tab's foot: how patterns are made and the Controls (a drawer over the list) in a
+// strip, and under it the description field with the button that makes them.
+component PatternComposer inherits Rectangle {
+    callback focus-main();
+    out property <length> full-h: 59.5px + (Studio.composer-controls-open ? PatternLook.controls-h : 0px);
+    if Studio.composer-controls-open: Rectangle {
+        x: 17.5px; y: 0; width: root.width - 35.5px; height: root.height - 40px; border-radius: 8px;
+        background: Tokens.bg-raised; border-width: 0.75px; border-color: Tokens.ink(#33343a);
+        TouchArea { }
+        for c[i] in Studio.composer-controls: Rectangle {
+            x: mod(i, 2) == 0 ? 7.5px : 114px; y: 5px + floor(i / 2) * PatternLook.row-h; width: 98px; height: 20px;
+            Text { x: 0; text: c.label; color: Tokens.ink(#d6d6d9); font-size: 9px; font-weight: 600; vertical-alignment: center; }
+            ZoomSlider {
+                x: 46px; y: 0; width: 52px; value: c.value; groove: Tokens.ink(#3a3b40); knob: Tokens.ink(#a0a1a5); knob-size: 7px;
+                accessible-label: c.label;
+                changed(v) => { Studio.composer-control(i, 0, v); }
+                released => { Studio.composer-control(i, 1, 0); }
+                reset => { Studio.composer-control(i, 2, 0); }
+            }
+        }
+    }
+    Rectangle {
+        x: 17.5px; y: root.height - 59.5px; width: root.width - 35.5px; height: 34px; border-radius: 8px; background: Tokens.ink(#2a2b30);
+        way := Text { x: 8.5px; y: 0; height: 24px; text: Studio.composer-ask-text; color: Tokens.ink(#e0e0e3); font-size: 9.25px; font-weight: 600; vertical-alignment: center; }
+        hint := Text { x: way.x + way.preferred-width + 4.5px; y: 0; height: 24px; text: Studio.composer-ask-hint; color: Tokens.ink(#7d7f85); font-size: 9.25px; font-weight: 500; vertical-alignment: center; }
+        Icon { x: hint.x + hint.preferred-width + 6px; y: 8.25px; width: 8px; height: 8px; d: Icons.chevron-down; ink: Tokens.ink(#9a9ba0); }
+        TouchArea {
+            width: divider.x; height: 24px; clicked => { Studio.clip-menu-open(13); }
+            accessible-role: button; accessible-label: "How patterns are made: " + Studio.composer-ask-text;
+            accessible-action-default => { Studio.clip-menu-open(13); }
+        }
+        divider := Rectangle { x: 152px; y: 5.5px; width: 0.75px; height: 13px; background: Tokens.ink(#46474d); }
+        property <color> controls-ink: Studio.composer-controls-open ? Tokens.text-ink(Studio.clip-color) : controls-ta.has-hover ? Tokens.ink(#ffffff) : Tokens.ink(#c9c9cc);
+        Icon { x: 159px; y: 7px; width: 10px; height: 10px; d: Icons.sliders; ink: parent.controls-ink; stroke-width: 1.4px; }
+        Text { x: 172px; y: 0; height: 24px; text: "Controls"; color: parent.controls-ink; font-size: 9.25px; font-weight: 600; vertical-alignment: center; }
+        controls-ta := TouchArea {
+            x: divider.x; width: parent.width - self.x; height: 24px; clicked => { Studio.composer-controls-toggle(); }
+            accessible-role: button; accessible-label: "Controls"; accessible-checkable: true; accessible-checked: Studio.composer-controls-open;
+            accessible-action-default => { Studio.composer-controls-toggle(); }
+        }
+    }
+    Rectangle {
+        x: 10.5px; y: root.height - 34.5px; width: root.width - 20.5px; height: 24px; border-radius: 12px;
+        background: Tokens.ink(#1f2024); border-width: 0.75px; border-color: field.has-focus ? Tokens.ink(#5a5b61) : Tokens.ink(#33343a);
+        if field.text == "": Text { x: 14px; text: Studio.composer-hint; color: Tokens.ink(#8e8f93); font-size: 9.25px; font-weight: 500; vertical-alignment: center; }
+        field := TextInput {
+            x: 14px; width: parent.width - 42px; height: parent.height; text <=> Studio.composer-text; font-size: 9.25px;
+            color: Tokens.text-primary; vertical-alignment: center; single-line: true; accessible-label: Studio.composer-hint;
+            edited => { Studio.composer-text-edited(self.text); }
+            accepted => { Studio.composer-create(); root.focus-main(); }
+            key-pressed(e) => {
+                if (e.text == Key.Escape) { root.focus-main(); return accept; }
+                return reject;
+            }
+        }
+        Rectangle {
+            x: parent.width - 22px; y: 2.25px; width: 19.5px; height: 19.5px; border-radius: 9.75px;
+            background: go-ta.has-hover ? Tokens.accent.brighter(12%) : Tokens.accent;
+            Icon { x: 4.75px; y: 4.75px; width: 10px; height: 10px; d: Icons.arrow-up; ink: Tokens.on-accent; stroke-width: 1.4px; }
+            go-ta := TouchArea {
+                clicked => { Studio.composer-create(); }
+                accessible-role: button; accessible-label: Studio.composer-create-text;
+                accessible-action-default => { Studio.composer-create(); }
+            }
+        }
+    }
+}
+
 // Left column of the Clip tab. The card's Patterns tab lists DStudio's library patterns
 // (src/composer.rs); its Shape tab holds the Shape rack.
 export component ClipSidebar inherits Rectangle {
@@ -188,19 +278,11 @@ export component ClipSidebar inherits Rectangle {
         }
         // Patterns tab: Type / Genre (a drum clip: Genre alone, under the chip)
         property <length> fy: Studio.composer-drums ? 71.5px : 104px;
-        if !Studio.composer-drums && !Studio.composer-shape-tab: Text { x: 17.5px; y: 104px; height: 17px; text: "Type"; color: Tokens.ink(#6c6e74); font-size: 9.5px; font-weight: 500; vertical-alignment: center; }
-        if !Studio.composer-drums && !Studio.composer-shape-tab: Rectangle {
-            x: 46.5px; y: 104px; width: 63px; height: 17px; border-radius: 8.5px; background: Tokens.ink(#2a2b30);
-            Text { x: 7.5px; text: Studio.composer-part-text; color: Tokens.ink(#d6d6d9); font-size: 9.5px; font-weight: 500; vertical-alignment: center; }
-            Icon { x: parent.width - 14px; y: 4.5px; width: 8px; height: 8px; d: Icons.chevron-down; ink: Tokens.ink(#9a9ba0); }
-            TouchArea { clicked => { Studio.clip-menu-open(4); } }
+        if !Studio.composer-drums && !Studio.composer-shape-tab: PatternField {
+            x: 10.5px; y: prv.fy; label: "Type"; value: Studio.composer-part-text; menu: 4;
         }
-        if !Studio.composer-shape-tab: Text { x: Studio.composer-drums ? 17.5px : 117.5px; y: prv.fy; height: 17px; text: "Genre"; color: Tokens.ink(#6c6e74); font-size: 9.5px; font-weight: 500; vertical-alignment: center; }
-        if !Studio.composer-shape-tab: Rectangle {
-            x: Studio.composer-drums ? 52px : 151.5px; y: prv.fy; width: 89.5px; height: 17px; border-radius: 8.5px; background: Tokens.ink(#2a2b30);
-            Text { x: 7.5px; width: parent.width - 22px; text: Studio.composer-genre-text; overflow: elide; color: Tokens.ink(#d6d6d9); font-size: 9.5px; font-weight: 500; vertical-alignment: center; }
-            Icon { x: parent.width - 14px; y: 4.5px; width: 8px; height: 8px; d: Icons.chevron-down; ink: Tokens.ink(#9a9ba0); }
-            TouchArea { clicked => { Studio.clip-menu-open(5); } }
+        if !Studio.composer-shape-tab: PatternField {
+            x: Studio.composer-drums ? 10.5px : 130.5px; y: prv.fy; label: "Genre"; value: Studio.composer-genre-text; menu: 5;
         }
         if Studio.composer-shape-tab: Flickable {
             x: 0; y: 102.4px; width: prv.width; height: max(0px, prv.height - 32px - self.y);
@@ -215,7 +297,7 @@ export component ClipSidebar inherits Rectangle {
         }
         // Pattern list: six rows, each named, with its notes in miniature; the playing one is lit.
         if !Studio.composer-shape-tab: Flickable {
-            x: 0; y: prv.fy + 25px; width: prv.width; height: max(0px, prv.height - 37.5px - 4px - self.y);
+            x: 0; y: prv.fy + 25px; width: prv.width; height: max(0px, prv.height - self.y - 4px - (Studio.composer-controls-open ? 59.5px + PatternLook.controls-h : 59.5px));
             content-height: Studio.composer-rows.length * 35px;
             for row[i] in Studio.composer-rows: Rectangle {
                 x: 10.5px; y: i * 35px; width: 234px; height: 32px; border-radius: 6px;
@@ -232,11 +314,10 @@ export component ClipSidebar inherits Rectangle {
                 rta := TouchArea { clicked => { Studio.composer-load(i); } }
             }
         }
-        if !Studio.composer-shape-tab: Rectangle {
-            x: 10.5px; y: prv.height - 37.5px; width: 234px; height: 27px; border-radius: 13.5px; background: Studio.clip-color;
-            Text { x: 12px; text: Studio.composer-create-text; color: Studio.clip-ink; font-size: 10px; font-weight: 500; vertical-alignment: center; }
-            Icon { x: parent.width - 21.5px; y: 7px; width: 13px; height: 13px; d: Icons.sparkle; ink: Studio.clip-ink; stroke-width: 1.1px; }
-            TouchArea { clicked => { Studio.composer-create(); } }
+        // Below the tabs' row, whatever the panel's height.
+        if !Studio.composer-shape-tab: PatternComposer {
+            x: 0; y: max(prv.fy + 21px, prv.height - self.full-h); width: prv.width; height: prv.height - self.y;
+            focus-main => { root.focus-main(); }
         }
     }
 }

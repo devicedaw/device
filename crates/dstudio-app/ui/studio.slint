@@ -395,6 +395,9 @@ export struct YLabel { y: length, text: string }
 export struct SeqRow { y: length, number: string, name: string, muted: bool, soloed: bool, audible: bool }
 export struct SeqCell { x: length, y: length, w: length, state: int, lane: int, bar: float, marks: int, label: string, dim: bool }
 export struct SeqNum { x: length, text: string, beat: bool, active: bool }
+// A slider of the pattern Controls: 0..1, 0.5 leaves the pattern as its style writes it.
+export struct PatternControl { label: string, value: float }
+
 // Clip sidebar pattern list (src/composer.rs): a row and its notes in miniature (x, y, w as
 // fractions of the preview box).
 export struct PreviewNote { x: float, y: float, w: float }
@@ -918,6 +921,16 @@ export global Studio {
     callback composer-create();
     callback composer-load(int);
     callback composer-original-pick();
+    in property <bool> composer-ask;         // the arrow sends the words to the Assistant
+    in property <string> composer-ask-text;  // the way's name in the strip, and its hint
+    in property <string> composer-ask-hint;
+    in-out property <string> composer-text;  // what the description field holds (view state)
+    in property <string> composer-hint;
+    callback composer-text-edited(string);
+    in property <bool> composer-controls-open;
+    in property <[PatternControl]> composer-controls;
+    callback composer-controls-toggle();
+    callback composer-control(int, int, float);            // row, op (src/composer.rs control_op), 0..1
     in property <bool> composer-shape-ok;    // a MIDI clip with notes: Shape can open
     in property <bool> composer-shape-tab;   // the Shape tab is showing
     in property <[ShapeRow]> composer-shape-rows;

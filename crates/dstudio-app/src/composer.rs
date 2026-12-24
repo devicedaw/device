@@ -1,10 +1,13 @@
-//! Clip sidebar, Patterns tab: Type and Genre fields, the pattern list and the
-//! Create pill, backed by DStudio's own library (`dstudio_core::library`; no online
+//! Clip sidebar, Patterns tab: Type and Genre fields, the pattern list and, at the foot, the
+//! Controls, the description and the button that makes patterns, backed by DStudio's own library (`dstudio_core::library`; no online
 //! service is called). Every action is one `SetComposer` command, so one undo step.
 //!
 //! A MIDI clip lists the Type's set (Chords, Bass, Lead, Arp); a pattern clip
 //! (Drum Rack) lists drum grooves and shows Genre only. Loading a row plays it
 //! in place of the clip's own notes, which the card keeps behind its Original pill.
+//!
+//! The description is read by its words (`dstudio_core::steer`), or, when the strip says so, sent
+//! to the Assistant with the clip as its context.
 //!
 //! Shape tab (MIDI clips): the rack and its curves are in `devices_ui/shape_rack.rs`. Each
 //! part, and the kept notes, keep their own Shape; a loaded pattern plays under it.
@@ -14,7 +17,29 @@ use dstudio_core::command::ComposerEdit;
 use dstudio_core::library::{self, Composer, LibPattern, MadeSet, PartType};
 use dstudio_core::midi::{MidiClip, Note};
 use dstudio_core::shape::{self, Shape};
+use dstudio_core::steer::{self, Control, Controls};
 use dstudio_core::{Command, PPQ};
+use slint::{Model, VecModel};
+use std::rc::Rc;
+
+/// How the button makes patterns: from the library, or by asking the Assistant.
+pub(crate) const WAYS: [&str; 2] = ["Library", "Assistant"];
+
+/// What a slider callback does (`Studio.composer-control`); any other op sets the value.
+pub(crate) mod control_op {
+    pub const RELEASE: i32 = 1;
+    pub const RESET: i32 = 2;
+}
+
+/// The foot's view state; the Controls themselves are saved with the clip.
+#[derive(Default)]
+pub struct ComposerUi {
+    /// Ask the Assistant instead of the library.
+    pub ask: bool,
+    pub text: String,
+    pub controls_open: bool,
+    pub controls: Rc<VecModel<crate::PatternControl>>,
+}
 
 /// One list row: name, lit while it plays, and up to PREVIEW_MAX notes as
 /// (x, y, w) fractions of the preview box.
@@ -35,6 +60,7 @@ pub struct SidebarView {
     /// The kept notes' pill (shown while a pattern plays).
     pub original: bool,
     pub create_label: String,
+    pub controls: Vec<(Control, i8)>,
     /// Shape can open (a MIDI clip with notes) and is the tab showing.
     pub shape_ok: bool,
     pub shape_tab: bool,
@@ -102,6 +128,7 @@ impl Controller {
             original: comp.playing.is_some(),
             rows,
             create_label,
+            controls: Self::controls_of(drums).iter().map(|&c| (c, comp.controls.get(c))).collect(),
             shape_ok,
             shape_tab: shape_ok && self.composer_shape_tab.unwrap_or(comp.playing.is_none() && !c.notes.is_empty()),
             shape_rows: if shape_ok { self.shape_rows(&base, source, &shape) } else { Vec::new() },
@@ -162,18 +189,135 @@ impl Controller {
         comp
     }
 
-    /// Create: a new set of six for the shown part on the Genre field's genre; the first plays.
+    /// The button: a new set of six for the shown part; the first plays. The set follows the
+    /// Controls and what the description says; its genre wins over the Genre field's.
     pub fn composer_create(&mut self) {
         let Some(c) = self.composer_clip() else { return };
+        if self.composer_ui.ask {
+            self.composer_ask(&c);
+            return;
+        }
         let mut comp = self.composer_keeping(&c);
         let part = if Self::is_drum_clip(&c) { None } else { Some(comp.part) };
+        let wish = steer::read_wish(&self.composer_ui.text, part);
+        if wish.is_empty() && !self.composer_ui.text.trim().is_empty() {
+            self.set_status("Create found no genre, style or feel in the description. The Assistant reads whole sentences.", 6);
+        }
         let set = comp.set_for(part).map_or(0, |m| m.set + 1);
         comp.made.retain(|m| m.part != part);
-        let made = MadeSet { part, genre: comp.genre, set, last: 0 };
+        let made = MadeSet {
+            part,
+            genre: wish.genre.unwrap_or(comp.genre),
+            set,
+            last: 0,
+            controls: comp.controls.plus(wish.controls),
+            style: wish.style,
+        };
         comp.made.push(made);
         comp.playing = Some(0);
         let first = self.set_patterns(&c, made).into_iter().next();
         self.commit_composer(&c, ComposerEdit::Create, comp, first);
+    }
+
+    /// The Assistant writes the part (Assist mode): told the clip, Type, Genre and Controls.
+    fn composer_ask(&mut self, c: &MidiClip) {
+        let text = self.composer_ui.text.trim().to_string();
+        if text.is_empty() {
+            self.set_status("Describe the part for the Assistant first", 4);
+            return;
+        }
+        let comp = c.composer.clone().unwrap_or_default();
+        let drums = Self::is_drum_clip(c);
+        let kind = if drums { "drum groove".into() } else { format!("{} part", comp.part.label().to_lowercase()) };
+        let genre = if comp.genre == 0 { String::new() } else { format!(" in a {} style", library::GENRES[comp.genre as usize]) };
+        let set: Vec<String> = Self::controls_of(drums)
+            .iter()
+            .filter(|&&k| comp.controls.get(k) != 0)
+            .map(|&k| format!("{} {:+}", k.label().to_lowercase(), comp.controls.get(k)))
+            .collect();
+        let controls = if set.is_empty() { String::new() } else { format!(" ({}, each from -100 to +100)", set.join(", ")) };
+        self.ask_about_clip(c.id);
+        self.assistant.mode = dstudio_core::assistant::Mode::Assist;
+        if self.assistant_send(&format!("Write a {kind}{genre}{controls} in this clip, in place of its notes: {text}")) {
+            self.composer_ui.text.clear();
+        }
+        self.ui_dirty = true;
+    }
+
+    /// The strip's menu: the library or the Assistant.
+    pub(crate) fn composer_way(&mut self, ask: bool) {
+        self.composer_ui.ask = ask;
+        self.ui_dirty = true;
+    }
+
+    pub fn composer_describe(&mut self, text: &str) {
+        self.composer_ui.text = text.to_string();
+        self.ui_dirty = true;
+    }
+
+    pub fn composer_controls_toggle(&mut self) {
+        self.composer_ui.controls_open = !self.composer_ui.controls_open;
+        self.ui_dirty = true;
+    }
+
+    fn controls_of(drums: bool) -> &'static [Control] {
+        if drums { &Control::DRUMS } else { &Control::ALL }
+    }
+
+    /// A slider of the Controls (`control_op`): a drag is one undo step, a double-click centres it.
+    /// The list stays as it is; the next Create follows.
+    pub fn composer_control(&mut self, i: i32, op: i32, value: f32) {
+        self.ui_dirty = true;
+        if op == control_op::RELEASE {
+            self.doc.seal_coalescing();
+            return;
+        }
+        let Some(c) = self.composer_clip() else { return };
+        let Some(&control) = Self::controls_of(Self::is_drum_clip(&c)).get(i.max(0) as usize) else { return };
+        let mut comp = c.composer.clone().unwrap_or_default();
+        let max = steer::MAX as f32;
+        let to = if op == control_op::RESET { 0 } else { ((2.0 * value - 1.0) * max).round() as i32 };
+        // The middle holds a little, so a control is easy to put back.
+        let to = if to.abs() < 6 { 0 } else { to };
+        let old: Controls = comp.controls;
+        comp.controls.set(control, to);
+        if comp.controls != old {
+            self.execute(Command::SetComposer {
+                clip: c.id,
+                edit: ComposerEdit::Controls,
+                composer: Some(comp),
+                notes: c.notes.clone(),
+                pattern: c.pattern.clone(),
+            });
+        }
+        if op == control_op::RESET {
+            self.doc.seal_coalescing();
+        }
+    }
+
+    pub(crate) fn push_composer_foot(&self, s: &crate::Studio, controls: &[(Control, i8)]) {
+        let ui = &self.composer_ui;
+        s.set_composer_ask(ui.ask);
+        s.set_composer_ask_text(WAYS[ui.ask as usize].into());
+        s.set_composer_ask_hint(if ui.ask { "Write it for me" } else { "Made in Device" }.into());
+        s.set_composer_hint(if ui.ask { "Describe the part" } else { "Describe (optional)" }.into());
+        if s.get_composer_text() != ui.text.as_str() {
+            s.set_composer_text(ui.text.as_str().into());
+        }
+        s.set_composer_controls_open(ui.controls_open);
+        let rows = controls
+            .iter()
+            .map(|&(c, v)| crate::PatternControl { label: c.label().into(), value: v as f32 / steer::MAX as f32 / 2.0 + 0.5 });
+        // Rows are changed in place: a new model would take the slider from under a drag.
+        if ui.controls.row_count() == controls.len() {
+            for (i, row) in rows.enumerate() {
+                if ui.controls.row_data(i).as_ref() != Some(&row) {
+                    ui.controls.set_row_data(i, row);
+                }
+            }
+        } else {
+            ui.controls.set_vec(rows.collect::<Vec<_>>());
+        }
     }
 
     /// Click a list row: it plays in place of the clip.
@@ -214,7 +358,7 @@ impl Controller {
         let made = match comp.set_for(Some(part)) {
             Some(m) => m,
             None => {
-                let m = MadeSet { part: Some(part), genre: comp.genre, set: 0, last: 0 };
+                let m = MadeSet::first(Some(part), comp.genre);
                 comp.made.push(m);
                 m
             }

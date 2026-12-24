@@ -239,7 +239,7 @@ impl Controller {
         clip.composer = Some(Composer {
             part,
             genre: f.genre as u8,
-            made: vec![MadeSet { part: Some(part), genre: f.genre as u8, set, last: 0 }],
+            made: vec![MadeSet { set, ..MadeSet::first(Some(part), f.genre as u8) }],
             playing: Some(0),
             ..Default::default()
         });

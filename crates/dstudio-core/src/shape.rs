@@ -438,7 +438,7 @@ pub fn has_harmony(notes: &[Note], part: Option<PartType>) -> bool {
 }
 
 /// Deterministic 0..1 noise for Vary and the random arp.
-fn noise(i: u64) -> f64 {
+pub(crate) fn noise(i: u64) -> f64 {
     let mut z = i.wrapping_add(0x9E37_79B9_7F4A_7C15);
     z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
@@ -601,11 +601,11 @@ fn thin(v: &[Note], shape: &Shape, chords: bool) -> Vec<Note> {
     v.iter().zip(keep).filter(|(_, k)| *k).map(|(n, _)| *n).collect()
 }
 
-type Scale = (i32, &'static [i32; 7]);
+pub(crate) type Scale = (i32, &'static [i32; 7]);
 
 /// The scale the notes fit best: the project key, else the major or minor key
 /// holding most of them (ties go to the key of the first note).
-fn scale_of(v: &[Note], key: Option<ProjectKey>) -> Scale {
+pub(crate) fn scale_of(v: &[Note], key: Option<ProjectKey>) -> Scale {
     const MAJOR: [i32; 7] = [0, 2, 4, 5, 7, 9, 11];
     const MINOR: [i32; 7] = [0, 2, 3, 5, 7, 8, 10];
     if let Some(k) = key {
@@ -626,7 +626,7 @@ fn scale_of(v: &[Note], key: Option<ProjectKey>) -> Scale {
 }
 
 /// Scale degree of a pitch (the scale tone at or under it) and how far above that tone it sits.
-fn degree(p: i32, scale: Scale) -> (i32, i32) {
+pub(crate) fn degree(p: i32, scale: Scale) -> (i32, i32) {
     let (root, steps) = scale;
     let rel = p - root;
     let step = steps.iter().rposition(|&s| s <= rel.rem_euclid(12)).unwrap_or(0) as i32;
@@ -634,7 +634,7 @@ fn degree(p: i32, scale: Scale) -> (i32, i32) {
     (deg, p - pitch_of(deg, scale))
 }
 
-fn pitch_of(deg: i32, (root, steps): Scale) -> i32 {
+pub(crate) fn pitch_of(deg: i32, (root, steps): Scale) -> i32 {
     root + steps[deg.rem_euclid(7) as usize] + 12 * deg.div_euclid(7)
 }
 

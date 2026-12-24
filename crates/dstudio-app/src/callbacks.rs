@@ -600,6 +600,9 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
     on!(on_seq_page_pick, |c, i: i32| c.seq_page(i));
     on!(on_seq_follow_toggle, |c| c.seq_follow());
     on!(on_composer_create, |c| c.composer_create());
+    on!(on_composer_text_edited, |c, text: slint::SharedString| c.composer_describe(&text));
+    on!(on_composer_controls_toggle, |c| c.composer_controls_toggle());
+    on!(on_composer_control, |c, i: i32, op: i32, value: f32| c.composer_control(i, op, value));
     on!(on_composer_load, |c, i: i32| c.composer_load(i.max(0) as usize));
     on!(on_composer_original_pick, |c| c.composer_original());
     // Export audio and Export MIDI ask for a file with the controller NOT borrowed.

@@ -22,7 +22,7 @@ fn clip(d: &Document, c: ClipId) -> MidiClip {
 /// What the sidebar's Create does: keep the clip's notes, make set 0, play row 0.
 fn create(d: &mut Document, c: ClipId, part: PartType, genre: u8) {
     let m = clip(d, c);
-    let made = MadeSet { part: Some(part), genre, set: 0, last: 0 };
+    let made = MadeSet::first(Some(part), genre);
     let comp = Composer { part, genre, made: vec![made], playing: Some(0), kept: m.notes.clone(), ..Default::default() };
     let first = library::patterns_of(made, None, m.length, 4 * PPQ).remove(0);
     d.execute(

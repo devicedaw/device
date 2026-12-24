@@ -3,6 +3,8 @@
 use super::harness::*;
 use crate::controller::Controller;
 use crate::{AppWindow, Studio};
+use dstudio_core::library::{self, PartType};
+use dstudio_core::steer::Control;
 use dstudio_core::{PPQ, TrackKind};
 use slint::platform::{Key, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition};
@@ -380,13 +382,18 @@ pub(super) fn pattern_library_steps() -> Vec<Step> {
             .then_some(())
             .ok_or(format!("history {was} -> {n}, last {:?} (want {label})", c.doc.undo_label()))
     }
-    fn comp(c: &Controller) -> Option<dstudio_core::library::Composer> {
+    fn comp(c: &Controller) -> Option<library::Composer> {
         c.pr_clip().and_then(|m| m.composer.clone())
     }
     let h = |_: u8| hist.clone();
     let (h0, h1, h2, h3, h4, h5) = (h(0), h(1), h(2), h(3), h(4), h(5));
     let (h6, h7) = (h(6), h(7));
     let (h8, h9, h10, h11, hsync) = (h(8), h(9), h(10), h(11), h(12));
+    let (h12, h13) = (h(13), h(14));
+    /// The round button at the foot of the sidebar.
+    fn create_button(a: &AppWindow) {
+        click(a, bottom_x() + 232.0, bottom_end() - 22.5);
+    }
     fn shape_rows(a: &AppWindow) -> Vec<crate::ShapeRow> {
         let m = a.global::<Studio>().get_composer_shape_rows();
         (0..slint::Model::row_count(&m)).filter_map(|i| slint::Model::row_data(&m, i)).collect()
@@ -412,7 +419,7 @@ pub(super) fn pattern_library_steps() -> Vec<Step> {
             }),
         ),
         Check(
-            "patterns: empty list, 'Create chords' pill",
+            "patterns: empty list, the button creates chords",
             Box::new(|_, a| {
                 let s = a.global::<Studio>();
                 (slint::Model::row_count(&s.get_composer_rows()) == 0 && s.get_composer_create_text() == "Create chords")
@@ -420,7 +427,7 @@ pub(super) fn pattern_library_steps() -> Vec<Step> {
                     .ok_or(format!("{:?}", s.get_composer_create_text()))
             }),
         ),
-        Do("patterns: click Create chords", Box::new(|a| click(a, bottom_x() + 60.0, bottom_end() - 37.5 + 13.5))),
+        Do("patterns: click Create chords", Box::new(create_button)),
         Check(
             "patterns: six chord patterns, the first plays in the clip (one undo step 'Create Patterns')",
             Box::new(move |c, a| {
@@ -436,6 +443,54 @@ pub(super) fn pattern_library_steps() -> Vec<Step> {
                 ok.then_some(()).ok_or(format!("playing {:?} notes {notes}", k.playing))
             }),
         ),
+        Do(
+            "patterns: open Controls, drag Density to its end",
+            Box::new(|a| {
+                click(a, bottom_x() + 210.0, bottom_end() - 47.5);
+                let rows = slint::Model::row_count(&a.global::<Studio>().get_composer_controls()).div_ceil(2) as f32;
+                let y = bottom_end() - 59.5 - 28.0 - rows * 22.2 + 15.0;
+                drag(a, bottom_x() + 97.0, y, bottom_x() + 140.0, y);
+            }),
+        ),
+        Check(
+            "patterns: eight sliders, Density at 100 (one undo step 'Pattern Controls Change'), the list as it was",
+            Box::new(move |c, a| {
+                one(&h12, c, "Pattern Controls Change")?;
+                let k = comp(c).ok_or("no composer")?;
+                let s = a.global::<Studio>();
+                let ok = k.controls.get(Control::Density) == 100
+                    && k.made.iter().all(|m| m.controls.is_neutral())
+                    && slint::Model::row_count(&s.get_composer_controls()) == 8;
+                ok.then_some(()).ok_or(format!("{:?} made {:?}", k.controls, k.made))
+            }),
+        ),
+        Do(
+            "patterns: describe them, Return, close Controls",
+            Box::new(|a| {
+                click(a, bottom_x() + 60.0, bottom_end() - 22.5);
+                for ch in "less busy, staccato lo-fi stabs".chars() {
+                    key(a, ch.to_string(), false, false);
+                }
+                key(a, Key::Return, false, false);
+                click(a, bottom_x() + 210.0, bottom_end() - 47.5);
+            }),
+        ),
+        Check(
+            "patterns: a set with the description's genre, style and feel over the Controls (one undo step)",
+            Box::new(move |c, a| {
+                one(&h13, c, "Create Patterns")?;
+                let m = comp(c).and_then(|k| k.made.first().copied()).ok_or("no set")?;
+                let style = m.style.map(|i| library::styles_named(PartType::Chords)[i as usize]);
+                let s = a.global::<Studio>();
+                let ok = (m.controls.get(Control::Density), m.controls.get(Control::Length)) == (40, -80)
+                    && library::GENRES[m.genre as usize] == "Lo-fi"
+                    && style == Some("Off-beat stabs")
+                    && !s.get_composer_controls_open()
+                    && slint::Model::row_data(&s.get_composer_rows(), 0).is_some_and(|r| r.name == "Off-beat stabs");
+                ok.then_some(()).ok_or(format!("{m:?} {style:?} text {:?}", s.get_composer_text()))
+            }),
+        ),
+        DoC("patterns: clear the description", Box::new(|_, ctl| ctl.borrow_mut().composer_describe(""))),
         Do("patterns: click the third row", Box::new(|a| click(a, bottom_x() + 60.0, bottom_y() + 104.0 + 25.0 + 2.0 * 35.0 + 16.0))),
         Check(
             "patterns: row 3 plays (one undo step 'Load Pattern')",
@@ -472,9 +527,7 @@ pub(super) fn pattern_library_steps() -> Vec<Step> {
             Box::new(move |c, a| {
                 one(&h4, c, "Pattern Type Change")?;
                 let k = comp(c).ok_or("no composer")?;
-                let ok = k.part == dstudio_core::library::PartType::Bass
-                    && k.playing == Some(0)
-                    && a.global::<Studio>().get_composer_part_text() == "Bass";
+                let ok = k.part == PartType::Bass && k.playing == Some(0) && a.global::<Studio>().get_composer_part_text() == "Bass";
                 ok.then_some(()).ok_or(format!("{:?} playing {:?}", k.part, k.playing))
             }),
         ),
@@ -577,11 +630,9 @@ pub(super) fn pattern_library_steps() -> Vec<Step> {
             "patterns: the bassline plays as made again",
             Box::new(|c, _| {
                 let k = comp(c).ok_or("no composer")?;
-                let made = k.set_for(Some(dstudio_core::library::PartType::Bass)).ok_or("no set")?;
+                let made = k.set_for(Some(PartType::Bass)).ok_or("no set")?;
                 let p = c.project();
-                let first =
-                    dstudio_core::library::patterns_of(made, p.transport.key, c.pr_clip().map_or(0, |m| m.length), p.ticks_per_bar())
-                        .remove(0);
+                let first = library::patterns_of(made, p.transport.key, c.pr_clip().map_or(0, |m| m.length), p.ticks_per_bar()).remove(0);
                 let ok = k.shapes.is_empty() && k.base.is_empty() && c.pr_clip().is_some_and(|m| m.notes == first.notes);
                 ok.then_some(()).ok_or("shape not undone".into())
             }),

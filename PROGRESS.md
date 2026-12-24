@@ -1156,3 +1156,9 @@ R button. The engine gets the result in the snapshot (`auto_arm_tick`). Automati
 
 `listen::pitches` hears the notes in a stretch of audio, `chord::chords_in_audio` makes chords of them, on the same path as
 notes from MIDI clips. The clip is rendered as Consolidate renders it, on a worker (`write_audio_chords` in `song_rows.rs`).
+
+### 2026-12-24: pattern controls and descriptions (spec 053)
+
+`steer.rs` in the core bends the notes a pattern style has written: eight Controls, and `read_wish` turns a description into
+Controls, a genre and a style. A made set stores them, so its patterns come out the same when the project opens. The app's part
+is `composer.rs`; with **Assistant** picked, the request goes the same way as Smart Fill's.

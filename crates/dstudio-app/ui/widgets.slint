@@ -104,6 +104,7 @@ export global Icons {
     out property <string> loop: "M3 8V6.5A2 2 0 0 1 5 4.5h7.5 M10.5 2.5l2 2-2 2 M13 8v1.5a2 2 0 0 1-2 2H3.5 M5.5 13.5l-2-2 2-2";
     out property <string> automation: "M2 9h2.5l1.5-5 2 9 1.5-6 1 2H14";
     out property <string> metronome: "M3.5 14h9L10.3 2.5H5.7z M7.41 10.63L12.21 3.03L13.39 3.77L8.59 11.37z";
+    out property <string> sliders: "M1.5 5h7 M12.5 5h2 M1.5 11h2 M7.5 11h7 M10.5 3a2 2 0 1 0 0 4a2 2 0 1 0 0-4 M5.5 9a2 2 0 1 0 0 4a2 2 0 1 0 0-4";
     out property <string> sparkle: "M8 1.5v4 M8 10.5v4 M1.5 8h4 M10.5 8h4 M3.4 3.4l2.2 2.2 M10.4 10.4l2.2 2.2 M12.6 3.4l-2.2 2.2 M5.6 10.4l-2.2 2.2";
     out property <string> mixer: "M4 2.5v11 M8 2.5v11 M12 2.5v11 M2.5 10.5h3 M6.5 5.5h3 M10.5 8.5h3";
     out property <string> panel-bottom: "M2 3.5h12v9H2z M2 9h12";
@@ -246,19 +247,27 @@ export component SmallButton inherits Rectangle {
 export component ZoomSlider inherits Rectangle {
     in property <float> value;
     in property <bool> fill;
+    in property <color> groove: Tokens.ink(#2f3036);
+    in property <color> knob: Tokens.ink(#f2f2f2);
+    in property <length> knob-size: 8px;
     callback changed(float);
+    callback released();
     callback reset();
     y: 4px; height: 20px;
     accessible-role: slider;
     accessible-value-minimum: 0;
     accessible-value-maximum: 1;
     accessible-value: root.value;
-    Rectangle { y: 9px; height: 2px; border-radius: 1px; background: Tokens.ink(#2f3036); }
+    Rectangle { y: 9px; height: 2px; border-radius: 1px; background: root.groove; }
     if root.fill: Rectangle { x: 0; y: 9px; width: root.value * root.width; height: 2px; background: Tokens.ink(#e5e5e8); }
-    Rectangle { x: max(0px, min(root.width - 8px, root.value * root.width - 4px)); y: 6px; width: 8px; height: 8px; border-radius: 4px; background: Tokens.ink(#f2f2f2); }
+    Rectangle {
+        x: max(0px, min(root.width - self.width, root.value * root.width - self.width / 2)); y: 10px - self.height / 2;
+        width: root.knob-size; height: self.width; border-radius: self.width / 2; background: root.knob;
+    }
     TouchArea {
         pointer-event(e) => {
             if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { root.changed(max(0, min(1, self.mouse-x / self.width))); }
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) { root.released(); }
         }
         moved => { if (self.pressed) { root.changed(max(0, min(1, self.mouse-x / self.width))); } }
         double-clicked => { root.reset(); }

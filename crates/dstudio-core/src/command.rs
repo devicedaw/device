@@ -24,6 +24,7 @@ pub enum ComposerEdit {
     Original,
     Type,
     Genre,
+    Controls,
     Shape,
 }
 
@@ -35,6 +36,7 @@ impl ComposerEdit {
             ComposerEdit::Original => "Load Original",
             ComposerEdit::Type => "Pattern Type Change",
             ComposerEdit::Genre => "Pattern Genre Change",
+            ComposerEdit::Controls => "Pattern Controls Change",
             ComposerEdit::Shape => "Shape Change",
         }
     }
@@ -687,6 +689,7 @@ impl Command {
             Command::SetDeviceParam { device, param, .. } => Some(format!("devparam:{}:{param}", device.0)),
             Command::SetModLink { source, index, .. } => Some(format!("modlink:{}:{index}", source.0)),
             Command::SetComposer { clip, edit: ComposerEdit::Shape, .. } => Some(format!("shape:{}", clip.0)),
+            Command::SetComposer { clip, edit: ComposerEdit::Controls, .. } => Some(format!("patterncontrols:{}", clip.0)),
             _ => None,
         }
     }
