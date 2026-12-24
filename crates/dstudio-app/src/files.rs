@@ -847,7 +847,7 @@ impl Controller {
         }
         // Over the track headers the clip starts at the left edge of the lanes.
         let x = x.max(l.lanes_x());
-        let track = self.view.track_at(y - top + crate::timeline::RULER_H).and_then(|i| self.project().tracks.get(i)).map(|t| t.id);
+        let track = self.view.track_at(y - top + self.view.tracks_top()).and_then(|i| self.project().tracks.get(i)).map(|t| t.id);
         // The clip starts under the pointer, on the arrangement's grid when snap is on.
         let beat = self.view.beat_at(x - l.lanes_x()).max(0.0);
         let beat = if self.snap_active() { self.ruler_steps().snap(beat) } else { beat };

@@ -980,3 +980,28 @@ fn commands_reject_max_id_invalid_nested_tracks_and_overlong_loops() {
     }
     assert_eq!(d.project(), &before);
 }
+
+#[test]
+fn chords_are_one_undo_step_and_survive_saving() {
+    use dstudio_core::chord;
+    let mut d = Document::new(Project::default());
+    let c = |bar: i64, name: &str| ChordEvent { start: bar * 4 * PPQ, length: 4 * PPQ, chord: chord::parse(name, true).unwrap() };
+    let before = d.project().clone();
+    d.execute(Command::SetChords { chords: vec![c(0, "C"), c(1, "F#m7b5/B")] }, Origin::User).unwrap();
+    let json = serde_json::to_string(d.project()).unwrap();
+    assert_eq!(serde_json::from_str::<Project>(&json).unwrap().chords, d.project().chords);
+    assert!(!serde_json::to_string(&before).unwrap().contains("chords"), "songs without chords are saved as before");
+    let song = d.project().clone();
+    assert!(d.execute(Command::SetChords { chords: vec![c(1, "C"), c(0, "F")] }, Origin::User).is_err());
+    assert_eq!(*d.project(), song, "a refused edit changes nothing");
+    // A key change moves the chords with the notes.
+    d.execute(Command::SetProjectKey { key: Some(ProjectKey { root: 0, minor: false }) }, Origin::User).unwrap();
+    let commands = key_change::transpose_commands(d.project(), ProjectKey { root: 2, minor: false });
+    d.execute(Command::Batch { label: "Key Change".into(), commands }, Origin::User).unwrap();
+    let names: Vec<String> = d.project().chords.iter().map(|c| c.chord.symbol()).collect();
+    assert_eq!(names, ["D", "G♯m7♭5/C♯"]);
+    for _ in 0..3 {
+        d.undo().unwrap();
+    }
+    assert_eq!(*d.project(), before);
+}

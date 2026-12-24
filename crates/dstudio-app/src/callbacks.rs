@@ -20,6 +20,7 @@ thread_local! {
 /// Connect the window's callbacks, all but its key presses (see `keys::connect`).
 pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>) {
     let studio = app.global::<Studio>();
+    crate::song_rows::bind(app, ctl);
 
     macro_rules! on {
         ($setter:ident, |$c:ident $(, $a:ident : $t:ty)*| $body:expr) => {{
@@ -432,6 +433,13 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
         // The Marquee tool and Scissors take lane presses before anything else (src/tools.rs).
         if kind == 0 {
             c.snap.bypass = cmd;
+        }
+        if c.song_rows_pointer(kind, x, y, shift) {
+            // The keyboard comes back to the main area, unless the press opened the chord editor.
+            if kind == 0 && c.song_rows.editor.is_none() {
+                c.press_epoch = c.press_epoch.wrapping_add(1);
+            }
+            return;
         }
         if c.smart_pointer(kind, x, y) || c.tool_pointer(kind, x, y) {
             return;
@@ -925,7 +933,7 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
         let ctl = ctl.clone();
         studio.on_lane_hover(move |x, y| {
             if let Ok(c) = ctl.try_borrow() {
-                let cur = c.hover(x, y);
+                let cur = c.song_rows_cursor(x, y).unwrap_or_else(|| c.hover(x, y));
                 drop(c);
                 // Studio global is reachable through any component handle; avoid holding a strong ref.
                 LANE_CURSOR.with(|lc| lc.set(cur));

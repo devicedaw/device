@@ -255,7 +255,7 @@ pub(crate) fn run_action(ctl: &Ctl, action: &str) -> bool {
         "edit.redo" => ctl.borrow_mut().redo(),
         "clip.delete" | "track.delete" => {
             let mut c = ctl.borrow_mut();
-            if !c.auto_delete_selected() {
+            if !c.song_rows_delete() && !c.auto_delete_selected() {
                 c.delete_selection();
             }
         }
@@ -263,13 +263,20 @@ pub(crate) fn run_action(ctl: &Ctl, action: &str) -> bool {
         "clip.insert_midi" => {
             ctl.borrow_mut().insert_and_open_midi_clip();
         }
-        "clip.duplicate" => ctl.borrow_mut().duplicate_clip(),
-        "clip.split_at_marker" => ctl.borrow_mut().split_clip(),
+        "clip.duplicate" => {
+            let mut c = ctl.borrow_mut();
+            if c.chords_selected() { c.chords_duplicate() } else { c.duplicate_clip() }
+        }
+        "clip.split_at_marker" => {
+            let mut c = ctl.borrow_mut();
+            if c.chords_selected() { c.chords_split(None) } else { c.split_clip() }
+        }
         "clip.disable" => ctl.borrow_mut().toggle_clip_disabled(),
         "clip.cut" => {
             let mut c = ctl.borrow_mut();
             match c.marker_shortcut_target() {
                 Some(s) => c.cut_section(s),
+                None if c.chords_selected() => c.chords_cut(),
                 None => c.cut_clip(),
             }
         }
@@ -282,6 +289,7 @@ pub(crate) fn run_action(ctl: &Ctl, action: &str) -> bool {
             let mut c = ctl.borrow_mut();
             match c.marker_shortcut_target() {
                 Some(s) => c.copy_section(s),
+                None if c.chords_selected() => c.chords_copy(),
                 None => {
                     c.copy_clip();
                 }
@@ -306,6 +314,7 @@ pub(crate) fn run_action(ctl: &Ctl, action: &str) -> bool {
             let mut c = ctl.borrow_mut();
             match c.marker_shortcut_target().filter(|_| c.section_clipboard.is_some()) {
                 Some(s) => c.paste_section(Some(s)),
+                None if c.chords_paste_next() => c.chords_paste(None),
                 None => c.paste_clip(),
             }
         }
@@ -355,6 +364,8 @@ pub(crate) fn run_action(ctl: &Ctl, action: &str) -> bool {
         "view.escape" => {
             let mut c = ctl.borrow_mut();
             if c.cancel_loop_drag()
+                || c.song_rows_cancel()
+                || c.chord_editor_cancel()
                 || c.devmm_cancel()
                 || c.editor_cancel()
                 || c.panel_cancel_drag()
@@ -678,7 +689,8 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
                 // A selected clip counts as its track selected (0 / M mute the clip then).
                 track_selected: c.selected_track.is_some() || !c.selected_clips().is_empty(),
                 track_header_selected: c.selected_track.is_some() && c.selected_clip.is_none() && !c.pr.focused,
-                clips_selected: c.selected_clips().len(),
+                // Selected chords take the clip keys (split, duplicate, cut, copy).
+                clips_selected: c.selected_clips().len().max(usize::from(c.chords_selected())),
                 midi_clip_selected: c.selected_clips().iter().any(|id| c.project().midi_clip(*id).is_some()),
                 midi_editor_focused: c.pr_visible() && c.pr.focused,
                 section_selected: c.selected_section.is_some(),

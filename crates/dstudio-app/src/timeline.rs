@@ -291,6 +291,9 @@ pub struct View {
     pub pinned_h: f32,
     /// Lanes height (ruler included), for the pinned rows' positions.
     pub height: f32,
+    /// Height of the Tempo and Chords rows between the ruler and the first track (0 while hidden,
+    /// src/song_rows.rs).
+    pub song_rows_h: f32,
 }
 
 impl Default for View {
@@ -305,11 +308,16 @@ impl Default for View {
             pinned_from: usize::MAX,
             pinned_h: 0.0,
             height: 0.0,
+            song_rows_h: 0.0,
         }
     }
 }
 
 impl View {
+    /// Top of the scrolling tracks: under the ruler and the Tempo and Chords rows.
+    pub fn tracks_top(&self) -> f32 {
+        RULER_H + self.song_rows_h
+    }
     pub fn x_of(&self, beat: f64) -> f32 {
         ((beat - self.start_beats) * self.px_per_beat) as f32
     }
@@ -343,7 +351,7 @@ impl View {
         if self.is_pinned(i) {
             return self.pinned_top() + self.track_offset(i) - self.track_offset(self.pinned_from);
         }
-        RULER_H + self.track_offset(i) - self.scroll_y as f32
+        self.tracks_top() + self.track_offset(i) - self.scroll_y as f32
     }
     /// Track whose row (or expanded automation rows) contains `y`.
     pub fn track_at(&self, y: f32) -> Option<usize> {
@@ -359,7 +367,7 @@ impl View {
             }
             return None;
         }
-        let mut top = RULER_H - self.scroll_y as f32;
+        let mut top = self.tracks_top() - self.scroll_y as f32;
         if y < top {
             return None;
         }
@@ -390,7 +398,7 @@ impl View {
     }
     pub fn clamp_scroll(&mut self, tracks: usize, lanes_h: f32) {
         let content = self.track_offset(tracks.min(self.pinned_from)) + 40.0;
-        let visible = lanes_h - RULER_H - self.footer_h();
+        let visible = lanes_h - self.tracks_top() - self.footer_h();
         self.scroll_y = self.scroll_y.clamp(0.0, (content - visible).max(0.0) as f64);
     }
 }
@@ -517,6 +525,8 @@ pub struct Scene<'a> {
     pub auto: Option<&'a crate::automation::AutoScene>,
     /// Arrangement sections in the ruler's section lane (src/sections.rs).
     pub sections: &'a [crate::sections::SectionVis],
+    /// The Tempo and Chords rows while they are shown (src/song_rows.rs).
+    pub song: Option<&'a crate::song_rows::SongRowsDraw>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -571,6 +581,9 @@ pub fn hit_test(v: &View, size: (f32, f32), tracks: usize, clips: &[ClipVis], x:
     if y < RULER_H {
         return Hit::Ruler;
     }
+    if y < v.tracks_top() {
+        return Hit::Empty;
+    }
     if y >= size.1 - v.master_h {
         return Hit::Master;
     }
@@ -596,7 +609,7 @@ pub fn hit_test(v: &View, size: (f32, f32), tracks: usize, clips: &[ClipVis], x:
     }
 }
 
-fn rgba(c: [f32; 3], a: f32) -> [f32; 4] {
+pub(crate) fn rgba(c: [f32; 3], a: f32) -> [f32; 4] {
     [c[0], c[1], c[2], a]
 }
 
@@ -604,7 +617,7 @@ fn mix(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
     [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
 }
 
-const LANE: [u32; 2] = [0x131417, 0x16171a];
+pub(crate) const LANE: [u32; 2] = [0x131417, 0x16171a];
 const LANE_SEL: [u32; 2] = [0x1a1b1e, 0x1d1e21];
 const WHITE: [f32; 3] = [1.0, 1.0, 1.0];
 const BLACK: [f32; 3] = [0.0, 0.0, 0.0];
@@ -642,7 +655,7 @@ fn grid_alpha(s: &RulerSteps, beat: f64) -> f32 {
 }
 
 /// Lane background (alternating bands of `band_beats`) and grid for the band y0..y1.
-fn bands_and_grid(out: &mut Vec<RectInst>, sc: &Scene, px: &Px, y0: f32, y1: f32, colors: [u32; 2]) {
+pub(crate) fn bands_and_grid(out: &mut Vec<RectInst>, sc: &Scene, px: &Px, y0: f32, y1: f32, colors: [u32; 2]) {
     let v = &sc.view;
     let w = sc.size.0;
     let band = sc.steps.band_beats;
@@ -682,14 +695,15 @@ pub fn build(dl: &mut DrawList, sc: &Scene) {
     let v = &sc.view;
     let lanes_bottom = h - v.footer_h();
     dl.clear = [0.0745, 0.0784, 0.0902];
-    dl.lanes_clip = ((RULER_H * sc.scale).round() as u32, (lanes_bottom * sc.scale).round() as u32);
+    dl.lanes_clip = ((v.tracks_top() * sc.scale).round() as u32, (lanes_bottom * sc.scale).round() as u32);
 
     // ---- lanes (scrolling) ----
-    bands_and_grid(&mut dl.base, sc, &px, RULER_H, lanes_bottom, LANE);
+    let tracks_top = v.tracks_top();
+    bands_and_grid(&mut dl.base, sc, &px, tracks_top, lanes_bottom, LANE);
     for (i, t) in sc.tracks.iter().enumerate().take(v.pinned_from) {
         let top = v.track_top(i);
         let row_h = v.pitch(i) - 0.5;
-        if top > lanes_bottom || top + row_h + 0.5 < RULER_H {
+        if top > lanes_bottom || top + row_h + 0.5 < tracks_top {
             continue;
         }
         if t.selected {
@@ -707,7 +721,7 @@ pub fn build(dl: &mut DrawList, sc: &Scene) {
         let top = v.track_top(b.track_index);
         let lane_h = v.pitch(b.track_index) - 0.5;
         let (x0, x1) = (v.x_of(b.start_beats), v.x_of(b.start_beats + b.len_beats));
-        if x0 > w || x1 < 0.0 || top > lanes_bottom || top + lane_h < RULER_H {
+        if x0 > w || x1 < 0.0 || top > lanes_bottom || top + lane_h < tracks_top {
             continue;
         }
         let (row_top, pitch, row_h) = summary_rows(lane_h, b.rows);
@@ -718,7 +732,7 @@ pub fn build(dl: &mut DrawList, sc: &Scene) {
     // ---- clips ----
     for c in sc.clips {
         let (x, y, cw, ch) = c.rect(v);
-        if x > w || x + cw < 0.0 || y > lanes_bottom || y + ch < RULER_H {
+        if x > w || x + cw < 0.0 || y > lanes_bottom || y + ch < tracks_top {
             continue;
         }
         let r = 3.0;
@@ -841,6 +855,10 @@ pub fn build(dl: &mut DrawList, sc: &Scene) {
         o.push(px.rect(x0 + RADIUS, BLOCK_Y + BLOCK_H - t, bw - 2.0 * RADIUS, t, rim));
         o.push(px.rect(x0, BLOCK_Y + RADIUS, t, BLOCK_H - 2.0 * RADIUS, rim));
         o.push(px.rect(x0 + bw - t, BLOCK_Y + RADIUS, t, BLOCK_H - 2.0 * RADIUS, rim));
+    }
+
+    if let Some(rows) = sc.song {
+        crate::song_rows::draw(o, sc, &px, rows);
     }
 
     // ---- pinned rows (return tracks, over): their own group above the master lane ----
@@ -1041,7 +1059,7 @@ fn live_clip(out: &mut Vec<RectInst>, sc: &Scene, px: &Px, c: &ClipVis) {
     let w = sc.size.0;
     let lanes_bottom = sc.size.1 - sc.view.master_h;
     let (x, y, cw, ch) = c.rect(v);
-    if x > w || x + cw < 0.0 || y > lanes_bottom || y + ch < RULER_H {
+    if x > w || x + cw < 0.0 || y > lanes_bottom || y + ch < v.tracks_top() {
         return;
     }
     let r = 3.0;
@@ -1207,6 +1225,7 @@ mod tests {
                 beats_per_bar: 4.0,
                 auto: None,
                 sections: &[],
+                song: None,
             };
             let mut dl = DrawList::default();
             build(&mut dl, &sc);

@@ -22,6 +22,7 @@ mod recording;
 mod settings;
 mod setup;
 mod shortcuts;
+mod song_rows;
 mod timeline;
 mod tracks;
 mod window;
@@ -51,6 +52,7 @@ use settings::{downloads_steps, general_settings_steps, privacy_steps, settings_
 use setup::steps;
 use shortcuts::{default_key_steps, gesture_steps, held_modifier_steps, more_key_steps, shortcut_page_steps, shortcut_steps};
 use slint::ComponentHandle;
+use song_rows::song_row_steps;
 use std::rc::Rc;
 use timeline::{
     minimap_steps, ruler_zoom_steps, section_steps, snap_steps, tool_steps, transport_fields_steps, zoom_fit_steps, zoom_slider_steps,
@@ -152,6 +154,7 @@ const SECTIONS: &[(usize, &str, fn() -> Vec<Step>)] = &[
     (3, "zoom_slider_steps", zoom_slider_steps),
     (3, "transport_fields_steps", transport_fields_steps),
     (3, "tempo_steps", tempo_steps),
+    (3, "song_row_steps", song_row_steps),
     (3, "track_rename_steps", track_rename_steps),
     (3, "track_menu_steps", track_menu_steps),
     (3, "group_steps", group_steps),

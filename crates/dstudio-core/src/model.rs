@@ -394,6 +394,9 @@ pub struct Project {
     /// Arrangement sections in timeline order (see [Section]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sections: Vec<Section>,
+    /// The chord track, sorted by time, none overlapping (see [crate::chord]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub chords: Vec<crate::chord::ChordEvent>,
 }
 
 impl Default for Project {
@@ -419,6 +422,7 @@ impl Default for Project {
             master_automation: Vec::new(),
             bottom_panel_heights: Default::default(),
             sections: Vec::new(),
+            chords: Vec::new(),
         };
         let a = p.alloc_id();
         p.tracks.push(Track::new(TrackId(a), TrackKind::Audio, "Audio", ColorIndex::FIRST));

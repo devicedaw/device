@@ -541,6 +541,10 @@ fn describe(cmd: &Command, before: &Project, after: &Project) -> String {
         Command::SetMasterGain { gain } => format!("Set master volume to {:.1} dB.", gain_to_db(*gain)),
         Command::SetMasterMute { mute } => format!("{} the master.", if *mute { "Muted" } else { "Unmuted" }),
         Command::SetTempo { bpm, .. } => format!("Changed tempo to {bpm} BPM."),
+        Command::SetChords { chords } => match chords.as_slice() {
+            [] => "Cleared the chord track.".into(),
+            c => format!("Set the chord track: {}.", c.iter().map(|c| c.chord.symbol()).collect::<Vec<_>>().join(", ")),
+        },
         Command::SetTimeSignature { numerator, denominator } => format!("Changed time signature to {numerator}/{denominator}."),
         Command::MoveClip { clip, track, start } => format!(
             "Moved {} to bar {:.2} on {}.",

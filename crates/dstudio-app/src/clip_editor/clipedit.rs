@@ -118,6 +118,14 @@ impl MenuAction {
             MenuAction::CountInOff => "No count-in",
             MenuAction::CountIn1 => "Count-in: 1 bar",
             MenuAction::CountIn2 => "Count-in: 2 bars",
+            MenuAction::TempoSet => "Set tempo…",
+            MenuAction::TempoDelete => "Delete",
+            MenuAction::TempoFlatten => "Flatten tempo map…",
+            MenuAction::ChordEdit => "Edit chord…",
+            MenuAction::ChordWrite => "Write chords",
+            MenuAction::ChordSplit => "Split",
+            MenuAction::ChordsClear => "Clear all chords",
+            MenuAction::ClipChords => "Write chords to Chord Track",
         }
     }
     pub(crate) fn shortcut(self) -> &'static str {
@@ -125,9 +133,9 @@ impl MenuAction {
             MenuAction::Cut => "⌘ X",
             MenuAction::Copy => "⌘ C",
             MenuAction::Duplicate => "⌘ D",
-            MenuAction::Split => "⌘ E",
+            MenuAction::Split | MenuAction::ChordSplit => "⌘ E",
             MenuAction::Consolidate => "⌘ J",
-            MenuAction::Delete => "Del",
+            MenuAction::Delete | MenuAction::TempoDelete => "Del",
             MenuAction::Disable | MenuAction::Enable => "0",
             MenuAction::Ask => "⌘ K",
             MenuAction::Paste => "⌘ V",
@@ -164,6 +172,9 @@ impl MenuAction {
                 | MenuAction::AddAudioTrack
                 | MenuAction::TrackRename
                 | MenuAction::InsertMidiClip
+                | MenuAction::TempoFlatten
+                | MenuAction::ChordSplit
+                | MenuAction::ClipChords
         )
     }
     fn submenu(self) -> bool {
@@ -548,6 +559,7 @@ impl Controller {
         let Some(first) = items.next() else { return false };
         // The newest copy is what ⌘V pastes: a copied range gives way to these clips.
         self.tools.clipboard = None;
+        self.song_rows.clipboard.clear();
         self.clipboard = Some(first);
         self.clipboard_rest = items.collect();
         true
@@ -661,7 +673,10 @@ impl Controller {
     /// Right-click on the lanes (lane-local x/y for hit-testing, window wx/wy for placement).
     pub fn lane_context(&mut self, x: f32, y: f32, wx: f32, wy: f32, win: (f32, f32)) {
         use crate::timeline::{Hit, hit_test};
-        if self.section_context(x, y, wx, wy, win) || self.tempo_point_context(x, y, wx, wy, win) {
+        if self.section_context(x, y, wx, wy, win)
+            || self.song_rows_context(x, y, wx, wy, win)
+            || self.tempo_point_context(x, y, wx, wy, win)
+        {
             return;
         }
         let hit = hit_test(&self.view, self.lanes_size, self.lane_tracks(), &self.clip_vis, x, y);
@@ -723,6 +738,7 @@ impl Controller {
         }
         if midi {
             items.push(if pattern { ToMidi } else { ToPattern });
+            items.push(ClipChords);
         }
         items.push(Ask);
         self.menu.items = items
@@ -735,7 +751,7 @@ impl Controller {
                     Consolidate => self.can_render_clip(id, false),
                     Bounce | Export | Resample => self.can_render_clip(id, true),
                     SendToSampler => !midi,
-                    Transpose | Quantize | Humanize | ToPattern | ToMidi | ExportMidi => midi,
+                    Transpose | Quantize | Humanize | ToPattern | ToMidi | ExportMidi | ClipChords => midi,
                     _ => false,
                 };
                 (a, enabled)
@@ -764,6 +780,7 @@ impl Controller {
         self.menu.auto_lane = None;
         self.menu.tempo_point = None;
         self.menu.ac_transient = None;
+        self.song_rows.menu = None;
         self.ui_dirty = true;
     }
 
@@ -803,6 +820,7 @@ impl Controller {
             self.menu.auto_lane = None;
             self.menu.tempo_point = None;
             self.menu.ac_transient = None;
+            self.song_rows.menu = None;
             self.ui_dirty = true;
         }
     }
@@ -822,7 +840,7 @@ impl Controller {
 
     pub fn menu_activate(&mut self, index: usize) {
         let Some(&(action, enabled)) = self.menu.items.get(index) else { return };
-        if !enabled {
+        if !enabled || self.song_rows_menu_activate(action) {
             return;
         }
         if let Some(id) = self.menu.section {
@@ -922,6 +940,7 @@ impl Controller {
                 self.menu_midi(id, |_, c| Some(midi::humanize(&c.notes, a, seed)), "Humanize Notes");
             }
             MenuAction::ToPattern | MenuAction::ToMidi => self.convert_clip(id),
+            MenuAction::ClipChords => self.write_clip_chords(id),
             _ => self.set_status(format!("{}: not implemented yet", action.label()), 3),
         }
     }

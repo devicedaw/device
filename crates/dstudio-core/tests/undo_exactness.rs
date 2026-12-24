@@ -1,6 +1,7 @@
 //! Undo and redo are exact for every edit, whatever came before it: random commands from fixed
 //! seeds, and the edits whose undo depends on something an earlier edit took away.
 
+use dstudio_core::chord::{Modifier, Quality};
 use dstudio_core::*;
 use std::time::{Duration, Instant};
 
@@ -135,7 +136,7 @@ impl Rng {
 
     fn song_command(&mut self, p: &Project) -> Option<Command> {
         let sections: Vec<SectionId> = p.sections.iter().map(|s| s.id).collect();
-        Some(match self.below(8) {
+        Some(match self.below(9) {
             0 | 1 => {
                 let section = Section { id: SectionId(0), name: "Verse".into(), color: 1, length: PPQ * (1 + self.below(8) as Ticks) };
                 Command::InsertSection { index: Some(self.below(5)), section }
@@ -147,6 +148,14 @@ impl Rng {
                 let point =
                     |i: usize, r: &mut Rng| TempoPoint { time: i as Ticks * 4 * PPQ, bpm: 60.0 + r.below(100) as f64, ramp: r.flip() };
                 Command::SetTempoMap { points: (0..self.below(4)).map(|i| point(i, self)).collect(), bpm: None }
+            }
+            7 => {
+                let chord = |i: usize, r: &mut Rng| ChordEvent {
+                    start: i as Ticks * 4 * PPQ,
+                    length: PPQ * (1 + r.below(4) as Ticks),
+                    chord: Chord::new(r.below(12) as u8, Quality::Minor, Modifier::FlatSeven),
+                };
+                Command::SetChords { chords: (0..self.below(4)).map(|i| chord(i, self)).collect() }
             }
             6 => Command::SetTimeSignature { numerator: 1 + self.below(12) as u8, denominator: 1 << self.below(5) },
             _ => {

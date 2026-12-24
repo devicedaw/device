@@ -2,7 +2,7 @@
 //! the lanes, H fits every track row into their height. View state only: not undoable.
 
 use crate::controller::Controller;
-use crate::timeline::{ClipVis, DEFAULT_PX_PER_BEAT, MAX_PX_PER_BEAT, MIN_PX_PER_BEAT, RULER_H, TRACK_PITCH};
+use crate::timeline::{ClipVis, DEFAULT_PX_PER_BEAT, MAX_PX_PER_BEAT, MIN_PX_PER_BEAT, TRACK_PITCH};
 use dstudio_core::Track;
 
 /// Shortest span W zooms to (one 4/4 bar), so a single short clip doesn't fill the screen.
@@ -136,7 +136,7 @@ impl Controller {
         let shown: Vec<_> = p.tracks[..n].iter().enumerate().filter(|(_, t)| !self.hidden_by_fold(t)).map(|(i, t)| (i, t.id)).collect();
         let extra: f32 = shown.iter().map(|&(i, _)| self.view.extra.get(i).copied().unwrap_or(0.0)).sum();
         // Lanes height less the ruler, the master and pinned rows, and the room under the last row.
-        let room = self.lanes_size.1 - RULER_H - self.view.footer_h() - 1.0;
+        let room = self.lanes_size.1 - self.view.tracks_top() - self.view.footer_h() - 1.0;
         let scale = fit_vertical(shown.len(), extra, room);
         for (_, id) in shown {
             let _ = self.doc.set_track_height(id, scale);

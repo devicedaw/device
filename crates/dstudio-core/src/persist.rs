@@ -229,6 +229,8 @@ pub fn repair_project(project: &mut Project) {
         s.name = if name.is_empty() { format!("Marker {}", i + 1) } else { name.trim_end().to_string() };
     }
 
+    crate::chord::repair(&mut project.chords);
+
     for track in &mut project.tracks {
         track.gain = fin(track.gain, 0.0, MAX_GAIN, 1.0);
         track.pan = fin(track.pan, -1.0, 1.0, 0.0);

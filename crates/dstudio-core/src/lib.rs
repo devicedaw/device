@@ -5,6 +5,7 @@
 //! * [`history`]: undo/redo document wrapper
 //! * [`persist`]: versioned project files with external media references
 //! * [`snapshot`]: derivation of immutable engine session descriptions
+//! * [`chord`]: chord symbols along the song (the chord track)
 //! * [`tempo`]: the tempo map (tempo changes during a song) and every time conversion
 //! * [`warp`]: audio clip warping (tempo following, speed, markers, transients)
 
@@ -12,6 +13,7 @@ pub mod assistant;
 pub mod automation;
 pub mod builtin;
 pub mod chains;
+pub mod chord;
 pub mod command;
 pub mod device;
 pub mod effect_edit;
@@ -40,6 +42,7 @@ pub mod tempo;
 pub mod warp;
 
 pub use automation::{AutoPoint, AutomationLane, AutomationTarget, SynthParam};
+pub use chord::{Chord, ChordEvent};
 pub use command::{Command, EditError};
 pub use device::{Device, DeviceId, DeviceSample, ModLink, ModParam, PluginFormat, PluginKind, PluginRef, Slice};
 pub use history::{Document, Origin};

@@ -1428,7 +1428,7 @@ impl Controller {
         let (tx, tw) = (l.timeline_x(), l.timeline_w());
         let (top, bottom) = (78.0 + 66.5, 78.0 + l.top_h() - crate::timeline::MASTER_H);
         if x >= tx && x < tx + tw && y >= top && y < bottom {
-            return match self.view.track_at(y - top + crate::timeline::RULER_H).and_then(|i| self.project().tracks.get(i)) {
+            return match self.view.track_at(y - top + self.view.tracks_top()).and_then(|i| self.project().tracks.get(i)) {
                 Some(t) => Some(DropTarget::Track(t.id)),
                 None if item.kind() == PluginKind::Instrument && y >= self.lanes_end_y() => Some(DropTarget::NewTrack),
                 None => None,
