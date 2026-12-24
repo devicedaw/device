@@ -823,6 +823,42 @@ fn dynamics_history_draws_once_per_series() {
     assert!(full > empty && full < empty + 12, "{empty} -> {full}");
 }
 
+/// The five effects of spec 046: the size of their windows and the dials in them.
+#[test]
+fn new_effect_windows_have_their_controls() {
+    let windows: [(&str, f32, f32, &[&str]); 5] = [
+        ("ducker", 960.0, 484.0, &["Mix", "Shift", "Split", "Threshold", "Output"]),
+        ("carve", 864.0, 534.0, &["Amount", "Range", "Focus", "Low Limit", "High Limit", "Output"]),
+        ("depth-eq", 1048.0, 640.0, &["Freq", "Gain", "Q", "Depth", "Output"]),
+        ("voice-shifter", 640.0, 414.0, &["Pitch", "Formant", "Air", "Mix"]),
+        ("weave", 960.0, 554.0, &["Amount", "Length", "Smooth", "Wobble", "Rate", "Width", "Tone", "Space", "Mix", "Output"]),
+    ];
+    for (id, w, h, knobs) in windows {
+        let (c, did, def) = controller_with(id);
+        let v = view(&c, did, def);
+        assert!((v.w / Z - w).abs() < 0.5 && (v.h / Z - h).abs() < 0.5, "{id}: {} x {}", v.w / Z, v.h / Z);
+        assert_eq!(knob_names(&v), knobs, "{id}");
+    }
+}
+
+/// Weave's header: a family pill goes to its first style, and the styles beside it are the family's.
+#[test]
+fn weave_families_show_their_styles() {
+    use dstudio_core::builtin::weave::{PRISM, SKIP, STYLES};
+    use slint::Model;
+    let (mut c, did, def) = controller_with("weave");
+    let style = def.index_of("style").unwrap() as i32;
+    let pills = |c: &Controller| -> Vec<(String, i32, bool)> {
+        view(c, did, def).pills.iter().filter(|p| p.param == style).map(|p| (p.label.to_string(), p.index, p.active)).collect()
+    };
+    let (_, first, _) = pills(&c).into_iter().find(|p| p.0 == "Taps").expect("the family");
+    c.panel_choice(did, style, first);
+    let shown = pills(&c);
+    let lit: Vec<&str> = shown.iter().filter(|p| p.2).map(|p| p.0.as_str()).collect();
+    assert_eq!((shown.len(), lit), (7, vec!["Echoes", "Taps"]));
+    assert!(shown.contains(&(STYLES[SKIP].into(), SKIP as i32, false)) && shown.contains(&(STYLES[PRISM].into(), PRISM as i32, false)));
+}
+
 /// Cost of rebuilding a dynamics window with a full history, against its card
 /// (`cargo test -p dstudio-app --release bench_dynamics_windows -- --ignored --nocapture`).
 #[test]
@@ -859,6 +895,11 @@ fn bench_dynamics_windows() {
         "pitch-corrector",
         "shaper",
         "lfo",
+        "ducker",
+        "carve",
+        "depth-eq",
+        "voice-shifter",
+        "weave",
     ] {
         let (mut c, did, def) = controller_with(id);
         let h: std::collections::VecDeque<_> =

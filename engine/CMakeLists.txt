@@ -265,6 +265,11 @@ add_library(dstudio_engine STATIC
   src/devices/spectrum.cpp
   src/devices/tuner.cpp
   src/devices/shaper.cpp
+  src/devices/ducker.cpp
+  src/devices/voice_shifter.cpp
+  src/devices/depth_eq.cpp
+  src/devices/carve.cpp
+  src/devices/weave.cpp
   src/devices/trance_gate.cpp
   $<TARGET_OBJECTS:dstudio_vst3_host>
   $<TARGET_OBJECTS:dstudio_decoders>
@@ -584,6 +589,11 @@ if(DSTUDIO_ENGINE_BUILD_TESTS)
     tests/devices/test_spectrum.cpp
     tests/devices/test_tuner.cpp
     tests/devices/test_shaper.cpp
+    tests/devices/test_ducker.cpp
+    tests/devices/test_voice_shifter.cpp
+    tests/devices/test_depth_eq.cpp
+    tests/devices/test_carve.cpp
+    tests/devices/test_weave.cpp
     tests/devices/test_arpeggiator.cpp
     tests/devices/test_envelope_follower.cpp
     tests/devices/test_follow.cpp

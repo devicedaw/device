@@ -63,6 +63,7 @@ const fn band(n: &'static [&'static str; 11]) -> EqBand {
         low_atten: Some(n[8]),
         dyn_on: Some(n[9]),
         dyn_range: Some(n[10]),
+        depth: None,
     }
 }
 

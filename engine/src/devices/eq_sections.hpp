@@ -349,6 +349,18 @@ struct Cascade {
     }
 };
 
+// Two cascades side by side: `a` on the left channel, `b` on the right. They are independent, so
+// the CPU overlaps them as it does the two channels of one cascade.
+inline void run_split(const Cascade& a, const Cascade& b, float* l, float* r, uint32_t frames) noexcept {
+    for (uint32_t i = 0; i < frames; ++i) {
+        float xl = l[i], xr = r[i];
+        for (int j = 0; j < a.n; ++j) xl = tick(*a.c[j], *a.s[j], 0, xl);
+        for (int j = 0; j < b.n; ++j) xr = tick(*b.c[j], *b.s[j], 1, xr);
+        l[i] = xl;
+        r[i] = xr;
+    }
+}
+
 // Flush denormals and recover from non-finite state (hostile input).
 inline void sanitize(State& st) noexcept {
     for (int ch = 0; ch < 2; ++ch) {
@@ -375,6 +387,7 @@ struct BandRunner {
     bool dirty = true;
     // Shape or slope changed: the sections' saved state belongs to another design.
     bool retopo = false;
+    float amount = 1.0f; // how much of the band is heard while on
 
     void reset() noexcept {
         for (State& s : st) s.clear();
@@ -382,12 +395,18 @@ struct BandRunner {
         dirty = true;
     }
 
+    // Whether the band still has to move to its settings.
+    bool moving() const noexcept {
+        return !primed || level != (on ? amount : 0.0f) || target.freq != cur.freq || target.gain_db != cur.gain_db || target.q != cur.q ||
+               target.shape != cur.shape || target.slope_db != cur.slope_db;
+    }
+
     // One control step toward the target (one-pole coefficient a per step).
     // Returns true while the band is still moving.
     bool glide(float a) noexcept {
         if (!primed) {
             cur = target;
-            level = on ? 1.0f : 0.0f;
+            level = on ? amount : 0.0f;
             primed = true;
             dirty = true;
             return false;
@@ -418,7 +437,7 @@ struct BandRunner {
         step_lin(cur.gain_db, target.gain_db, 1e-4f);
         step_lin(cur.overshoot, target.overshoot, 1e-5f);
         step_lin(cur.low_atten_db, target.low_atten_db, 1e-4f);
-        step_lin(level, on ? 1.0f : 0.0f, 1e-4f);
+        step_lin(level, on ? amount : 0.0f, 1e-4f);
         dirty |= moving;
         return moving;
     }

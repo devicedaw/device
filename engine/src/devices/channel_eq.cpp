@@ -66,9 +66,7 @@ public:
             t.slope_db = t.shape == eq::Shape::HighPass ? hp_slope : t.shape == eq::Shape::LowPass ? lp_slope : 12.0f;
             br.target = t;
             br.on = p[4 * b + 3] >= 0.5f;
-            moving |= br.target.freq != br.cur.freq || br.target.gain_db != br.cur.gain_db || br.target.q != br.cur.q ||
-                      br.level != (br.on ? 1.0f : 0.0f) || !br.primed || br.target.shape != br.cur.shape ||
-                      br.target.slope_db != br.cur.slope_db;
+            moving |= br.moving();
         }
         const float out = dsp::db_to_gain(std::clamp(p[kOutput], -48.0f, 48.0f));
         if (!primed_) {

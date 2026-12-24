@@ -24,7 +24,7 @@ void PitchShifter::prepare(uint32_t fft_size) {
         window_[i] = static_cast<float>(0.5 - 0.5 * std::cos(2.0 * 3.14159265358979323846 * i / n_));
     for (auto* v : {&in_fifo_, &out_fifo_, &frame_}) v->assign(n_, 0.0f);
     accum_.assign(2 * n_, 0.0f);
-    for (auto* v : {&re_, &im_, &mag_, &phase_, &last_phase_, &omega_, &out_phase_acc_, &out_re_, &out_im_, &out_mag_, &out_ph_, &env_in_, &cep_re_, &cep_im_})
+    for (auto* v : {&re_, &im_, &mag_, &phase_, &last_phase_, &omega_, &out_phase_acc_, &out_re_, &out_im_, &out_mag_, &out_ph_, &env_in_, &env_out_, &cep_re_, &cep_im_})
         v->assign(bins_, 0.0f);
     cep_.assign(n_, 0.0f);
     peaks_.assign(bins_, 0);
@@ -35,9 +35,36 @@ void PitchShifter::reset() noexcept {
     for (auto* v : {&in_fifo_, &out_fifo_, &accum_, &last_phase_, &out_phase_acc_})
         std::fill(v->begin(), v->end(), 0.0f);
     pos_ = n_ - hop_;
+    set_voice_period(0.0f);
+    seed_ = 0x9e3779b9u;
 }
 
 void PitchShifter::set_ratio(float ratio) noexcept { ratio_ = std::clamp(ratio, 0.25f, 4.0f); }
+
+void PitchShifter::set_formant_ratio(float ratio) noexcept { formant_ratio_ = std::clamp(ratio, 0.125f, 8.0f); }
+
+// The quefrencies the envelope keeps (with a short taper): ~1 ms at least, formant scale.
+void PitchShifter::set_voice_period(float period) noexcept {
+    const uint32_t least = std::max<uint32_t>(12, n_ / 48);
+    keep_ = std::clamp(static_cast<uint32_t>(0.5f * std::max(period, 0.0f)), least, n_ / 8);
+}
+
+// The same noise in every instance after a reset, so a centred voice keeps its breath centred.
+void PitchShifter::add_air(const float* env) noexcept {
+    const auto first = static_cast<uint32_t>(std::max(1.0f, air_start_));
+    const auto uniform = [this]() noexcept {
+        seed_ ^= seed_ << 13;
+        seed_ ^= seed_ >> 17;
+        seed_ ^= seed_ << 5;
+        return static_cast<float>(static_cast<int32_t>(seed_)) * (1.0f / 2147483648.0f);
+    };
+    for (uint32_t j = first; j + 1 < bins_; ++j) {
+        const float fade = std::min(1.0f, static_cast<float>(j) / air_start_ - 1.0f);
+        const float g = air_ * fade * env[j];
+        out_re_[j] += g * uniform();
+        out_im_[j] += g * uniform();
+    }
+}
 
 void PitchShifter::process(const float* in, float* out, uint32_t n) noexcept {
     const uint32_t lat = n_ - hop_;
@@ -59,13 +86,11 @@ void PitchShifter::envelope(const float* mag, float* env) noexcept {
         cep_im_[k] = 0.0f;
     }
     fft_.inverse(cep_re_.data(), cep_im_.data(), cep_.data());
-    // Keep quefrencies below ~1.5 ms (formant scale), with a short taper.
-    const auto keep = std::max<uint32_t>(12, n_ / 48);
     for (uint32_t q = 0; q < n_; ++q) {
         const uint32_t d = std::min(q, n_ - q);
         float w = 0.0f;
-        if (d < keep) w = 1.0f;
-        else if (d < keep + 4) w = 0.5f + 0.5f * std::cos(3.14159265f * static_cast<float>(d - keep) / 4.0f);
+        if (d < keep_) w = 1.0f;
+        else if (d < keep_ + 4) w = 0.5f + 0.5f * std::cos(3.14159265f * static_cast<float>(d - keep_) / 4.0f);
         cep_[q] *= w;
     }
     fft_.forward(cep_.data(), cep_re_.data(), cep_im_.data());
@@ -89,7 +114,18 @@ void PitchShifter::frame() noexcept {
 
     std::fill(out_mag_.begin(), out_mag_.end(), 0.0f);
     std::fill(out_ph_.begin(), out_ph_.end(), 0.0f);
-    if (formant_) envelope(mag_.data(), env_in_.data());
+    const float* env_out = env_in_.data();
+    if (formant_ || air_ > 0.0f) {
+        envelope(mag_.data(), env_in_.data());
+        if (formant_ && formant_ratio_ != 1.0f) {
+            for (uint32_t k = 0; k < bins_; ++k) {
+                const float at = std::min(static_cast<float>(k) / formant_ratio_, static_cast<float>(bins_ - 1));
+                const auto i = std::min(static_cast<uint32_t>(at), bins_ - 2);
+                env_out_[k] = env_in_[i] + (at - static_cast<float>(i)) * (env_in_[i + 1] - env_in_[i]);
+            }
+            env_out = env_out_.data();
+        }
+    }
 
     // Peaks: local maxima above a floor relative to the frame maximum.
     float maxm = 0.0f;
@@ -120,7 +156,7 @@ void PitchShifter::frame() noexcept {
             if (j <= 0 || j >= bins) continue;
             const auto uj = static_cast<uint32_t>(j), ub = static_cast<uint32_t>(b);
             float m = mag_[ub];
-            if (formant_) m *= std::min(32.0f, env_in_[uj] / std::max(env_in_[ub], 1e-9f));
+            if (formant_) m *= std::min(32.0f, env_out[uj] / std::max(env_in_[ub], 1e-9f));
             if (m > out_mag_[uj]) {
                 out_mag_[uj] = m;
                 out_ph_[uj] = phase_[ub] + rot;
@@ -132,6 +168,7 @@ void PitchShifter::frame() noexcept {
         out_re_[j] = out_mag_[j] * std::cos(out_ph_[j]);
         out_im_[j] = out_mag_[j] * std::sin(out_ph_[j]);
     }
+    if (air_ > 0.0f) add_air(env_out);
     out_im_[0] = 0.0f;
     out_im_[bins_ - 1] = 0.0f;
     fft_.inverse(out_re_.data(), out_im_.data(), frame_.data());

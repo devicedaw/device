@@ -37,11 +37,15 @@ bitcrusher	downsample	Downsample
 bitcrusher	mix	Mix	
 bitcrusher	dither	Dither	
 bitcrusher	jitter	Jitter	
+bitcrusher	smooth	Smooth	Off|On
+bitcrusher	output_gain	Output	
 widener	width2	Width	
 widener	midgain	Mid Gain	
 widener	sidegain	Side Gain	
 widener	lowcut	Low Cut	
 widener	mix	Mix	
+widener	mono	Mono	Off|On
+widener	output_gain	Output	
 utility	gain	Gain	
 utility	balance	Balance	
 utility	width	Width	
@@ -337,6 +341,7 @@ auto-filter	lfo_stereo	LFO Stereo
 auto-filter	mix	Mix	
 auto-filter	mode	Mode	Filter|DJ
 auto-filter	dj_position	DJ Position	
+auto-filter	output_gain	Output	
 glue-compressor	threshold	Threshold	
 glue-compressor	ratio	Ratio	2:1|4:1|10:1
 glue-compressor	attack	Attack	0.1 ms|0.3 ms|1 ms|3 ms|10 ms|30 ms
@@ -380,6 +385,7 @@ gate	release	Release
 gate	lookahead	Lookahead	
 gate	sidechain_hpf	Sidechain HPF	
 gate	mix	Mix	
+gate	sidechain	Sidechain	Off|On
 transient-shaper	attack	Attack	
 transient-shaper	sustain	Sustain	
 transient-shaper	sensitivity	Sensitivity	
@@ -452,6 +458,7 @@ tremolo	stereo_phase	Stereo Phase
 tremolo	mix	Mix	
 tremolo	sync	Sync	Free|Sync
 tremolo	rate_sync	Rate Sync	8/1|4/1|2/1|1/1|1/2.|1/2|1/2T|1/4.|1/4|1/4T|1/8.|1/8|1/8T|1/16.|1/16|1/16T|1/32|1/64.|1/64|1/64T
+tremolo	output_gain	Output	
 autopanner	rate	Rate	
 autopanner	depth	Depth	
 autopanner	shape	Shape	Sine|Triangle|Square|Random
@@ -459,6 +466,7 @@ autopanner	phase	Phase
 autopanner	mix	Mix	
 autopanner	sync	Sync	Free|Sync
 autopanner	rate_sync	Rate Sync	8/1|4/1|2/1|1/1|1/2.|1/2|1/2T|1/4.|1/4|1/4T|1/8.|1/8|1/8T|1/16.|1/16|1/16T|1/32|1/64.|1/64|1/64T
+autopanner	output_gain	Output	
 ring-mod	frequency	Frequency	
 ring-mod	bias	Bias	
 ring-mod	rectify	Rectify	
@@ -505,6 +513,7 @@ delay	timeMs	Time
 delay	link	Link	Off|On
 delay	timeDivisionR	Time Division R	2/1|1/1|Dot 1/2|1/2|Trip 1/2|Dot 1/4|1/4|Trip 1/4|Dot 1/8|1/8|Trip 1/8|Dot 1/16|1/16|Trip 1/16|1/32
 delay	timeMsR	Time R	
+delay	output_gain	Output	
 echo	machine	Machine	Tape Loop|Drum|Cartridge
 echo	mode_loop	Tape Loop Mode	1 · Head 1|2 · Head 2|3 · Head 3|4 · Heads 2+3|5 · Head 1 + spring|6 · Head 2 + spring|7 · Head 3 + spring|8 · Heads 1+2 + spring|9 · Heads 2+3 + spring|10 · Heads 1+3 + spring|11 · All heads + spring|12 · Spring only
 echo	mode_drum	Drum Selector	Echo|Repeat|Swell
@@ -664,6 +673,7 @@ reverb	shift1	Shift 1	-Oct|-5th|-4th|-10c|+10c|+4th|+5th|+Oct|+Oct+5th|+2 Oct
 reverb	shift2	Shift 2	Off|-Oct|-5th|-4th|-10c|+10c|+4th|+5th|+Oct|+Oct+5th|+2 Oct
 reverb	shimmer	Shimmer	
 reverb	diffusion	Diffusion	
+reverb	output_gain	Output	
 pitch-shifter	semitones	Semitones	
 pitch-shifter	cents	Cents	
 pitch-shifter	formant_preserve	Formant	Off|On
@@ -747,12 +757,242 @@ multiband-compressor	time	Time
 multiband-compressor	upward	Upward	
 multiband-compressor	downward	Downward	
 multiband-compressor	depth	Depth	
+arpeggiator	pattern	Pattern	Up|Down|Up & down|Down & up|Up & down repeat|Down & up repeat|Converge|Diverge|Random|Thumb|Pinky|Chord|As played
+arpeggiator	rate	Rate	8/1|4/1|2/1|1/1|1/2.|1/2|1/2T|1/4.|1/4|1/4T|1/8.|1/8|1/8T|1/16.|1/16|1/16T|1/32|1/64.|1/64|1/64T
+arpeggiator	octaves	Octaves	
+arpeggiator	repeats	Repeats	
+arpeggiator	latch	Latch	Off|On
+arpeggiator	retrigger	Retrigger	Off|On
+arpeggiator	steps	Steps	
+arpeggiator	gate	Gate	
+arpeggiator	swing	Swing	
+arpeggiator	chance	Chance	
+arpeggiator	mode	Mode	Held|Snap|Climb
+arpeggiator	keySync	Key Sync	Off|On
+arpeggiator	root	Root	C|C#|Db|D|D#|Eb|E|F|F#|Gb|G|G#|Ab|A|A#|Bb|B
+arpeggiator	scale	Scale	Major|Minor|Dorian|Phrygian|Lydian|Mixolydian|Locrian|Harmonic Minor|Melodic Minor|Harmonic Major|Phrygian Dominant|Major Pentatonic|Minor Pentatonic|Blues|Whole Tone|Diminished (Whole–Half)|Diminished (Half–Whole)
+arpeggiator	notes	Scale Notes	
+arpeggiator	low	Lowest Note	
+arpeggiator	high	Highest Note	
+arpeggiator	v1	Step 1 Velocity	
+arpeggiator	v2	Step 2 Velocity	
+arpeggiator	v3	Step 3 Velocity	
+arpeggiator	v4	Step 4 Velocity	
+arpeggiator	v5	Step 5 Velocity	
+arpeggiator	v6	Step 6 Velocity	
+arpeggiator	v7	Step 7 Velocity	
+arpeggiator	v8	Step 8 Velocity	
+arpeggiator	v9	Step 9 Velocity	
+arpeggiator	v10	Step 10 Velocity	
+arpeggiator	v11	Step 11 Velocity	
+arpeggiator	v12	Step 12 Velocity	
+arpeggiator	v13	Step 13 Velocity	
+arpeggiator	v14	Step 14 Velocity	
+arpeggiator	v15	Step 15 Velocity	
+arpeggiator	v16	Step 16 Velocity	
+arpeggiator	v17	Step 17 Velocity	
+arpeggiator	v18	Step 18 Velocity	
+arpeggiator	v19	Step 19 Velocity	
+arpeggiator	v20	Step 20 Velocity	
+arpeggiator	v21	Step 21 Velocity	
+arpeggiator	v22	Step 22 Velocity	
+arpeggiator	v23	Step 23 Velocity	
+arpeggiator	v24	Step 24 Velocity	
+arpeggiator	v25	Step 25 Velocity	
+arpeggiator	v26	Step 26 Velocity	
+arpeggiator	v27	Step 27 Velocity	
+arpeggiator	v28	Step 28 Velocity	
+arpeggiator	v29	Step 29 Velocity	
+arpeggiator	v30	Step 30 Velocity	
+arpeggiator	v31	Step 31 Velocity	
+arpeggiator	v32	Step 32 Velocity	
+arpeggiator	o1	Step 1 Octave	
+arpeggiator	o2	Step 2 Octave	
+arpeggiator	o3	Step 3 Octave	
+arpeggiator	o4	Step 4 Octave	
+arpeggiator	o5	Step 5 Octave	
+arpeggiator	o6	Step 6 Octave	
+arpeggiator	o7	Step 7 Octave	
+arpeggiator	o8	Step 8 Octave	
+arpeggiator	o9	Step 9 Octave	
+arpeggiator	o10	Step 10 Octave	
+arpeggiator	o11	Step 11 Octave	
+arpeggiator	o12	Step 12 Octave	
+arpeggiator	o13	Step 13 Octave	
+arpeggiator	o14	Step 14 Octave	
+arpeggiator	o15	Step 15 Octave	
+arpeggiator	o16	Step 16 Octave	
+arpeggiator	o17	Step 17 Octave	
+arpeggiator	o18	Step 18 Octave	
+arpeggiator	o19	Step 19 Octave	
+arpeggiator	o20	Step 20 Octave	
+arpeggiator	o21	Step 21 Octave	
+arpeggiator	o22	Step 22 Octave	
+arpeggiator	o23	Step 23 Octave	
+arpeggiator	o24	Step 24 Octave	
+arpeggiator	o25	Step 25 Octave	
+arpeggiator	o26	Step 26 Octave	
+arpeggiator	o27	Step 27 Octave	
+arpeggiator	o28	Step 28 Octave	
+arpeggiator	o29	Step 29 Octave	
+arpeggiator	o30	Step 30 Octave	
+arpeggiator	o31	Step 31 Octave	
+arpeggiator	o32	Step 32 Octave	
+arpeggiator	g1	Step 1 Gate	
+arpeggiator	g2	Step 2 Gate	
+arpeggiator	g3	Step 3 Gate	
+arpeggiator	g4	Step 4 Gate	
+arpeggiator	g5	Step 5 Gate	
+arpeggiator	g6	Step 6 Gate	
+arpeggiator	g7	Step 7 Gate	
+arpeggiator	g8	Step 8 Gate	
+arpeggiator	g9	Step 9 Gate	
+arpeggiator	g10	Step 10 Gate	
+arpeggiator	g11	Step 11 Gate	
+arpeggiator	g12	Step 12 Gate	
+arpeggiator	g13	Step 13 Gate	
+arpeggiator	g14	Step 14 Gate	
+arpeggiator	g15	Step 15 Gate	
+arpeggiator	g16	Step 16 Gate	
+arpeggiator	g17	Step 17 Gate	
+arpeggiator	g18	Step 18 Gate	
+arpeggiator	g19	Step 19 Gate	
+arpeggiator	g20	Step 20 Gate	
+arpeggiator	g21	Step 21 Gate	
+arpeggiator	g22	Step 22 Gate	
+arpeggiator	g23	Step 23 Gate	
+arpeggiator	g24	Step 24 Gate	
+arpeggiator	g25	Step 25 Gate	
+arpeggiator	g26	Step 26 Gate	
+arpeggiator	g27	Step 27 Gate	
+arpeggiator	g28	Step 28 Gate	
+arpeggiator	g29	Step 29 Gate	
+arpeggiator	g30	Step 30 Gate	
+arpeggiator	g31	Step 31 Gate	
+arpeggiator	g32	Step 32 Gate	
+arpeggiator	c1	Step 1 Chance	
+arpeggiator	c2	Step 2 Chance	
+arpeggiator	c3	Step 3 Chance	
+arpeggiator	c4	Step 4 Chance	
+arpeggiator	c5	Step 5 Chance	
+arpeggiator	c6	Step 6 Chance	
+arpeggiator	c7	Step 7 Chance	
+arpeggiator	c8	Step 8 Chance	
+arpeggiator	c9	Step 9 Chance	
+arpeggiator	c10	Step 10 Chance	
+arpeggiator	c11	Step 11 Chance	
+arpeggiator	c12	Step 12 Chance	
+arpeggiator	c13	Step 13 Chance	
+arpeggiator	c14	Step 14 Chance	
+arpeggiator	c15	Step 15 Chance	
+arpeggiator	c16	Step 16 Chance	
+arpeggiator	c17	Step 17 Chance	
+arpeggiator	c18	Step 18 Chance	
+arpeggiator	c19	Step 19 Chance	
+arpeggiator	c20	Step 20 Chance	
+arpeggiator	c21	Step 21 Chance	
+arpeggiator	c22	Step 22 Chance	
+arpeggiator	c23	Step 23 Chance	
+arpeggiator	c24	Step 24 Chance	
+arpeggiator	c25	Step 25 Chance	
+arpeggiator	c26	Step 26 Chance	
+arpeggiator	c27	Step 27 Chance	
+arpeggiator	c28	Step 28 Chance	
+arpeggiator	c29	Step 29 Chance	
+arpeggiator	c30	Step 30 Chance	
+arpeggiator	c31	Step 31 Chance	
+arpeggiator	c32	Step 32 Chance	
+arpeggiator	s1	Step 1 Swing	
+arpeggiator	s2	Step 2 Swing	
+arpeggiator	s3	Step 3 Swing	
+arpeggiator	s4	Step 4 Swing	
+arpeggiator	s5	Step 5 Swing	
+arpeggiator	s6	Step 6 Swing	
+arpeggiator	s7	Step 7 Swing	
+arpeggiator	s8	Step 8 Swing	
+arpeggiator	s9	Step 9 Swing	
+arpeggiator	s10	Step 10 Swing	
+arpeggiator	s11	Step 11 Swing	
+arpeggiator	s12	Step 12 Swing	
+arpeggiator	s13	Step 13 Swing	
+arpeggiator	s14	Step 14 Swing	
+arpeggiator	s15	Step 15 Swing	
+arpeggiator	s16	Step 16 Swing	
+arpeggiator	s17	Step 17 Swing	
+arpeggiator	s18	Step 18 Swing	
+arpeggiator	s19	Step 19 Swing	
+arpeggiator	s20	Step 20 Swing	
+arpeggiator	s21	Step 21 Swing	
+arpeggiator	s22	Step 22 Swing	
+arpeggiator	s23	Step 23 Swing	
+arpeggiator	s24	Step 24 Swing	
+arpeggiator	s25	Step 25 Swing	
+arpeggiator	s26	Step 26 Swing	
+arpeggiator	s27	Step 27 Swing	
+arpeggiator	s28	Step 28 Swing	
+arpeggiator	s29	Step 29 Swing	
+arpeggiator	s30	Step 30 Swing	
+arpeggiator	s31	Step 31 Swing	
+arpeggiator	s32	Step 32 Swing	
+arpeggiator	t1	Step 1 Tie	Off|On
+arpeggiator	t2	Step 2 Tie	Off|On
+arpeggiator	t3	Step 3 Tie	Off|On
+arpeggiator	t4	Step 4 Tie	Off|On
+arpeggiator	t5	Step 5 Tie	Off|On
+arpeggiator	t6	Step 6 Tie	Off|On
+arpeggiator	t7	Step 7 Tie	Off|On
+arpeggiator	t8	Step 8 Tie	Off|On
+arpeggiator	t9	Step 9 Tie	Off|On
+arpeggiator	t10	Step 10 Tie	Off|On
+arpeggiator	t11	Step 11 Tie	Off|On
+arpeggiator	t12	Step 12 Tie	Off|On
+arpeggiator	t13	Step 13 Tie	Off|On
+arpeggiator	t14	Step 14 Tie	Off|On
+arpeggiator	t15	Step 15 Tie	Off|On
+arpeggiator	t16	Step 16 Tie	Off|On
+arpeggiator	t17	Step 17 Tie	Off|On
+arpeggiator	t18	Step 18 Tie	Off|On
+arpeggiator	t19	Step 19 Tie	Off|On
+arpeggiator	t20	Step 20 Tie	Off|On
+arpeggiator	t21	Step 21 Tie	Off|On
+arpeggiator	t22	Step 22 Tie	Off|On
+arpeggiator	t23	Step 23 Tie	Off|On
+arpeggiator	t24	Step 24 Tie	Off|On
+arpeggiator	t25	Step 25 Tie	Off|On
+arpeggiator	t26	Step 26 Tie	Off|On
+arpeggiator	t27	Step 27 Tie	Off|On
+arpeggiator	t28	Step 28 Tie	Off|On
+arpeggiator	t29	Step 29 Tie	Off|On
+arpeggiator	t30	Step 30 Tie	Off|On
+arpeggiator	t31	Step 31 Tie	Off|On
+arpeggiator	t32	Step 32 Tie	Off|On
+follow	layout	Layout	Keyswitch|Zones
+follow	keyStart	Keyswitch Start	C-1|C0|C1|C2|C3|C4
+follow	zoneStart	Zones Start	C-1|C0|C1|C2|C3|C4
+follow	play	Play	Chord|Melody|Bass
+follow	octave	Octave	
+follow	hold	Hold	Off|On
+follow	arp	Chord Sound	Hold|Arp
+follow	pattern	Pattern	Up|Down|Up & down|Down & up|Up & down repeat|Down & up repeat|Converge|Diverge|Random|Thumb|Pinky|Chord|As played
+follow	rate	Rate	8/1|4/1|2/1|1/1|1/2.|1/2|1/2T|1/4.|1/4|1/4T|1/8.|1/8|1/8T|1/16.|1/16|1/16T|1/32|1/64.|1/64|1/64T
+follow	octaves	Octaves	
+follow	retrigger	Retrigger	Continuous|Restart
+follow	low	Lowest Note	
+follow	high	Highest Note	
+follow	chord	Chord	
+follow	tones	Chord Notes	
+follow	source	Follow	Auto|Chord Track
+follow	touch	Set by Hand	
 lfo	shape	Shape	Sine|Triangle|Saw Up|Saw Down|Square|Random|Smooth Random
 lfo	sync	Sync	Free|Sync
 lfo	rate	Rate	
 lfo	rateSync	Rate Sync	8/1|4/1|2/1|1/1|1/2.|1/2|1/2T|1/4.|1/4|1/4T|1/8.|1/8|1/8T|1/16.|1/16|1/16T|1/32|1/64.|1/64|1/64T
 lfo	depth	Depth	
 lfo	phase	Phase	
+envelope-follower	attack	Attack	
+envelope-follower	release	Release	
+envelope-follower	gain	Gain	
+envelope-follower	depth	Depth	
 device-rack	macro1	Macro 1	
 device-rack	macro2	Macro 2	
 device-rack	macro3	Macro 3	
@@ -1614,12 +1854,14 @@ dehummer	num_harmonics	Harmonics
 dehummer	notch_width	Q	
 dehummer	depth	Depth	
 dehummer	mix	Mix	
+dehummer	listen	Listen	Off|On
 denoiser	threshold	Threshold	
 denoiser	reduction	Reduction	
 denoiser	frequency_smoothing	Frequency Smoothing	
 denoiser	attack	Attack	
 denoiser	release	Release	
 denoiser	mix	Mix	
+denoiser	listen	Listen	Off|On
 pitch-corrector	speed	Speed	
 pitch-corrector	key	Key	C|C#|D|D#|E|F|F#|G|G#|A|A#|B
 pitch-corrector	scale	Scale	Chromatic|Major|Minor
@@ -2064,3 +2306,152 @@ shaper	pitch_p15_bend	Pitch P15 Bend
 shaper	pitch_p16_x	Pitch P16 Position	
 shaper	pitch_p16_y	Pitch P16 Height	
 shaper	pitch_p16_bend	Pitch P16 Bend	
+ducker	trigger	Trigger	Sync|Audio
+ducker	length	Length	1/8|1/4|1/2|1/1
+ducker	mix	Mix	
+ducker	shift	Shift	
+ducker	band	Band	Full|Lows
+ducker	split	Split	
+ducker	listen	Listen	Off|On
+ducker	key_band	Key	Full|Lows|Highs
+ducker	threshold	Threshold	
+ducker	loop	Loop	Off|On
+ducker	smooth	Smooth	Off|On
+ducker	output	Output	
+ducker	sidechain	Sidechain	Off|On
+ducker	points	Points	
+ducker	p1_x	P1 Position	
+ducker	p1_y	P1 Height	
+ducker	p1_bend	P1 Bend	
+ducker	p2_x	P2 Position	
+ducker	p2_y	P2 Height	
+ducker	p2_bend	P2 Bend	
+ducker	p3_x	P3 Position	
+ducker	p3_y	P3 Height	
+ducker	p3_bend	P3 Bend	
+ducker	p4_x	P4 Position	
+ducker	p4_y	P4 Height	
+ducker	p4_bend	P4 Bend	
+ducker	p5_x	P5 Position	
+ducker	p5_y	P5 Height	
+ducker	p5_bend	P5 Bend	
+ducker	p6_x	P6 Position	
+ducker	p6_y	P6 Height	
+ducker	p6_bend	P6 Bend	
+ducker	p7_x	P7 Position	
+ducker	p7_y	P7 Height	
+ducker	p7_bend	P7 Bend	
+ducker	p8_x	P8 Position	
+ducker	p8_y	P8 Height	
+ducker	p8_bend	P8 Bend	
+ducker	p9_x	P9 Position	
+ducker	p9_y	P9 Height	
+ducker	p9_bend	P9 Bend	
+ducker	p10_x	P10 Position	
+ducker	p10_y	P10 Height	
+ducker	p10_bend	P10 Bend	
+ducker	p11_x	P11 Position	
+ducker	p11_y	P11 Height	
+ducker	p11_bend	P11 Bend	
+ducker	p12_x	P12 Position	
+ducker	p12_y	P12 Height	
+ducker	p12_bend	P12 Bend	
+ducker	p13_x	P13 Position	
+ducker	p13_y	P13 Height	
+ducker	p13_bend	P13 Bend	
+ducker	p14_x	P14 Position	
+ducker	p14_y	P14 Height	
+ducker	p14_bend	P14 Bend	
+ducker	p15_x	P15 Position	
+ducker	p15_y	P15 Height	
+ducker	p15_bend	P15 Bend	
+ducker	p16_x	P16 Position	
+ducker	p16_y	P16 Height	
+ducker	p16_bend	P16 Bend	
+voice-shifter	mode	Mode	Transpose|Key|Robot
+voice-shifter	link	Link	Off|On
+voice-shifter	pitch	Pitch	
+voice-shifter	formant	Formant	
+voice-shifter	air	Air	
+voice-shifter	mix	Mix	
+voice-shifter	notes	Notes	
+voice-shifter	notes_follow	Follow Key	Off|On
+depth-eq	band1_freq	Band 1 Freq	
+depth-eq	band1_gain	Band 1 Gain	
+depth-eq	band1_q	Band 1 Q	
+depth-eq	band1_on	Band 1 On	Off|On
+depth-eq	band1_type	Band 1 Type	Bell|Low Shelf|High Shelf|Notch|High Pass|Low Pass
+depth-eq	band1_depth	Band 1 Depth	
+depth-eq	band2_freq	Band 2 Freq	
+depth-eq	band2_gain	Band 2 Gain	
+depth-eq	band2_q	Band 2 Q	
+depth-eq	band2_on	Band 2 On	Off|On
+depth-eq	band2_type	Band 2 Type	Bell|Low Shelf|High Shelf|Notch|High Pass|Low Pass
+depth-eq	band2_depth	Band 2 Depth	
+depth-eq	band3_freq	Band 3 Freq	
+depth-eq	band3_gain	Band 3 Gain	
+depth-eq	band3_q	Band 3 Q	
+depth-eq	band3_on	Band 3 On	Off|On
+depth-eq	band3_type	Band 3 Type	Bell|Low Shelf|High Shelf|Notch|High Pass|Low Pass
+depth-eq	band3_depth	Band 3 Depth	
+depth-eq	band4_freq	Band 4 Freq	
+depth-eq	band4_gain	Band 4 Gain	
+depth-eq	band4_q	Band 4 Q	
+depth-eq	band4_on	Band 4 On	Off|On
+depth-eq	band4_type	Band 4 Type	Bell|Low Shelf|High Shelf|Notch|High Pass|Low Pass
+depth-eq	band4_depth	Band 4 Depth	
+depth-eq	band5_freq	Band 5 Freq	
+depth-eq	band5_gain	Band 5 Gain	
+depth-eq	band5_q	Band 5 Q	
+depth-eq	band5_on	Band 5 On	Off|On
+depth-eq	band5_type	Band 5 Type	Bell|Low Shelf|High Shelf|Notch|High Pass|Low Pass
+depth-eq	band5_depth	Band 5 Depth	
+depth-eq	band6_freq	Band 6 Freq	
+depth-eq	band6_gain	Band 6 Gain	
+depth-eq	band6_q	Band 6 Q	
+depth-eq	band6_on	Band 6 On	Off|On
+depth-eq	band6_type	Band 6 Type	Bell|Low Shelf|High Shelf|Notch|High Pass|Low Pass
+depth-eq	band6_depth	Band 6 Depth	
+depth-eq	band7_freq	Band 7 Freq	
+depth-eq	band7_gain	Band 7 Gain	
+depth-eq	band7_q	Band 7 Q	
+depth-eq	band7_on	Band 7 On	Off|On
+depth-eq	band7_type	Band 7 Type	Bell|Low Shelf|High Shelf|Notch|High Pass|Low Pass
+depth-eq	band7_depth	Band 7 Depth	
+depth-eq	band8_freq	Band 8 Freq	
+depth-eq	band8_gain	Band 8 Gain	
+depth-eq	band8_q	Band 8 Q	
+depth-eq	band8_on	Band 8 On	Off|On
+depth-eq	band8_type	Band 8 Type	Bell|Low Shelf|High Shelf|Notch|High Pass|Low Pass
+depth-eq	band8_depth	Band 8 Depth	
+depth-eq	output	Output Gain	
+depth-eq	hp_slope	HP Slope	12 dB/oct|24 dB/oct|36 dB/oct|48 dB/oct
+depth-eq	lp_slope	LP Slope	12 dB/oct|24 dB/oct|36 dB/oct|48 dB/oct
+depth-eq	listen	Listen	Off|Band 1|Band 2|Band 3|Band 4|Band 5|Band 6|Band 7|Band 8
+carve	amount	Amount	
+carve	range	Range	
+carve	focus	Focus	
+carve	low_limit	Low Limit	
+carve	high_limit	High Limit	
+carve	speed	Speed	Fast|Medium|Slow
+carve	listen	Listen	Off|On
+carve	output	Output	
+carve	sidechain	Sidechain	Off|On
+weave	style	Style	Stack|Shuffle|Bend|Mist|Drone|Cascade|Stutter|Swap|Ladder|Echoes|Skip|Prism
+weave	amount	Amount	
+weave	length	Length	
+weave	time	Time	1/1|1/2.|1/2|1/4.|1/4|1/8.|1/8|1/16.|1/16|1/32
+weave	smooth	Smooth	
+weave	octaves	Octaves	Unison|Up|Down|Up + Down
+weave	reverse	Reverse	Off|On
+weave	hold	Hold	Off|On
+weave	color	Color	Clean|Crush|Filter|Warm
+weave	wobble	Wobble	
+weave	wobble_rate	Wobble Rate	
+weave	width	Width	
+weave	tone	Tone	
+weave	space	Space	
+weave	space_mode	Space Mode	Room|Hall|Plate|Haze
+weave	mix	Mix	
+weave	mix_lock	Mix Lock	Off|On
+weave	output	Output	

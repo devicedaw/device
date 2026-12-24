@@ -30,6 +30,7 @@ pub mod arpeggiator;
 mod auto_filter;
 mod autopanner;
 mod bitcrusher;
+mod carve;
 mod channel_eq;
 mod character_compressor;
 mod character_eq;
@@ -41,8 +42,10 @@ mod deesser;
 mod dehummer;
 pub mod delay;
 mod denoiser;
+pub mod depth_eq;
 mod distortion;
 pub mod drum_rack;
+pub mod ducker;
 pub mod echo;
 pub mod envelope_follower;
 pub mod eq;
@@ -75,6 +78,8 @@ mod tuner;
 pub use tuner::TUNING_STRINGS;
 pub mod synth_v2;
 mod utility;
+pub mod voice_shifter;
+pub mod weave;
 mod widener;
 
 pub use bitcrusher::crush_picture;
@@ -1015,6 +1020,7 @@ pub fn behavior(def: &DeviceDef) -> Option<&'static Behavior> {
         "grains" => Some(&grains::BEHAVIOR),
         "mastering-limiter" => Some(&mastering_limiter::BEHAVIOR),
         "reverb" => Some(&reverb::BEHAVIOR),
+        "weave" => Some(&weave::BEHAVIOR),
         _ => None,
     }
 }
@@ -1048,6 +1054,8 @@ pub struct Layout {
     pub fixed_width: f32,
     /// Names of the card's views (picker `Control::Views`); the custom view draws the chosen one.
     pub views: &'static [&'static str],
+    /// The view a new card shows.
+    pub first_view: usize,
     /// Dial-row cells spread evenly across the card instead of packing cluster by cluster.
     pub spread_dials: bool,
 }
@@ -1072,6 +1080,7 @@ impl Layout {
         inert_when: &[],
         fixed_width: 0.0,
         views: &[],
+        first_view: 0,
         spread_dials: false,
     };
 
@@ -1193,7 +1202,7 @@ pub const VENDOR: &str = "Device";
 
 /// Every built-in device, in browser order.
 pub fn all() -> &'static [&'static DeviceDef] {
-    static ALL: [&DeviceDef; 47] = [
+    static ALL: [&DeviceDef; 52] = [
         &compressor::COMPRESSOR,
         &distortion::DISTORTION,
         &tape_saturation::TAPE_SATURATION,
@@ -1241,6 +1250,11 @@ pub fn all() -> &'static [&'static DeviceDef] {
         &spectrum::SPECTRUM,
         &trance_gate::TRANCE_GATE,
         &shaper::SHAPER,
+        &ducker::DUCKER,
+        &voice_shifter::VOICE_SHIFTER,
+        &depth_eq::DEPTH_EQ,
+        &carve::CARVE,
+        &weave::WEAVE,
     ];
     &ALL
 }
@@ -1540,6 +1554,9 @@ pub fn engine_device(device: &Device, key: Option<crate::model::ProjectKey>) -> 
     }
     if device.plugin.id == arpeggiator::ID && device.plugin.format == PluginFormat::Builtin {
         arpeggiator::engine_values(&mut d, key);
+    }
+    if device.plugin.id == voice_shifter::ID && device.plugin.format == PluginFormat::Builtin {
+        voice_shifter::engine_values(&mut d, key);
     }
     if device.plugin.id == follow::ID {
         // The track whose chords it follows is read here (follow::lanes), not heard by the engine.

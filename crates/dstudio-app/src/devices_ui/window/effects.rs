@@ -2,13 +2,13 @@
 //! Trance Gate, Widener, Shaper, LFO and Pitch Corrector.
 
 use super::{
-    ACT_HOLD, ACT_SPEC_RESET, BOX_CARD, BOX_DISPLAY, Builder, INSET, Item, Kit, PILL_GHOST, PILL_GHOST_LATCH, Row, TEXT, TG_DISPLAY_X,
-    accent_of, kit, pill_w,
+    ACT_HOLD, ACT_SPEC_RESET, BOX_CARD, BOX_DISPLAY, Builder, INSET, Item, Kit, MENU_TRIGGER, PILL_GHOST, PILL_GHOST_LATCH, Row, TEXT,
+    TG_DISPLAY_X, accent_of, kit, pill_w,
 };
 use crate::PanelText;
 use crate::controller::Controller;
 use crate::devices_ui::model;
-use crate::devices_ui::panel::Z;
+use crate::devices_ui::panel::{Z, sidechain_name};
 use dstudio_core::Device;
 use dstudio_core::builtin::DeviceDef;
 use slint::Color;
@@ -329,6 +329,88 @@ impl Controller {
                 (vec![Item::Knob("mix", "Mix", 2, 72.0, false), Item::Knob("output", "Output", 2, 72.0, false)], 14.0),
             ],
         );
+        row.y + row.h + 16.0
+    }
+
+    /// Ducker: Length and the Trigger in the header; Mix and Shift, then the band that ducks, the
+    /// key that starts it (inert while synced), Smooth and Output.
+    pub(super) fn ducker_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder, y: f32) -> f32 {
+        let val = |id: &str| def.param(id).map_or(0.0, |p| self.panel_value(d, def, p));
+        let left = Self::header_menu(b, MENU_TRIGGER, &self.trigger_source(d, def), "Trigger", b.w - INSET, false);
+        let right = Self::header_rule(b, left);
+        self.header_choice(d, def, b, "length", right);
+        let (full, synced) = (val("band") < 0.5, val("trigger") < 0.5);
+        let row = Row::main(y);
+        self.win_card(
+            d,
+            def,
+            b,
+            row,
+            vec![
+                (vec![Item::Knob("mix", "Mix", 2, 62.0, false), Item::Knob("shift", "Shift", 2, 62.0, false)], 14.0),
+                (
+                    vec![
+                        Item::Pills("band", vec![("Full", 0.0), ("Lows", 1.0)], "Band", 86.0),
+                        Item::Knob("split", "Split", 2, 62.0, full),
+                        Item::Toggle("listen", "Listen", full),
+                    ],
+                    14.0,
+                ),
+                (
+                    vec![
+                        Item::PillsDim("key_band", vec![("Full", 0.0), ("Lows", 1.0), ("Highs", 2.0)], "Key", 136.0, synced),
+                        Item::Knob("threshold", "Threshold", 2, 72.0, synced),
+                        Item::Toggle("loop", "Loop", synced),
+                    ],
+                    14.0,
+                ),
+                (vec![Item::Toggle("smooth", "Smooth", false)], 0.0),
+                (vec![Item::Knob("output", "Output", 2, 62.0, false)], 0.0),
+            ],
+        );
+        row.y + row.h + 16.0
+    }
+
+    /// Carve: Speed, Listen and the track to make room for in the header; Amount and Range, Focus,
+    /// the two limits and the Output below.
+    pub(super) fn carve_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder, y: f32) -> f32 {
+        let source = d.sidechain.map_or("None", |t| self.project().track(t).map_or("Removed", |t| t.name.as_str()));
+        let left = Self::header_menu(b, -1, source, sidechain_name(def), b.w - INSET, false);
+        let right = Self::header_rule(b, left);
+        let left = self.header_latch(d, def, b, "listen", right);
+        let left = Self::header_name(b, "Listen", left - 8.0, false);
+        let right = Self::header_rule(b, left);
+        self.header_choice(d, def, b, "speed", right);
+        let row = Row::main(y);
+        let knob = |id, name| Item::Knob(id, name, 2, 72.0, false);
+        let clusters = vec![
+            (vec![knob("amount", "Amount"), knob("range", "Range")], 14.0),
+            (vec![knob("focus", "Focus")], 0.0),
+            (vec![knob("low_limit", "Low Limit"), knob("high_limit", "High Limit")], 14.0),
+            (vec![knob("output", "Output")], 0.0),
+        ];
+        self.win_card(d, def, b, row, clusters);
+        row.y + row.h + 16.0
+    }
+
+    /// Voice Shifter: Mode and Link in the header; Pitch, Formant, Air and Mix below.
+    pub(super) fn voice_shifter_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder, y: f32) -> f32 {
+        let left = self.header_latch(d, def, b, "link", b.w - INSET);
+        let left = Self::header_name(b, "Link", left - 8.0, false);
+        let right = Self::header_rule(b, left);
+        self.header_choice(d, def, b, "mode", right);
+        let row = Row::rack(y);
+        let knob = |id, name| Item::Knob(id, name, 2, 62.0, false);
+        let clusters = vec![
+            (vec![knob("pitch", "Pitch")], 0.0),
+            (vec![knob("formant", "Formant")], 0.0),
+            (vec![knob("air", "Air"), knob("mix", "Mix")], 14.0),
+        ];
+        // The meters stand beside the dials too, down the whole window.
+        let full = b.w;
+        b.w = kit(def).display.2 + 2.0 * INSET;
+        self.win_card(d, def, b, row, clusters);
+        b.w = full;
         row.y + row.h + 16.0
     }
 

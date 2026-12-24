@@ -1,7 +1,7 @@
 //! Custom field views of the built-in device cards (View::Custom(name)):
 //! the delay's echo train and repeat EQ, the echo's tail, the reverb's tail
-//! picture and EQ wash, the pitch shifter's interval field and the grains
-//! capture field.
+//! picture and EQ wash, the pitch shifter's interval field, the grains capture
+//! field and Weave's buffer.
 //!
 //! Rust draws everything as paths, texts and grip pills in well coordinates
 //! (ui/device_panel.slint FieldView only renders them) and handles every
@@ -19,6 +19,8 @@ use std::collections::{HashMap, VecDeque};
 use std::fmt::Write;
 use std::time::Instant;
 
+mod weave;
+
 /// Card-relative field geometry (unscaled pt at 100%).
 const PAD: f32 = 8.0;
 const DRAG_SLOP: f32 = 3.0;
@@ -26,6 +28,8 @@ const BANDS: usize = 24;
 /// Wet spectrum bands after the delay / reverb readouts (dsp::SpectrumTap, 20 Hz .. 20 kHz).
 const WASH_BANDS: usize = crate::devices_ui::panel_graph::BANDS;
 const TRAIL: usize = 12;
+/// How much of the input's level is kept: all that Weave's buffer holds.
+const KEPT_SECONDS: f32 = 33.0;
 const MINUS: char = '\u{2212}';
 
 /// Live engine state of one custom-view device, refreshed by the poll tick.
@@ -34,9 +38,9 @@ pub struct Live {
     ro: Vec<f32>,
     /// Smoothed band levels (dB) of the wet spectrum (delay, reverb EQ wash).
     wash: Vec<f32>,
-    /// Grains input level history (time, dB), newest last.
+    /// Input level history of Grains and Weave (time, dB), newest last.
     levels: VecDeque<(Instant, f32)>,
-    /// Grains frames (seconds back, semitones, level), newest first.
+    /// What they play (seconds back, semitones, level), frame by frame, newest first.
     trail: VecDeque<Vec<(f32, f32, f32)>>,
 }
 
@@ -478,7 +482,7 @@ fn wash(c: &mut Canvas, live: &Live, color: Color, x_of: &dyn Fn(f32) -> f32, bo
 
 pub(crate) fn field_name(def: &DeviceDef) -> Option<&'static str> {
     match def.layout.view {
-        Some(View::Custom(n @ ("delay" | "echo" | "reverb" | "pitch-shifter" | "grains"))) => Some(n),
+        Some(View::Custom(n @ ("delay" | "echo" | "reverb" | "pitch-shifter" | "grains" | "weave"))) => Some(n),
         _ => None,
     }
 }
@@ -551,6 +555,7 @@ impl Controller {
                 };
                 draw_grains(&mut c, &v, live, accent, self.bpm(), w, wh, drag, hot);
             }
+            "weave" => weave::draw(&mut c, &v, live, accent, self.bpm(), w, wh),
             _ => {}
         }
         let cursor = match (hot, name) {
@@ -1212,7 +1217,7 @@ impl Controller {
             .iter()
             .filter_map(|d| {
                 let def = dstudio_core::builtin::def_of(d)?;
-                Some((d.id, field_name(def)?, def.param("freeze").is_some_and(|p| def.value(d, p) >= 0.5)))
+                Some((d.id, field_name(def)?, def.param("freeze").or(def.param("hold")).is_some_and(|p| def.value(d, p) >= 0.5)))
             })
             .collect();
         let now = Instant::now();
@@ -1239,16 +1244,22 @@ impl Controller {
                         *level = next;
                     }
                 }
-                "grains" => {
+                "grains" | "weave" => {
                     if !frozen {
                         live.levels.push_back((now, ro.first().copied().unwrap_or(-120.0)));
-                        while live.levels.front().is_some_and(|(at, _)| now.duration_since(*at).as_secs_f32() > 21.0) {
+                        while live.levels.front().is_some_and(|(at, _)| now.duration_since(*at).as_secs_f32() > KEPT_SECONDS) {
                             live.levels.pop_front();
                         }
                         dirty |= live.levels.iter().any(|l| l.1 > -48.0);
                     }
-                    let frame: Vec<(f32, f32, f32)> =
-                        ro.get(2..).unwrap_or(&[]).chunks(3).filter(|g| g.len() == 3 && g[2] > 0.0).map(|g| (g[0], g[1], g[2])).collect();
+                    let first = if name == "weave" { 1 } else { 2 };
+                    let frame: Vec<(f32, f32, f32)> = ro
+                        .get(first..)
+                        .unwrap_or(&[])
+                        .chunks(3)
+                        .filter(|g| g.len() == 3 && g[2] > 0.0)
+                        .map(|g| (g[0], g[1], g[2]))
+                        .collect();
                     dirty |= !frame.is_empty() || live.trail.iter().any(|f| !f.is_empty());
                     live.trail.push_front(frame);
                     live.trail.truncate(TRAIL);
@@ -1264,7 +1275,8 @@ impl Controller {
 
     /// Shown view of a card with views (0 = the first).
     pub(crate) fn card_view(&self, device: DeviceId) -> usize {
-        self.devices.panel.fields.views.get(&device).copied().unwrap_or(0)
+        let first = || self.panel_def(device).map_or(0, |(_, def)| def.layout.first_view);
+        self.devices.panel.fields.views.get(&device).copied().unwrap_or_else(first)
     }
 
     /// Card view switch (Echoes / EQ, Tail / EQ).
@@ -1282,6 +1294,9 @@ impl Controller {
     pub fn card_view_select(&mut self, device: DeviceId, view: i32) {
         if self.sampler_def(device).is_some() {
             return self.sampler_tab(device, view);
+        }
+        if self.panel_def(device).is_some_and(|(_, def)| matches!(def.layout.view, Some(View::Eq(v)) if v.staged())) {
+            self.stage_leave(device);
         }
         self.devices.panel.fields.views.insert(device, view.max(0) as usize);
         self.ui_dirty = true;
@@ -1602,8 +1617,7 @@ fn draw_grains(
     let span = drag.map_or(r.span, |g| g.span);
     let (left, right) = (4.0 * Z, w - 5.0 * Z);
     let x_of = |back: f32| grains_x(back, span, w);
-    let cy = h / 2.0;
-    let y_of = |st: f32| cy - st / 24.0 * h / 2.0 * 0.87;
+    let y_of = |st: f32| pitch_y(st, h);
     let frozen = v("freeze") >= 0.5;
 
     let mut grid = String::new();
@@ -1634,44 +1648,8 @@ fn draw_grains(
         c.fill(tint, accent.with_alpha(0.06));
     }
 
-    // Captured input: peak level per 2 px column, mirrored about the centre.
-    let now = Instant::now();
-    let col = 2.0 * Z;
-    let mut cols: Vec<f32> = vec![-120.0; ((right - left) / col) as usize + 1];
-    for (at, db) in &live.levels {
-        let i = ((right - x_of(now.duration_since(*at).as_secs_f32())) / col) as usize;
-        if let Some(c) = cols.get_mut(i) {
-            *c = c.max(*db);
-        }
-    }
-    let (mut inside, mut outside) = (String::new(), String::new());
-    for (i, db) in cols.iter().enumerate() {
-        let a = ((db + 48.0) / 48.0).clamp(0.0, 1.0) * h / 2.0 * 0.72;
-        if a >= 0.5 {
-            let x = right - (i as f32 + 1.0) * col;
-            rect(if x >= xs && x <= xp { &mut inside } else { &mut outside }, x, cy - a, col * 0.8, 2.0 * a);
-        }
-    }
-    c.fill(outside, ink(if frozen { 0.3 } else { 0.18 }));
-    c.fill(inside, accent.with_alpha(if frozen { 0.7 } else { 0.5 }));
-
-    // Live grains with a short afterglow.
-    let grain_px = (r.length / span * (right - left)).clamp(4.0 * Z, 36.0 * Z);
-    for (age, frame) in live.trail.iter().enumerate() {
-        let (mut body, mut heads) = (String::new(), String::new());
-        let mut alpha = 0.0f32;
-        for (back, st, lv) in frame {
-            let (x, y) = (x_of(*back), y_of(*st));
-            let t = (2.0 + lv * 2.5) * Z;
-            capsule(&mut body, x - grain_px, x, y, t);
-            if age == 0 {
-                circle(&mut heads, x - t / 2.0, y, t * 0.6);
-            }
-            alpha = alpha.max(0.25 + lv * 0.65);
-        }
-        c.fill(body, accent.with_alpha(alpha * 0.8f32.powi(age as i32) * if age == 0 { 1.0 } else { 0.45 }));
-        c.fill(heads, ink(alpha));
-    }
+    draw_capture(c, live, frozen, accent, (span, w, h), (xs, xp));
+    draw_played(c, live, accent, (r.length / span * (right - left)).clamp(4.0 * Z, 36.0 * Z), &x_of, &y_of);
 
     // Now line, then the Spray (dashed) and Position (solid, with a tab) handles.
     let mut now_line = String::new();
@@ -1715,7 +1693,7 @@ fn draw_grains(
         let dragged = drag.map(|g| g.grab);
         c.pill(xp + 6.0 * Z, 15.0 * Z, w, "Position", &position, matches!(dragged, Some(Grab::GrainsPosition { .. })));
         c.pill(xs + 6.0 * Z, h - 18.0 * Z, w, "Spray", &grains::ms_text(r.spray * 1000.0), dragged == Some(Grab::GrainsSpray));
-        grains_window_axes(c, span, w, h, &y_of);
+        capture_axes(c, span, w, h, &|_| None);
         return;
     }
     match drag.map(|g| g.grab) {
@@ -1725,8 +1703,57 @@ fn draw_grains(
     }
 }
 
-/// The Grains window's axes: pitch (st) down the right edge, time back from now (s) below.
-fn grains_window_axes(c: &mut Canvas, span: f32, w: f32, h: f32, y_of: &dyn Fn(f32) -> f32) {
+/// Captured input over the `span` seconds of a `w` x `h` plot: peak level per 2 px column, mirrored
+/// about the centre, lit between the two x of `read`.
+fn draw_capture(c: &mut Canvas, live: &Live, frozen: bool, accent: Color, (span, w, h): (f32, f32, f32), read: (f32, f32)) {
+    let (now, cy, right) = (Instant::now(), h / 2.0, grains_x(0.0, span, w));
+    let col = 2.0 * Z;
+    let mut cols: Vec<f32> = vec![-120.0; ((right - grains_x(span, span, w)) / col) as usize + 1];
+    for (at, db) in &live.levels {
+        let i = ((right - grains_x(now.duration_since(*at).as_secs_f32(), span, w)) / col) as usize;
+        if let Some(c) = cols.get_mut(i) {
+            *c = c.max(*db);
+        }
+    }
+    let (mut inside, mut outside) = (String::new(), String::new());
+    for (i, db) in cols.iter().enumerate() {
+        let a = ((db + 48.0) / 48.0).clamp(0.0, 1.0) * h / 2.0 * 0.72;
+        if a >= 0.5 {
+            let x = right - (i as f32 + 1.0) * col;
+            rect(if x >= read.0 && x <= read.1 { &mut inside } else { &mut outside }, x, cy - a, col * 0.8, 2.0 * a);
+        }
+    }
+    c.fill(outside, ink(if frozen { 0.3 } else { 0.18 }));
+    c.fill(inside, accent.with_alpha(if frozen { 0.7 } else { 0.5 }));
+}
+
+/// What plays from the captured input, `len` px long each, with a short afterglow.
+fn draw_played(c: &mut Canvas, live: &Live, accent: Color, len: f32, x_of: &dyn Fn(f32) -> f32, y_of: &dyn Fn(f32) -> f32) {
+    for (age, frame) in live.trail.iter().enumerate() {
+        let (mut body, mut heads) = (String::new(), String::new());
+        let mut alpha = 0.0f32;
+        for (back, st, lv) in frame {
+            let (x, y) = (x_of(*back), y_of(*st));
+            let t = (2.0 + lv * 2.5) * Z;
+            capsule(&mut body, x - len, x, y, t);
+            if age == 0 {
+                circle(&mut heads, x - t / 2.0, y, t * 0.6);
+            }
+            alpha = alpha.max(0.25 + lv * 0.65);
+        }
+        c.fill(body, accent.with_alpha(alpha * 0.8f32.powi(age as i32) * if age == 0 { 1.0 } else { 0.45 }));
+        c.fill(heads, ink(alpha));
+    }
+}
+
+/// y of a pitch (semitones) in a plot `h` high: two octaves up and down.
+fn pitch_y(st: f32, h: f32) -> f32 {
+    h / 2.0 * (1.0 - st / 24.0 * 0.87)
+}
+
+/// A window's axes over the captured input: pitch (st) down the right edge, lit where `lit` says,
+/// time back from now (s) below.
+fn capture_axes(c: &mut Canvas, span: f32, w: f32, h: f32, lit: &dyn Fn(i32) -> Option<Color>) {
     let faint = ink(0.45);
     let mut edge = String::new();
     seg(&mut edge, w, 0.0, w, h);
@@ -1737,7 +1764,7 @@ fn grains_window_axes(c: &mut Canvas, span: f32, w: f32, h: f32, y_of: &dyn Fn(f
             s if s > 0 => format!("+{s}"),
             s => format!("{MINUS}{}", -s),
         };
-        c.text(w + 12.0 * Z, y_of(st as f32), 40.0 * Z, t, faint, 9.5 * Z, 0);
+        c.text(w + 12.0 * Z, pitch_y(st as f32, h), 40.0 * Z, t, lit(st).unwrap_or(faint), 9.5 * Z, 0);
     }
     let y = h + 11.0 * Z;
     c.text(2.0 * Z, y, 20.0 * Z, "s", faint, 9.5 * Z, 0);

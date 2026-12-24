@@ -2,8 +2,8 @@
 //! their own (Delay, Echo, Reverb, Pitch Shifter, Grains).
 
 use super::{
-    ACT_DELAY_BAND, ACT_HOLD, ACT_SECTION, ACT_SEED, BOX_DISPLAY, Builder, CM_MODES, INSET, Item, Kit, MENU_DELAY_BAND, PILL_GHOST_LATCH,
-    PILL_PICKER, Row, TEXT, accent_of, gutter, pill_w,
+    ACT_DELAY_BAND, ACT_HOLD, ACT_SECTION, ACT_SEED, BOX_DISPLAY, Builder, CM_MODES, INSET, Item, Kit, MENU_DELAY_BAND, PILL_CHOICE,
+    PILL_GHOST_LATCH, PILL_PICKER, Row, TEXT, accent_of, gutter, pill_w,
 };
 use crate::controller::Controller;
 use crate::devices_ui::model;
@@ -182,7 +182,7 @@ impl Controller {
         let val = |id: &str| def.param(id).map_or(0.0, |p| self.panel_value(d, def, p));
         match def.id {
             "echo" => ("Tail".into(), String::new(), String::new()),
-            "grains" => ("Buffer".into(), String::new(), String::new()),
+            "grains" | "weave" => ("Buffer".into(), String::new(), String::new()),
             "pitch-shifter" => {
                 ("Interval".into(), dstudio_core::builtin::pitch_shifter::interval_text(val("semitones"), val("cents")), String::new())
             }
@@ -346,6 +346,53 @@ impl Controller {
                 (vec![Item::Knob("mix", "Mix", 2, 72.0, false)], 14.0),
             ],
         );
+        row.y + row.h + 16.0
+    }
+
+    /// Weave: the families, the family's styles, Reverse and Hold in the header; two cards of what
+    /// is read back and how it sounds.
+    pub(super) fn weave_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder, y: f32) -> f32 {
+        use dstudio_core::builtin::weave::{FAMILIES, STYLES};
+        let idx = |id: &str| def.index_of(id).map_or(-1, |i| i as i32);
+        let val = |id: &str| def.param(id).map_or(0.0, |p| self.panel_value(d, def, p));
+        let fmt = |id: &str| def.param(id).map_or_else(String::new, |p| p.format(val(id)));
+        let left = self.header_latch(d, def, b, "hold", b.w - INSET);
+        let left = Self::header_name(b, "Hold", left - 8.0, false);
+        let right = Self::header_rule(b, left);
+        let left = self.header_latch(d, def, b, "reverse", right);
+        let left = Self::header_name(b, "Reverse", left - 8.0, false);
+        let mut right = Self::header_rule(b, left);
+        let per = STYLES.len() / FAMILIES.len();
+        let style = (val("style").round() as usize).min(STYLES.len() - 1);
+        let family = style / per;
+        let styles: Vec<(&str, usize)> = (family * per..(family + 1) * per).map(|i| (STYLES[i], i)).collect();
+        let families: Vec<(&str, usize)> = FAMILIES.iter().enumerate().map(|(i, name)| (*name, i * per)).collect();
+        for (row, lit) in [(styles, style), (families, family * per)] {
+            let labels: Vec<&str> = row.iter().map(|r| r.0).collect();
+            let items: Vec<(String, bool, i32)> = row.iter().map(|(name, i)| (name.to_string(), *i == lit, *i as i32)).collect();
+            right -= Builder::row_w(&labels, 2.0);
+            b.pill_row(PILL_CHOICE, idx("style"), right, 7.5, &items, 2.0, true);
+            right -= 12.0;
+        }
+
+        let knob = |id, name| Item::Knob(id, name, 2, 72.0, false);
+        let pick = |id, name| Item::Picker(idx(id), fmt(id), name, 88.0, false);
+        let row = Row::rack(y);
+        let read = vec![
+            (vec![knob("amount", "Amount"), knob("length", "Length")], 14.0),
+            (vec![pick("time", "Time"), knob("smooth", "Smooth")], 14.0),
+            (vec![pick("octaves", "Octaves"), pick("color", "Color")], 14.0),
+            (vec![knob("wobble", "Wobble"), knob("wobble_rate", "Rate")], 14.0),
+        ];
+        self.win_card(d, def, b, row, read);
+        let row = Row::rack(row.y + row.h + 12.0);
+        let sound = vec![
+            (vec![knob("width", "Width"), knob("tone", "Tone")], 14.0),
+            (vec![knob("space", "Space"), pick("space_mode", "Mode")], 14.0),
+            (vec![knob("mix", "Mix"), Item::Toggle("mix_lock", "Mix Lock", false)], 14.0),
+            (vec![knob("output", "Output")], 0.0),
+        ];
+        self.win_card(d, def, b, row, sound);
         row.y + row.h + 16.0
     }
 

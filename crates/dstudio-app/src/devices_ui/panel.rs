@@ -208,6 +208,24 @@ fn dropdown_width(p: &ParamDef) -> f32 {
     (30.0 + longest).ceil()
 }
 
+/// The gap between the items of a picker row `room` pt wide: 16, or less where they need the room.
+fn pick_gap(picks: &[PanelPick], room: f32) -> f32 {
+    use slint::Model;
+    let width = |p: &PanelPick| match p.kind {
+        // Segments on their track, 2 apart, after the label.
+        1 | 7 => {
+            let label = if p.bare || p.label_w == 0.0 { 0.0 } else { p.label_w / Z + 8.0 };
+            let n = p.choices.row_count() as f32;
+            label + n * p.width / Z + 2.0 * (n - 1.0).max(0.0) + 5.0
+        }
+        2 => p.label_w / Z + 5.0 + p.width / Z,
+        4 => 0.0,
+        _ => p.label_w / Z + 8.0 + p.width / Z,
+    };
+    let gaps = picks.iter().filter(|p| p.kind != 4).count().saturating_sub(1).max(1) as f32;
+    ((room - picks.iter().map(width).sum::<f32>()) / gaps).clamp(6.0, 16.0)
+}
+
 /// Width of an On/Off pill (pt).
 fn toggle_width() -> f32 {
     (value_width("Off").max(value_width("On")) + 16.76).ceil()
@@ -325,6 +343,11 @@ pub(crate) fn detent_ticks(p: &ParamDef, detents: &[f32]) -> String {
         out.push_str(&format!("M{:.2} {:.2} L{:.2} {:.2} ", 22.0 + inner * s, 22.0 - inner * c, 22.0 + outer * s, 22.0 - outer * c));
     }
     out
+}
+
+/// What a card calls its sidechain picker.
+pub(crate) fn sidechain_name(def: &DeviceDef) -> &'static str {
+    if def.id == "carve" { "Make room for" } else { "Sidechain" }
 }
 
 /// Right edge of the view row (card relative, unscaled): left of the slider column(s).
@@ -605,6 +628,20 @@ impl Controller {
         def.value(d, p)
     }
 
+    /// The switch between a card's views.
+    pub(crate) fn views_pick(&self, d: &Device, def: &'static DeviceDef) -> PanelPick {
+        PanelPick {
+            kind: 7,
+            param: -1,
+            label: s("View"),
+            choices: views_model(def),
+            selected: self.card_view(d.id) as i32,
+            enabled: true,
+            width: segment_width(def.layout.views) * Z,
+            ..Default::default()
+        }
+    }
+
     /// Track colour of the card (fallback teal).
     pub(crate) fn card_accent(&self, d: &Device) -> slint::Color {
         let track = self.project().find_device(d.id).map(|(t, _)| t);
@@ -686,16 +723,7 @@ impl Controller {
                         ..Default::default()
                     });
                 }
-                (Control::Views, _) => picks.push(PanelPick {
-                    kind: 7,
-                    param: -1,
-                    label: s("View"),
-                    choices: views_model(def),
-                    selected: self.card_view(d.id) as i32,
-                    enabled: true,
-                    width: segment_width(def.layout.views) * Z,
-                    ..Default::default()
-                }),
+                (Control::Views, _) => picks.push(self.views_pick(d, def)),
                 (Control::Menu(_), Some(p)) => picks.push(PanelPick {
                     kind: 1,
                     param: idx(p.id),
@@ -744,7 +772,7 @@ impl Controller {
                     picks.push(PanelPick {
                         kind: 2,
                         param: -1,
-                        label: s("Sidechain"),
+                        label: s(sidechain_name(def)),
                         value: s(source),
                         enabled: true,
                         width: w * Z,
@@ -812,6 +840,10 @@ impl Controller {
         // Captions take the table-measured width (rounded up), not the rendered text's.
         for p in &mut picks {
             p.label_w = name_width(&p.label).ceil() * Z;
+        }
+        let gap = pick_gap(&picks, width - 2.0 * PAD);
+        for p in &mut picks {
+            p.gap = gap * Z;
         }
 
         // Slider column (an EQ's Output slider comes from its view).
@@ -1175,7 +1207,10 @@ impl Controller {
             .iter()
             .filter(|d| {
                 dstudio_core::builtin::def_of(d).is_some_and(|def| {
-                    matches!(def.layout.view, Some(View::Eq(_)) | Some(View::Custom("auto-filter" | "arpeggiator" | "follow")))
+                    matches!(
+                        def.layout.view,
+                        Some(View::Eq(_)) | Some(View::Custom("auto-filter" | "arpeggiator" | "follow" | "ducker" | "voice-shifter"))
+                    )
                 })
             })
             .map(|d| d.id)
@@ -1191,6 +1226,7 @@ impl Controller {
         self.devices.panel.meters.retain(|id, _| strips.iter().any(|(s, _)| s == id));
         self.devices.panel.scopes.retain(|id, _| scopes.contains(id));
         let mut out = Vec::new();
+        self.poll_stage_moves();
         self.devices.panel.canvas.readouts.retain(|id, _| canvases.contains(id));
         for id in canvases {
             if self.engine.builtin_readouts(id.0, &mut out).is_ok() && self.devices.panel.canvas.readouts.get(&id) != Some(&out) {
@@ -1735,6 +1771,7 @@ impl Controller {
         let Some((d, def)) = self.panel_def(device) else { return };
         let check = |on: bool| if on { "✓".to_string() } else { String::new() };
         let rows = match which {
+            crate::devices_ui::window::MENU_TRIGGER => return self.ducker_trigger_menu(device, x, y),
             crate::devices_ui::window::MENU_ANALYZER => self.win_analyzer_rows(device),
             crate::devices_ui::window::MENU_TARGET => self.win_target_rows(device),
             crate::devices_ui::window::MENU_MB_BAND => self.win_mb_band_rows(device),

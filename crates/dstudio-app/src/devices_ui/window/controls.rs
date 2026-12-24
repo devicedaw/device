@@ -84,6 +84,10 @@ impl Controller {
             let mut x = cx;
             for it in items {
                 let w = it.width();
+                let (it, inert) = match it {
+                    Item::PillsDim(id, labels, name, w, inert) => (Item::Pills(id, labels, name, w), inert),
+                    it => (it, false),
+                };
                 match it {
                     Item::Knob(id, name, size, w, inert) => self.win_knob(d, def, b, row, id, name, size, x, w, inert),
                     Item::Toggle(id, name, inert) => {
@@ -124,8 +128,12 @@ impl Controller {
                         let items: Vec<(String, bool, i32)> =
                             labels.iter().enumerate().map(|(i, (l, v))| (l.to_string(), (cur - v).abs() < 0.5, i as i32)).collect();
                         let rw = Builder::row_w(&labels.iter().map(|(l, _)| *l).collect::<Vec<_>>(), 2.0);
+                        let from = b.pills.len();
                         b.pill_row(PILL_CHOICE, idx(id), x + (w - rw) / 2.0, top + row.pill - 2.0, &items, 2.0, true);
-                        b.name(x, w, row.name_y(), name, false);
+                        for p in &mut b.pills[from..] {
+                            p.inert = inert;
+                        }
+                        b.name(x, w, row.name_y(), name, inert);
                     }
                     Item::ActionPills(action, labels, sel, name, w, inert) => {
                         let items: Vec<(String, bool, i32)> =
@@ -166,7 +174,7 @@ impl Controller {
                         p.inert = inert;
                         b.name(x, w, row.name_y(), name, inert);
                     }
-                    Item::Blank(_) => {}
+                    Item::Blank(_) | Item::PillsDim(..) => {}
                 }
                 x += w + gap;
             }
@@ -203,15 +211,26 @@ impl Controller {
         inert: bool,
     ) -> f32 {
         let label = def.param(id).map_or_else(String::new, |p| p.format(self.panel_value(d, def, p)));
-        let pw = pill_w(&label) + 14.0;
-        let p = b.pill(PILL_PICKER, def.index_of(id).map_or(-1, |i| i as i32), 0, right - pw / 2.0, 9.5, 0.0, &label, false);
+        Self::header_menu(b, def.index_of(id).map_or(-1, |i| i as i32), &label, name, right, inert)
+    }
+
+    /// A menu pill (a parameter's index, or a panel-menu code) in the header after its name,
+    /// right-aligned at `right`; returns the left.
+    pub(super) fn header_menu(b: &mut Builder, menu: i32, label: &str, name: &str, right: f32, inert: bool) -> f32 {
+        let pw = pill_w(label) + 14.0;
+        let p = b.pill(PILL_PICKER, menu, 0, right - pw / 2.0, 9.5, 0.0, label, false);
         p.inert = inert;
-        let lw = crate::text_measure::value_width(name) * 1.15 + 6.0;
+        Self::header_name(b, name, right - pw - 8.0, inert)
+    }
+
+    /// The name before a header control, right-aligned at `right`; returns its left.
+    pub(super) fn header_name(b: &mut Builder, name: &str, right: f32, inert: bool) -> f32 {
+        let w = crate::text_measure::value_width(name) * 1.15 + 6.0;
         let ink = if inert { 0x59 } else { 0xb3 };
         b.texts.push(PanelText {
-            x: (right - pw - 8.0 - lw) * Z,
+            x: (right - w) * Z,
             y: 13.5 * Z,
-            w: lw * Z,
+            w: w * Z,
             h: 16.0 * Z,
             text: s(name),
             color: Color::from_argb_u8(ink, 0xe5, 0xe5, 0xe8),
@@ -219,7 +238,7 @@ impl Controller {
             weight: 600,
             align: 2,
         });
-        right - pw - 8.0 - lw
+        right - w
     }
 
     /// A latch toggle on its own track in the header, right-aligned at `right`; returns its left.
@@ -232,6 +251,15 @@ impl Controller {
         let x = right - pw - 4.0;
         b.rect(BOX_TRACK, x, 7.5, pw + 4.0, 28.0);
         b.pill(PILL_TOGGLE, def.index_of(id).map_or(-1, |i| i as i32), 0, x + 2.0, 9.5, pw, label, on);
+        x
+    }
+
+    /// An On / Off switch of a window action in the header, right-aligned at `right`; returns its left.
+    pub(super) fn header_switch(b: &mut Builder, action: i32, on: bool, right: f32) -> f32 {
+        let pw = pill_w("Off");
+        let x = right - pw - 4.0;
+        b.rect(BOX_TRACK, x, 7.5, pw + 4.0, 28.0);
+        b.pill(PILL_ACTION, action, 0, x + 2.0, 9.5, pw, if on { "On" } else { "Off" }, on);
         x
     }
 
@@ -254,19 +282,7 @@ impl Controller {
         let w = Builder::row_w(views, 2.0);
         let x = right - w;
         b.pill_row(PILL_ACTION, ACT_VIEW, x, 7.5, &items, 2.0, true);
-        let lw = crate::text_measure::value_width("View") + 2.0;
-        b.texts.push(PanelText {
-            x: (x - 8.0 - lw) * Z,
-            y: 13.5 * Z,
-            w: lw * Z,
-            h: 16.0 * Z,
-            text: s("View"),
-            color: Color::from_argb_u8(0xb3, 0xe5, 0xe5, 0xe8),
-            size: 12.0 * Z,
-            weight: 600,
-            align: 2,
-        });
-        x - 8.0 - lw
+        Self::header_name(b, "View", x - 8.0, false)
     }
 
     /// A rule between header groups left of `x`; returns where the next group ends.

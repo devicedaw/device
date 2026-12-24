@@ -17,6 +17,7 @@ mod harness;
 mod instruments;
 mod mixer;
 mod modulation;
+mod new_effects;
 mod note_effects;
 mod patterns;
 mod piano_roll;
@@ -49,6 +50,7 @@ use harness::{APP, Ctl, Step};
 use instruments::{sampler_steps, synth_steps};
 use mixer::{master_steps, return_send_steps, returns_steps, strip_steps};
 use modulation::modulation_steps;
+use new_effects::new_effect_steps;
 use note_effects::note_effect_steps;
 use patterns::{pattern_library_steps, step_sequencer_steps};
 use piano_roll::{key_change_steps, midi_steps, note_redraw_steps, velocity_lane_steps};
@@ -184,6 +186,7 @@ const SECTIONS: &[(usize, &str, fn() -> Vec<Step>)] = &[
     (3, "master_steps", master_steps),
     (3, "note_effect_steps", note_effect_steps),
     (3, "follow_steps", follow_steps),
+    (3, "new_effect_steps", new_effect_steps),
     (3, "plugin_folder_steps", plugin_folder_steps),
     (3, "default_instrument_steps", default_instrument_steps),
     (3, "settings_search_steps", settings_search_steps),

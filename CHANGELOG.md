@@ -47,6 +47,11 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 - More on the effect cards: an **Output** level on Auto Filter, Auto-Panner, Tremolo, Delay, Reverb, Stereo Widener and
   Bit Crusher, **Mono** on the Stereo Widener, **Smooth** on the Bit Crusher, **Listen** on the De-Hummer and De-Noiser to
   hear what they take out, and a **Sidechain** on the Gate.
+- Five new effects. **Ducker** turns a sound down along a curve you draw or pick, on the grid or whenever another track
+  hits. **Carve** makes room for another track by dipping only the frequencies both share. **Depth EQ** can set each band in
+  the middle or at the sides of the sound, and shows them on a stage. **Voice Shifter** changes a voice's pitch and character
+  apart from each other, moves it into the key or holds it on one note. **Weave** plays back what it has just heard as
+  loops, clouds, cuts or echoes, in twelve styles.
 - Effects on the master: click the Master row or strip to select it, then add effects, plugins and chains as on any track.
   It also has a trim and a pan knob, and all of it can be automated.
 - Record options beside the record button: the count-in, and whether notes recorded over a MIDI clip join it or replace the

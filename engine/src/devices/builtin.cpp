@@ -51,11 +51,16 @@ extern const BuiltinDescriptor kDeClipperDescriptor;
 extern const BuiltinDescriptor kDeEsserDescriptor;
 extern const BuiltinDescriptor kDeHummerDescriptor;
 extern const BuiltinDescriptor kDeNoiserDescriptor;
+extern const BuiltinDescriptor kCarveDescriptor;
+extern const BuiltinDescriptor kWeaveDescriptor;
 extern const BuiltinDescriptor kPitchCorrectorDescriptor;
 extern const BuiltinDescriptor kTunerDescriptor;
 extern const BuiltinDescriptor kSpectrumDescriptor;
 extern const BuiltinDescriptor kTranceGateDescriptor;
 extern const BuiltinDescriptor kShaperDescriptor;
+extern const BuiltinDescriptor kDuckerDescriptor;
+extern const BuiltinDescriptor kVoiceShifterDescriptor;
+extern const BuiltinDescriptor kDepthEqDescriptor;
 
 namespace {
 
@@ -104,6 +109,9 @@ const BuiltinDescriptor* const kBuiltinRegistry[] = {
     &kSpectrumDescriptor,
     &kTranceGateDescriptor,
     &kShaperDescriptor,
+    &kDuckerDescriptor,
+    &kVoiceShifterDescriptor,
+    &kDepthEqDescriptor, &kCarveDescriptor, &kWeaveDescriptor,
 };
 
 struct CRegistry {

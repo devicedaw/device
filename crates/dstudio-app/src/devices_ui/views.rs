@@ -188,7 +188,7 @@ impl Controller {
             "utility" => utility_body(def, &value, &idx),
             "pitch-trace" | "tuner" | "spectrum" => self.analyzer_body(d, def, name, accent),
             "gain-scope" => scope_body(self.devices.panel.scopes.get(&d.id), value("clip") >= 0.5, accent, rect),
-            "declipper-wave" | "deesser-graph" | "dehummer-graph" | "denoiser-graph" => {
+            "declipper-wave" | "deesser-graph" | "dehummer-graph" | "denoiser-graph" | "carve-graph" => {
                 CustomBody { canvas: self.graph_canvas(d, def, accent), ..Default::default() }
             }
             _ => CustomBody::default(),

@@ -1525,6 +1525,11 @@ pub fn is_light(c: slint::Color) -> bool {
     0.2126 * lin(c.red()) + 0.7152 * lin(c.green()) + 0.0722 * lin(c.blue()) > 0.3
 }
 
+/// The ink for text on the accent.
+pub fn on_accent(c: slint::Color) -> slint::Color {
+    if is_light(c) { slint::Color::from_rgb_u8(0x14, 0x15, 0x18) } else { slint::Color::from_rgb_u8(255, 255, 255) }
+}
+
 /// Value text colour on the dark card: the accent's hue as an OKLCH tint at
 /// lightness 0.87 with chroma capped at 0.11. On the card surface that tint
 /// already clears 4.5:1 contrast, so no lightness search is needed.

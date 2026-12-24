@@ -1111,3 +1111,11 @@ Routes are worked out before a block's audio runs, so a target follows one block
 clusters of dials, and no longer has switches between the dials. `dsp::OutputGain` is the Output level the effects share. The
 dials' arcs start at the minimum; the layout's `centred` names the few with a neutral middle. Review states
 `reference-<effect>`.
+
+### 2026-12-24: five new effects (spec 046)
+
+Ducker (`shape_curve.hpp`, shared with the Shaper; `editors/ducker.rs`), Carve (`dsp::StereoStft` with a second signal, shared
+with the De-Noiser; `panel_graph.rs`), Depth EQ (`eq::split_bands`: a boost of depth d keeps d less of itself on the side, a cut
+(1 - d)² of itself on the middle; `stage.rs`), Voice Shifter (pitch-synchronous grains; `editors/voice.rs`) and Weave
+(`weave_styles.hpp` and `builtin/weave.rs` hold the same laws and must be changed together; `panel_fields/weave.rs`). Self-test
+section `new_effect_steps`; review states `reference-<id>` and `window-<id>`; rows in `dstudio_device_bench`.

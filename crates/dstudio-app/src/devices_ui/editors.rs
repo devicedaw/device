@@ -15,6 +15,9 @@
 //! picks) are single commands.
 
 mod arp;
+mod ducker;
+mod voice;
+pub(crate) use ducker::SHAPES_H as DUCK_SHAPES_H;
 pub(crate) mod follow;
 
 use crate::controller::Controller;
@@ -23,6 +26,7 @@ use crate::devices_ui::panel::{DIAL_Y, Z};
 use crate::text_measure::value_width;
 use crate::{DeviceCard, PanelCanvas, PanelKnob, PanelPath, PanelText};
 use dstudio_core::builtin::DeviceDef;
+use dstudio_core::builtin::ducker as dk;
 use dstudio_core::builtin::shaper::{self as sh, Point};
 use dstudio_core::builtin::trance_gate as tg;
 use dstudio_core::{Command, Device, DeviceId, PPQ};
@@ -107,7 +111,42 @@ enum Hit {
     FilterHigh,
     FilterLow,
     Arp(arp::ArpHit),
+    Duck(ducker::DuckHit),
+    Voice(voice::VoiceHit),
     Follow(follow::FollowHit),
+}
+
+/// The drawn curve a device edits: the shown lane of the Shaper, or the Ducker's only one.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum CurveOf {
+    Lane(usize),
+    Ducker,
+}
+
+impl CurveOf {
+    fn points(self, values: &[f32]) -> Vec<Point> {
+        match self {
+            CurveOf::Lane(l) => sh::lane_points(values, l),
+            CurveOf::Ducker => dk::points(values),
+        }
+    }
+
+    fn writes(self, points: &[Point]) -> Vec<(&'static str, f32)> {
+        match self {
+            CurveOf::Lane(l) => sh::lane_writes(l, points),
+            CurveOf::Ducker => dk::writes(points),
+        }
+    }
+
+    /// The height the curve does nothing at.
+    fn rest(self) -> f32 {
+        if let CurveOf::Lane(l) = self { sh::REST[l] } else { 1.0 }
+    }
+
+    /// Steps a dragged point's height snaps to: semitones on the Pitch lane, else percent.
+    fn steps(self) -> f32 {
+        if self == CurveOf::Lane(6) { 24.0 } else { 100.0 }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -119,8 +158,8 @@ enum Gesture {
     Param { device: DeviceId, menu: Option<i32> },
     /// Trance Gate envelope handle; the time axis is fixed at press.
     Env { device: DeviceId, handle: Hit, span: f32, gate_ms: f32 },
-    /// Shaper point (or bend handle when `mid`).
-    Curve { device: DeviceId, lane: usize, k: usize, mid: bool, pts: Vec<Point>, raw: (f32, f32), last: (f32, f32) },
+    /// Point of a drawn curve (or bend handle when `mid`).
+    Curve { device: DeviceId, curve: CurveOf, k: usize, mid: bool, pts: Vec<Point>, raw: (f32, f32), last: (f32, f32) },
     /// Arpeggiator steps, ties or range: what is dragged (its last step), the value a tie drag
     /// paints or the key a range drag started on, and the values from before.
     Arp { device: DeviceId, hit: arp::ArpHit, start: f32, from: Vec<f32> },
@@ -521,6 +560,11 @@ impl TgScope {
     pub(crate) fn new(g: TgGeo) -> Self {
         Self(TG_GEO.with(|c| c.replace(g)))
     }
+
+    /// The current geometry with the canvas starting at its own top, as in a window.
+    fn window_origin() -> Self {
+        Self::new(TgGeo { origin_y: 0.0, ..tg_geo() })
+    }
 }
 
 impl Drop for TgScope {
@@ -622,8 +666,12 @@ pub(crate) struct ShScope(ShGeo, Option<TgScope>);
 
 impl ShScope {
     pub(crate) fn new(g: ShGeo) -> Self {
-        let origin = TgScope::new(TgGeo { origin_y: 0.0, ..tg_geo() });
-        Self(SH_GEO.with(|c| c.replace(g)), Some(origin))
+        Self(SH_GEO.with(|c| c.replace(g)), Some(TgScope::window_origin()))
+    }
+
+    /// The same on a card, whose canvas starts below the header.
+    fn on_card(g: ShGeo) -> Self {
+        Self(SH_GEO.with(|c| c.replace(g)), None)
     }
 }
 
@@ -666,6 +714,17 @@ struct StripPill {
     /// Value text's left edge.
     value_x: f32,
     menu: bool,
+}
+
+fn draw_pill(p: &StripPill, y: f32, value: &str, accent: Color, hot: bool, dim: f32, c: &mut Canvas) {
+    c.outlined(p.x, y, p.w, STRIP_H, hot);
+    c.text(p.x + 8.0, y, p.value_x - p.x, STRIP_H, p.name, ink(0.4 * dim), 10.0, 500, 0);
+    // Menus read in white, dragged values in the accent, as on the other cards.
+    let color = if p.menu { ink(0.75 * dim) } else { alpha(accent.brighter(if hot { 0.3 } else { 0.0 }), dim) };
+    c.text(p.value_x, y, p.w, STRIP_H, value, color, 10.0, 600, 0);
+    if p.menu {
+        c.chevron(p.x + p.w - 10.5, y + STRIP_H / 2.0, true, ink(0.5 * dim));
+    }
 }
 
 /// The strip row of `lane`, left to right: Shape and Band (with its Split once the band is not
@@ -764,6 +823,45 @@ fn short_hz(f: f32) -> String {
     }
 }
 
+/// What of a drawn curve is at `p` (inside its plot's well): a point, a bend handle, or the plot.
+fn curve_hit(p: (f32, f32), pts: &[Point]) -> Hit {
+    let near = |x: f32, y: f32| ((p.0 - sh_px(x)).powi(2) + (p.1 - sh_py(y)).powi(2)).sqrt() <= 9.0;
+    if let Some(k) = pts.iter().enumerate().rev().find(|(_, q)| near(q.x, q.y)).map(|(k, _)| k) {
+        return Hit::CurvePoint(k);
+    }
+    for (k, w) in pts.windows(2).enumerate() {
+        if (w[1].x - w[0].x).abs() < 1e-6 || (w[1].y - w[0].y).abs() < 1e-6 {
+            continue;
+        }
+        let mx = 0.5 * (w[0].x + w[1].x);
+        if near(mx, sh::eval(pts, mx)) {
+            return Hit::Mid(k);
+        }
+    }
+    Hit::Plot
+}
+
+/// A curve as a line of `n` steps across 0..1; two points at one x are drawn as a step.
+fn curve_line(pts: &[Point], n: usize) -> Vec<(f32, f32)> {
+    let mut line: Vec<(f32, f32)> = (0..=n).map(|i| i as f32 / n as f32).map(|x| (x, sh::eval(pts, x))).collect();
+    for w in pts.windows(2).filter(|w| (w[1].x - w[0].x).abs() < 1e-6) {
+        let at = line.iter().position(|(x, _)| *x >= w[0].x).unwrap_or(line.len());
+        line.insert(at, (w[0].x, w[1].y));
+        line.insert(at, (w[0].x, w[0].y));
+    }
+    line
+}
+
+/// Cursor over a drawn curve's parts.
+fn curve_cursor(hit: Hit, pts: &[Point]) -> i32 {
+    match hit {
+        Hit::CurvePoint(k) if k > 0 && k + 1 < pts.len() => CURSOR_MOVE,
+        Hit::CurvePoint(_) | Hit::Mid(_) => CURSOR_NS,
+        Hit::Plot if pts.len() < sh::MAX_POINTS => CURSOR_CROSSHAIR,
+        _ => 0,
+    }
+}
+
 // ---------------------------------------------------------------- controller
 
 impl Controller {
@@ -784,6 +882,8 @@ impl Controller {
         match name {
             "trance-gate" => self.trance_gate_card(d, def, card),
             "shaper" => self.shaper_card(d, def, card),
+            "ducker" => self.ducker_card(d, def, card),
+            "voice-shifter" => self.voice_card(d, def, card),
             "arpeggiator" => self.arp_card(d, def, card),
             "follow" => self.follow_card(d, def, card),
             _ => {}
@@ -1144,7 +1244,7 @@ impl Controller {
     /// the cursor.
     fn sh_draw(&self, d: &Device, def: &'static DeviceDef, accent: Color, c: &mut Canvas) -> i32 {
         let g = sh_geo();
-        let (hit, hp) = self.hover_of(d.id);
+        let (hit, _) = self.hover_of(d.id);
         let lane = self.shaper_lane(d.id);
         let values = self.values(d, def);
         let base = sh::lane_base(lane);
@@ -1195,30 +1295,11 @@ impl Controller {
                 Hit::Bits => def.params[9].format(values[9]),
                 _ => def.params[10].format(values[10]),
             };
-            c.outlined(p.x, y, p.w, STRIP_H, hit == p.hit);
-            c.text(p.x + 8.0, y, p.value_x - p.x, STRIP_H, p.name, ink(0.4 * dim), 10.0, 500, 0);
-            // Menus read in white, dragged values in the accent, as on the other cards.
-            let color = if p.menu { ink(0.75 * dim) } else { alpha(accent.brighter(if hit == p.hit { 0.3 } else { 0.0 }), dim) };
-            c.text(p.value_x, y, p.w, STRIP_H, value, color, 10.0, 600, 0);
-            if p.menu {
-                c.chevron(p.x + p.w - 10.5, y + STRIP_H / 2.0, true, ink(0.5 * dim));
-            }
+            draw_pill(&p, y, &value, accent, hit == p.hit, dim, c);
         }
 
-        // Curve well.
         c.fill(PathData::default().rrect(g.well.0, g.well.1, g.well.2, g.well.3, 6.0), WELL);
-        let grid = *self.devices.panel.editors.grid.get(&d.id).unwrap_or(&16);
-        let (mut strong, mut weak) = (PathData::default(), PathData::default());
-        for k in 0..=grid {
-            let gx = sh_px(k as f32 / grid as f32);
-            if k % (grid / 4).max(1) == 0 {
-                strong = strong.m(gx, g.plot.1).l(gx, g.plot.3);
-            } else {
-                weak = weak.m(gx, g.plot.1).l(gx, g.plot.3);
-            }
-        }
-        c.stroke(weak, ink(0.05), 1.0);
-        c.stroke(strong, ink(0.1), 1.0);
+        self.curve_grid(d.id, c);
         let quarters = sh::DIVISION_QUARTERS[(values[base + sh::RATE].round() as usize).min(sh::DIVISIONS.len() - 1)];
         let rulers: Vec<(f32, String)> = match lane {
             0 => vec![(1.0, "100".into()), (0.5, fmt_num(100.0 * (1.0 - depth / 2.0))), (0.0, fmt_num(100.0 * (1.0 - depth)))],
@@ -1261,6 +1342,95 @@ impl Controller {
                 c.stroke(PathData::default().m(g.plot.0, py).l(g.plot.2, py), ink(0.05), 1.0);
             }
         }
+        self.curve_draw(d.id, CurveOf::Lane(lane), &pts, accent, lane_on, c);
+        if let Some((x, y)) = self.curve_readout(d.id, &pts) {
+            self.curve_bubble(x, y, lane_text(lane, y, depth, quarters, self.time_max_beats(), values[7], values[8]), c);
+        }
+        // The Filter lane's ruler is its range: drag High (top) or Low (bottom).
+        if lane == 4 {
+            for (idx, h, r) in [(8usize, Hit::FilterHigh, range_box(1.0)), (7, Hit::FilterLow, range_box(0.0))] {
+                let col = accent.brighter(if hit == h { 0.35 } else { 0.0 });
+                c.text(r.0, r.1, r.2, r.3, short_hz(values[idx]), alpha(col, dim), 10.0, 600, 2);
+            }
+        }
+
+        self.draw_trigger(d, def, c);
+
+        match hit {
+            Hit::LaneOn(_) | Hit::Lane(_) | Hit::Shape | Hit::Band | Hit::FilterType | Hit::Trigger => CURSOR_POINTER,
+            Hit::Split | Hit::Resonance | Hit::Bits | Hit::Decimate | Hit::Threshold | Hit::FilterHigh | Hit::FilterLow => CURSOR_NS,
+            _ => curve_cursor(hit, &pts),
+        }
+    }
+
+    /// Whether a sidechain source is picked and in use.
+    fn keyed(&self, d: &Device, def: &DeviceDef) -> bool {
+        def.index_of("sidechain").is_some_and(|i| self.fv(d, def, i) >= 0.5)
+    }
+
+    /// What starts the cycles, as the Trigger reads: Sync, or the key's name.
+    pub(crate) fn trigger_source(&self, d: &Device, def: &DeviceDef) -> String {
+        if self.fv(d, def, 0) < 0.5 {
+            return "Sync".into();
+        }
+        match d.sidechain.filter(|_| self.keyed(d, def)) {
+            Some(t) => self.project().track(t).map_or_else(|| "Removed".to_string(), |t| t.name.clone()),
+            None => "This track".into(),
+        }
+    }
+
+    /// The Trigger cell: [Sync / This track / source], in the Shaper's window with its threshold.
+    fn draw_trigger(&self, d: &Device, def: &'static DeviceDef, c: &mut Canvas) {
+        let g = sh_geo();
+        let (hit, _) = self.hover_of(d.id);
+        let (tx, ty, tw, th) = g.trigger;
+        let audio = self.fv(d, def, 0) >= 0.5;
+        let split = if g.threshold_dial { tw } else { SH_TRIGGER_SPLIT };
+        c.outlined(tx, ty, tw, th, matches!(hit, Hit::Trigger | Hit::Threshold));
+        let source = self.trigger_source(d, def);
+        c.text(tx + 8.0, ty, split - 24.0, th, source, ink(0.95), 10.0, 600, 0);
+        c.chevron(tx + split - 11.0, ty + th / 2.0, true, ink(0.65));
+        if g.threshold_dial {
+            c.text(tx, 285.0, tw, 20.0, "Trigger", ink(0.92), 12.0, 600, 1);
+        } else {
+            c.fill(
+                PathData::default()
+                    .m(tx + split, ty + 3.0)
+                    .l(tx + split, ty + th - 3.0)
+                    .l(tx + split + 0.5, ty + th - 3.0)
+                    .l(tx + split + 0.5, ty + 3.0)
+                    .z(),
+                ink(0.08),
+            );
+            let thr_alpha = if audio { if hit == Hit::Threshold { 0.95 } else { 0.75 } } else { 0.35 };
+            c.text(tx + split, ty, tw - split, th, def.params[1].format(self.fv(d, def, 1)), ink(thr_alpha), 11.0, 600, 1);
+            c.text(tx - 60.0, ty, 52.0, th, "Trigger", ink(0.4), 11.5, 500, 2);
+        }
+    }
+
+    /// The grid lines of the curve plot in the current geometry.
+    fn curve_grid(&self, id: DeviceId, c: &mut Canvas) {
+        let g = sh_geo();
+        let grid = *self.devices.panel.editors.grid.get(&id).unwrap_or(&16);
+        let (mut strong, mut weak) = (PathData::default(), PathData::default());
+        for k in 0..=grid {
+            let gx = sh_px(k as f32 / grid as f32);
+            if k % (grid / 4).max(1) == 0 {
+                strong = strong.m(gx, g.plot.1).l(gx, g.plot.3);
+            } else {
+                weak = weak.m(gx, g.plot.1).l(gx, g.plot.3);
+            }
+        }
+        c.stroke(weak, ink(0.05), 1.0);
+        c.stroke(strong, ink(0.1), 1.0);
+    }
+
+    /// The curve over its resting line, with its points and, while the pointer is over the plot,
+    /// the bend handles.
+    fn curve_draw(&self, id: DeviceId, curve: CurveOf, pts: &[Point], accent: Color, on: bool, c: &mut Canvas) {
+        let g = sh_geo();
+        let (hit, hp) = self.hover_of(id);
+        let rest = curve.rest();
         let mut dash = PathData::default();
         let mut xx = g.plot.0;
         while xx < g.plot.2 {
@@ -1269,30 +1439,14 @@ impl Controller {
         }
         c.stroke(dash, ink(0.22), 1.0);
 
-        let curve_alpha = if lane_on { 1.0 } else { 0.4 };
-        let n = 240;
-        let line: Vec<(f32, f32)> = (0..=n)
-            .map(|i| {
-                let x = i as f32 / n as f32;
-                (sh_px(x), sh_py(sh::eval(&pts, x)))
-            })
-            .collect();
-        // Vertical jumps (two points at one x) are drawn as steps.
-        let mut line = line;
-        for w in pts.windows(2) {
-            if (w[1].x - w[0].x).abs() < 1e-6 {
-                let px = sh_px(w[0].x);
-                let pos = line.iter().position(|(x, _)| *x >= px).unwrap_or(line.len());
-                line.insert(pos, (px, sh_py(w[1].y)));
-                line.insert(pos, (px, sh_py(w[0].y)));
-            }
-        }
+        let curve_alpha = if on { 1.0 } else { 0.4 };
+        let line: Vec<(f32, f32)> = curve_line(pts, 240).into_iter().map(|(x, y)| (sh_px(x), sh_py(y))).collect();
         let area = PathData::default().poly(&line).l(g.plot.2, g.plot.3).l(g.plot.0, g.plot.3).z();
         c.fill(area, vgrad(alpha(accent, 0.3 * curve_alpha), alpha(accent, 0.04 * curve_alpha)));
-        c.stroke(PathData::default().poly(&line), alpha(accent, if lane_on { 1.0 } else { 0.45 }), 2.0);
+        c.stroke(PathData::default().poly(&line), alpha(accent, if on { 1.0 } else { 0.45 }), 2.0);
         let over_plot = in_rect(hp, g.well.0, g.well.1, g.well.2, g.well.3);
         let gesture = match &self.devices.panel.editors.gesture {
-            Some(Gesture::Curve { device, k, mid, .. }) if *device == d.id => Some((*k, *mid)),
+            Some(Gesture::Curve { device, k, mid, .. }) if *device == id => Some((*k, *mid)),
             _ => None,
         };
         if over_plot || gesture.is_some() {
@@ -1304,7 +1458,7 @@ impl Controller {
                 let hot = hit == Hit::Mid(k) || gesture == Some((k, true));
                 let r = if hot { 4.5 } else { 3.5 };
                 c.path(
-                    PathData::default().circle(sh_px(mx), sh_py(sh::eval(&pts, mx)), r),
+                    PathData::default().circle(sh_px(mx), sh_py(sh::eval(pts, mx)), r),
                     if hot { accent } else { ink(0.6) },
                     1.2,
                     rgba(0x17, 0x18, 0x1b, 1.0),
@@ -1321,82 +1475,38 @@ impl Controller {
                 if hot { Color::from_rgb_u8(255, 255, 255) } else { rgba(0x17, 0x18, 0x1b, 1.0) },
             );
         }
-        // Readout bubble: the hot point's value, or the curve under the pointer.
-        let bubble = match (hit, gesture) {
+    }
+
+    /// Where the readout bubble stands on the curve: the hot point or bend, or the curve under the
+    /// pointer.
+    fn curve_readout(&self, id: DeviceId, pts: &[Point]) -> Option<(f32, f32)> {
+        let (hit, hp) = self.hover_of(id);
+        let gesture = match &self.devices.panel.editors.gesture {
+            Some(Gesture::Curve { device, k, mid, .. }) if *device == id => Some((*k, *mid)),
+            _ => None,
+        };
+        match (hit, gesture) {
             (_, Some((k, false))) | (Hit::CurvePoint(k), None) => pts.get(k).map(|p| (p.x, p.y)),
             (_, Some((k, true))) | (Hit::Mid(k), None) => pts.get(k + 1).map(|b| {
                 let mx = 0.5 * (pts[k].x + b.x);
-                (mx, sh::eval(&pts, mx))
+                (mx, sh::eval(pts, mx))
             }),
             (Hit::Plot, None) => {
                 let x = sh_x_of(hp.0);
-                Some((x, sh::eval(&pts, x)))
+                Some((x, sh::eval(pts, x)))
             }
             _ => None,
-        };
-        if let Some((bx, by)) = bubble {
-            let text = lane_text(lane, by, depth, quarters, self.time_max_beats(), values[7], values[8]);
-            let w = 10.0 + 6.2 * text.chars().count() as f32;
-            let (px, py) = (sh_px(bx), sh_py(by));
-            let top = if py - 30.0 < g.well.1 { py + 10.0 } else { py - 28.0 };
-            let left = (px - w / 2.0).clamp(g.well.0 + 2.0, g.well.0 + g.well.2 - w - 2.0);
-            c.fill(PathData::default().rrect(left, top, w, 17.0, 8.5), rgba(0x2e, 0x2f, 0x35, 0.96));
-            c.text(left, top, w, 17.0, text, ink(0.95), 10.5, 600, 1);
         }
-        // The Filter lane's ruler is its range: drag High (top) or Low (bottom).
-        if lane == 4 {
-            for (idx, h, r) in [(8usize, Hit::FilterHigh, range_box(1.0)), (7, Hit::FilterLow, range_box(0.0))] {
-                let col = accent.brighter(if hit == h { 0.35 } else { 0.0 });
-                c.text(r.0, r.1, r.2, r.3, short_hz(values[idx]), alpha(col, dim), 10.0, 600, 2);
-            }
-        }
+    }
 
-        // Trigger cell: [Sync / This track / source] | threshold, caption under.
-        let (tx, ty, tw, th) = g.trigger;
-        let audio = values[0] >= 0.5;
-        let split = if g.threshold_dial { tw } else { SH_TRIGGER_SPLIT };
-        c.outlined(tx, ty, tw, th, matches!(hit, Hit::Trigger | Hit::Threshold));
-        let source = if !audio {
-            "Sync".to_string()
-        } else {
-            match d.sidechain.filter(|_| values[4] >= 0.5) {
-                Some(t) => self.project().track(t).map_or_else(|| "Removed".to_string(), |t| t.name.clone()),
-                None => "This track".to_string(),
-            }
-        };
-        c.text(tx + 8.0, ty, split - 24.0, th, source, ink(0.95), 10.0, 600, 0);
-        c.chevron(tx + split - 11.0, ty + th / 2.0, true, ink(0.65));
-        if g.threshold_dial {
-            c.text(tx, 285.0, tw, 20.0, "Trigger", ink(0.92), 12.0, 600, 1);
-        } else {
-            c.fill(
-                PathData::default()
-                    .m(tx + split, ty + 3.0)
-                    .l(tx + split, ty + th - 3.0)
-                    .l(tx + split + 0.5, ty + th - 3.0)
-                    .l(tx + split + 0.5, ty + 3.0)
-                    .z(),
-                ink(0.08),
-            );
-            let thr_alpha = if audio { if hit == Hit::Threshold { 0.95 } else { 0.75 } } else { 0.35 };
-            c.text(tx + split, ty, tw - split, th, def.params[1].format(values[1]), ink(thr_alpha), 11.0, 600, 1);
-            c.text(tx - 60.0, ty, 52.0, th, "Trigger", ink(0.4), 11.5, 500, 2);
-        }
-
-        match hit {
-            Hit::LaneOn(_) | Hit::Lane(_) | Hit::Shape | Hit::Band | Hit::FilterType | Hit::Trigger => CURSOR_POINTER,
-            Hit::Split | Hit::Resonance | Hit::Bits | Hit::Decimate | Hit::Threshold | Hit::FilterHigh | Hit::FilterLow => CURSOR_NS,
-            Hit::CurvePoint(k) => {
-                if k == 0 || k + 1 == pts.len() {
-                    CURSOR_NS
-                } else {
-                    CURSOR_MOVE
-                }
-            }
-            Hit::Mid(_) => CURSOR_NS,
-            Hit::Plot if pts.len() < sh::MAX_POINTS => CURSOR_CROSSHAIR,
-            _ => 0,
-        }
+    fn curve_bubble(&self, x: f32, y: f32, text: String, c: &mut Canvas) {
+        let g = sh_geo();
+        let w = 10.0 + 6.2 * text.chars().count() as f32;
+        let (px, py) = (sh_px(x), sh_py(y));
+        let top = if py - 30.0 < g.well.1 { py + 10.0 } else { py - 28.0 };
+        let left = (px - w / 2.0).clamp(g.well.0 + 2.0, g.well.0 + g.well.2 - w - 2.0);
+        c.fill(PathData::default().rrect(left, top, w, 17.0, 8.5), rgba(0x2e, 0x2f, 0x35, 0.96));
+        c.text(left, top, w, 17.0, text, ink(0.95), 10.5, 600, 1);
     }
 
     fn sh_hit(&self, d: &Device, def: &DeviceDef, p: (f32, f32)) -> Hit {
@@ -1438,20 +1548,7 @@ impl Controller {
             }
         }
         let pts = sh::lane_points(&values, lane);
-        let near = |x: f32, y: f32| ((p.0 - sh_px(x)).powi(2) + (p.1 - sh_py(y)).powi(2)).sqrt() <= 9.0;
-        if let Some(k) = pts.iter().enumerate().rev().find(|(_, q)| near(q.x, q.y)).map(|(k, _)| k) {
-            return Hit::CurvePoint(k);
-        }
-        for (k, w) in pts.windows(2).enumerate() {
-            if (w[1].x - w[0].x).abs() < 1e-6 || (w[1].y - w[0].y).abs() < 1e-6 {
-                continue;
-            }
-            let mx = 0.5 * (w[0].x + w[1].x);
-            if near(mx, sh::eval(&pts, mx)) {
-                return Hit::Mid(k);
-            }
-        }
-        Hit::Plot
+        curve_hit(p, &pts)
     }
 
     // ---------------------------------------------------------------- live values
@@ -1546,12 +1643,23 @@ impl Controller {
             Some(dstudio_core::builtin::View::Custom(n)) => n,
             _ => return,
         };
-        let _geo = (win && name == "trance-gate").then(|| TgScope::new(TG_WIN));
-        let _sh = (win && name == "shaper").then(|| ShScope::new(SH_WIN));
+        let _geo = match name {
+            "trance-gate" if win => Some(TgScope::new(TG_WIN)),
+            "voice-shifter" if win => Some(TgScope::window_origin()),
+            _ => None,
+        };
+        let _sh = match name {
+            "shaper" if win => Some(ShScope::new(SH_WIN)),
+            "ducker" if win => Some(ShScope::new(ducker::WIN)),
+            "ducker" => Some(ShScope::on_card(ducker::CARD)),
+            _ => None,
+        };
         let p = e.pt();
         let hit = match name {
             "trance-gate" => self.tg_hit(d, def, p),
             "shaper" => self.sh_hit(d, def, p),
+            "ducker" => self.ducker_hit(d, def, p, win),
+            "voice-shifter" => self.voice_hit(d, def, p, win),
             "arpeggiator" => self.arp_hit(d, def, p),
             "follow" => self.follow_hit(d, def, p),
             _ => Hit::None,
@@ -1575,6 +1683,8 @@ impl Controller {
                 "trance-gate" => self.tg_event(device, def, e, hit),
                 "arpeggiator" => self.arp_event(device, def, e, hit),
                 "follow" => self.follow_event(device, def, e, hit),
+                "ducker" => self.ducker_event(device, def, e, hit),
+                "voice-shifter" => self.voice_event(device, def, e, hit),
                 _ => self.sh_event(device, def, e, hit),
             },
         }
@@ -1622,7 +1732,7 @@ impl Controller {
                     _ => self.live_set(device, def, 5, t - gate_ms),
                 }
             }
-            Gesture::Curve { device, lane, k, mid, mut pts, raw, last } => {
+            Gesture::Curve { device, curve, k, mid, mut pts, raw, last } => {
                 let factor = if e.shift { 0.25 } else { 1.0 };
                 let free = e.shift || e.alt;
                 let raw = (raw.0 + (p.0 - last.0) * factor, raw.1 + (p.1 - last.1) * factor);
@@ -1637,7 +1747,7 @@ impl Controller {
                     let mut y = sh_y_of(raw.1);
                     if !free {
                         x = (x * grid).round() / grid;
-                        y = if lane == 6 { (y * 24.0).round() / 24.0 } else { (y * 100.0).round() / 100.0 };
+                        y = (y * curve.steps()).round() / curve.steps();
                     }
                     if k == 0 || k + 1 == n {
                         x = if k == 0 { 0.0 } else { 1.0 };
@@ -1647,8 +1757,8 @@ impl Controller {
                     pts[k].x = x;
                     pts[k].y = y;
                 }
-                self.sh_write_live(device, def, lane, &pts);
-                self.devices.panel.editors.gesture = Some(Gesture::Curve { device, lane, k, mid, pts, raw, last: p });
+                self.curve_write_live(device, def, curve, &pts);
+                self.devices.panel.editors.gesture = Some(Gesture::Curve { device, curve, k, mid, pts, raw, last: p });
             }
             Gesture::Arp { device, .. } => self.arp_drag(device, def, p),
         }
@@ -1683,6 +1793,7 @@ const MENU_TRIGGER: i32 = 3;
 const MENU_FOLLOW: i32 = 4;
 const MENU_FLATTEN: i32 = 5;
 const MENU_ARP: i32 = 6;
+const MENU_DUCK: i32 = 7;
 /// Opens the choice menu of parameter (code - MENU_CHOICE).
 const MENU_CHOICE: i32 = 1000;
 
@@ -1748,7 +1859,6 @@ impl Controller {
         let lane = self.shaper_lane(device);
         let base = sh::lane_base(lane);
         let values = self.values(d, def);
-        let pts = sh::lane_points(&values, lane);
         let p = e.pt();
         let step = |w: f32| if w > 0.0 { 1 } else { -1 };
         match (e.kind, hit) {
@@ -1774,49 +1884,6 @@ impl Controller {
             (DOWN, Hit::Threshold) => self.begin_param(device, 1, hit, p, e, None),
             (DOWN, Hit::FilterLow) => self.begin_param(device, 7, hit, p, e, None),
             (DOWN, Hit::FilterHigh) => self.begin_param(device, 8, hit, p, e, None),
-            (DOWN, Hit::CurvePoint(k)) => {
-                let inner = k > 0 && k + 1 < pts.len();
-                if e.alt && inner {
-                    let mut next = pts.clone();
-                    next.remove(k);
-                    self.set_many(device, "Delete Point", sh::lane_writes(lane, &next));
-                    return;
-                }
-                let q = pts[k];
-                self.devices.panel.editors.gesture =
-                    Some(Gesture::Curve { device, lane, k, mid: false, pts, raw: (sh_px(q.x), sh_py(q.y)), last: p });
-                self.ui_dirty = true;
-            }
-            (DOWN, Hit::Mid(k)) => {
-                self.devices.panel.editors.gesture = Some(Gesture::Curve { device, lane, k, mid: true, pts, raw: p, last: p });
-                self.ui_dirty = true;
-            }
-            (DOWN, Hit::Plot) if pts.len() < sh::MAX_POINTS => {
-                let grid = *self.devices.panel.editors.grid.get(&device).unwrap_or(&16) as f32;
-                let (mut x, mut y) = (sh_x_of(p.0), sh_y_of(p.1));
-                if !(e.shift || e.alt) {
-                    x = (x * grid).round() / grid;
-                    y = if lane == 6 { (y * 24.0).round() / 24.0 } else { (y * 100.0).round() / 100.0 };
-                }
-                x = x.clamp(1e-3, 1.0 - 1e-3);
-                let k = pts.iter().position(|q| q.x > x).unwrap_or(pts.len() - 1).max(1);
-                let mut next = pts;
-                next.insert(k, Point { x, y, tension: 0.0 });
-                self.sh_write_live(device, def, lane, &next);
-                self.devices.panel.editors.gesture =
-                    Some(Gesture::Curve { device, lane, k, mid: false, pts: next, raw: (sh_px(x), sh_py(y)), last: p });
-            }
-            (RIGHT | DOUBLE, Hit::CurvePoint(k)) if k > 0 && k + 1 < pts.len() => {
-                let mut next = pts;
-                next.remove(k);
-                self.set_many(device, "Delete Point", sh::lane_writes(lane, &next));
-            }
-            (DOUBLE, Hit::Mid(k)) => {
-                let mut next = pts;
-                next[k].tension = 0.0;
-                self.set_many(device, "Reset Bend", sh::lane_writes(lane, &next));
-            }
-            (RIGHT, Hit::Plot | Hit::CurvePoint(_) | Hit::Mid(_)) => self.editor_menu(device, def, MENU_CURVE, e.wx, e.wy),
             (DOUBLE, Hit::Split) => self.panel_reset(device, (base + sh::SPLIT) as i32),
             (DOUBLE, Hit::Resonance) => self.panel_reset(device, 6),
             (DOUBLE, Hit::Bits) => self.panel_reset(device, 9),
@@ -1831,17 +1898,76 @@ impl Controller {
             (WHEEL, Hit::Threshold) => self.panel_step(device, 1, step(e.wheel), e.shift),
             (WHEEL, Hit::FilterLow) => self.panel_step(device, 7, step(e.wheel), e.shift),
             (WHEEL, Hit::FilterHigh) => self.panel_step(device, 8, step(e.wheel), e.shift),
+            _ => self.curve_event(device, def, CurveOf::Lane(lane), e, hit),
+        }
+    }
+
+    /// Clicks on a drawn curve: points and bends are dragged, the empty plot adds a point, a
+    /// double or right click removes one or resets its bend.
+    fn curve_event(&mut self, device: DeviceId, def: &'static DeviceDef, curve: CurveOf, e: CanvasEvent, hit: Hit) {
+        let Some((d, _)) = self.panel_def(device) else { return };
+        let pts = curve.points(&self.values(d, def));
+        let p = e.pt();
+        match (e.kind, hit) {
+            (DOWN, Hit::CurvePoint(k)) => {
+                let inner = k > 0 && k + 1 < pts.len();
+                if e.alt && inner {
+                    let mut next = pts.clone();
+                    next.remove(k);
+                    self.set_many(device, "Delete Point", curve.writes(&next));
+                    return;
+                }
+                let q = pts[k];
+                self.devices.panel.editors.gesture =
+                    Some(Gesture::Curve { device, curve, k, mid: false, pts, raw: (sh_px(q.x), sh_py(q.y)), last: p });
+                self.ui_dirty = true;
+            }
+            (DOWN, Hit::Mid(k)) => {
+                self.devices.panel.editors.gesture = Some(Gesture::Curve { device, curve, k, mid: true, pts, raw: p, last: p });
+                self.ui_dirty = true;
+            }
+            (DOWN, Hit::Plot) if pts.len() < sh::MAX_POINTS => {
+                let grid = *self.devices.panel.editors.grid.get(&device).unwrap_or(&16) as f32;
+                let (mut x, mut y) = (sh_x_of(p.0), sh_y_of(p.1));
+                if !(e.shift || e.alt) {
+                    x = (x * grid).round() / grid;
+                    y = (y * curve.steps()).round() / curve.steps();
+                }
+                x = x.clamp(1e-3, 1.0 - 1e-3);
+                let k = pts.iter().position(|q| q.x > x).unwrap_or(pts.len() - 1).max(1);
+                let mut next = pts;
+                next.insert(k, Point { x, y, tension: 0.0 });
+                self.curve_write_live(device, def, curve, &next);
+                self.devices.panel.editors.gesture =
+                    Some(Gesture::Curve { device, curve, k, mid: false, pts: next, raw: (sh_px(x), sh_py(y)), last: p });
+            }
+            (RIGHT | DOUBLE, Hit::CurvePoint(k)) if k > 0 && k + 1 < pts.len() => {
+                let mut next = pts;
+                next.remove(k);
+                self.set_many(device, "Delete Point", curve.writes(&next));
+            }
+            (DOUBLE, Hit::Mid(k)) => {
+                let mut next = pts;
+                next[k].tension = 0.0;
+                self.set_many(device, "Reset Bend", curve.writes(&next));
+            }
+            (RIGHT, Hit::Plot | Hit::CurvePoint(_) | Hit::Mid(_)) => self.editor_menu(device, def, MENU_CURVE, e.wx, e.wy),
             _ => {}
         }
     }
 
-    /// Write a lane's points as live values (the release commits them).
-    fn sh_write_live(&mut self, device: DeviceId, def: &'static DeviceDef, lane: usize, pts: &[Point]) {
-        for (id, v) in sh::lane_writes(lane, pts) {
+    /// Write a curve's points as live values (the release commits them).
+    fn curve_write_live(&mut self, device: DeviceId, def: &'static DeviceDef, curve: CurveOf, pts: &[Point]) {
+        for (id, v) in curve.writes(pts) {
             if let Some(i) = def.index_of(id) {
                 self.live_set(device, def, i, v);
             }
         }
+    }
+
+    /// The curve a device's editor shows.
+    fn curve_of(&self, device: DeviceId, def: &DeviceDef) -> CurveOf {
+        if def.id == "ducker" { CurveOf::Ducker } else { CurveOf::Lane(self.shaper_lane(device)) }
     }
 
     fn editor_menu(&mut self, device: DeviceId, def: &'static DeviceDef, which: i32, x: f32, y: f32) {
@@ -1867,12 +1993,12 @@ impl Controller {
             }
             MENU_SHAPE => {
                 let lane = self.shaper_lane(device);
-                let pts = sh::lane_points(&self.values(d, def), lane);
-                let cur = sh::matching_shape(lane, &pts);
+                let cur = sh::matching_shape(lane, &sh::lane_points(&self.values(d, def), lane));
                 for (i, s) in sh::SHAPES[lane].iter().enumerate() {
                     rows.push((s.name.into(), check(cur == Some(s.name)), pick(SH_SHAPE + i as i32), false));
                 }
             }
+            MENU_DUCK => rows = self.duck_shape_rows(d, def),
             MENU_CURVE => {
                 let clip = self.devices.panel.editors.shape_clip.is_some();
                 for (label, code) in [("Flip", SH_FLIP), ("Reverse", SH_REVERSE), ("Clear", SH_CLEAR)] {
@@ -1887,7 +2013,7 @@ impl Controller {
             }
             MENU_TRIGGER => {
                 let audio = self.fv(d, def, 0) >= 0.5;
-                let side = d.sidechain.filter(|_| self.fv(d, def, 4) >= 0.5);
+                let side = d.sidechain.filter(|_| self.keyed(d, def));
                 rows.push(("Sync".into(), check(!audio), pick(SH_TRIGGER_SYNC), false));
                 rows.push(("This track".into(), check(audio && side.is_none()), pick(SH_TRIGGER_SELF), false));
                 let own = self.project().find_device(device).map(|(t, _)| t.id);
@@ -1965,9 +2091,9 @@ impl Controller {
                 let (lo, hi) = tg::halves(next);
                 self.set_many(device, "Edit Pattern", vec![(s_id, n as f32), (lo_id, lo), (hi_id, hi)]);
             }
-            "shaper" => {
-                let lane = self.shaper_lane(device);
-                let pts = sh::lane_points(&self.values(d, def), lane);
+            "shaper" | "ducker" => {
+                let curve = self.curve_of(device, def);
+                let pts = curve.points(&self.values(d, def));
                 let next: Vec<Point> = match code {
                     // A segment's bend is signed by its direction (sh::segment), so a
                     // vertical mirror negates it and a time reversal keeps it.
@@ -1984,7 +2110,7 @@ impl Controller {
                             .collect()
                     }
                     SH_CLEAR => {
-                        let r = sh::REST[lane];
+                        let r = curve.rest();
                         vec![Point { x: 0.0, y: r, tension: 0.0 }, Point { x: 1.0, y: r, tension: 0.0 }]
                     }
                     SH_COPY => {
@@ -2021,13 +2147,20 @@ impl Controller {
                         self.panel_commit(Command::Batch { label: "Trigger Change".into(), commands });
                         return;
                     }
-                    c if c >= SH_SHAPE => match sh::SHAPES[lane].get((c - SH_SHAPE) as usize) {
-                        Some(s) => sh::shape_points(s),
-                        None => return,
-                    },
+                    c if c >= SH_SHAPE => {
+                        let i = (c - SH_SHAPE) as usize;
+                        let shape = match curve {
+                            CurveOf::Lane(l) => sh::SHAPES[l].get(i),
+                            CurveOf::Ducker => dk::SHAPES.iter().flat_map(|bank| bank.iter()).nth(i),
+                        };
+                        match shape {
+                            Some(s) => sh::shape_points(s),
+                            None => return,
+                        }
+                    }
                     _ => return,
                 };
-                self.set_many(device, "Edit Shape", sh::lane_writes(lane, &next));
+                self.set_many(device, "Edit Shape", curve.writes(&next));
             }
             _ => {}
         }

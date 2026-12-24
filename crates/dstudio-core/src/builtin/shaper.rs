@@ -303,14 +303,14 @@ pub fn plain_of(lane: usize, y: f32) -> f32 {
     if lane == 6 { y * 24.0 - 12.0 } else { y * 100.0 }
 }
 
-/// A lane's points from plain parameter values in definition order.
-pub fn lane_points(values: &[f32], lane: usize) -> Vec<Point> {
-    let base = lane_base(lane);
-    let n = (values.get(base + POINTS).copied().unwrap_or(2.0).round() as usize).clamp(2, MAX_POINTS);
+/// The points stored in `values` from parameter `first` on: how many are in use, then x, height and
+/// bend of each. `y_of` turns a stored height into 0..1.
+pub(super) fn read_points(values: &[f32], first: usize, y_of: impl Fn(f32) -> f32) -> Vec<Point> {
+    let n = (values.get(first).copied().unwrap_or(2.0).round() as usize).clamp(2, MAX_POINTS);
     let mut prev = 0.0f32;
     (0..n)
         .map(|k| {
-            let i = base + point(k);
+            let i = first + 1 + 3 * k;
             let x = if k == 0 {
                 0.0
             } else if k == n - 1 {
@@ -321,41 +321,47 @@ pub fn lane_points(values: &[f32], lane: usize) -> Vec<Point> {
             prev = x;
             Point {
                 x,
-                y: y_of(lane, values.get(i + 1).copied().unwrap_or(0.0)),
+                y: y_of(values.get(i + 1).copied().unwrap_or(0.0)),
                 tension: (values.get(i + 2).copied().unwrap_or(0.0) / 100.0).clamp(-1.0, 1.0),
             }
         })
         .collect()
 }
 
-/// Parameter writes (id, plain) that store `points` in a lane: the count, the
-/// used points, and the unused points parked at x = 1 on the rest height.
-pub fn lane_writes(lane: usize, points: &[Point]) -> Vec<(&'static str, f32)> {
-    let base = lane_base(lane);
+/// Parameter writes (id, plain) that store `points` where [`read_points`] finds them; unused points
+/// are parked at x = 1 on the `rest` height.
+pub(super) fn write_points(
+    params: &'static [ParamDef],
+    first: usize,
+    points: &[Point],
+    rest: f32,
+    plain_of: impl Fn(f32) -> f32,
+) -> Vec<(&'static str, f32)> {
     let n = points.len().clamp(2, MAX_POINTS);
-    let mut out = vec![(PARAMS[base + POINTS].id, n as f32)];
+    let mut out = vec![(params[first].id, n as f32)];
     for k in 0..MAX_POINTS {
-        let i = base + point(k);
+        let i = first + 1 + 3 * k;
         let (x, y, t) = match points.get(k) {
-            Some(p) if k < n => (
-                if k == 0 {
-                    0.0
-                } else if k == n - 1 {
-                    1.0
-                } else {
-                    p.x
-                },
-                p.y,
-                p.tension,
-            ),
-            _ => (1.0, REST[lane], 0.0),
+            Some(p) if k == 0 => (0.0, p.y, p.tension),
+            Some(p) if k == n - 1 => (1.0, p.y, p.tension),
+            Some(p) if k < n => (p.x, p.y, p.tension),
+            _ => (1.0, rest, 0.0),
         };
-        let q = |idx: usize, v: f32| PARAMS[idx].snap(v);
-        out.push((PARAMS[i].id, q(i, x)));
-        out.push((PARAMS[i + 1].id, q(i + 1, plain_of(lane, y))));
-        out.push((PARAMS[i + 2].id, q(i + 2, t * 100.0)));
+        for (i, v) in [(i, x), (i + 1, plain_of(y)), (i + 2, t * 100.0)] {
+            out.push((params[i].id, params[i].snap(v)));
+        }
     }
     out
+}
+
+/// A lane's points from plain parameter values in definition order.
+pub fn lane_points(values: &[f32], lane: usize) -> Vec<Point> {
+    read_points(values, lane_base(lane) + POINTS, |plain| y_of(lane, plain))
+}
+
+/// Parameter writes (id, plain) that store `points` in a lane.
+pub fn lane_writes(lane: usize, points: &[Point]) -> Vec<(&'static str, f32)> {
+    write_points(&PARAMS, lane_base(lane) + POINTS, points, REST[lane], |y| plain_of(lane, y))
 }
 
 /// A named shape of the Shape menu: points as (x, y, tension).
@@ -364,7 +370,7 @@ pub struct Shape {
     pub points: &'static [(f32, f32, f32)],
 }
 
-const fn sh(name: &'static str, points: &'static [(f32, f32, f32)]) -> Shape {
+pub(super) const fn sh(name: &'static str, points: &'static [(f32, f32, f32)]) -> Shape {
     Shape { name, points }
 }
 
@@ -492,13 +498,15 @@ pub fn shape_points(shape: &Shape) -> Vec<Point> {
     shape.points.iter().map(|&(x, y, tension)| Point { x, y, tension }).collect()
 }
 
-/// Name of the library shape a point list matches, if any.
-pub fn matching_shape(lane: usize, points: &[Point]) -> Option<&'static str> {
+/// Name of the shape in `library` that a point list matches, if any.
+pub(super) fn named_shape(library: &'static [Shape], points: &[Point]) -> Option<&'static str> {
     let close = |a: &Point, b: &Point| (a.x - b.x).abs() < 0.006 && (a.y - b.y).abs() < 0.006 && (a.tension - b.tension).abs() < 0.006;
-    SHAPES[lane.min(LANE_COUNT - 1)]
-        .iter()
-        .find(|s| s.points.len() == points.len() && shape_points(s).iter().zip(points).all(|(a, b)| close(a, b)))
-        .map(|s| s.name)
+    library.iter().find(|s| s.points.len() == points.len() && shape_points(s).iter().zip(points).all(|(a, b)| close(a, b))).map(|s| s.name)
+}
+
+/// Name of a lane's library shape a point list matches, if any.
+pub fn matching_shape(lane: usize, points: &[Point]) -> Option<&'static str> {
+    named_shape(SHAPES[lane.min(LANE_COUNT - 1)], points)
 }
 
 macro_rules! preset_points {
