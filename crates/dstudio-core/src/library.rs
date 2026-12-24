@@ -459,7 +459,7 @@ fn styles(part: PartType) -> &'static [Style] {
 fn spans(prog: [u8; 4], clip: Ticks, ticks_per_bar: Ticks) -> Vec<(i32, Ticks, Ticks)> {
     let bars = (clip / ticks_per_bar.max(1)).max(1);
     let each = if bars >= 4 { ticks_per_bar } else { (bars * ticks_per_bar / 4).max(PPQ) };
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity((clip.max(each) / each) as usize + 1);
     let mut t = 0;
     let mut i = 0;
     while t < clip.max(each) {
@@ -469,6 +469,10 @@ fn spans(prog: [u8; 4], clip: Ticks, ticks_per_bar: Ticks) -> Vec<(i32, Ticks, T
     }
     out
 }
+
+/// Room for the notes of one pattern, so that writing it does not grow the list note by note
+/// (four bars of pulsing chords are about this many).
+const NOTES_HINT: usize = 128;
 
 /// The six patterns of a MIDI part's Create: set number `set` (0 = the first
 /// Create) for this genre and key, written to fill `clip` ticks.
@@ -482,8 +486,13 @@ pub fn create_set(part: PartType, genre: usize, key: Option<ProjectKey>, set: u3
             let mut rng = Rng::new(seed + 1);
             let (name, play) = styles[(i + set as usize) % styles.len()];
             let prog = PROGRESSIONS[f.progressions[(rng.below(64) as usize + i) % f.progressions.len()]];
-            let fe = feel(genre);
-            let mut c = Ctx { scale: Scale::new(key, fe.minor), feel: fe, chords: spans(prog, clip, ticks_per_bar), rng, out: Vec::new() };
+            let mut c = Ctx {
+                scale: Scale::new(key, f.minor),
+                feel: feel(genre),
+                chords: spans(prog, clip, ticks_per_bar),
+                rng,
+                out: Vec::with_capacity(NOTES_HINT),
+            };
             play(&mut c);
             let end = clip.max(PPQ);
             let mut notes: Vec<Note> =

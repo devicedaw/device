@@ -114,6 +114,7 @@ public:
     int32_t publish(const se_session_desc_v10& desc, std::string& err);
     int32_t publish(const se_session_desc_v11& desc, std::string& err);
     int32_t publish(const se_session_desc_v12& desc, std::string& err);
+    int32_t publish(const se_session_desc_v14& desc, std::string& err);
     int32_t publish(const se_session_desc_v13& desc, std::string& err);
 
     // ---- plugins (see dstudio_engine.h; main thread where documented)

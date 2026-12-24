@@ -67,6 +67,13 @@ pub struct MidiClip {
     /// existed load without it and play once.
     #[serde(default, rename = "loop", skip_serializing_if = "Option::is_none")]
     pub clip_loop: Option<ClipLoop>,
+    /// The editor's Swing. `notes` stay straight: what plays, and what the editor draws, is
+    /// [MidiClip::swung_notes]. Pattern clips swing by their pattern instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub swing: Option<ClipSwing>,
+    /// Mod wheel, pitch bend, sustain, aftertouch and expression points. See `crate::controllers`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub controllers: Vec<crate::controllers::ControllerLane>,
 }
 
 /// A MIDI clip's loop: the content range that repeats (clip-relative ticks). The clip plays
@@ -80,6 +87,44 @@ pub struct ClipLoop {
     /// Clip length to return to when looping is turned back on (0 = none).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub span: Ticks,
+}
+
+/// A clip's swing: every second grid step plays late, by half a step at 100 %.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClipSwing {
+    /// Grid denominator: 8 or 16.
+    pub grid: u8,
+    /// Percent, 0..=100.
+    pub amount: u8,
+}
+
+impl Default for ClipSwing {
+    fn default() -> Self {
+        ClipSwing { grid: 16, amount: 0 }
+    }
+}
+
+impl ClipSwing {
+    pub const GRIDS: [u8; 2] = [8, 16];
+
+    pub fn validate(&self) -> Result<(), String> {
+        if !Self::GRIDS.contains(&self.grid) || self.amount > 100 {
+            return Err(format!("swing {self:?}: want a grid of 8 or 16 and an amount up to 100"));
+        }
+        Ok(())
+    }
+
+    fn step(&self) -> Ticks {
+        4 * PPQ / (self.grid as Ticks).max(1)
+    }
+
+    /// Where a note written at `t` plays. Notes near a late step (within a quarter of one) move
+    /// with it; those in between stay.
+    pub fn at(&self, t: Ticks) -> Ticks {
+        let step = self.step();
+        let nearest = (t + step / 2).div_euclid(step);
+        if nearest % 2 == 0 || (t - nearest * step).abs() > step / 4 { t } else { t + step * self.amount as Ticks / 200 }
+    }
 }
 
 fn is_zero(t: &Ticks) -> bool {
@@ -183,6 +228,8 @@ impl MidiClip {
             composer: None,
             scale: None,
             clip_loop: Some(ClipLoop::whole(length)),
+            swing: None,
+            controllers: Vec::new(),
         }
     }
 
@@ -201,6 +248,8 @@ impl MidiClip {
             composer: None,
             scale: None,
             clip_loop: None,
+            swing: None,
+            controllers: Vec::new(),
         }
     }
 
@@ -215,15 +264,41 @@ impl MidiClip {
         notes
     }
 
+    /// The swing that moves this clip's notes, if any does.
+    pub fn active_swing(&self) -> Option<ClipSwing> {
+        self.swing.filter(|s| s.amount > 0 && self.pattern.is_none())
+    }
+
+    /// The clip's notes with its swing applied, before its loop repeats them.
+    pub fn swung_notes(&self) -> std::borrow::Cow<'_, [Note]> {
+        match self.active_swing() {
+            Some(s) => self.notes.iter().map(|n| Note { start: s.at(n.start), ..*n }).collect::<Vec<_>>().into(),
+            None => self.notes.as_slice().into(),
+        }
+    }
+
+    /// The clip with its swing written into its notes.
+    pub fn with_swing_written(&self) -> MidiClip {
+        let mut c = MidiClip { notes: self.swung_notes().into_owned(), swing: None, ..self.clone() };
+        sort_notes(&mut c.notes);
+        c
+    }
+
+    /// Whether the notes `by` ticks into the clip still swing alike once that is where it starts.
+    pub fn swing_survives_shift(&self, by: Ticks) -> bool {
+        self.active_swing().is_none_or(|s| by % (2 * s.step()) == 0)
+    }
+
     /// Notes over the whole clip: a pattern repeated (every row), cut at the clip end.
     pub fn tiled_notes(&self) -> Vec<Note> {
+        let notes = self.swung_notes();
         match &self.pattern {
-            Some(p) => crate::steps::tile(&self.notes, p.length(), self.length),
+            Some(p) => crate::steps::tile(&notes, p.length(), self.length),
             None => match self.clip_loop.filter(|l| l.on) {
-                Some(l) => l.unroll(&self.notes, self.length).into_iter().map(|(n, _)| n).collect(),
+                Some(l) => l.unroll(&notes, self.length).into_iter().map(|(n, _)| n).collect(),
                 None => {
-                    let mut out = Vec::with_capacity(self.notes.len());
-                    for n in &self.notes {
+                    let mut out = Vec::with_capacity(notes.len());
+                    for n in notes.iter() {
                         if n.start < self.length {
                             out.push(n.at(n.start, n.length.min(self.length - n.start)));
                         }

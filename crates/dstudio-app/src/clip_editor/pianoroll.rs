@@ -13,13 +13,15 @@
 //! with the default 306 pt panel (at 100% zoom the Clip tab row sits at 454 pt
 //! like the Devices tab's).
 
+use crate::clip_editor::lanes;
 use crate::controller::{BottomTab, Controller};
 use crate::gpu::{DrawList, RectInst};
 use crate::selection::Nudge;
 use crate::timeline::{Px, REF, RulerSteps, rgb};
-use dstudio_core::midi::{self, ClipLoop, MidiClip, Note};
+use dstudio_core::controllers::shift_lanes;
+use dstudio_core::midi::{self, ClipLoop, ClipSwing, MidiClip, Note};
 use dstudio_core::scale::{self, ClipScale, ScaleKey};
-use dstudio_core::{Clip, ClipId, Command, PPQ, Ticks};
+use dstudio_core::{Clip, ClipId, Command, ControllerPoint, PPQ, Ticks};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
@@ -42,7 +44,7 @@ pub const CLIP_PANEL_H: f32 = crate::highlight::DEFAULT_BOTTOM_H;
 pub const FOOTER_H: f32 = 54.5;
 /// C4 row top at y 106.5 (window 670 with the default panel).
 pub const DEFAULT_SCROLL: f32 = GRID_Y + 67.0 * ROW_H - 106.5;
-const DOUBLE_CLICK: Duration = Duration::from_millis(350);
+pub(super) const DOUBLE_CLICK: Duration = Duration::from_millis(350);
 /// Velocity of a key preview: 0.8 of full scale.
 pub const KEY_VELOCITY: u8 = 102;
 /// Longest a clicked, drawn or dragged note sounds after the mouse is let go (seconds).
@@ -51,35 +53,6 @@ pub const AUDITION_CAP_S: f64 = 1.0;
 pub const KEY_AUDITION_MIN_S: f64 = 0.25;
 /// One zoom command step on the toolbar sliders' 0..1 range (the clip-editor zoom command).
 pub const ZOOM_STEP: f32 = 0.1;
-/// Velocity lane (toolbar toggle): its height under the note grid (less when the panel is too
-/// short to keep two note rows above it), and the insets of its value range (velocity 127 at the
-/// top inset, 0 at the bottom one).
-pub const VEL_H: f32 = 68.0;
-const VEL_TOP: f32 = 8.0;
-const VEL_BOTTOM: f32 = 4.0;
-/// A press this close to a note's stem grabs that note.
-const VEL_GRAB: f32 = 4.0;
-
-/// Top of the velocity lane in texture coordinates (the grid ends here).
-pub fn vel_lane_y(v: &PrView) -> f32 {
-    v.h
-}
-/// Lane y of velocity `vel`.
-pub fn vel_y(v: &PrView, vel: u8) -> f32 {
-    let (bottom, span) = vel_range(v);
-    bottom - span * vel as f32 / 127.0
-}
-/// Lane y of velocity 0 and the height of the value range (at least one point).
-fn vel_range(v: &PrView) -> (f32, f32) {
-    let bottom = v.h + v.lane - VEL_BOTTOM;
-    (bottom, (bottom - v.h - VEL_TOP).max(1.0))
-}
-/// Velocity at lane y (1..=127: a note can't be silenced from the lane).
-pub fn vel_at(v: &PrView, y: f32) -> u8 {
-    let (bottom, span) = vel_range(v);
-    ((bottom - y) / span * 127.0).round().clamp(1.0, 127.0) as u8
-}
-
 #[derive(Debug, Clone, Copy)]
 pub struct PrView {
     /// Left edge of the grid: `GRID_X` with the keyboard, 0 in the audio clip editor.
@@ -94,7 +67,9 @@ pub struct PrView {
     pub rows: Rows,
     /// Row height: `ROW_H` until the vertical zoom slider moves.
     pub row_h: f32,
-    /// Height of the velocity lane under the grid (0 when it is closed).
+    /// The clip's swing: where the notes show, and play.
+    pub swing: ClipSwing,
+    /// Height of the lane under the grid (src/clip_editor/lanes.rs; 0 when it is closed).
     pub lane: f32,
 }
 
@@ -157,7 +132,18 @@ impl PrView {
     pub fn fit_from(gx: f32, size: (f32, f32), clip_beats: f64, scroll: f32) -> Self {
         let beats = clip_beats.max(0.25);
         let ppb = (size.0 - gx).max(40.0) as f64 / (beats * (1.0 + 2.0 * FIT_PAD));
-        PrView { gx, w: size.0, h: size.1, ppb, start: -FIT_PAD * beats, scroll, rows: Rows::ALL, row_h: ROW_H, lane: 0.0 }
+        PrView {
+            gx,
+            w: size.0,
+            h: size.1,
+            ppb,
+            start: -FIT_PAD * beats,
+            scroll,
+            rows: Rows::ALL,
+            row_h: ROW_H,
+            swing: ClipSwing::default(),
+            lane: 0.0,
+        }
     }
     pub fn x_of(&self, beat: f64) -> f32 {
         self.gx + ((beat - self.start) * self.ppb) as f32
@@ -189,9 +175,13 @@ impl PrView {
         let last = (((self.h - GRID_Y + self.scroll) / self.row_h).ceil() as i32).min(self.rows.len() as i32 - 1);
         (first..=last).map(|r| self.rows.pitch[r as usize] as i32)
     }
+    /// Left edge of a note written at `start`.
+    pub fn note_x(&self, start: Ticks) -> f32 {
+        self.x_of(self.swing.at(start) as f64 / PPQ as f64)
+    }
     pub fn note_rect(&self, n: &Note) -> (f32, f32, f32, f32) {
-        let x0 = self.x_of(n.start as f64 / PPQ as f64);
-        let x1 = self.x_of((n.start + n.length) as f64 / PPQ as f64);
+        let x0 = self.note_x(n.start);
+        let x1 = x0 + (n.length as f64 / PPQ as f64 * self.ppb) as f32;
         (x0, self.y_of(n.pitch as i32), (x1 - x0).max(2.0), self.row_h)
     }
 }
@@ -276,6 +266,28 @@ pub enum PrDrag {
     },
     /// A key held on the keyboard: the preview follows the pointer from key to key.
     Keys,
+    /// The top edge of the lane under the grid; the press was `grab` above it.
+    LaneSize {
+        grab: f32,
+    },
+    /// Selection box in the lane, adding to the `notes` or `points` selected at the press.
+    LaneMarquee {
+        x0: f32,
+        y0: f32,
+        x1: f32,
+        y1: f32,
+        notes: BTreeSet<u32>,
+        points: BTreeSet<Ticks>,
+    },
+    /// Controller lane: the selected points move from their values in `base` by the pointer's
+    /// vertical travel, or (`paint`: the step and value under the pointer) every grid step the
+    /// pointer crosses gets a point.
+    Points {
+        paint: Option<(Ticks, u16)>,
+        y0: f32,
+        base: Vec<ControllerPoint>,
+        preview: Vec<ControllerPoint>,
+    },
     /// Velocity lane. `grab`: the notes in `ids` move together by the pointer's vertical
     /// travel from their velocities at the press. Otherwise the pointer paints: each note in
     /// `ids` whose stem it crosses takes the velocity under it. `last_x` is the previous pointer x.
@@ -297,6 +309,7 @@ pub enum Field {
     Velocity = 3,
     Length = 4,
     LoopPosition = 5,
+    SwingAmount = 6,
 }
 
 impl Field {
@@ -308,6 +321,7 @@ impl Field {
             3 => Field::Velocity,
             4 => Field::Length,
             5 => Field::LoopPosition,
+            6 => Field::SwingAmount,
             _ => return None,
         })
     }
@@ -323,6 +337,8 @@ pub struct ValueDrag {
     length: Option<Ticks>,
     /// Loop Position edit (ticks), committed on release.
     position: Option<Ticks>,
+    /// Swing Amount edit, committed on release.
+    swing: Option<ClipSwing>,
 }
 
 impl ValueDrag {
@@ -374,8 +390,13 @@ pub struct PrState {
     pub vzoom: Option<f32>,
     /// The note previewed through the track's instrument: (device, pitch).
     pub preview: Option<(u64, u8)>,
-    /// The velocity lane shows under the note grid (toolbar toggle).
+    /// The lane under the note grid is open (toolbar toggle), showing the notes' velocities or
+    /// (`lane`) one controller's points, `lane_h` high.
     pub vel_lane: bool,
+    pub lane: Option<dstudio_core::Controller>,
+    pub lane_h: f32,
+    /// The selected points of the lane, by their time.
+    pub lane_selected: BTreeSet<Ticks>,
     /// Note-offs the engine rejected while its live queue was full, sent again once it drains.
     pub preview_offs: Vec<(u64, u8)>,
     /// The previewed note: when it started and how long it should sound (seconds, capped).
@@ -415,6 +436,9 @@ impl Default for PrState {
             vzoom: None,
             preview: None,
             vel_lane: false,
+            lane: None,
+            lane_h: lanes::LANE_H,
+            lane_selected: BTreeSet::new(),
             preview_offs: Vec::new(),
             preview_len: None,
             preview_off_at: None,
@@ -460,8 +484,8 @@ pub struct PrScene<'a> {
     pub clip_loop: Option<(f64, f64, bool)>,
     /// Keyboard keys drawn as pressed (bit = pitch): the previewed note and the typed ones.
     pub lit: u128,
-    /// The velocity lane shows under the grid (from `view.h` to `view.h + VEL_H`).
-    pub vel_lane: bool,
+    /// The lane under the grid (from `view.h` to `view.h + view.lane`).
+    pub lane: Option<lanes::LaneScene<'a>>,
 }
 
 /// A warp marker pin centred on `x`: rounded top, pointed bottom, in the handle band's lower row.
@@ -473,13 +497,13 @@ fn warp_pin(o: &mut Vec<RectInst>, px: &Px, x: f32, color: [f32; 4]) {
     }
 }
 
-fn rgba(c: [f32; 3], a: f32) -> [f32; 4] {
+pub(super) fn rgba(c: [f32; 3], a: f32) -> [f32; 4] {
     [c[0], c[1], c[2], a]
 }
-fn mix(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
+pub(super) fn mix(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
     [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
 }
-const WHITE: [f32; 3] = [1.0, 1.0, 1.0];
+pub(super) const WHITE: [f32; 3] = [1.0, 1.0, 1.0];
 const BLACK: [f32; 3] = [0.0, 0.0, 0.0];
 
 /// The piano roll's finest grid step in beats: the grid value, doubled (or tripled when the
@@ -499,7 +523,7 @@ pub fn sub_step(grid_beats: f64, beat_len: f64, ppb_ref: f64) -> Option<f64> {
 /// Vertical grid lines of the editors in lane band y0..y1, from x_from on. The piano roll draws
 /// sub-beat lines at its grid value, beat lines once a beat is 8 px (at 100% zoom) wide, and bar lines;
 /// the audio clip editor draws the timeline's step with bar, beat and sub weights.
-fn vlines(out: &mut Vec<RectInst>, sc: &PrScene, px: &Px, y0: f32, y1: f32, x_from: f32) {
+pub(super) fn vlines(out: &mut Vec<RectInst>, sc: &PrScene, px: &Px, y0: f32, y1: f32, x_from: f32) {
     let v = &sc.view;
     let ppb_ref = v.ppb / REF;
     let (bar, beat_len) = (sc.beats_per_bar, sc.beat_len);
@@ -788,9 +812,9 @@ pub fn build(dl: &mut DrawList, sc: &PrScene) {
             warp_pin(o, &px, x, rgba(rgb(0x8a8a8b), 0.8));
         }
     }
-    // ---- velocity lane: a stem and a cap per note, under the grid ----
-    if sc.vel_lane {
-        vel_lane(o, sc, &px);
+    // ---- the velocity or controller lane under the grid ----
+    if let Some(lane) = &sc.lane {
+        lanes::draw(o, sc, lane, &px);
     }
     // ---- playhead ----
     let phx = v.x_of(sc.playhead);
@@ -810,55 +834,7 @@ pub fn build(dl: &mut DrawList, sc: &PrScene) {
     }
 }
 
-/// The velocity lane (`build`): grid lines, value guides, then one stem per note from the lane
-/// floor to its velocity, capped with a bar as wide as the note (at most 6 pt). Selected notes
-/// are drawn last and lighter; notes outside the clip range are dimmed as in the grid.
-fn vel_lane(o: &mut Vec<RectInst>, sc: &PrScene, px: &Px) {
-    let v = &sc.view;
-    let (w, gx, y0) = (v.w, v.gx, vel_lane_y(v));
-    let lane = v.lane;
-    if lane < 1.0 {
-        return;
-    }
-    o.push(px.rect(0.0, y0, w, lane, rgba(rgb(0x141518), 1.0)));
-    let mut tmp = Vec::new();
-    vlines(&mut tmp, sc, px, y0 + 1.0, y0 + lane, gx);
-    o.extend(tmp);
-    for vel in [32u8, 64, 96, 127] {
-        o.push(px.rect(gx, vel_y(v, vel) - 0.25, w - gx, 0.5, rgba(WHITE, if vel == 127 { 0.08 } else { 0.04 })));
-    }
-    o.push(px.rect(0.0, y0, w, 1.0, rgba(rgb(0x2c2d30), 1.0)));
-    o.push(px.rect(gx - 1.0, y0 + 1.0, 1.0, lane - 1.0, rgba(rgb(0x333333), 1.0)));
-    let floor = vel_range(v).0;
-    for pass in [false, true] {
-        for n in sc.notes.iter().filter(|n| sc.selected.contains(&n.id) == pass) {
-            let (x, _, nw, _) = v.note_rect(n);
-            if x < gx - 1.0 || x > w {
-                continue;
-            }
-            let beat = n.start as f64 / PPQ as f64;
-            let a = if beat < sc.range.1 && beat >= sc.range.0 { 1.0 } else { 0.4 };
-            let c = if pass { mix(sc.color, WHITE, 0.55) } else { sc.color };
-            let top = vel_y(v, n.velocity);
-            o.push(px.rect(x, top, 1.0, floor - top, rgba(c, a * 0.85)));
-            o.push(px.rounded(x - 0.5, top - 1.25, nw.clamp(3.0, 6.0) + 0.5, 2.5, 1.0, rgba(c, a)));
-        }
-    }
-}
-
 // ------------------------------------------------------------------ controller side
-
-/// Velocity lane paint: the notes in `ids` whose stems lie between x `a` and `b` (either order,
-/// with the grab reach around a single point) take `vel`.
-fn paint_velocity(notes: &mut [Note], ids: &BTreeSet<u32>, v: &PrView, a: f32, b: f32, vel: u8) {
-    let (lo, hi) = (a.min(b) - VEL_GRAB, a.max(b) + VEL_GRAB);
-    for n in notes.iter_mut().filter(|n| ids.contains(&n.id)) {
-        let x = v.x_of(n.start as f64 / PPQ as f64);
-        if x >= lo && x <= hi {
-            n.velocity = vel;
-        }
-    }
-}
 
 /// Renumber `extra` notes so their ids don't collide with `existing`.
 fn renumber(existing: &[Note], extra: &mut [Note]) {
@@ -972,6 +948,7 @@ impl Controller {
             self.typing_release_all();
             self.pr.clip = cur;
             self.pr.selected.clear();
+            self.pr.lane_selected.clear();
             self.pr.drag = None;
             self.pr.value_drag = None;
             self.pr.scroll = DEFAULT_SCROLL;
@@ -1014,6 +991,8 @@ impl Controller {
         if let Some(c) = self.pr_clip() {
             let ids: BTreeSet<u32> = c.notes.iter().map(|n| n.id).collect();
             self.pr.selected.retain(|i| ids.contains(i));
+            let points: BTreeSet<Ticks> = self.pr.lane.map(|l| self.lane_times(l)).unwrap_or_default();
+            self.pr.lane_selected.retain(|at| points.contains(at));
         }
     }
 
@@ -1053,7 +1032,7 @@ impl Controller {
         let len = self.pr_clip().map(|c| c.length).unwrap_or(self.project().ticks_per_bar());
         let mut size = self.pr.size;
         // The lane gives up height first so it always stays inside the texture.
-        let lane = if self.pr.vel_lane { VEL_H.min(size.1 - GRID_Y - 2.0 * ROW_H).max(0.0) } else { 0.0 };
+        let lane = if self.pr.vel_lane { lanes::fitted_height(self.pr.lane_h, size.1) } else { 0.0 };
         size.1 -= lane;
         let mut v = PrView::fit(size, len as f64 / PPQ as f64, self.pr.scroll);
         if let Some((_, key)) = self.pr_scale().filter(|(s, _)| s.highlight && s.fold) {
@@ -1066,6 +1045,7 @@ impl Controller {
             v.row_h = rh.clamp(lo, hi);
         }
         v.scroll = v.scroll.clamp(0.0, v.max_scroll());
+        v.swing = self.pr_swing();
         v.lane = lane;
         v
     }
@@ -1187,13 +1167,13 @@ impl Controller {
                 curves: Vec::new(),
                 clip_loop: self.pr_loop_preview().map(|l| (l.start as f64 / PPQ as f64, l.end as f64 / PPQ as f64, l.on)),
                 lit: 0,
-                vel_lane: false,
+                lane: None,
             });
         }
         let clip = self.pr_clip()?;
         let color = p.find_midi_clip(clip.id).map(|(t, _)| crate::controller::track_color(p.tracks[t].color)).unwrap_or(WHITE);
         let marquee = match self.pr.drag {
-            Some(PrDrag::Marquee { x0, y0, x1, y1, .. }) => Some((x0, y0, x1, y1)),
+            Some(PrDrag::Marquee { x0, y0, x1, y1, .. } | PrDrag::LaneMarquee { x0, y0, x1, y1, .. }) => Some((x0, y0, x1, y1)),
             _ => None,
         };
         let view = self.pr_view();
@@ -1222,7 +1202,7 @@ impl Controller {
             curves,
             clip_loop: self.pr_loop_preview().map(|l| (l.start as f64 / PPQ as f64, l.end as f64 / PPQ as f64, l.on)),
             lit: self.pr.preview.map_or(0, |(_, pitch)| 1u128 << pitch) | self.typing.lit(),
-            vel_lane: self.pr.vel_lane,
+            lane: self.lane_scene(),
         })
     }
 
@@ -1290,6 +1270,22 @@ impl Controller {
         self.ui_dirty = true;
     }
 
+    /// The open MIDI clip's swing, with an Amount drag applied. Pattern clips have none here.
+    pub(crate) fn pr_swing(&self) -> ClipSwing {
+        let drag = self.pr.value_drag.as_ref().and_then(|d| d.swing);
+        drag.or(self.pr_clip().filter(|c| c.pattern.is_none()).and_then(|c| c.swing)).unwrap_or_default()
+    }
+
+    /// Set the open clip's swing (one undo step).
+    pub(crate) fn pr_set_swing(&mut self, swing: ClipSwing) {
+        let Some(clip) = self.pr_clip().filter(|c| c.pattern.is_none()) else { return };
+        let (id, old) = (clip.id, clip.swing);
+        if old.unwrap_or_default() != swing {
+            self.execute(Command::SetClipSwing { clip: id, swing: (swing != ClipSwing::default()).then_some(swing) });
+        }
+        self.ui_dirty = true;
+    }
+
     /// The open MIDI clip's scale view and the key it shows (its own, else the project key).
     pub(crate) fn pr_scale(&self) -> Option<(ClipScale, ScaleKey)> {
         let c = self.pr_clip()?;
@@ -1327,7 +1323,7 @@ impl Controller {
         self.pr_set_scale(|s, key| s.key = Some(ScaleKey { root: key.root, kind: kind.min(scale::SCALES.len() - 1) as u8 }));
     }
 
-    fn commit_notes(&mut self, clip: ClipId, mut notes: Vec<Note>, label: Option<&str>) -> bool {
+    pub(super) fn commit_notes(&mut self, clip: ClipId, mut notes: Vec<Note>, label: Option<&str>) -> bool {
         let Some(cur) = self.project().midi_clip(clip).map(|c| c.notes.clone()) else { return false };
         midi::sort_notes(&mut notes);
         if notes == cur {
@@ -1358,9 +1354,7 @@ impl Controller {
         if kind >= 3 {
             return;
         }
-        let in_lane = self.pr.vel_lane && y >= vel_lane_y(&self.pr_view());
-        if (kind == 0 && in_lane) || matches!(self.pr.drag, Some(PrDrag::Velocity { .. })) {
-            self.pr_vel_pointer(kind, x, y, shift);
+        if self.lane_pointer(kind, x, y, shift) {
             return;
         }
         if self.shape_drawing() && self.pr.drag.is_none() && (kind != 0 || (x >= GRID_X && y >= GRID_Y)) {
@@ -1407,6 +1401,7 @@ impl Controller {
                     self.pr_preview(Some((v.pitch_at(y).clamp(0, 127) as u8, KEY_VELOCITY)));
                     return;
                 }
+                self.pr.lane_selected.clear();
                 let notes = clip.notes.clone();
                 if let Some((n, edge)) = self.hit_note(&notes, &v, x, y) {
                     // Double-click a note: delete it.
@@ -1553,7 +1548,8 @@ impl Controller {
                         self.pr.drag = Some(PrDrag::ClipStart { start });
                     }
                     PrDrag::Loop { .. } => self.pr_loop_move(raw),
-                    PrDrag::Velocity { .. } => {}
+                    // The lane's own drags (src/clip_editor/lanes.rs).
+                    PrDrag::LaneSize { .. } | PrDrag::LaneMarquee { .. } | PrDrag::Points { .. } | PrDrag::Velocity { .. } => {}
                 }
             }
             _ => match self.pr.drag.take().inspect(|_| self.pr_preview_release()) {
@@ -1573,74 +1569,6 @@ impl Controller {
                 }
                 _ => {}
             },
-        }
-    }
-
-    /// Pointer in the velocity lane (kind 0 down, 1 move, 2 up). A press on a note's stem
-    /// grabs it (with the rest of the selection when it is selected; Shift adds it to the
-    /// selection) and the drag moves their velocities together. A press elsewhere paints:
-    /// the notes whose stems the pointer crosses take the velocity under it (only the
-    /// selected notes while there is a selection). One "Note Velocity" undo step on release.
-    fn pr_vel_pointer(&mut self, kind: i32, x: f32, y: f32, shift: bool) {
-        let Some(clip) = self.pr_clip().cloned() else { return };
-        let v = self.pr_view();
-        self.ui_dirty = true;
-        match kind {
-            0 => {
-                self.pr.focused = true;
-                self.menu_close();
-                if x < GRID_X {
-                    return;
-                }
-                let stem = |n: &Note| v.x_of(n.start as f64 / PPQ as f64);
-                // The nearest stem within reach; a selected note wins a tie.
-                let hit = clip
-                    .notes
-                    .iter()
-                    // Within reach of the stem across, and between its cap and the lane floor.
-                    .filter(|n| (stem(n) - x).abs() <= VEL_GRAB && y >= vel_y(&v, n.velocity) - 2.5 && y <= vel_range(&v).0 + 1.0)
-                    .min_by(|a, b| {
-                        let key = |n: &Note| ((stem(n) - x).abs(), !self.pr.selected.contains(&n.id));
-                        key(a).partial_cmp(&key(b)).unwrap_or(std::cmp::Ordering::Equal)
-                    })
-                    .copied();
-                let (grab, ids): (bool, BTreeSet<u32>) = match hit {
-                    Some(n) => {
-                        if shift {
-                            self.pr.selected.insert(n.id);
-                        } else if !self.pr.selected.contains(&n.id) {
-                            self.pr.selected = [n.id].into();
-                        }
-                        (true, self.pr.selected.clone())
-                    }
-                    None if self.pr.selected.is_empty() => (false, clip.notes.iter().map(|n| n.id).collect()),
-                    None => (false, self.pr.selected.clone()),
-                };
-                let mut preview = clip.notes.clone();
-                if !grab {
-                    paint_velocity(&mut preview, &ids, &v, x, x, vel_at(&v, y));
-                }
-                self.pr.drag = Some(PrDrag::Velocity { grab, ids, y0: y, last_x: x, preview });
-            }
-            1 => {
-                let Some(PrDrag::Velocity { grab, ids, y0, last_x, mut preview }) = self.pr.drag.take() else { return };
-                if grab {
-                    let dv = ((y0 - y) / vel_range(&v).1 * 127.0).round() as i32;
-                    for (p, n) in preview.iter_mut().zip(&clip.notes) {
-                        if ids.contains(&n.id) {
-                            p.velocity = (n.velocity as i32 + dv).clamp(1, 127) as u8;
-                        }
-                    }
-                } else {
-                    paint_velocity(&mut preview, &ids, &v, last_x, x, vel_at(&v, y));
-                }
-                self.pr.drag = Some(PrDrag::Velocity { grab, ids, y0, last_x: x, preview });
-            }
-            _ => {
-                if let Some(PrDrag::Velocity { preview, .. }) = self.pr.drag.take() {
-                    self.commit_notes(clip.id, preview, Some("Note Velocity"));
-                }
-            }
         }
     }
 
@@ -1793,6 +1721,10 @@ impl Controller {
                     Command::SetMidiNotes { clip: clip.id, notes },
                     Command::ResizeMidiClip { clip: clip.id, start: clip.start, length: len },
                 ];
+                // The whole clip: its controller lanes play twice too.
+                if len == 2 * clip.length && target.len() == clip.notes.len() {
+                    cmds.extend(Self::doubled_lanes(&clip));
+                }
                 if let Some(l) = clip.clip_loop.filter(|l| l.start == 0 && l.end == clip.length) {
                     cmds.push(Command::SetMidiLoop { clip: clip.id, clip_loop: Some(ClipLoop { end: len, ..l }), length: len });
                 }
@@ -1893,6 +1825,9 @@ impl Controller {
 
     /// Delete the selected notes. Returns false when there was nothing to delete.
     pub fn pr_delete_notes(&mut self) -> bool {
+        if self.lane_delete_points() {
+            return true;
+        }
         let Some(clip) = self.pr_clip().cloned() else { return false };
         if self.pr.selected.is_empty() {
             return false;
@@ -1961,7 +1896,9 @@ impl Controller {
             let Some(l) = c.clip_loop.filter(|l| l.on && field == Field::LoopPosition) else { return };
             let last = (self.project().content_length_ticks(&c) - (l.end - l.start)).max(0);
             match phase {
-                0 => self.pr.value_drag = Some(ValueDrag { orig: l.start as f64, preview: None, length: None, position: None }),
+                0 => {
+                    self.pr.value_drag = Some(ValueDrag { orig: l.start as f64, preview: None, length: None, position: None, swing: None })
+                }
                 1 => {
                     if let Some(d) = self.pr.value_drag.as_mut() {
                         let beats = (d.orig / PPQ as f64 - dy as f64 / 8.0).round().max(0.0);
@@ -1983,6 +1920,7 @@ impl Controller {
         match phase {
             0 => {
                 let orig = match field {
+                    Field::SwingAmount => self.pr_swing().amount as f64,
                     Field::QuantizeAmount => self.pr.quant_amount,
                     Field::HumanizeAmount => self.pr.humanize_amount,
                     Field::Velocity => self.pr.velocity as f64,
@@ -1993,7 +1931,7 @@ impl Controller {
                     },
                     Field::Grid => 0.0,
                 };
-                self.pr.value_drag = Some(ValueDrag { orig, preview: None, length: None, position: None });
+                self.pr.value_drag = Some(ValueDrag { orig, preview: None, length: None, position: None, swing: None });
             }
             1 => {
                 let Some(mut d) = self.pr.value_drag.clone() else { return };
@@ -2024,6 +1962,11 @@ impl Controller {
                         let beats = (d.orig / PPQ as f64 - dy as f64 / 8.0).round().max(0.0);
                         d.position = Some((beats * PPQ as f64) as Ticks);
                     }
+                    Field::SwingAmount => {
+                        // A percent per 100%-zoom px.
+                        let amount = (d.orig - dy as f64 / REF).round().clamp(0.0, 100.0) as u8;
+                        d.swing = Some(ClipSwing { amount, ..clip.swing.unwrap_or_default() });
+                    }
                     Field::Grid => {}
                 }
                 self.pr.value_drag = Some(d);
@@ -2032,6 +1975,9 @@ impl Controller {
                 if let Some(d) = self.pr.value_drag.take() {
                     if let Some(p) = d.preview {
                         self.commit_notes(clip.id, p, Some("Note Velocity"));
+                    }
+                    if let Some(s) = d.swing {
+                        self.pr_set_swing(s);
                     }
                     match self.pr_loop().filter(|l| l.on) {
                         Some(l) => {
@@ -2069,6 +2015,9 @@ pub fn midi_left_resize(clip: &MidiClip, new_start: Ticks) -> Option<Command> {
         return None;
     }
     let delta = new_start - clip.start;
+    // Where the notes would swing on other steps than before, they keep the places they play at.
+    let written = (!clip.swing_survives_shift(delta)).then(|| clip.with_swing_written());
+    let clip = written.as_ref().unwrap_or(clip);
     let notes: Vec<Note> = clip
         .notes
         .iter()
@@ -2082,6 +2031,15 @@ pub fn midi_left_resize(clip: &MidiClip, new_start: Ticks) -> Option<Command> {
         Command::ResizeMidiClip { clip: clip.id, start: new_start, length: end - new_start },
         Command::SetMidiNotes { clip: clip.id, notes },
     ];
+    if written.is_some() {
+        commands.push(Command::SetClipSwing { clip: clip.id, swing: None });
+    }
+    // The controller lanes stay in place on the timeline too.
+    commands.extend(shift_lanes(&clip.controllers, delta).into_iter().map(|l| Command::SetControllerPoints {
+        clip: clip.id,
+        controller: l.controller,
+        points: l.points,
+    }));
     if let Some(l) = clip.clip_loop {
         let start = (l.start - delta).max(0);
         let moved = ClipLoop { start, end: (l.end - delta).max(start + 1), span: 0, ..l };
@@ -2159,30 +2117,6 @@ mod tests {
     }
 
     #[test]
-    fn velocity_lane_maps_and_paints() {
-        let v = PrView { lane: VEL_H, ..PrView::fit((1174.5, 281.0 - VEL_H), 4.0, DEFAULT_SCROLL) };
-        assert!((vel_y(&v, 127) - (v.h + VEL_TOP)).abs() < 1e-3);
-        assert!((vel_y(&v, 0) - (v.h + VEL_H - VEL_BOTTOM)).abs() < 1e-3);
-        for vel in [1u8, 40, 64, 100, 127] {
-            assert_eq!(vel_at(&v, vel_y(&v, vel)), vel);
-        }
-        assert_eq!(vel_at(&v, v.h + VEL_H), 1, "the floor can't silence a note");
-        assert_eq!(vel_at(&v, v.h), 127);
-        let note = |id: u32, beat: i64| Note { id, pitch: 60, start: beat * PPQ, length: 240, velocity: 100, muted: false };
-        let mut notes = vec![note(1, 0), note(2, 1), note(3, 2), note(4, 3)];
-        // A sweep from beat 1.5 to 3 sets notes 3 and 4; note 4 is not in `ids`, so only 3 changes.
-        paint_velocity(&mut notes, &[1, 2, 3].into(), &v, v.x_of(1.5), v.x_of(3.0), 40);
-        let got: Vec<u8> = notes.iter().map(|n| n.velocity).collect();
-        assert_eq!(got, [100, 100, 40, 100]);
-        // A single point reaches a stem within the grab distance.
-        paint_velocity(&mut notes, &[1, 2, 3, 4].into(), &v, v.x_of(1.0) + VEL_GRAB - 0.5, v.x_of(1.0) + VEL_GRAB - 0.5, 7);
-        assert_eq!(notes[1].velocity, 7);
-        // A lane squeezed to nothing still maps inside itself without dividing by zero.
-        let flat = PrView { lane: 0.0, ..v };
-        assert!(vel_y(&flat, 127) <= flat.h && vel_at(&flat, flat.h) >= 1);
-    }
-
-    #[test]
     fn positions_format_like_the_reference() {
         assert_eq!(fmt_pos(0, 3840), "1.1.0");
         assert_eq!(fmt_pos(3840, 3840), "2.1.0");
@@ -2195,14 +2129,8 @@ mod tests {
         let clip = MidiClip {
             id: ClipId(5),
             name: "MIDI".into(),
-            start: 3840,
-            length: 3840,
             notes: vec![Note { id: 1, pitch: 60, start: 960, length: 480, velocity: 100, muted: false }],
-            pattern: None,
-            disabled: false,
-            composer: None,
-            scale: None,
-            clip_loop: None,
+            ..MidiClip::empty(3840, 3840)
         };
         let Some(Command::Batch { commands, .. }) = midi_left_resize(&clip, 3840 + 480) else { panic!() };
         assert_eq!(commands[0], Command::ResizeMidiClip { clip: ClipId(5), start: 4320, length: 3360 });

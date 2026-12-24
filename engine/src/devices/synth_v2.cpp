@@ -472,6 +472,7 @@ public:
         newest_ = -1;
         last_note_ = -1.0f;
         bend_ = wheel_cc_ = aftertouch_ = 0.0f;
+        expression_ = 1.0f;
         pedal_ = false;
         glfo_ph_[0] = glfo_ph_[1] = 0.0f;
         volume_primed_ = false;
@@ -526,12 +527,12 @@ public:
 
         const float vol = v_[volume] <= kRanges[volume].min ? 0.0f : db_to_gain(v_[volume]);
         if (!volume_primed_) {
-            volume_.snap(vol);
+            volume_.snap(vol * expression_);
             volume_primed_ = true;
         }
         float peak = 0.0f;
         for (uint32_t i = 0; i < n; ++i) {
-            const float g = volume_.next(vol);
+            const float g = volume_.next(vol * expression_);
             l[i] *= g;
             r[i] *= g;
             peak = std::max(peak, std::max(std::fabs(l[i]), std::fabs(r[i])));
@@ -615,6 +616,7 @@ private:
         case 0x80: note_off(ev.data1 & 0x7f); break;
         case 0xb0:
             if (ev.data1 == 1) wheel_cc_ = static_cast<float>(ev.data2) / 127.0f;
+            if (ev.data1 == 11) expression_ = static_cast<float>(ev.data2) / 127.0f;
             if (ev.data1 == 64) set_pedal(ev.data2 >= 64);
             if (ev.data1 == 120) {
                 for (Voice& v : voices_) {
@@ -1083,7 +1085,7 @@ private:
     uint32_t order_ = 0, seed_ = 1;
     int newest_ = -1;
     float last_note_ = -1.0f;
-    float bend_ = 0.0f, wheel_cc_ = 0.0f, aftertouch_ = 0.0f;
+    float bend_ = 0.0f, wheel_cc_ = 0.0f, aftertouch_ = 0.0f, expression_ = 1.0f;
     bool pedal_ = false;
     float glfo_ph_[2] = {0.0f, 0.0f};
     float tempo_ = 120.0f;

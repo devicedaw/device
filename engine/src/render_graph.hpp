@@ -185,6 +185,7 @@ struct TrackNode {
     uint32_t clip_count = 0;
     uint32_t note_begin = 0; // index into RenderGraph::notes (instrument tracks only)
     uint32_t note_count = 0; // sorted by start, then pitch
+    int32_t controllers = -1; // index into RenderGraph::controller_sets (-1 = none)
     // Input (se_session_publish_v4). input_mode: SE_INPUT_NONE/MONO/STEREO.
     bool arm = false;
     bool monitor = false;
@@ -310,6 +311,10 @@ struct RenderGraph {
     std::vector<TrackNode> tracks;
     std::vector<ClipNode> clips;
     std::vector<NoteEvent> notes;
+    // Controllers in MIDI clips (TrackNode::controllers): per track and
+    // controller, contiguous and sorted by frame.
+    std::vector<ControllerEvent> controller_events;
+    std::vector<ControllerRanges> controller_sets;
     std::vector<FxSlot> fx; // insert chains, track after track
     std::vector<SendNode> sends; // per track, contiguous (TrackNode::send_begin)
     uint32_t bus_count = 0;      // return tracks (buses in use, <= SE_MAX_RETURNS)
@@ -413,6 +418,8 @@ void strip_matrix(float trim, float width, bool mono, float& a, float& b) noexce
 // Synth states are not assigned here (see RenderGraph::synth_refs); `synths`
 // is sized and null. Plugin slots are created with null instances (the
 // engine resolves them in the same track/device order).
+int32_t build_render_graph(const se_session_desc_v14& desc, const AssetLookup& lookup,
+                           std::unique_ptr<RenderGraph>& out, std::string& err);
 int32_t build_render_graph(const se_session_desc_v13& desc, const AssetLookup& lookup,
                            std::unique_ptr<RenderGraph>& out, std::string& err);
 int32_t build_render_graph(const se_session_desc_v12& desc, const AssetLookup& lookup,

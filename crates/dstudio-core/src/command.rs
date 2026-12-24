@@ -7,6 +7,7 @@
 //! be deserialised straight into a `Command` and validated before execution).
 
 use crate::automation::{AutomationLane, AutomationTarget};
+use crate::controllers::{self, Controller, ControllerPoint};
 use crate::device::{Device, DeviceId, DeviceSample, ModLink, PluginKind};
 use crate::instrument::SynthParams;
 use crate::midi::{self, MidiClip, Note};
@@ -309,6 +310,12 @@ pub enum Command {
         clip: ClipId,
         notes: Vec<Note>,
     },
+    /// Replace the points of one controller lane of a MIDI clip (spec 039).
+    SetControllerPoints {
+        clip: ClipId,
+        controller: Controller,
+        points: Vec<ControllerPoint>,
+    },
     /// Make a MIDI clip a pattern clip, or change its pattern (its notes are
     /// re-baked from the grid; notes on keys that aren't rows stay), or with
     /// `None` make it a plain MIDI clip again (the repeats become notes).
@@ -363,6 +370,11 @@ pub enum Command {
     SetClipScale {
         clip: ClipId,
         scale: Option<crate::scale::ClipScale>,
+    },
+    /// The piano roll's Swing of a MIDI clip.
+    SetClipSwing {
+        clip: ClipId,
+        swing: Option<midi::ClipSwing>,
     },
     SetTrackArm {
         track: TrackId,
@@ -602,12 +614,14 @@ impl Command {
             Command::MoveMidiClip { .. } => "Move Clip".into(),
             Command::ResizeMidiClip { .. } => "Resize Clip".into(),
             Command::SetMidiNotes { .. } | Command::SetMidiContent { .. } => "Edit Notes".into(),
+            Command::SetControllerPoints { .. } => "Edit Controller".into(),
             Command::SetComposer { edit, .. } => edit.label().into(),
             Command::SetStepPattern { pattern: Some(_), .. } => "Edit Step Sequencer".into(),
             Command::SetStepPattern { pattern: None, .. } => "Convert to MIDI Clip".into(),
             Command::SetSynthParams { .. } => "Synth Parameter Change".into(),
             Command::SetMidiLoop { .. } | Command::SetClipLoop { .. } => "Clip Loop".into(),
             Command::SetClipScale { .. } => "Clip Scale".into(),
+            Command::SetClipSwing { .. } => "Swing".into(),
             Command::SetClipFades { .. } => "Clip Fade Change".into(),
             Command::SetClipTake { .. } => "Choose Take".into(),
             Command::SetTrackArm { arm, .. } => (if *arm { "Arm Track" } else { "Disarm Track" }).into(),
@@ -727,9 +741,11 @@ impl Command {
             Command::MoveMidiClip { clip, track, start } => move_midi_clip(p, clip, track, start),
             Command::ResizeMidiClip { clip, start, length } => resize_midi_clip(p, clip, start, length),
             Command::SetMidiNotes { clip, notes } => set_midi_notes(p, clip, notes),
+            Command::SetControllerPoints { clip, controller, points } => set_controller_points(p, clip, controller, points),
             Command::SetStepPattern { clip, pattern } => set_step_pattern(p, clip, pattern),
             Command::SetMidiLoop { clip, clip_loop, length } => set_midi_loop(p, clip, clip_loop, length),
             Command::SetClipScale { clip, scale } => set_clip_scale(p, clip, scale),
+            Command::SetClipSwing { clip, swing } => set_clip_swing(p, clip, swing),
             Command::SetComposer { clip, edit, composer, notes, pattern } => set_composer(p, clip, edit, composer, notes, pattern),
             Command::SetMidiContent { clip, notes, pattern } => set_midi_content(p, clip, notes, pattern),
             Command::SetSynthParams { track, params } => set_synth_params(p, track, params),
@@ -1380,6 +1396,18 @@ fn set_midi_notes(p: &mut Project, clip: ClipId, mut notes: Vec<Note>) -> Result
     Ok(Command::SetMidiContent { clip, notes: old, pattern: Some(pattern) })
 }
 
+fn set_controller_points(
+    p: &mut Project,
+    clip: ClipId,
+    controller: Controller,
+    points: Vec<ControllerPoint>,
+) -> Result<Command, EditError> {
+    controllers::validate_points(controller, &points).map_err(|r| invalid("points", r))?;
+    let (ti, ci) = p.find_midi_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
+    let old = p.tracks[ti].midi_clips[ci].set_controller_points(controller, points);
+    Ok(Command::SetControllerPoints { clip, controller, points: old })
+}
+
 fn set_step_pattern(p: &mut Project, clip: ClipId, pattern: Option<StepPattern>) -> Result<Command, EditError> {
     if let Some(pat) = &pattern {
         pat.validate().map_err(|r| invalid("pattern", r))?;
@@ -1411,6 +1439,15 @@ fn set_midi_loop(p: &mut Project, clip: ClipId, clip_loop: Option<midi::ClipLoop
     c.clip_loop = clip_loop;
     c.length = length;
     Ok(inv)
+}
+
+fn set_clip_swing(p: &mut Project, clip: ClipId, swing: Option<midi::ClipSwing>) -> Result<Command, EditError> {
+    if let Some(s) = &swing {
+        s.validate().map_err(|r| invalid("swing", r))?;
+    }
+    let (ti, ci) = p.find_midi_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
+    let old = std::mem::replace(&mut p.tracks[ti].midi_clips[ci].swing, swing);
+    Ok(Command::SetClipSwing { clip, swing: old })
 }
 
 fn set_clip_scale(p: &mut Project, clip: ClipId, scale: Option<crate::scale::ClipScale>) -> Result<Command, EditError> {
@@ -2317,17 +2354,20 @@ fn split_clip(p: &mut Project, clip: ClipId, at: Ticks, new_id: ClipId) -> Resul
         return split_audio_clip(p, ti, ci, at, new_id);
     }
     let (ti, ci) = p.find_midi_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
-    let c = p.tracks[ti].midi_clips[ci].clone();
-    if c.pattern.is_some() {
+    let uncut = p.tracks[ti].midi_clips[ci].clone();
+    if uncut.pattern.is_some() {
         return Err(invalid("clip", "pattern clips cannot be split"));
     }
-    if at <= c.start || at >= c.end() {
+    if at <= uncut.start || at >= uncut.end() {
         return Err(invalid("at", "must fall inside the clip"));
     }
-    let rel = at - c.start;
+    let rel = at - uncut.start;
+    // Where the parts would swing differently from the whole, they keep the notes as they play.
+    let looped = uncut.clip_loop.is_some_and(|l| l.on);
+    let written = uncut.active_swing().is_some() && (looped || !uncut.swing_survives_shift(rel));
+    let c = if written { uncut.with_swing_written() } else { uncut.clone() };
     // A looping clip is cut as it plays: its repeats become notes of the parts, which then
     // loop over themselves as a new clip does. Repeated notes get fresh ids.
-    let looped = c.clip_loop.is_some_and(|l| l.on);
     let notes = if looped {
         let mut next = c.next_note_id();
         let mut seen = std::collections::HashSet::new();
@@ -2360,22 +2400,47 @@ fn split_clip(p: &mut Project, clip: ClipId, at: Ticks, new_id: ClipId) -> Resul
     }
     midi::sort_notes(&mut left_notes);
     midi::sort_notes(&mut right_notes);
+    // The controllers as they play, for a looping clip.
+    let lanes = if looped {
+        let mut flat = c.clone();
+        for l in &c.controllers {
+            let points = c.playing_points(l.controller).into_iter().filter(|p| p.at < c.length).collect();
+            flat.set_controller_points(l.controller, points);
+        }
+        flat.controllers
+    } else {
+        c.controllers.clone()
+    };
+    let (left_lanes, right_lanes) = controllers::split_lanes(&lanes, rel);
     // A part too short to loop plays the same without one.
     let part_loop = |len| if looped { Some(midi::ClipLoop::whole(len)).filter(|l| l.validate().is_ok()) } else { c.clip_loop };
     let new_id = if new_id.0 == 0 { ClipId(p.alloc_id()) } else { new_id };
     p.next_id = p.next_id.max(new_id.0 + 1);
-    let right =
-        MidiClip { id: new_id, start: at, length: c.length - rel, notes: right_notes, clip_loop: part_loop(c.length - rel), ..c.clone() };
+    let right = MidiClip {
+        id: new_id,
+        start: at,
+        length: c.length - rel,
+        notes: right_notes,
+        clip_loop: part_loop(c.length - rel),
+        controllers: right_lanes,
+        ..c.clone()
+    };
     let track = p.tracks[ti].id;
     let t = &mut p.tracks[ti];
     t.midi_clips[ci].length = rel;
     t.midi_clips[ci].notes = left_notes;
+    t.midi_clips[ci].swing = c.swing;
+    t.midi_clips[ci].controllers = left_lanes;
     t.midi_clips[ci].clip_loop = part_loop(rel);
     t.midi_clips.push(right);
     t.midi_clips.sort_by_key(|c| (c.start, c.id));
     Ok(Command::Batch {
         label: "Split Clip".into(),
-        commands: vec![Command::RemoveMidiClip { clip: new_id }, Command::RemoveMidiClip { clip }, Command::AddMidiClip { track, clip: c }],
+        commands: vec![
+            Command::RemoveMidiClip { clip: new_id },
+            Command::RemoveMidiClip { clip },
+            Command::AddMidiClip { track, clip: uncut },
+        ],
     })
 }
 
@@ -2506,6 +2571,7 @@ fn validate_fades(fades: ClipFades) -> Result<(), EditError> {
 fn validate_midi_clip(c: &MidiClip) -> Result<(), EditError> {
     validate_span(c.start, c.length)?;
     midi::validate_notes(&c.notes).map_err(|r| invalid("notes", r))?;
+    controllers::validate_lanes(&c.controllers).map_err(|r| invalid("controllers", r))?;
     if let Some(l) = &c.clip_loop {
         validate_midi_loop(l)?;
     }

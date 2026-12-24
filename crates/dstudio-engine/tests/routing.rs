@@ -26,6 +26,7 @@ fn track(id: u64) -> TrackSnapshot {
         solo: false,
         instrument: false,
         notes: vec![],
+        controllers: vec![],
         synth: None,
         devices: vec![],
         instrument_plugin: None,

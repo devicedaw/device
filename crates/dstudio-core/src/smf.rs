@@ -76,6 +76,13 @@ pub fn clip_to_smf_on(clip: &MidiClip, map: &TempoMap, sig: TimeSignature) -> Ve
         events.push((n.start, 2, vec![0x90, pitch, n.velocity.clamp(1, 127)]));
         events.push((n.start + n.length, 1, vec![0x80, pitch, 0]));
     }
+    for k in crate::controllers::Controller::ALL {
+        for q in clip.playing_points(k) {
+            let m = k.message(q.value);
+            // Aftertouch has one data byte.
+            events.push((q.at, 1, m[..if m[0] == 0xD0 { 2 } else { 3 }].to_vec()));
+        }
+    }
     events.sort_by_key(|e| (e.0, e.1));
     let mut track = Vec::new();
     let mut last = 0i64;

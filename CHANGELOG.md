@@ -30,6 +30,10 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 - Mute notes in the piano roll with 0 or M. They turn grey and stay in the clip.
 - The piano roll's pencil paints: drag to put a note on every grid step. The MIDI pen, which draws one long note, is in
   Settings › Shortcuts for you to give a key.
+- Controllers in MIDI clips: click **Velocity** under the piano roll to draw the mod wheel, pitch bend, sustain, aftertouch
+  or expression instead. Built-in instruments and plugins play them, and MIDI files carry them.
+- Swing for MIDI clips: pick 1/8 or 1/16 and an amount in the piano roll's footer. The notes stay where you wrote them, so
+  you can change or remove it at any time.
 - Imported audio with a steady beat plays at the project's tempo. Settings › Files & projects › Automatically warp
   imported audio turns it off.
 - Multi-output instrument plugins (drum kits, samplers): play each extra output on its own audio track. Pick the output
@@ -38,6 +42,7 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 
 ### Changed
 
+- The Shape tab shows all its controls at once, two to a row, with the curve brushes under them.
 - The Settings window is smaller and tidier. The plugin window switches moved to its Plugins page, and the assistant's
   voice input to its Audio page.
 - Saving is more than twice as fast on large projects, and so are the backups Device makes while you work.

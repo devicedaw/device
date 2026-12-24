@@ -52,7 +52,7 @@ pub mod shape_op {
     pub const SELECT: i32 = 6;
 }
 
-/// Curve brushes, in the toolbar's order.
+/// Curve brushes, in the order of the buttons under the rack.
 pub const BRUSHES: [&str; 3] = ["Pencil", "Steps", "Ramp"];
 
 const NO_VOICES: &str = "This pattern has no extra voices to add";
@@ -186,7 +186,7 @@ impl Controller {
             && self.composer_shape_tab.unwrap_or(c.composer.as_ref().is_none_or(|k| k.playing.is_none()))
     }
 
-    /// Drawing curves in the piano roll (the toolbar's Shape button, on the Shape tab).
+    /// Drawing curves in the piano roll (the Shape button under the rack).
     pub(crate) fn shape_drawing(&self) -> bool {
         self.shape_ui.drawing && self.shape_tab_shown()
     }

@@ -57,6 +57,18 @@ struct NoteEvent {
     uint8_t velocity = 0;
 };
 
+// A controller value from `frame` on (se_controller_desc).
+struct ControllerEvent {
+    int64_t frame = 0;
+    uint16_t value = 0;
+};
+// One track's controllers in a ControllerEvent array: controller c's events
+// are [c == 0 ? begin : end[c - 1], end[c]), sorted by frame.
+struct ControllerRanges {
+    uint32_t begin = 0;
+    uint32_t end[SE_CTL_COUNT] = {};
+};
+
 // Defaults (= dstudio_core::instrument::SynthParams::default()).
 se_synth_params default_synth_params() noexcept;
 // nullptr if valid, else a static description of the first problem.

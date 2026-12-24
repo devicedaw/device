@@ -224,7 +224,7 @@ pub fn merge_midi(p: &Project, span: &ClipSpan) -> Option<MidiClip> {
     for (i, n) in notes.iter_mut().enumerate() {
         n.id = i as u32 + 1;
     }
-    Some(MidiClip {
+    let mut out = MidiClip {
         id: ClipId(0),
         name: merged_name(&first.name),
         start: span.start,
@@ -235,5 +235,17 @@ pub fn merge_midi(p: &Project, span: &ClipSpan) -> Option<MidiClip> {
         composer: None,
         scale: None,
         clip_loop: None,
-    })
+        swing: None,
+        controllers: Vec::new(),
+    };
+    for k in crate::controllers::Controller::ALL {
+        let mut points = Vec::new();
+        for c in &clips {
+            let from = c.start - span.start;
+            points.extend(c.playing_points(k).into_iter().map(|q| crate::controllers::ControllerPoint { at: q.at + from, ..q }));
+        }
+        points.retain(|q| q.at < out.length);
+        out.set_controller_points(k, points);
+    }
+    Some(out)
 }

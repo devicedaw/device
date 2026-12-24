@@ -2,6 +2,7 @@
 
 use crate::automation::{lane_desc, lane_points};
 use crate::{Engine, EngineError, builtin_state, builtin_state_v2, check, ffi, nul_error, synth_params_to_ffi};
+use dstudio_core::Controller;
 use dstudio_core::snapshot::SessionSnapshot;
 use std::collections::HashMap;
 use std::ffi::CString;
@@ -78,7 +79,7 @@ impl DeviceStore {
 
 impl Engine {
     /// Publish an immutable session snapshot to the audio thread
-    /// (`se_session_publish_v13`: plugin outputs played by audio tracks (spec 033); the tempo map (spec 015); audio clip fades; channel-strip trim, width and mono (spec 005); return tracks, sends and outputs (spec 002); audio clips, warped ones with their map, looped ones with their loop, plus, on instrument tracks,
+    /// (`se_session_publish_v14`: controllers in MIDI clips (spec 039); plugin outputs played by audio tracks (spec 033); the tempo map (spec 015); audio clip fades; channel-strip trim, width and mono (spec 005); return tracks, sends and outputs (spec 002); audio clips, warped ones with their map, looped ones with their loop, plus, on instrument tracks,
     /// MIDI notes rendered by the engine's built-in synth with the track's
     /// [`SynthParams`](dstudio_core::instrument::SynthParams) (`synth: None` uses the engine defaults, which equal
     /// `SynthParams::default()`) or by the track's instrument plugin; each
@@ -357,9 +358,30 @@ impl Engine {
                 })
             })
             .collect();
-        let desc = ffi::se_session_desc_v13 { v12, plugin_inputs: pins.as_ptr(), plugin_input_count: pins.len() as u32, _pad: 0 };
+        // Controller points of the MIDI clips (spec 039).
+        let controllers: Vec<ffi::se_controller_desc> = s
+            .tracks
+            .iter()
+            .flat_map(|t| {
+                t.controllers.iter().map(|q| ffi::se_controller_desc {
+                    track_id: t.track_id,
+                    frame: q.frame,
+                    value: q.value,
+                    controller: match q.controller {
+                        Controller::ModWheel => ffi::SE_CTL_MOD_WHEEL,
+                        Controller::PitchBend => ffi::SE_CTL_PITCH_BEND,
+                        Controller::Sustain => ffi::SE_CTL_SUSTAIN,
+                        Controller::Aftertouch => ffi::SE_CTL_AFTERTOUCH,
+                        Controller::Expression => ffi::SE_CTL_EXPRESSION,
+                    },
+                    _pad: [0; 5],
+                })
+            })
+            .collect();
+        let v13 = ffi::se_session_desc_v13 { v12, plugin_inputs: pins.as_ptr(), plugin_input_count: pins.len() as u32, _pad: 0 };
+        let desc = ffi::se_session_desc_v14 { v13, controllers: controllers.as_ptr(), controller_count: controllers.len() as u32, _pad: 0 };
         // SAFETY: all pointers stay valid for the duration of the call; the engine copies.
-        check(unsafe { ffi::se_session_publish_v13(self.raw, &desc) })?;
+        check(unsafe { ffi::se_session_publish_v14(self.raw, &desc) })?;
         *self.catalog_errors.lock().unwrap_or_else(|e| e.into_inner()) = new_catalog_errors;
         Ok(())
     }

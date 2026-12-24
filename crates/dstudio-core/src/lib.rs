@@ -2,6 +2,7 @@
 //!
 //! * [`model`]: the authoritative project data model (application thread only)
 //! * [`command`]: validated, invertible, serialisable edit commands
+//! * [`controllers`]: mod wheel, pitch bend and pedal points inside MIDI clips
 //! * [`history`]: undo/redo document wrapper
 //! * [`persist`]: versioned project files with external media references
 //! * [`snapshot`]: derivation of immutable engine session descriptions
@@ -17,6 +18,7 @@ pub mod chains;
 pub mod chord;
 pub mod clip_automation;
 pub mod command;
+pub mod controllers;
 pub mod device;
 pub mod effect_edit;
 pub mod history;
@@ -46,6 +48,7 @@ pub mod warp;
 pub use automation::{AutoPoint, AutomationLane, AutomationTarget, SynthParam};
 pub use chord::{Chord, ChordEvent};
 pub use command::{Command, EditError};
+pub use controllers::{Controller, ControllerLane, ControllerPoint};
 pub use device::{Device, DeviceId, DeviceSample, ModLink, ModParam, PluginFormat, PluginKind, PluginRef, Slice};
 pub use history::{Document, Origin};
 pub use instrument::SynthParams;

@@ -24,6 +24,9 @@
 // insert), each with a curved point every 100 ms (se_session_publish_v6),
 // against the same session without lanes, and with 3 switch lanes more per
 // track (mute, flipping every 100 ms, and an on/off lane per insert, kept on).
+// A controller table renders instrument tracks (the built-in synth device, one
+// held chord) with none, one or all five controllers written in their clips
+// (se_session_publish_v14).
 // A MIDI input table renders built-in synth tracks with live input injected
 // (se_midi_inject) to none, the focus track, or every track.
 // A note preview table renders 32 CLAP instrument tracks with piano-roll
@@ -36,6 +39,7 @@
 // metronome, with one tempo against a 64-point map (se_session_publish_v12;
 // a point every quarter note, alternating holds and ramps between 90 and
 // 150 BPM).
+#include "../tests/devices/sampler_defaults.hpp"
 #include "bench_util.hpp"
 
 #include <algorithm>
@@ -45,6 +49,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <initializer_list>
 #include <numbers>
 #include <string>
 #include <thread>
@@ -561,6 +566,78 @@ Result run_midi(uint32_t tracks, uint32_t blocks, const se_synth_params* params)
     return r;
 }
 
+// Project state of a built-in device at its defaults (a device without state stays silent).
+std::vector<uint8_t> default_state(const char* id) {
+    const std::vector<float> values = devtest::builtin_defaults(id);
+    const se_builtin_state head{SE_BUILTIN_STATE_MAGIC, static_cast<uint32_t>(values.size()), 0};
+    std::vector<uint8_t> state(sizeof head + values.size() * sizeof(float));
+    std::memcpy(state.data(), &head, sizeof head);
+    std::memcpy(state.data() + sizeof head, values.data(), values.size() * sizeof(float));
+    return state;
+}
+
+// Controllers: `tracks` synth-v2 tracks holding a 4-note chord, with `lanes` controllers that
+// each move every `interval` frames.
+Result run_controllers(uint32_t tracks, uint32_t blocks, uint32_t lanes, uint32_t interval) {
+    se_engine* e = create_engine();
+    const int64_t total = static_cast<int64_t>(blocks) * kBlock;
+    se_device_desc inst{};
+    inst.plugin_id = "synth-v2";
+    inst.format = SE_PLUGIN_BUILTIN;
+    inst.enabled = 1;
+    const std::vector<uint8_t> synth = default_state("synth-v2");
+    inst.state = synth.data();
+    inst.state_len = synth.size();
+    std::vector<se_device_desc> insts(tracks, inst);
+    std::vector<se_note_desc> chord;
+    for (const uint8_t pitch : std::initializer_list<uint8_t>{48, 55, 60, 64}) chord.push_back(se_note_desc{0, total + 48000, pitch, 90, {}});
+    std::vector<se_track_desc_v6> tds(tracks);
+    std::vector<se_controller_desc> controllers;
+    for (uint32_t t = 0; t < tracks; ++t) {
+        insts[t].device_id = 1000 + t;
+        tds[t].track_id = t + 1;
+        tds[t].gain = 0.25f;
+        tds[t].instrument = 1;
+        tds[t].notes = chord.data();
+        tds[t].note_count = static_cast<uint32_t>(chord.size());
+        tds[t].instrument_plugin = &insts[t];
+        for (uint32_t c = 0; c < lanes; ++c)
+            for (int64_t at = 0; at < total; at += interval)
+                controllers.push_back(se_controller_desc{t + 1, at, static_cast<uint16_t>((at / interval * 7 + c * 20) % 128),
+                                                         static_cast<uint8_t>(c), {}});
+    }
+    se_session_desc_v14 s{};
+    se_session_desc_v6& v6 = s.v13.v12.v11.v10.v9.v8.v7.v6;
+    v6.tracks = tds.data();
+    v6.track_count = tracks;
+    v6.master_gain = 0.5f;
+    s.controllers = controllers.data();
+    s.controller_count = static_cast<uint32_t>(controllers.size());
+    if (se_session_publish_v14(e, &s) != SE_OK) {
+        std::fprintf(stderr, "publish failed: %s\n", se_last_error());
+        std::exit(1);
+    }
+    se_transport_play(e);
+    std::vector<float> buf(kBlock * 2);
+    std::vector<double> times(blocks);
+    const auto t_all = std::chrono::steady_clock::now();
+    for (double& time : times) {
+        const auto t0 = std::chrono::steady_clock::now();
+        se_render_offline(e, buf.data(), kBlock);
+        time = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count();
+    }
+    const double wall_us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t_all).count();
+    se_engine_destroy(e);
+    if (times.empty()) return Result{};
+    std::sort(times.begin(), times.end());
+    Result r{};
+    r.us_per_block_avg = wall_us / blocks;
+    r.us_per_block_p99 = times[static_cast<std::size_t>(0.99 * (blocks - 1))];
+    r.us_per_block_max = times.back();
+    r.rt_ratio = static_cast<double>(blocks) * kBlock / kRate * 1e6 / wall_us;
+    return r;
+}
+
 // MIDI input: `tracks` built-in synth tracks with 8 held sequenced voices
 // each (as run_midi, default params), plus live input: a 4-note chord
 // injected every 10 blocks and released 5 blocks later.
@@ -937,6 +1014,19 @@ int main(int argc, char** argv) {
             std::printf("%8u %14.2f %14.2f %14.2f %15.1fx\n", tracks, r.us_per_block_avg, r.us_per_block_p99,
                         r.us_per_block_max, r.rt_ratio);
         }
+    }
+
+    std::printf("\nControllers in clips: synth-v2 tracks holding 4 notes\n");
+    std::printf("%8s %22s %14s %14s %14s %16s\n", "tracks", "controllers", "avg us/block", "p99 us/block",
+                "max us/block", "realtime ratio");
+    const struct {
+        const char* name;
+        uint32_t lanes, interval;
+    } moves[] = {{"none", 0, 1}, {"1, every 1/16", 1, 6000}, {"5, every 1/32", 5, 3000}};
+    for (const auto& m : moves) {
+        const Result r = run_controllers(16, blocks, m.lanes, m.interval);
+        std::printf("%8u %22s %14.2f %14.2f %14.2f %15.1fx\n", 16u, m.name, r.us_per_block_avg, r.us_per_block_p99,
+                    r.us_per_block_max, r.rt_ratio);
     }
 
     std::printf("\nMIDI input: built-in synth tracks x 8 held voices, a live 4-note chord every 10 blocks (5 held)\n");

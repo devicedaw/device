@@ -682,6 +682,34 @@ pub struct se_session_desc_v13 {
     pub _pad: u32,
 }
 
+// ---- controllers in MIDI clips (se_session_publish_v14, spec 039)
+
+pub const SE_CTL_MOD_WHEEL: u8 = 0;
+pub const SE_CTL_PITCH_BEND: u8 = 1;
+pub const SE_CTL_SUSTAIN: u8 = 2;
+pub const SE_CTL_AFTERTOUCH: u8 = 3;
+pub const SE_CTL_EXPRESSION: u8 = 4;
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct se_controller_desc {
+    pub track_id: u64,
+    pub frame: i64,
+    pub value: u16,
+    /// `SE_CTL_*`.
+    pub controller: u8,
+    pub _pad: [u8; 5],
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct se_session_desc_v14 {
+    pub v13: se_session_desc_v13,
+    pub controllers: *const se_controller_desc,
+    pub controller_count: u32,
+    pub _pad: u32,
+}
+
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct se_plugin_output_info {
@@ -1036,6 +1064,7 @@ unsafe extern "C" {
     pub fn se_session_publish_v11(engine: *mut se_engine, session: *const se_session_desc_v11) -> i32;
     pub fn se_session_publish_v12(engine: *mut se_engine, session: *const se_session_desc_v12) -> i32;
     pub fn se_session_publish_v13(engine: *mut se_engine, session: *const se_session_desc_v13) -> i32;
+    pub fn se_session_publish_v14(engine: *mut se_engine, session: *const se_session_desc_v14) -> i32;
     pub fn se_plugin_outputs(
         engine: *mut se_engine,
         device_id: u64,
@@ -1534,6 +1563,10 @@ mod abi_layout {
         assert_eq!([offset_of!(se_plugin_input_desc, source_track_id), offset_of!(se_plugin_input_desc, output)], [8, 16]);
         assert_eq!((size_of::<se_session_desc_v13>(), align_of::<se_session_desc_v13>()), (160, 8));
         assert_eq!([offset_of!(se_session_desc_v13, plugin_inputs), offset_of!(se_session_desc_v13, plugin_input_count)], [144, 152]);
+        assert_eq!((size_of::<se_controller_desc>(), align_of::<se_controller_desc>()), (24, 8));
+        assert_eq!([offset_of!(se_controller_desc, value), offset_of!(se_controller_desc, controller)], [16, 18]);
+        assert_eq!((size_of::<se_session_desc_v14>(), align_of::<se_session_desc_v14>()), (176, 8));
+        assert_eq!([offset_of!(se_session_desc_v14, controllers), offset_of!(se_session_desc_v14, controller_count)], [160, 168]);
         assert_eq!((size_of::<se_plugin_output_info>(), align_of::<se_plugin_output_info>()), (136, 4));
         assert_eq!(offset_of!(se_plugin_output_info, name), 8);
         assert_eq!([offset_of!(se_onset, strength), offset_of!(se_onset, percussive)], [8, 12]);

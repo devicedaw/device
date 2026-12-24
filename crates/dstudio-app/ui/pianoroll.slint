@@ -20,63 +20,97 @@ export component TrackTitle inherits Rectangle {
     if Studio.has-selection: TrackName { x: 37px; y: 7px; width: 120px; height: 14.5px; track-id: Studio.sel-id; text: Studio.sel-name; text-color: Tokens.text-bright; font-size: 10px; font-weight: 600; letter-spacing: 0; edit-done => { root.focus-main(); } }
 }
 
-// One Shape rack row (src/devices_ui/shape_rack.rs ShapeRowView): label, then a slider, stepper or
-// segments. Sliders drag across (double-click resets); a disabled row shows its tip on hover.
+// The Shape rack (src/devices_ui/shape_rack.rs ShapeRowView), two controls to a row: a label, then a
+// slider, stepper or segments. Sliders drag across (double-click resets) and show their value in the
+// label's place meanwhile; a disabled control shows its tip on hover.
 component ShapeRack inherits Rectangle {
-    property <length> pitch: Studio.composer-shape-rows.length > 14 ? 15.5px : 17.5px;
+    out property <length> pitch: 22.1px;
     for r[i] in Studio.composer-shape-rows: Rectangle {
-        x: 0; y: i * root.pitch; width: root.width; height: 15px;
-        property <color> ink: r.enabled ? Studio.clip-color : Tokens.ink(#3c3d43);
-        // The row whose curve the piano roll draws: its label lit, a bar in the curve's colour.
-        if r.selected && r.enabled: Rectangle { x: 0; y: 3px; width: 2px; height: 9px; border-radius: 1px; background: r.color; }
-        if r.curved: Rectangle { x: 60px; y: 5.5px; width: 4px; height: 4px; border-radius: 2px; background: r.color; }
+        x: mod(i, 2) == 0 ? 0px : 114.5px; y: floor(i / 2) * root.pitch; width: 116px; height: root.pitch;
+        property <length> at: mod(i, 2) == 0 ? 53px : 56px;
+        property <color> ink: r.enabled ? Tokens.ink(#a6a8ac) : Tokens.ink(#3c3d43);
+        // The control whose curve the piano roll draws: its label lit, a bar in the curve's colour.
+        if r.selected && r.enabled && Studio.shape-drawing: Rectangle { x: 0; y: 6.5px; width: 2px; height: 9px; border-radius: 1px; background: r.color; }
+        if r.curved: Rectangle { x: parent.at - 8px; y: 9px; width: 4px; height: 4px; border-radius: 2px; background: r.color; }
         Text {
-            x: 7px; text: r.label; font-size: 9.5px; font-weight: r.selected ? 600 : 500; vertical-alignment: center;
-            color: !r.enabled ? Tokens.ink(#4a4b51) : r.selected ? Tokens.text-bright : Tokens.ink(#a6a8ac);
+            x: 6px; text: r.kind == 0 && (ta-over.has-hover || ta-over.pressed) && r.enabled ? r.value : r.label;
+            font-size: 9.35px; font-weight: 600; letter-spacing: -0.187px; vertical-alignment: center;
+            color: !r.enabled ? Tokens.ink(#5c5e64) : Tokens.ink(#d6d6d9);
         }
-        if r.enabled: TouchArea { x: 0; width: 66px; clicked => { Studio.composer-shape(i, 6, 0); } }
+        if r.enabled: TouchArea { x: 0; width: parent.at - 4px; clicked => { Studio.composer-shape(i, 6, 0); } }
         if r.kind == 0: Rectangle {
-            x: 72px; y: 5px; width: 118px; height: 5px; border-radius: 2.5px; background: Tokens.ink(#2a2b30);
+            x: parent.at; y: 0; width: 59.5px; height: parent.height;
+            Rectangle { y: 10.2px; height: 1.7px; border-radius: 0.85px; background: r.enabled ? Tokens.ink(#4a4b50) : Tokens.ink(#2f3035); }
             Rectangle {
-                x: r.bipolar ? min(r.norm, 0.5) * parent.width : 0; y: 0; height: parent.height; border-radius: 2.5px; background: ink;
+                y: 10.2px; height: 1.7px; border-radius: 0.85px; background: ink;
+                x: r.bipolar ? min(r.norm, 0.5) * parent.width : 0;
                 width: r.bipolar ? abs(r.norm - 0.5) * parent.width : r.norm * parent.width;
             }
-            if r.enabled: Rectangle { x: r.norm * parent.width - 1px; y: -2.5px; width: 2px; height: 10px; border-radius: 1px; background: Tokens.ink(#ffffff); }
-            if r.enabled: TouchArea {
-                x: -4px; y: -5px; width: parent.width + 8px; height: 15px; mouse-cursor: MouseCursor.ew-resize;
-                pointer-event(e) => {
-                    if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { Studio.composer-shape(i, 0, (self.mouse-x - 4px) / (self.width - 8px)); }
-                    if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) { Studio.composer-shape(i, 2, 0); }
-                }
-                moved => { Studio.composer-shape(i, 1, (self.mouse-x - 4px) / (self.width - 8px)); }
-                double-clicked => { Studio.composer-shape(i, 5, 0); }
-            }
+            Rectangle { x: r.norm * (parent.width - 6.8px); y: 7.65px; width: 6.8px; height: 6.8px; border-radius: 3.4px; background: r.enabled ? Tokens.ink(#c9c9cc) : Tokens.ink(#4a4b50); }
         }
-        if r.kind == 0: Text { x: 196px; width: 34px; text: r.value; color: ink; font-size: 9px; font-weight: 600; horizontal-alignment: right; vertical-alignment: center; }
+        ta-over := TouchArea {
+            x: parent.at - 4px; width: 67.5px; height: parent.height; enabled: r.kind == 0 && r.enabled; mouse-cursor: MouseCursor.ew-resize;
+            pointer-event(e) => {
+                if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { Studio.composer-shape(i, 0, (self.mouse-x - 4px) / (self.width - 8px)); }
+                if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) { Studio.composer-shape(i, 2, 0); }
+            }
+            moved => { Studio.composer-shape(i, 1, (self.mouse-x - 4px) / (self.width - 8px)); }
+            double-clicked => { Studio.composer-shape(i, 5, 0); }
+        }
+        // A stepper: a number counts with - and +, a list of names turns with arrows.
         if r.kind == 1: Rectangle {
-            x: 72px; y: 0; width: 158px; height: 15px; border-radius: 7.5px; background: Tokens.ink(#2a2b30);
-            Text { x: 0; width: 18px; text: "‹"; color: ink; font-size: 11px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
-            Text { x: 18px; width: parent.width - 36px; text: r.value; color: ink; font-size: 9.5px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
-            Text { x: parent.width - 18px; width: 18px; text: "›"; color: ink; font-size: 11px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+            property <bool> number: r.label == "Octave" || r.label == "Inversion";
+            x: parent.at; y: 3.4px; width: 59.5px; height: 15.3px; border-radius: 3.4px; background: Tokens.ink(#26272b);
+            Text { x: 0; width: 14px; text: parent.number ? "\u{2212}" : "‹"; color: ink; font-size: 10.2px; font-weight: 500; horizontal-alignment: center; vertical-alignment: center; }
+            Text { x: 12px; width: parent.width - 24px; text: r.value; overflow: elide; color: ink; font-size: 9.35px; font-weight: 600; letter-spacing: -0.187px; horizontal-alignment: center; vertical-alignment: center; }
+            Text { x: parent.width - 14px; width: 14px; text: parent.number ? "+" : "›"; color: ink; font-size: 10.2px; font-weight: 500; horizontal-alignment: center; vertical-alignment: center; }
             if r.enabled: TouchArea { x: 0; width: parent.width / 2; clicked => { Studio.composer-shape(i, 3, -1); } double-clicked => { Studio.composer-shape(i, 5, 0); } }
             if r.enabled: TouchArea { x: parent.width / 2; width: parent.width / 2; clicked => { Studio.composer-shape(i, 3, 1); } double-clicked => { Studio.composer-shape(i, 5, 0); } }
         }
         if r.kind == 2: Rectangle {
-            x: 72px; y: 0; width: 158px; height: 15px;
+            x: parent.at; y: 3.4px; width: 59.5px; height: 15.3px; border-radius: 7.65px; background: Tokens.ink(#26272b);
             for k in r.segs: Rectangle {
-                x: k * (parent.width + 2px) / r.segs; y: 0; width: (parent.width + 2px) / r.segs - 2px; height: parent.height; border-radius: 4px;
-                background: r.enabled && k == r.seg ? Tokens.ink(#484a4f) : Tokens.ink(#2a2b30);
-                Text { text: k + 1; color: r.enabled ? (k == r.seg ? Tokens.text-bright : Tokens.ink(#a6a8ac)) : Tokens.ink(#3c3d43); font-size: 9.5px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                x: k * parent.width / r.segs; width: parent.width / r.segs; border-radius: 7.65px;
+                background: r.enabled && k == r.seg ? Studio.clip-color : transparent;
+                Text { text: k + 1; color: !r.enabled ? Tokens.ink(#3c3d43) : k == r.seg ? Studio.clip-ink : Tokens.ink(#a6a8ac); font-size: 9.35px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                 if r.enabled: TouchArea { clicked => { Studio.composer-shape(i, 4, k); } }
             }
         }
         if !r.enabled: Rectangle {
             tta := TouchArea { }
             if tta.has-hover: Rectangle {
-                x: 60px; y: -17px; width: tt.preferred-width + 14px; height: 16px; border-radius: 4px; background: Tokens.ink(#34353a);
+                x: mod(i, 2) == 0 ? 0px : parent.width - self.width; y: i < 2 ? 20px : -14px; width: tt.preferred-width + 14px; height: 16px; border-radius: 4px; background: Tokens.ink(#34353a);
                 tt := Text { text: r.tip; color: Tokens.ink(#e5e5e8); font-size: 8.75px; font-weight: 500; horizontal-alignment: center; vertical-alignment: center; }
             }
         }
+    }
+}
+
+// Drawing Shape curves over the notes: Shape turns it on, then a brush (pencil, steps, ramp), and
+// Reset while there are curves.
+component ShapeTools inherits Rectangle {
+    height: 17px;
+    Rectangle {
+        x: 0; width: 54.4px; border-radius: 8.5px; background: Studio.shape-drawing ? Studio.clip-color : Tokens.ink(#292a2f);
+        accessible-role: checkbox; accessible-label: "Shape"; accessible-checked: Studio.shape-drawing;
+        accessible-action-default => { Studio.shape-draw-toggle(); }
+        Icon { x: 7px; y: 3px; width: 11px; height: 11px; d: "M1 12 C 3.5 12 4.5 3 7 3 S 10.5 12 13 12"; ink: Studio.shape-drawing ? Studio.clip-ink : Tokens.ink(#a6a8ad); stroke-width: 1.4px; }
+        Text { x: 21px; text: "Shape"; color: Studio.shape-drawing ? Studio.clip-ink : Tokens.ink(#a6a8ad); font-size: 9.35px; font-weight: 600; letter-spacing: -0.187px; vertical-alignment: center; }
+        TouchArea { clicked => { Studio.shape-draw-toggle(); } }
+    }
+    Rectangle {
+        x: 61.2px; width: 72.25px; border-radius: 8.5px; background: Tokens.ink(#212227); opacity: Studio.shape-drawing ? 1 : 0.45;
+        for d[i] in ["M3 12.5 L11.5 4 L13 5.5 L4.5 14 Z M3 12.5 L2.5 14.5 L4.5 14 Z", "M2 13 H6 V8 H10 V3 H14", "M3 13 L13 3"]: Rectangle {
+            x: 1.7px + i * 22.95px; y: 1.7px; width: 22.95px; height: 13.6px; border-radius: 6.8px;
+            background: i == Studio.shape-brush ? Tokens.ink(#46474d) : transparent;
+            Icon { x: 6px; y: 1.3px; width: 11px; height: 11px; d: d; ink: i == Studio.shape-brush ? Tokens.ink(#ffffff) : Tokens.ink(#a6a8ad); stroke-width: 1.4px; }
+            TouchArea { clicked => { Studio.shape-brush-pick(i); } }
+        }
+    }
+    if Studio.shape-has-curves: Rectangle {
+        x: 140.25px; width: 40.8px; border-radius: 8.5px; background: Tokens.ink(#292a2f);
+        Text { text: "Reset"; color: Tokens.ink(#d0d0d1); font-size: 9.35px; font-weight: 600; letter-spacing: -0.187px; horizontal-alignment: center; vertical-alignment: center; }
+        TouchArea { clicked => { Studio.shape-reset(); } }
     }
 }
 
@@ -150,28 +184,29 @@ export component ClipSidebar inherits Rectangle {
                 sta := TouchArea { enabled: Studio.composer-shape-ok; clicked => { Studio.composer-tab(true); } }
             }
         }
-        // Type / Genre (a drum clip: Genre alone, under the chip)
+        // Patterns tab: Type / Genre (a drum clip: Genre alone, under the chip)
         property <length> fy: Studio.composer-drums ? 71.5px : 104px;
-        if !Studio.composer-drums: Text { x: 17.5px; y: 104px; height: 17px; text: "Type"; color: Tokens.ink(#6c6e74); font-size: 9.5px; font-weight: 500; vertical-alignment: center; }
-        if !Studio.composer-drums: Rectangle {
+        if !Studio.composer-drums && !Studio.composer-shape-tab: Text { x: 17.5px; y: 104px; height: 17px; text: "Type"; color: Tokens.ink(#6c6e74); font-size: 9.5px; font-weight: 500; vertical-alignment: center; }
+        if !Studio.composer-drums && !Studio.composer-shape-tab: Rectangle {
             x: 46.5px; y: 104px; width: 63px; height: 17px; border-radius: 8.5px; background: Tokens.ink(#2a2b30);
             Text { x: 7.5px; text: Studio.composer-part-text; color: Tokens.ink(#d6d6d9); font-size: 9.5px; font-weight: 500; vertical-alignment: center; }
             Icon { x: parent.width - 14px; y: 4.5px; width: 8px; height: 8px; d: Icons.chevron-down; ink: Tokens.ink(#9a9ba0); }
             TouchArea { clicked => { Studio.clip-menu-open(4); } }
         }
-        Text { x: Studio.composer-drums ? 17.5px : 117.5px; y: parent.fy; height: 17px; text: "Genre"; color: Tokens.ink(#6c6e74); font-size: 9.5px; font-weight: 500; vertical-alignment: center; }
-        Rectangle {
-            x: Studio.composer-drums ? 52px : 151.5px; y: parent.fy; width: 89.5px; height: 17px; border-radius: 8.5px; background: Tokens.ink(#2a2b30);
+        if !Studio.composer-shape-tab: Text { x: Studio.composer-drums ? 17.5px : 117.5px; y: prv.fy; height: 17px; text: "Genre"; color: Tokens.ink(#6c6e74); font-size: 9.5px; font-weight: 500; vertical-alignment: center; }
+        if !Studio.composer-shape-tab: Rectangle {
+            x: Studio.composer-drums ? 52px : 151.5px; y: prv.fy; width: 89.5px; height: 17px; border-radius: 8.5px; background: Tokens.ink(#2a2b30);
             Text { x: 7.5px; width: parent.width - 22px; text: Studio.composer-genre-text; overflow: elide; color: Tokens.ink(#d6d6d9); font-size: 9.5px; font-weight: 500; vertical-alignment: center; }
             Icon { x: parent.width - 14px; y: 4.5px; width: 8px; height: 8px; d: Icons.chevron-down; ink: Tokens.ink(#9a9ba0); }
             TouchArea { clicked => { Studio.clip-menu-open(5); } }
         }
         if Studio.composer-shape-tab: Flickable {
-            x: 0; y: prv.fy + 26px; width: prv.width; height: max(0px, prv.height - 8px - self.y);
-            property <length> rack-h: Studio.composer-shape-rows.length * (Studio.composer-shape-rows.length > 14 ? 15.5px : 17.5px);
+            x: 0; y: 102.4px; width: prv.width; height: max(0px, prv.height - 32px - self.y);
+            property <length> rack-h: ceil(Studio.composer-shape-rows.length / 2) * 22.1px;
             content-height: self.rack-h;
             ShapeRack { x: 10.5px; y: 0; width: 234px; height: parent.rack-h; }
         }
+        if Studio.composer-shape-tab: ShapeTools { x: 15.6px; y: prv.height - 25.5px; width: 185px; }
         if !Studio.composer-shape-tab && Studio.composer-rows.length == 0: Rectangle {
             Text { x: 0; y: 151px; width: root.width; height: 15px; text: "No patterns"; color: Tokens.ink(#a5a6aa); font-size: 9.75px; horizontal-alignment: center; vertical-alignment: center; }
             Text { x: 0; y: 169px; width: root.width; height: 14px; text: "Create some with the button below."; color: Tokens.ink(#6c6e74); font-size: 8.75px; horizontal-alignment: center; vertical-alignment: center; }
@@ -382,6 +417,30 @@ export component DropMenu inherits Rectangle {
     }
 }
 
+// The lane's tools (Studio.clip-menu 11): Select or Draw, the one in use ticked at the left.
+export component LaneToolMenu inherits Rectangle {
+    width: 95.2px; height: 2 * 3.4px + 2 * 20.4px;
+    border-radius: 6.8px;
+    background: Tokens.ink(#212227);
+    border-width: 0.85px;
+    border-color: Tokens.ink(#ffffff1c);
+    drop-shadow-blur: 20px;
+    drop-shadow-color: Tokens.ink(#00000066);
+    drop-shadow-offset-y: 6.8px;
+    accessible-role: list;
+    TouchArea { }
+    for row[i] in [{ label: "Select", icon: Icons.cursor, filled: true }, { label: "Draw", icon: Icons.plus, filled: false }]: Rectangle {
+        x: 3.4px; y: 3.4px + i * 20.4px; width: root.width - 6.8px; height: 20.4px; border-radius: 4px;
+        background: ta.has-hover ? Tokens.ink(#ffffff14) : transparent;
+        accessible-role: button; accessible-label: row.label; accessible-checked: i == Studio.clip-menu-active;
+        accessible-action-default => { Studio.clip-menu-pick(i); }
+        if i == Studio.clip-menu-active: Icon { x: 5.1px; y: 5.7px; width: 9px; height: 9px; d: Icons.check; ink: Tokens.ink(#ffffff); stroke-width: 1.4px; }
+        Icon { x: 20.4px; y: 4.7px; width: 11px; height: 11px; d: row.icon; filled: row.filled; ink: Tokens.ink(#ffffff); }
+        Text { x: 37.4px; text: row.label; color: Tokens.ink(#ffffff); font-size: 9.35px; font-weight: 600; vertical-alignment: center; }
+        ta := TouchArea { clicked => { Studio.clip-menu-pick(i); } }
+    }
+}
+
 // Clip editor: x 255 / y 27 inside the bottom panel (window 260, 452 at the design size).
 // The piano roll for MIDI clips; for audio clips (Studio.ac-visible) the same grid texture
 // without keyboard, the audio toolbar and the Mix / Tune footer.
@@ -394,33 +453,6 @@ export component PianoRoll inherits Rectangle {
         ToolText { x: 187px; y: 7px; text: "Reverse"; action: "reverse"; }
         ToolText { x: 232px; y: 7px; text: "Legato"; action: "legato"; }
         ToolText { x: 270.5px; y: 7px; text: "Double"; action: "double"; }
-        // Shape tab: draw curves (Shape), brush, Reset (src/devices_ui/shape_rack.rs).
-        if Studio.composer-shape-tab: Rectangle {
-            x: 322px; y: 4px; width: 200px; height: 20px;
-            Rectangle {
-                x: 0; y: 0; width: 56px; height: 20px; border-radius: 10px;
-                background: Studio.shape-drawing ? Studio.clip-color : Tokens.ink(#292a2f);
-                Icon { x: 8px; y: 4px; width: 12px; height: 12px; d: "M1 12 C 3.5 12 4.5 3 7 3 S 10.5 12 13 12"; ink: Studio.shape-drawing ? Studio.clip-ink : Tokens.ink(#a6a8ad); stroke-width: 1.4px; }
-                Text { x: 23px; text: "Shape"; color: Studio.shape-drawing ? Studio.clip-ink : Tokens.ink(#a6a8ad); font-size: 9.5px; font-weight: 600; vertical-alignment: center; }
-                TouchArea { clicked => { Studio.shape-draw-toggle(); } }
-            }
-            Rectangle {
-                x: 62px; y: 0; width: 66px; height: 20px; border-radius: 10px; background: Tokens.ink(#292a2f);
-                opacity: Studio.shape-drawing ? 1 : 0.45;
-                Rectangle { x: 2px + Studio.shape-brush * 21px; y: 2px; width: 20px; height: 16px; border-radius: 8px; background: Tokens.ink(#46474d); }
-                for d[i] in ["M3 12.5 L11.5 4 L13 5.5 L4.5 14 Z M3 12.5 L2.5 14.5 L4.5 14 Z", "M2 13 H6 V8 H10 V3 H14", "M3 13 L13 3"]: Rectangle {
-                    x: 2px + i * 21px; y: 2px; width: 20px; height: 16px;
-                    Icon { x: 4px; y: 2px; width: 12px; height: 12px; d: d; ink: i == Studio.shape-brush ? Tokens.ink(#ffffff) : Tokens.ink(#a6a8ad); stroke-width: 1.4px; }
-                    TouchArea { clicked => { Studio.shape-brush-pick(i); } }
-                }
-            }
-            Rectangle {
-                x: 134px; y: 0; width: 44px; height: 20px; border-radius: 10px;
-                background: Studio.shape-has-curves ? Tokens.ink(#292a2f) : transparent;
-                Text { text: "Reset"; color: Studio.shape-has-curves ? Tokens.ink(#d0d0d1) : Tokens.ink(#4a4b51); font-size: 9.5px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
-                TouchArea { enabled: Studio.shape-has-curves; clicked => { Studio.shape-reset(); } }
-            }
-        }
     }
     // Audio toolbar: Original BPM (drag), Speed, Warp and Mode edit the clip's warp;
     // Reverse is real (warp.reverse plays the clip back to front); the field toggles it.
@@ -442,7 +474,7 @@ export component PianoRoll inherits Rectangle {
         Rectangle {
             x: root.width - 280px; y: 4px; width: 20px; height: 20px; border-radius: 4px;
             background: Studio.pr-vel-lane ? Tokens.ink(#2f3036) : vel-ta.has-hover ? Tokens.ink(#ffffff0d) : transparent;
-            accessible-role: checkbox; accessible-label: "Velocity lane"; accessible-checked: Studio.pr-vel-lane;
+            accessible-role: checkbox; accessible-label: "Velocity and controller lane"; accessible-checked: Studio.pr-vel-lane;
             accessible-action-default => { Studio.pr-action("velocity_lane"); }
             Icon { x: 3.5px; y: 3.5px; width: 13px; height: 13px; d: "M3.5 13V8 M6.5 13V4 M9.5 13V6 M12.5 13V9"; ink: Studio.pr-vel-lane ? Tokens.ink(#e5e5e8) : Tokens.ink(#8e8f93); stroke-width: 1.8px; }
             vel-ta := TouchArea { clicked => { Studio.pr-action("velocity_lane"); } }
@@ -476,7 +508,8 @@ export component PianoRoll inherits Rectangle {
           }
         }
         TouchArea {
-            mouse-cursor: Studio.pr-pen ? MouseCursor.crosshair : MouseCursor.default;
+            mouse-cursor: lane-head.visible && abs(self.mouse-y - Studio.pr-lane-y) <= 3px ? MouseCursor.ns-resize
+                : Studio.pr-pen ? MouseCursor.crosshair : MouseCursor.default;
             pointer-event(e) => {
                 if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
                     Studio.pr-pointer(0, self.mouse-x, self.mouse-y, e.modifiers.shift, e.modifiers.alt, e.modifiers.meta || e.modifiers.control);
@@ -508,6 +541,42 @@ export component PianoRoll inherits Rectangle {
             updated => {
                 Studio.pr-pinch(self.scale / self.last, self.center.x, self.center.y);
                 self.last = self.scale;
+            }
+        }
+        // Lane under the grid: the header with the lane's name (opens the lane list) and, for a
+        // controller, its tool; the values named at the left. The header's top 3 px stay free for
+        // the resize drag.
+        lane-head := Rectangle {
+            visible: Studio.pr-vel-lane && Studio.pr-lane-h > 27.2px && !Studio.ac-visible;
+            x: 0; y: Studio.pr-lane-y; width: parent.width; height: 27.2px;
+            Rectangle { background: Tokens.ink(#1e2024); }
+            Rectangle { y: 0; height: 0.85px; background: Tokens.ink(#2c2d30); }
+            Rectangle { y: parent.height - 0.5px; height: 0.5px; background: Tokens.ink(#292b2e); }
+            Rectangle {
+                x: 0; y: 3px; width: name.x + name.preferred-width + 22px; height: 24px;
+                accessible-role: button; accessible-label: "Lane: " + Studio.pr-lane-name;
+                accessible-action-default => { Studio.clip-menu-open(10); }
+                name := Text {
+                    x: 6.8px; y: 0; height: 21px; text: Studio.pr-lane-name; vertical-alignment: center;
+                    color: name-ta.has-hover || Studio.clip-menu == 10 ? Tokens.ink(#ffffff) : Tokens.ink(#d6d6d9); font-size: 9.35px; font-weight: 600; letter-spacing: -0.374px;
+                }
+                Icon { x: name.x + name.preferred-width + 5px; y: 5.5px; width: 10.2px; height: 10.2px; d: Icons.chevron-down; ink: Studio.clip-menu == 10 ? Tokens.ink(#ffffff) : Tokens.ink(#8e8f93); }
+                name-ta := TouchArea { clicked => { Studio.clip-menu-open(10); } }
+            }
+            if Studio.pr-lane-tool: Rectangle {
+                x: parent.width - 40.8px; y: 3px; width: 37.4px; height: 21px; border-radius: 5.1px;
+                background: tool-ta.has-hover || Studio.clip-menu == 11 ? Tokens.ink(#ffffff0d) : transparent;
+                accessible-role: button; accessible-label: Studio.pr-pen ? "Lane tool: Draw" : "Lane tool: Select";
+                accessible-action-default => { Studio.clip-menu-open(11); }
+                Icon { x: 6px; y: 5px; width: 11px; height: 11px; d: Studio.pr-pen ? Icons.plus : Icons.cursor; filled: !Studio.pr-pen; ink: Tokens.ink(#ffffff); }
+                Icon { x: 21.5px; y: 5.5px; width: 10.2px; height: 10.2px; d: Icons.chevron-down; ink: Studio.clip-menu == 11 ? Tokens.ink(#ffffff) : Tokens.ink(#8e8f93); }
+                tool-ta := TouchArea { clicked => { Studio.clip-menu-open(11); } }
+            }
+        }
+        if lane-head.visible: Rectangle {
+            for k in Studio.pr-lane-axis: Text {
+                x: 17px; y: k.y - 5px; width: 27.5px; height: 10px; text: k.text; color: Tokens.ink(#8e8f93); font-size: 7.65px; font-weight: 600;
+                horizontal-alignment: right; vertical-alignment: center;
             }
         }
         // Scale button above the keys (footer Scale on): only scale rows, plus rows holding notes.
@@ -564,33 +633,43 @@ export component PianoRoll inherits Rectangle {
         if Studio.ac-edit-field == 1: AcEditBox { x: 515.5px; y: root.r2 - 2px; font-size: 10px; }
     }
     if !Studio.ac-visible: Rectangle {
-    FooterTitle { x: 362px; y: root.r1; text: "Quantize"; }
+    // Swing (off for pattern clips, which swing by their pattern): the grid whose every second
+    // step plays late, and how late.
+    FooterTitle { x: 362px; y: root.r1; text: "Swing"; }
     FooterLabel { x: 362px; y: root.r2; text: "Grid"; }
-    FooterValue { x: 387px; y: root.r2; text: Studio.pr-grid-text; field: 0; cycle: true; }
-    FooterLabel { x: 429px; y: root.r2; text: "Amount"; }
-    FooterValue { x: 472px; y: root.r2; text: Studio.pr-quant-text; field: 1; }
-    FooterTitle { x: 532px; y: root.r1; text: "Humanize"; }
-    FooterLabel { x: 532px; y: root.r2; text: "Amount"; }
-    FooterValue { x: 574px; y: root.r2; text: Studio.pr-human-text; field: 2; }
-    FooterTitle { x: 635.5px; y: root.r1; text: "Velocity"; }
-    FooterLabel { x: 635.5px; y: root.r2; text: "Value"; }
-    FooterValue { x: 667px; y: root.r2; text: Studio.pr-vel-text; field: 3; }
+    FooterValue {
+        x: 387px; y: root.r2; text: Studio.pr-swing-grid-text;
+        TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Studio.clip-menu-open(12); } }
+    }
+    FooterLabel { x: 422.5px; y: root.r2; text: "Amount"; }
+    FooterValue { x: 465px; y: root.r2; text: Studio.pr-swing-text; field: 6; }
+    FooterTitle { x: 525.5px; y: root.r1; text: "Quantize"; }
+    FooterLabel { x: 525.5px; y: root.r2; text: "Grid"; }
+    FooterValue { x: 550.5px; y: root.r2; text: Studio.pr-grid-text; field: 0; cycle: true; }
+    FooterLabel { x: 592.5px; y: root.r2; text: "Amount"; }
+    FooterValue { x: 635.5px; y: root.r2; text: Studio.pr-quant-text; field: 1; }
+    FooterTitle { x: 695px; y: root.r1; text: "Humanize"; }
+    FooterLabel { x: 695px; y: root.r2; text: "Amount"; }
+    FooterValue { x: 737px; y: root.r2; text: Studio.pr-human-text; field: 2; }
+    FooterTitle { x: 799px; y: root.r1; text: "Velocity"; }
+    FooterLabel { x: 799px; y: root.r2; text: "Value"; }
+    FooterValue { x: 830.5px; y: root.r2; text: Studio.pr-vel-text; field: 3; }
     // Scale: the switch highlights in-scale rows and keys; Root note and Scale type open menus.
-    FooterTitle { x: 720px; y: root.r1; text: "Scale"; }
-    FooterSwitch { x: 751px; y: root.r1 + 2px; on: Studio.pr-scale-on; }
+    FooterTitle { x: 883.5px; y: root.r1; text: "Scale"; }
+    FooterSwitch { x: 914.5px; y: root.r1 + 2px; on: Studio.pr-scale-on; }
     FooterKeys {
-        x: 749px; y: root.r1; width: 25px; height: 14px; index: 1;
+        x: 912.5px; y: root.r1; width: 25px; height: 14px; index: 1;
         pressed => { Studio.pr-action("scale_highlight"); }
         TouchArea { clicked => { Studio.pr-action("scale_highlight"); } }
     }
-    scale-root := FooterValue { x: 720px; y: root.r2; text: Studio.pr-scale-root; }
+    scale-root := FooterValue { x: 883.5px; y: root.r2; text: Studio.pr-scale-root; }
     FooterKeys {
-        x: 720px; y: root.r2; width: scale-root.width; height: 14px; index: 2; select: true;
+        x: 883.5px; y: root.r2; width: scale-root.width; height: 14px; index: 2; select: true;
         pressed => { Studio.clip-menu-open(8); }
         step(s) => { Studio.pr-scale-step(8, s); }
         TouchArea { clicked => { Studio.clip-menu-open(8); } }
     }
-    scale-type := FooterValue { x: 720px + scale-root.width + 4px; y: root.r2; text: Studio.pr-scale-type; }
+    scale-type := FooterValue { x: 883.5px + scale-root.width + 4px; y: root.r2; text: Studio.pr-scale-type; }
     FooterKeys {
         x: scale-type.x; y: root.r2; width: scale-type.width; height: 14px; index: 3; select: true;
         pressed => { Studio.clip-menu-open(9); }

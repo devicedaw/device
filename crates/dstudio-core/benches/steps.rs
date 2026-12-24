@@ -1,6 +1,7 @@
 //! Step pattern costs on the edit path (every step edit bakes the pattern
 //! and rebuilds the engine snapshot): bake, read back (derive), and snapshot
-//! build for a project of pattern clips. Prints medians; no thresholds.
+//! build for a project of pattern clips, plain and with swing and controller
+//! lanes. Prints medians; no thresholds.
 //!
 //!   cargo bench -p dstudio-core --bench steps
 
@@ -56,7 +57,7 @@ fn main() {
     }
 
     println!("\n{:<44} {:>10} {:>14}", "snapshot::build", "notes", "median us");
-    for (tracks, bars) in [(8usize, 16i64), (32, 64)] {
+    for (tracks, bars, extras) in [(8usize, 16i64, false), (32, 64, false), (32, 64, true)] {
         let mut d = Document::new(Project::default());
         let inst = d.project().tracks[1].id;
         for t in 0..tracks {
@@ -73,6 +74,16 @@ fn main() {
             c.notes = p.bake();
             c.pattern = Some(p);
             c.length = bars * 4 * PPQ;
+            if extras {
+                // Swing, and every controller moving on each sixteenth of the clip.
+                c.pattern = None;
+                c.notes = steps::tile(&c.notes, 4 * PPQ, c.length);
+                c.swing = Some(midi::ClipSwing { grid: 16, amount: 50 });
+                for controller in Controller::ALL {
+                    let points = (0..bars * 16).map(|i| ControllerPoint { at: i * PPQ / 4, value: (i * 7 % 128) as u16 });
+                    c.set_controller_points(controller, points.collect());
+                }
+            }
             d.execute(Command::AddMidiClip { track, clip: c }, Origin::User).unwrap();
         }
         let (snap, _) = snapshot::build(d.project(), 48_000.0, &HashMap::new());
@@ -80,6 +91,9 @@ fn main() {
         let us = median_us(51, || {
             black_box(snapshot::build(black_box(d.project()), 48_000.0, &HashMap::new()));
         });
-        println!("{:<44} {n:>10} {us:>14.1}", format!("{tracks} pattern clips x {bars} bars (repeats)"));
+        println!(
+            "{:<44} {n:>10} {us:>14.1}",
+            format!("{tracks} pattern clips x {bars} bars ({})", if extras { "swing, controllers" } else { "repeats" })
+        );
     }
 }

@@ -346,6 +346,16 @@ fn repair_midi_clips(clips: &mut [crate::midi::MidiClip]) {
                 n.pitch <= 127 && (0..=MAX_TICKS).contains(&n.start) && n.length > 0
             });
         }
+        // Controller points out of range are dropped, and a second lane for the same controller.
+        if crate::controllers::validate_lanes(&c.controllers).is_err() {
+            for mut l in std::mem::take(&mut c.controllers) {
+                l.points.retain(|p| (0..=MAX_TICKS).contains(&p.at) && p.value <= l.controller.max());
+                if c.controller_points(l.controller).is_empty() {
+                    c.set_controller_points(l.controller, l.points);
+                }
+            }
+        }
+        c.swing = c.swing.filter(|s| s.validate().is_ok());
         if let Some(mut l) = c.clip_loop {
             l.start = l.start.clamp(0, MAX_TICKS);
             l.end = l.end.clamp(0, MAX_TICKS);

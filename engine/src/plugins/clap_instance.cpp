@@ -110,6 +110,7 @@ public:
             if (note_ports_->get(plugin_, 0, true, &info)) {
                 use_midi_ = (info.supported_dialects & CLAP_NOTE_DIALECT_CLAP) == 0 &&
                             (info.supported_dialects & CLAP_NOTE_DIALECT_MIDI) != 0;
+                raw_midi_ = (info.supported_dialects & CLAP_NOTE_DIALECT_MIDI) != 0;
                 note_port_ = true;
             }
         }
@@ -173,7 +174,7 @@ public:
             for (; a < auto_count && auto_events[a].offset <= m.offset; ++a)
                 push_param_event(auto_events[a].offset, auto_events[a].id, auto_events[a].value);
             const uint8_t kind = m.status & 0xF0;
-            if (use_midi_) {
+            if (use_midi_ || (raw_midi_ && kind != 0x90 && kind != 0x80)) {
                 clap_event_midi_t& e = event_store_[event_count_++].midi;
                 e.header = {sizeof e, m.offset, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_MIDI, 0};
                 e.port_index = 0;
@@ -694,7 +695,8 @@ private:
     std::atomic<bool> flush_requested_{false};
     int64_t out_frame_ = 0; // transport frame of the current process()/flush() (output event stamps)
     uint32_t in_channels_ = 0, out_channels_ = 0;
-    bool use_midi_ = false;
+    bool use_midi_ = false; // notes as MIDI messages
+    bool raw_midi_ = false; // the port takes MIDI messages (controllers)
     bool note_port_ = false;
     bool activated_ = false;
     bool has_aux_in_ = false;
