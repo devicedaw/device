@@ -61,11 +61,18 @@ public:
             smooth_.snap(smooth);
             primed_ = true;
         }
+        // Both rest most of the time, so a sample pays for them only while they move.
+        const bool bits_move = !bits_.settled(bits);
+        const bool gliding = smooth > 0.0f || !smooth_.settled(smooth);
+        if (!bits_move) bits_.snap(bits);
+        if (!gliding) smooth_.snap(smooth);
+        float levels = dsp::fast_exp2(bits_.y - 1.0f), inv = 1.0f / levels;
         float count = count_, hold = hold_;
         for (uint32_t i = 0; i < n; ++i) {
-            const float b = bits_.next(bits);
-            const float levels = dsp::fast_exp2(b - 1.0f);
-            const float inv = 1.0f / levels;
+            if (bits_move) {
+                levels = dsp::fast_exp2(bits_.next(bits) - 1.0f);
+                inv = 1.0f / levels;
+            }
             const float dth = dither_.next(dither) * inv;
             const float mx = mix_.next(mix);
             count += 1.0f;
@@ -79,10 +86,15 @@ public:
                 held_[0] = std::floor((l[i] + dl) * levels + 0.5f) * inv;
                 held_[1] = std::floor((r[i] + dr) * levels + 0.5f) * inv;
             }
-            // How far back towards the value before this hold: none when not smooth.
-            const float back = smooth_.next(smooth) * std::max(0.0f, 1.0f - (count + 1.0f) / hold);
-            l[i] += mx * (held_[0] + back * (from_[0] - held_[0]) - l[i]);
-            r[i] += mx * (held_[1] + back * (from_[1] - held_[1]) - r[i]);
+            float wet_l = held_[0], wet_r = held_[1];
+            if (gliding) {
+                // How far back towards the value before this hold.
+                const float back = smooth_.next(smooth) * std::max(0.0f, 1.0f - (count + 1.0f) / hold);
+                wet_l += back * (from_[0] - wet_l);
+                wet_r += back * (from_[1] - wet_r);
+            }
+            l[i] += mx * (wet_l - l[i]);
+            r[i] += mx * (wet_r - r[i]);
         }
         count_ = count;
         hold_ = hold;

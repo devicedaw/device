@@ -39,6 +39,7 @@ class DeHummer final : public BuiltinProcessor {
 public:
     void prepare(double sample_rate, uint32_t) override {
         sr_ = sample_rate;
+        set_ = 0;
         freq_.set_time(30.0f, sr_);
         q_.set_time(30.0f, sr_);
         mix_.set_time(20.0f, sr_);
@@ -86,11 +87,20 @@ public:
         if (active > active_) countdown_ = 0; // new stages need coefficients now
         active_ = active;
 
+        const bool listening = listen > 0.0f || !listen_.settled(listen);
+        if (!listening) listen_.snap(listen);
+        if (freq_.settled(freq)) freq_.snap(freq);
+        if (q_.settled(q)) q_.snap(q);
         for (uint32_t i = 0; i < n; ++i) {
             const float f = freq_.next(freq);
             const float qq = q_.next(q);
             if (countdown_ == 0) {
-                for (uint32_t k = 0; k < active; ++k) c_[k] = dsp::SvfCoeffs::bandpass(f * static_cast<float>(k + 1), qq, sr_);
+                if (f != set_f_ || qq != set_q_ || active > set_) {
+                    for (uint32_t k = 0; k < active; ++k) c_[k] = dsp::SvfCoeffs::bandpass(f * static_cast<float>(k + 1), qq, sr_);
+                    set_f_ = f;
+                    set_q_ = qq;
+                    set_ = active;
+                }
                 countdown_ = kCoeffStride;
             }
             --countdown_;
@@ -102,9 +112,14 @@ public:
                 yr -= ak * svf_[1][k].process(yr, c_[k]);
             }
             const float m = mix_.next(mix);
-            const float keep = 1.0f - listen_.next(listen);
-            l[i] = keep * xl + (2.0f * keep - 1.0f) * m * (yl - xl);
-            r[i] = keep * xr + (2.0f * keep - 1.0f) * m * (yr - xr);
+            const float wl = m * (yl - xl), wr = m * (yr - xr);
+            l[i] = xl + wl;
+            r[i] = xr + wr;
+            if (listening) {
+                const float heard = listen_.next(listen);
+                l[i] -= heard * (xl + 2.0f * wl);
+                r[i] -= heard * (xr + 2.0f * wr);
+            }
         }
         for (uint32_t k = active; k < kMaxHarmonics; ++k) {
             amount_[k].snap(0.0f);
@@ -119,6 +134,9 @@ public:
 private:
     double sr_ = 48000.0;
     uint32_t countdown_ = 0, active_ = 0;
+    // What the coefficients in c_ stand for: they are worked out again only when that changes.
+    float set_f_ = 0.0f, set_q_ = 0.0f;
+    uint32_t set_ = 0;
     bool primed_ = false;
     dsp::Smoother freq_, q_, mix_, listen_, amount_[kMaxHarmonics];
     dsp::SvfCoeffs c_[kMaxHarmonics];

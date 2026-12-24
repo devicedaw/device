@@ -80,27 +80,29 @@ public:
             primed_ = true;
         }
         const bool use_sc = p[kSidechain] >= 0.5f && ctx.sc_l != nullptr;
-        const float* key_l = use_sc ? ctx.sc_l : l;
-        const float* key_r = use_sc ? ctx.sc_r : r;
 
         float in_peak = 0.0f, out_peak = 0.0f, gr_min = 0.0f;
         float env = env_, gain_db = gain_db_;
+        const float a_det = a_det_;
+        bool open = open_;
+        uint32_t hold_left = hold_left_;
         for (uint32_t i = 0; i < n; ++i) {
             const float xl = l[i], xr = r[i];
             in_peak = std::max(in_peak, std::max(std::fabs(xl), std::fabs(xr)));
-            const float d = std::max(std::fabs(hpf_[0].tick(key_l[i])), std::fabs(hpf_[1].tick(key_r[i])));
-            env = std::max(d, a_det_ * env);
+            const float key_l = use_sc ? ctx.sc_l[i] : xl, key_r = use_sc ? ctx.sc_r[i] : xr;
+            const float d = std::max(std::fabs(hpf_[0].tick(key_l)), std::fabs(hpf_[1].tick(key_r)));
+            env = std::max(d, a_det * env);
             const float level = dsp::fast_gain_to_db(env);
             if (level >= threshold) {
-                open_ = true;
-                hold_left_ = hold;
-            } else if (open_ && level < threshold - kHysteresisDb) {
-                open_ = false;
+                open = true;
+                hold_left = hold;
+            } else if (open && level < threshold - kHysteresisDb) {
+                open = false;
             }
             float target = 0.0f;
-            if (!open_) {
-                if (hold_left_ > 0) {
-                    --hold_left_;
+            if (!open) {
+                if (hold_left > 0) {
+                    --hold_left;
                 } else {
                     target = std::max(kFloorDb, (level - threshold) * slope);
                 }
@@ -117,8 +119,9 @@ public:
             const float dl = delay_[0].process(xl, latency_);
             const float dr = delay_[1].process(xr, latency_);
             const float m = mix_.next(mix);
-            const float yl = dl + m * (dl * g - dl);
-            const float yr = dr + m * (dr * g - dr);
+            const float mixed = 1.0f + m * (g - 1.0f);
+            const float yl = dl * mixed;
+            const float yr = dr * mixed;
             l[i] = yl;
             r[i] = yr;
             out_peak = std::max(out_peak, std::max(std::fabs(yl), std::fabs(yr)));
@@ -127,6 +130,8 @@ public:
         if (env < 1e-12f) env = 0.0f;
         env_ = env;
         gain_db_ = gain_db;
+        open_ = open;
+        hold_left_ = hold_left;
         ro[kInDb] = dsp::gain_to_db(in_peak);
         ro[kOutDb] = dsp::gain_to_db(out_peak);
         ro[kGrDb] = in_peak > 1e-5f ? gr_min : 0.0f; // a closed gate on silence reduces nothing audible
