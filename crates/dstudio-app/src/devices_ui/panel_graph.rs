@@ -15,6 +15,7 @@
 //! 42 dB/s decay once frames stop) and maps them onto the graph.
 
 use crate::controller::Controller;
+use crate::devices_ui::canvas::window_caption;
 use crate::devices_ui::model;
 use crate::devices_ui::panel::{VIEW_BOTTOM, VIEW_Y, Z, view_right};
 use crate::devices_ui::window::plot_size;
@@ -198,9 +199,6 @@ pub struct GraphState {
     in_window: bool,
 }
 
-/// Plot size (pt) of a restoration graph in its expanded window (src/devices_ui/window/).
-pub(crate) const WIN_PLOT: (f32, f32) = (994.0, 441.0);
-
 thread_local! {
     static IN_WINDOW: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
@@ -264,8 +262,7 @@ fn geo(kind: Kind, def: &DeviceDef) -> Geo {
     let (_, _, w, h) = placement(def);
     let (w, h) = match kind {
         _ if !in_window() => (w * Z, h * Z),
-        Kind::Carve => plot_size(def).unwrap_or_default(),
-        _ => (WIN_PLOT.0 * Z, WIN_PLOT.1 * Z),
+        _ => plot_size(def).unwrap_or_default(),
     };
     let full = |lo, hi, top, bottom| Geo { w, h, x0: 0.0, x1: w, y0: 0.0, y1: h, lo, hi, top, bottom };
     match kind {
@@ -630,7 +627,7 @@ impl Controller {
                 let floor = (t + red).max(g.bottom);
                 rungs(&mut hrules, &[0.0, -20.0, -40.0, -60.0, -80.0]);
                 grid(&mut vrules, &[(100.0, "100"), (1000.0, "1k"), (10000.0, "10k")]);
-                let (x0, ty, fy) = (26.0 * Z, g.y_of(t), g.y_of(floor));
+                let (x0, ty, fy) = (if in_window() { 0.0 } else { 26.0 * Z }, g.y_of(t), g.y_of(floor));
                 let rect = |a: f32, b: f32| format!("M{x0:.2} {a:.2} L{:.2} {a:.2} L{:.2} {b:.2} L{x0:.2} {b:.2} Z", g.w, g.w);
                 layers.push(layer(rect(ty, fy), Color::from_argb_u8(0, 0, 0, 0), 0.0, alpha(accent, 0.16)));
                 let duck = spectrum.map_or(0.0, |s| s.duck);
@@ -654,9 +651,12 @@ impl Controller {
                     if hot(Zone::Floor) { 1.5 } else { 1.0 },
                     none(),
                 ));
-                let inside = |y: f32| y.clamp(9.0 * Z, g.h - 9.0 * Z);
-                pills.push(Pill { x: 30.0 * Z, y: inside(ty), label: "Threshold", value: db_text(t), hot: hot(Zone::Threshold) });
-                pills.push(Pill { x: -1.0, y: inside(fy), label: "Reduction", value: db_text(red), hot: hot(Zone::Floor) });
+                // The window's caption and dials say these.
+                if !in_window() {
+                    let inside = |y: f32| y.clamp(9.0 * Z, g.h - 9.0 * Z);
+                    pills.push(Pill { x: 30.0 * Z, y: inside(ty), label: "Threshold", value: db_text(t), hot: hot(Zone::Threshold) });
+                    pills.push(Pill { x: -1.0, y: inside(fy), label: "Reduction", value: db_text(red), hot: hot(Zone::Floor) });
+                }
                 caption = "Noise gate";
                 value = String::new();
             }
@@ -706,7 +706,7 @@ impl Controller {
                     (5.0, &[(2000.0, "2k"), (3000.0, "3k"), (5000.0, "5k"), (7000.0, "7k"), (10000.0, "10k"), (15000.0, "15k")])
                 }
                 Kind::Dehummer => (
-                    6.0,
+                    12.0,
                     &[
                         (30.0, "30"),
                         (50.0, "50"),
@@ -721,7 +721,7 @@ impl Controller {
                     ],
                 ),
                 _ => (
-                    if kind == Kind::Carve { 6.0 } else { 10.0 },
+                    if kind == Kind::Carve { 6.0 } else { 20.0 },
                     &[
                         (50.0, "50"),
                         (100.0, "100"),
@@ -850,20 +850,18 @@ impl Controller {
         };
         let mut texts: Vec<PanelText> = Vec::new();
         for r in hrules {
-            texts.push(text(-8.0 * Z, r.pos, 44.0 * Z, r.text.clone(), dim, 10.0, 2));
+            texts.push(text(-8.0 * Z, r.pos, 44.0 * Z, r.text.clone(), dim, 10.5, 2));
         }
-        let axis_y = h + 10.0 * Z;
-        texts.push(text(6.0 * Z, axis_y, 30.0 * Z, s("Hz"), dim, 10.0, 0));
+        let axis_y = h + 11.0 * Z;
+        texts.push(text(6.0 * Z, axis_y, 30.0 * Z, s("Hz"), dim, 10.5, 0));
         for r in vrules {
             let right = r.pos > w - 12.0 * Z;
-            texts.push(text(r.pos, axis_y, 40.0 * Z, r.text.clone(), dim, 10.0, if right { 2 } else { 1 }));
+            texts.push(text(r.pos, axis_y, 40.0 * Z, r.text.clone(), dim, 10.5, if right { 2 } else { 1 }));
         }
         // Caption above the plot.
         let cy = -13.0 * Z;
         let value = if kind == Kind::Denoiser { db_text(v("threshold")) } else { value };
-        texts.push(text(0.0, cy, 120.0 * Z, s(caption), Color::from_argb_u8(0x8c, 255, 255, 255), 12.0, 0));
-        let at = (crate::text_measure::value_width(caption) + 12.0) * Z;
-        texts.push(text(at, cy, 160.0 * Z, s(value), Color::from_argb_u8(0xeb, 255, 255, 255), 13.0, 0));
+        texts.extend(window_caption(2.0 * Z, cy, caption, &value, accent));
         if kind == Kind::Carve {
             if d.sidechain.is_none() {
                 let at = (w / 2.0, h / 2.0);
@@ -873,22 +871,16 @@ impl Controller {
             }
         }
         // Legend under the axis: the response line, the band it takes out, the signal.
-        let spectrum = self.devices.panel.graph.spectra.get(&d.id);
-        let level = spectrum.and_then(|sp| sp.own.shown.iter().copied().reduce(f32::max)).filter(|db| *db > -120.0);
-        let signal = match level {
-            Some(db) if kind != Kind::Denoiser => format!("Signal  {} dBFS", axis_db(db.round())),
-            _ => "Signal".to_string(),
-        };
-        let items: Vec<(u8, String)> = match kind {
-            Kind::Deesser => vec![(0, "Reach".into()), (1, "Removing".into()), (2, signal)],
-            Kind::Dehummer => vec![(0, "Notches".into()), (2, signal)],
-            Kind::Carve => vec![(2, signal.replace("Signal", "This sound")), (1, "Other track".into()), (0, "Cut".into())],
-            _ => vec![(1, "Gate".into()), (2, signal)],
+        let items: &[(u8, &str)] = match kind {
+            Kind::Deesser => &[(0, "Reach"), (1, "Removing"), (2, "Signal")],
+            Kind::Dehummer => &[(0, "Notches"), (2, "Signal")],
+            Kind::Carve => &[(2, "This sound"), (1, "Other track"), (0, "Cut")],
+            _ => &[(1, "Gate"), (2, "Signal")],
         };
         let ly = h + 31.0 * Z;
         let (glyph, gap) = (14.0 * Z, 6.0 * Z);
         let mut x = 0.0;
-        for (k, label) in items {
+        for &(k, label) in items {
             let commands = match k {
                 0 => format!("M{x:.1} {ly:.1} h{glyph:.1}"),
                 _ => format!("M{x:.1} {:.1} h{glyph:.1} v{:.1} h{:.1} Z", ly - 4.0 * Z, 8.0 * Z, -glyph),
@@ -898,8 +890,16 @@ impl Controller {
                 1 => layer(commands, none(), 0.0, alpha(accent, 0.34)),
                 _ => layer(commands, none(), 0.0, ink(0.3)),
             });
-            texts.push(text(x + glyph + gap, ly, 140.0 * Z, s(label.as_str()), Color::from_argb_u8(0xb3, 255, 255, 255), 9.0, 0));
-            x += glyph + gap + crate::text_measure::value_width(&label) * 0.9 * Z + 16.0 * Z;
+            if k > 0 {
+                let edge = if k == 1 { accent } else { ink(0.5) };
+                paths.push(layer(format!("M{x:.1} {:.1} h{glyph:.1}", ly - 4.0 * Z), edge, 1.0, none()));
+            }
+            texts.push(text(x + glyph + gap, ly, 140.0 * Z, s(label), ink(0.7), 10.5, 0));
+            x += glyph + gap + crate::text_measure::value_width(label) * 1.05 * Z + 16.0 * Z;
+        }
+        // The foot of the signal's own scale, where the ladder is the filter's.
+        if matches!(kind, Kind::Deesser | Kind::Dehummer) {
+            texts.push(text(x - 10.0 * Z, ly, 80.0 * Z, s(format!("{} dBFS", axis_db(-SPEC_SCALE_DB))), ink(0.4), 10.5, 0));
         }
         PanelCanvas {
             visible: true,

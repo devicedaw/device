@@ -10,7 +10,7 @@
 //! Feedback or Bias).
 
 use crate::controller::Controller;
-use crate::devices_ui::canvas::{MUTE_TEXT, dashed, fill, path, rgba, stroke, text, white};
+use crate::devices_ui::canvas::{MUTE_TEXT, dashed, fill, path, rgba, stroke, text, white, window_caption};
 use crate::devices_ui::fields::{self, Fill, Mark, Style};
 use crate::devices_ui::model;
 use crate::devices_ui::panel::Z;
@@ -24,8 +24,8 @@ use slint::Color;
 const FAINT: f32 = 0.05;
 const STRONG: f32 = 0.13;
 const INK_LO: f32 = 0.3;
-const INK_HI: f32 = 0.92;
 const LEGEND_INK: f32 = 0.7;
+const LEGEND_SIZE: f32 = 10.5;
 /// The accent wash under a motion curve, and the band a sweep travels.
 const WASH: f32 = 0.28;
 const BAND: f32 = 0.16;
@@ -34,12 +34,6 @@ const W_MAIN: f32 = 1.75;
 const W_DASH: f32 = 1.25;
 /// Caption band: the baseline 16.73 pt under the display's top edge.
 const CAPTION_BASELINE: f32 = 16.73;
-const CAPTION_GAP: f32 = 12.0;
-
-/// Width of 12 pt bold chrome text (the caption's label).
-fn label_w(t: &str) -> f32 {
-    crate::text_measure::value_width(t) * 1.2
-}
 
 impl Controller {
     /// The display of a field window: caption, rulers, axis row, wash, series and legend,
@@ -62,9 +56,7 @@ impl Controller {
         let base = (CAPTION_BASELINE - t) * Z;
         let label: String = if plot.axis.caption.is_empty() { f.name.into() } else { plot.axis.caption.clone() };
         let lx = if def.id == "ring-mod" { 0.0 } else { 2.0 * Z };
-        texts.push(PanelText { weight: 700, ..text(lx, base - 4.4 * Z, 240.0 * Z, label.clone(), MUTE_TEXT, 12.0 * Z, 0) });
-        let vx = lx + (label_w(&label) + CAPTION_GAP) * Z;
-        texts.push(text(vx, base - 4.7 * Z, 260.0 * Z, plot.readout.clone(), white(INK_HI), 13.0 * Z, 0));
+        texts.extend(window_caption(lx, base - 4.4 * Z, &label, &plot.readout, accent));
 
         // The ladder: a rule per rung (the rest line stronger), numerals in the left margin.
         let response = plot.axis.start == "Hz";
@@ -92,11 +84,11 @@ impl Controller {
         // The axis row: a rule per tick, its numeral under the plot, the units at its ends.
         let ring = k.plot.3 < 40.0;
         let (num_y, num_size) = if ring {
-            (ph + 13.0 * Z, 11.0)
+            (ph + 13.5 * Z, 10.5)
         } else if response {
-            (ph + 12.0 * Z, 10.0)
+            (ph + 12.0 * Z, 10.5)
         } else {
-            (ph + 15.5 * Z, 11.0)
+            (ph + 14.5 * Z, 10.5)
         };
         let unit_w = crate::text_measure::value_width(&plot.axis.end) * Z;
         for (x, label, strong) in &plot.axis.ticks {
@@ -151,8 +143,8 @@ impl Controller {
         paths.push(stroke(path(&main), white(1.0), W_MAIN * Z));
 
         // Legend: a glyph and a name per series on screen.
-        let (glyph, gap, entry_gap) = (16.0 * Z, 6.0 * Z, 14.0 * Z);
-        let widths: Vec<f32> = plot.legend.iter().map(|(_, n)| crate::text_measure::value_width(n) * Z).collect();
+        let (glyph, gap, entry_gap) = (16.0 * Z, 6.0 * Z, 16.0 * Z);
+        let widths: Vec<f32> = plot.legend.iter().map(|(_, n)| crate::text_measure::value_width(n) * LEGEND_SIZE / 10.0 * Z).collect();
         let (mut x, y, ink) = if plot.axis.legend_in_caption {
             let total: f32 = widths.iter().map(|w| glyph + gap + w).sum::<f32>() + entry_gap * widths.len().saturating_sub(1) as f32;
             (pw - total, base - 3.5 * Z, MUTE_TEXT)
@@ -172,7 +164,7 @@ impl Controller {
                     paths.push(stroke(dashed(&[(x, y), (x + glyph, y)], on * Z, off * Z), white(alpha), W_DASH * Z));
                 }
             }
-            texts.push(text(x + glyph + gap, y, w + 10.0 * Z, name.clone(), ink, 10.0 * Z, 0));
+            texts.push(text(x + glyph + gap, y, w + 10.0 * Z, name.clone(), ink, LEGEND_SIZE * Z, 0));
             x += glyph + gap + w + entry_gap;
         }
 

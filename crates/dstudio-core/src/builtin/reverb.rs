@@ -80,7 +80,7 @@ pub static REVERB: DeviceDef = DeviceDef {
             .help("Pass the dry signal; turn off when the reverb sits on a send."),
         ParamDef::new("moddepth", "Mod Depth", 0.0, 200.0, 20.0, LINEAR, "%", Format::Percent)
             .help("Depth of the slow movement inside the tail (chorusing)."),
-        ParamDef::new("modrate", "Mod Rate", 0.25, 4.0, 1.0, Taper::Log, "x", Format::Plain(1))
+        ParamDef::new("modrate", "Mod Rate", 0.25, 4.0, 1.0, Taper::Log, "x", Format::Plain(2))
             .help("Speed of the tail movement, as a multiple of the mode's own rate."),
         ParamDef::choice("shift1", "Shift 1", SHIFT1, 7).help("First pitch interval fed back into the shimmer tail."),
         ParamDef::choice("shift2", "Shift 2", SHIFT2, 10).help("Second pitch interval of the shimmer tail (or Off)."),

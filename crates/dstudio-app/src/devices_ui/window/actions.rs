@@ -1,11 +1,10 @@
 //! What a window's pills and menus do.
 
 use super::{
-    ACT_ANALYZER, ACT_BAND_ON, ACT_DELAY_BAND, ACT_DRIVE, ACT_HOLD, ACT_LISTEN, ACT_LOUD_RESET, ACT_MB_BAND, ACT_SECTION, ACT_SEED,
-    ACT_SELECT_BAND, ACT_SPAN, ACT_SPEC_RESET, ACT_TAME_BAND, ACT_TARGET, ACT_VIEW, Analyzer, DRIVE_STEPS,
+    ACT_ANALYZER, ACT_BAND_ON, ACT_DELAY_BAND, ACT_DRIVE, ACT_HOLD, ACT_LISTEN, ACT_MB_BAND, ACT_PROBE, ACT_SECTION, ACT_SEED,
+    ACT_SELECT_BAND, ACT_SPAN, ACT_SPEC_RESET, ACT_TAME_BAND, ACT_VIEW, Analyzer, DRIVE_STEPS,
 };
 use crate::controller::Controller;
-use crate::devices_ui::window_dynamics::TARGETS;
 use dstudio_core::builtin::View;
 use dstudio_core::{Command, DeviceId};
 
@@ -60,21 +59,19 @@ impl Controller {
                 let next = p.min + (cur + step).rem_euclid(span) as f32;
                 self.panel_commit(Command::SetDeviceParam { device, param: p.id.into(), value: next });
             }
-            (ACT_TARGET, _) => {
-                self.devices.wins.target.insert(device, value.clamp(0, TARGETS.len() as i32 - 1) as usize);
-            }
             (ACT_VIEW, _) => self.card_view_select(device, value),
             (ACT_DELAY_BAND, _) => self.set_delay_band(device, value.clamp(0, 5) as usize),
             (ACT_MB_BAND, _) => {
                 self.devices.panel.views.entry(device).or_default().band = value.clamp(0, 2) as usize;
             }
-            (ACT_LOUD_RESET, _) => {
-                let now = self.win_now();
-                self.devices.wins.loud_from.insert(device, now);
-            }
             (ACT_SPAN, _) => {
                 let span = crate::devices_ui::window_dynamics::SPANS[value.clamp(0, 2) as usize];
                 self.devices.wins.span.insert(device, span);
+            }
+            (ACT_PROBE, _) => {
+                let at = (value >= 0).then_some((device, value as f32));
+                self.ui_dirty |= at != self.devices.wins.probe;
+                self.devices.wins.probe = at;
             }
             (ACT_SPEC_RESET, _) => {
                 self.devices.wins.spec.remove(&device);
@@ -113,24 +110,5 @@ impl Controller {
                 )
             })
             .collect()
-    }
-
-    /// Band picker menu rows (panel-menu code MENU_BANDS).
-    pub(crate) fn win_band_rows(&self, device: DeviceId) -> Option<crate::devices_ui::modulation::MenuRows> {
-        let (d, def) = self.panel_def(device)?;
-        let Some(View::Eq(v)) = def.layout.view else { return None };
-        let sel = self.eq_selected(d, v);
-        Some(
-            (0..v.bands.len())
-                .map(|i| {
-                    (
-                        format!("Band {}", i + 1),
-                        if i == sel { "\u{2713}".to_string() } else { String::new() },
-                        Some(crate::devices::MenuPick::Window(device, ACT_SELECT_BAND, i as i32)),
-                        false,
-                    )
-                })
-                .collect(),
-        )
     }
 }

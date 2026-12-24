@@ -1,12 +1,11 @@
 //! The dynamics windows: the level-history family, Transient Shaper and Multiband Compressor.
 
+use super::controls::Head;
 use super::{
-    ACT_HOLD, ACT_LOUD_RESET, ACT_MB_BAND, ACT_SECTION, ACT_SPAN, ACT_TAME_BAND, ACT_TARGET, BOX_HEADER_RULE, Builder, CC_CLEAN, CC_OPTO,
-    CC_RMS_VCA, INSET, Item, MB_BANDS, MENU_MB_BAND, MENU_TARGET, PILL_CHOICE, PILL_GHOST, PILL_GHOST_LATCH, Row, accent_of, gutter,
+    ACT_HOLD, ACT_MB_BAND, ACT_SECTION, ACT_SPAN, ACT_TAME_BAND, Builder, CC_CLEAN, CC_OPTO, CC_RMS_VCA, Item, MB_BANDS, PILL_ACTION,
 };
 use crate::controller::Controller;
-use crate::devices_ui::panel::Z;
-use crate::devices_ui::window_dynamics::TARGETS;
+use crate::devices_ui::window_dynamics::{SPAN_NAMES, SPANS, SQUARE};
 use dstudio_core::builtin::DeviceDef;
 use dstudio_core::{Device, DeviceId};
 use std::time::Instant;
@@ -16,34 +15,13 @@ impl Controller {
         self.devices.wins.span.get(&id).copied().unwrap_or(sp.span)
     }
 
-    pub(crate) fn win_target(&self, id: DeviceId) -> usize {
-        self.devices.wins.target.get(&id).copied().unwrap_or(0).min(TARGETS.len() - 1)
-    }
-
-    /// Where the loudness measurement starts (history clock, s).
-    pub(crate) fn win_loud_from(&self, id: DeviceId) -> f64 {
-        self.devices.wins.loud_from.get(&id).copied().unwrap_or(f64::MIN)
-    }
-
-    /// Loudness target menu rows (panel-menu code MENU_TARGET).
-    pub(crate) fn win_target_rows(&self, device: DeviceId) -> crate::devices_ui::modulation::MenuRows {
-        let cur = self.win_target(device);
-        TARGETS
-            .iter()
-            .enumerate()
-            .map(|(i, (name, lufs))| {
-                (
-                    format!("{name}  \u{2212}{:.0} LUFS", -lufs),
-                    if i == cur { "\u{2713}".to_string() } else { String::new() },
-                    Some(crate::devices::MenuPick::Window(device, ACT_TARGET, i as i32)),
-                    false,
-                )
-            })
-            .collect()
-    }
-
     pub(crate) fn win_held(&self, id: DeviceId) -> bool {
         self.devices.wins.held.contains(&id)
+    }
+
+    /// Where the pointer is in the picture of device `id`'s window (px from its left edge).
+    pub(crate) fn win_probe(&self, id: DeviceId) -> Option<f32> {
+        self.devices.wins.probe.filter(|p| p.0 == id).map(|p| p.1)
     }
 
     pub(crate) fn win_history(&self, id: DeviceId) -> Option<&std::collections::VecDeque<crate::devices_ui::window_dynamics::Sample>> {
@@ -59,387 +37,205 @@ impl Controller {
         self.engine.transport().playing
     }
 
-    /// The 1s / 4s / 10s pills, right-aligned at `right`; returns their left edge.
-    fn win_span_pills(&self, b: &mut Builder, span: f32, right: f32) -> f32 {
-        let widths = [33.2, 36.1, 40.8];
-        let left = right - widths.iter().sum::<f32>() - 2.0 * 8.0;
-        let mut x = left;
-        for (i, (s, w)) in crate::devices_ui::window_dynamics::SPANS.iter().zip(widths).enumerate() {
-            b.pill(PILL_GHOST, ACT_SPAN, i as i32, x, 10.5, w, &format!("{s:.0}s"), (span - s).abs() < 1e-3);
-            x += w + 8.0;
-        }
-        left
-    }
-
-    /// Header and control cards of a level-history window: the window lengths (and the
-    /// Compressor's Hold view and style), then the device's controls with its transfer square.
-    pub(super) fn dynamics_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder, y: f32) -> f32 {
-        let Some(sp) = crate::devices_ui::window_dynamics::spec(def.id) else { return y };
+    /// Header and cards of a level-history window: the window lengths, the device's circuit and
+    /// the track it listens to; then its controls with its transfer square.
+    pub(super) fn dynamics_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder) {
+        let Some(sp) = crate::devices_ui::window_dynamics::spec(def.id) else { return };
         let val = |id: &str| def.param(id).map_or(0.0, |p| self.panel_value(d, def, p));
-        let idx = |id: &str| def.index_of(id).map_or(-1, |i| i as i32);
-        // Header, from the right: the style pills, Hold view, then the window lengths.
+        let knob = |id, name| Item::Knob(id, name, false);
+        let switch = |id, name| Item::Switch(id, name, false);
         let span = self.win_span(d.id, &sp);
-        let mut x = b.w - INSET;
-        // The circuit pills: Compressor's style (then Hold view), Character Compressor's model.
-        let circuit = match def.id {
-            "compressor" => Some("style"),
-            "character-compressor" => Some("model"),
-            "mastering-limiter" => Some("style"),
-            _ => None,
-        };
-        // Character Compressor keeps its window lengths at the right edge.
-        let spans_first = matches!(def.id, "character-compressor" | "mastering-limiter");
-        if spans_first {
-            x = self.win_span_pills(b, span, x);
-            b.rect(BOX_HEADER_RULE, x - 17.0, 11.5, 1.0, 20.0);
-            x -= 34.0;
-        }
-        if let Some(id) = circuit {
-            let cur = val(id).round() as i32;
-            let labels: Vec<&str> = def.param(id).map_or_else(Vec::new, |p| p.choices.to_vec());
-            let items: Vec<(String, bool, i32)> =
-                labels.iter().enumerate().map(|(i, l)| (l.to_string(), cur == i as i32, i as i32)).collect();
-            let w = Builder::row_w(&labels, 8.0);
-            x -= w;
-            b.pill_row(PILL_CHOICE, idx(id), x, 7.5, &items, 8.0, true);
-            b.rect(BOX_HEADER_RULE, x - 17.0, 11.5, 1.0, 20.0);
-            x -= 34.0;
-            if def.id == "compressor" {
-                x -= 77.5;
-                b.pill(PILL_GHOST_LATCH, ACT_HOLD, 0, x, 10.5, 77.5, "Hold view", self.win_held(d.id));
-                b.rect(BOX_HEADER_RULE, x - 17.0, 11.5, 1.0, 20.0);
-                x -= 34.0;
-            }
-        }
-        if !spans_first {
-            self.win_span_pills(b, span, x);
-        }
+        let spans =
+            SPANS.iter().zip(SPAN_NAMES).enumerate().map(|(i, (s, name))| (name.to_string(), (span - s).abs() < 1e-3, i as i32)).collect();
+        let time = vec![Head::Pills(PILL_ACTION, ACT_SPAN, spans, "Time", 2.0)];
+        let sidechain = || vec![Head::Menu(self.track_menu(d), "Sidechain", TRACK_MENU_W, d.sidechain.is_none())];
+        let square = || vec![Item::Picture(SQUARE)];
 
-        let sidechain = || {
-            let source = match d.sidechain {
-                None => "None".to_string(),
-                Some(t) => self.project().track(t).map_or_else(|| "Removed".to_string(), |t| t.name.clone()),
-            };
-            Item::Picker(-1, source, "Sidechain", 112.0, false)
-        };
-        let square = Item::Blank(86.0);
-        let row = Row::main(y);
-        let clusters: Vec<(Vec<Item>, f32)> = match def.id {
-            "compressor" => vec![
-                (vec![Item::Knob("threshold", "Threshold", 2, 70.0, false), Item::Knob("ratio", "Ratio", 2, 70.0, false)], 10.0),
-                (
-                    vec![
-                        Item::Knob("attack", "Attack", 1, 52.0, false),
-                        Item::Knob("release", "Release", 1, 52.0, false),
-                        Item::Knob("knee", "Knee", 1, 52.0, false),
-                        Item::Knob("makeup_gain", "Gain", 1, 52.0, false),
-                        Item::Knob("mix", "Mix", 1, 52.0, false),
-                    ],
-                    10.0,
-                ),
-                (vec![sidechain(), Item::Knob("sidechain_gain", "Sidechain Gain", 1, 82.0, d.sidechain.is_none())], 10.0),
-                (vec![square], 10.0),
-                (vec![Item::Knob("output_gain", "Output", 1, 52.0, false)], 10.0),
-            ],
-            "limiter" => vec![
-                (vec![Item::Knob("input_gain", "Input", 1, 64.0, false)], 14.0),
-                (vec![Item::Knob("ceiling", "Ceiling", 2, 70.0, false), Item::Knob("release", "Release", 1, 64.0, false)], 14.0),
-                (vec![Item::Knob("lookahead", "Lookahead", 1, 64.0, false), Item::Toggle("true_peak", "True Peak", false)], 14.0),
-                (vec![square], 14.0),
-                (vec![Item::Knob("mix", "Mix", 1, 64.0, false), Item::Knob("output_gain", "Output", 1, 64.0, false)], 14.0),
-            ],
-            "gate" => vec![
-                (vec![Item::Knob("threshold", "Threshold", 2, 70.0, false), Item::Knob("ratio", "Ratio", 1, 64.0, false)], 14.0),
-                (
-                    vec![
-                        Item::Knob("attack", "Attack", 1, 64.0, false),
-                        Item::Knob("hold", "Hold", 1, 64.0, false),
-                        Item::Knob("release", "Release", 1, 64.0, false),
-                    ],
-                    14.0,
-                ),
-                (vec![square], 14.0),
-                (
-                    vec![
-                        Item::Knob("lookahead", "Lookahead", 1, 64.0, false),
-                        Item::Knob("sidechain_hpf", "Sidechain HPF", 1, 82.0, false),
-                    ],
-                    14.0,
-                ),
-                (vec![Item::Knob("mix", "Mix", 1, 64.0, false)], 14.0),
-            ],
-            "mastering-limiter" => {
-                let target = TARGETS[self.win_target(d.id)].0.to_string();
+        let mut second = None;
+        let (header, gap, first) = match def.id {
+            "compressor" => (
+                vec![time, vec![Head::ActSwitch(ACT_HOLD, self.win_held(d.id), "Hold view")], vec![Head::Choice("style", "")], sidechain()],
+                14.0,
                 vec![
-                    (vec![Item::Knob("threshold", "Threshold", 2, 64.0, false), Item::Knob("ceiling", "Ceiling", 2, 64.0, false)], 10.0),
-                    (vec![Item::Knob("release", "Release", 1, 64.0, false), Item::ToggleW("auto_release", "Auto", 56.0)], 10.0),
-                    (vec![square], 10.0),
-                    (vec![Item::ToggleW("unity_monitor", "Unity", 64.0), Item::ToggleW("delta_monitor", "Delta", 64.0)], 10.0),
-                    (
-                        vec![
-                            Item::Picker(MENU_TARGET, target, "Target", 104.0, false),
-                            Item::Button(ACT_LOUD_RESET, "Reset", "Loudness", 64.0),
-                        ],
-                        10.0,
-                    ),
-                ]
+                    vec![knob("threshold", "Threshold"), knob("ratio", "Ratio")],
+                    vec![
+                        knob("attack", "Attack"),
+                        knob("release", "Release"),
+                        knob("knee", "Knee"),
+                        knob("makeup_gain", "Gain"),
+                        knob("mix", "Mix"),
+                    ],
+                    vec![Item::Knob("sidechain_gain", "Sidechain Gain", d.sidechain.is_none())],
+                    square(),
+                    vec![knob("output_gain", "Output")],
+                ],
+            ),
+            "limiter" => (
+                vec![time, vec![Head::Switch("true_peak", "True Peak")]],
+                26.0,
+                vec![
+                    vec![knob("input_gain", "Input")],
+                    vec![knob("ceiling", "Ceiling"), knob("release", "Release")],
+                    vec![knob("lookahead", "Lookahead")],
+                    square(),
+                    vec![knob("mix", "Mix"), knob("output_gain", "Output")],
+                ],
+            ),
+            "gate" => (
+                vec![time, sidechain()],
+                14.0,
+                vec![
+                    vec![knob("threshold", "Threshold"), knob("ratio", "Ratio")],
+                    vec![knob("attack", "Attack"), knob("hold", "Hold"), knob("release", "Release")],
+                    square(),
+                    vec![knob("lookahead", "Lookahead"), knob("sidechain_hpf", "Sidechain HPF")],
+                    vec![knob("mix", "Mix")],
+                ],
+            ),
+            "mastering-limiter" => {
+                second = Some(vec![
+                    vec![knob("lookahead", "Lookahead"), knob("attack", "Attack")],
+                    vec![knob("transient_link", "Transient Link"), knob("release_link", "Release Link"), switch("ms_mode", "Mid-Side")],
+                    vec![Item::Pills("oversampling", labels(def, "oversampling"), "Oversampling", false)],
+                    vec![
+                        Item::Picker(self.menu(d, def, "dither_bits"), "Dither", false),
+                        Item::Picker(self.menu(d, def, "dither_shape"), "Shape", false),
+                    ],
+                ]);
+                (
+                    vec![time, vec![Head::Choice("style", "")]],
+                    26.0,
+                    vec![
+                        vec![knob("threshold", "Threshold"), knob("ceiling", "Ceiling"), switch("true_peak", "True Peak")],
+                        vec![knob("release", "Release"), switch("auto_release", "Auto")],
+                        square(),
+                        vec![switch("unity_monitor", "Unity"), switch("delta_monitor", "Delta")],
+                    ],
+                )
             }
             "character-compressor" => {
-                let model = val("model").round() as i32;
-                let first = if model == CC_OPTO {
-                    let ratio = vec![("Comp", 3.0), ("Limit", 8.0)];
-                    (vec![Item::Knob("threshold", "Threshold", 2, 64.0, false), Item::Pills("ratio", ratio, "Ratio", 112.0)], 10.0)
-                } else {
-                    (vec![Item::Knob("threshold", "Threshold", 2, 64.0, false), Item::Knob("ratio", "Ratio", 2, 64.0, false)], 10.0)
-                };
-                let os = vec![("2x", 0.0), ("4x", 1.0)];
-                let drive =
-                    (vec![Item::Knob("drive", "Drive", 1, 56.0, false), Item::Pills("oversampling", os, "Oversampling", 112.0)], 10.0);
-                let out = (
-                    vec![
-                        Item::Knob("mix", "Mix", 1, 56.0, false),
-                        Item::Knob("makeup", "Makeup", 1, 56.0, false),
-                        Item::ToggleW("auto_gain", "Auto Gain", 64.0),
-                        Item::ToggleW("delta_monitor", "Delta", 64.0),
-                    ],
-                    10.0,
-                );
-                let times = |knee: bool| {
-                    let mut v = Vec::new();
-                    if knee {
-                        v.push(Item::Knob("knee", "Knee", 1, 56.0, false));
-                    }
-                    v.push(Item::Knob("attack", "Attack", 1, 56.0, false));
-                    v.push(Item::Knob("release", "Release", 1, 56.0, false));
-                    (v, 10.0)
-                };
-                match model {
-                    CC_CLEAN => vec![first, times(true), (vec![square], 10.0), out],
-                    CC_OPTO | CC_RMS_VCA => vec![first, (vec![square], 10.0), drive, out],
-                    _ => vec![first, times(false), (vec![square], 10.0), drive, out],
-                }
+                second = Some(self.character_compressor_section(d, def));
+                let model = Head::Menu(self.menu(d, def, "model"), "Model", 0.0, false);
+                (vec![time, vec![model], sidechain()], 26.0, self.character_compressor_main(def, val("model").round() as i32))
             }
             _ => {
-                // The unit is in the column's name: the pills carry the numbers alone.
-                let pills = |id: &'static str| -> Vec<(&'static str, f32)> {
-                    def.param(id).map_or_else(Vec::new, |p| {
-                        p.choices.iter().enumerate().map(|(i, c)| (c.split(' ').next().unwrap_or(c), i as f32)).collect()
-                    })
-                };
-                vec![
-                    (vec![Item::Knob("threshold", "Threshold", 2, 64.0, false), Item::Pills("ratio", pills("ratio"), "Ratio", 125.0)], 9.0),
-                    (vec![square], 9.0),
-                    (
+                second = Some(vec![
+                    vec![knob("range", "Range"), knob("makeup", "Makeup")],
+                    vec![knob("color", "Color"), knob("mix", "Mix")],
+                    vec![knob("output_gain", "Output")],
+                ]);
+                (
+                    vec![time, vec![Head::Choice("sc_hpf", "SC HPF (Hz)")], sidechain()],
+                    26.0,
+                    vec![
+                        vec![knob("threshold", "Threshold"), Item::Pills("ratio", numbers(def, "ratio"), "Ratio", false)],
+                        square(),
                         vec![
-                            Item::Pills("attack", pills("attack"), "Attack (ms)", 248.0),
-                            Item::Pills("release", pills("release"), "Release (s)", 207.0),
+                            Item::Pills("attack", numbers(def, "attack"), "Attack (ms)", false),
+                            Item::Pills("release", numbers(def, "release"), "Release (s)", false),
                         ],
-                        9.0,
-                    ),
-                ]
+                    ],
+                )
             }
         };
-        // The square's column: find it to place the transfer canvas.
-        let widths: Vec<f32> = clusters
-            .iter()
-            .map(|(items, gap)| items.iter().map(Item::width).sum::<f32>() + gap * (items.len().saturating_sub(1)) as f32)
-            .collect();
-        let sq_at = clusters.iter().position(|(items, _)| items.len() == 1 && matches!(items[0], Item::Blank(w) if w == 86.0));
-        self.win_card(d, def, b, row, clusters);
-        if let Some(i) = sq_at {
-            let (xs, _) = gutter(INSET, b.w - 2.0 * INSET, &widths);
-            let mut sq = self.dynamics_square(d, def, accent_of(b));
-            sq.x = (xs[i] + 4.0) * Z;
-            sq.y = (row.top() + 4.0) * Z;
-            sq.well = true;
-            b.square = sq;
+        self.win_header(d, def, b, header);
+        let y = b.y;
+        let at = self.win_card(d, def, b, gap, first);
+        if let Some(x) = at.first() {
+            Self::win_picture(b, self.dynamics_square(d, def, b.accent), *x, y);
         }
-        if matches!(def.id, "character-compressor" | "mastering-limiter") {
-            let rack = Row::rack(row.y + row.h + 12.0);
-            let clusters = if def.id == "mastering-limiter" {
-                let choice = |id: &str| def.param(id).and_then(|p| p.choices.get(val(id).round() as usize)).map_or("", |c| *c).to_string();
-                let os = def
-                    .param("oversampling")
-                    .map_or_else(Vec::new, |p| p.choices.iter().enumerate().map(|(i, c)| (*c, i as f32)).collect());
-                vec![
-                    (vec![Item::Knob("lookahead", "Lookahead", 1, 64.0, false), Item::Knob("attack", "Attack", 1, 56.0, false)], 10.0),
-                    (
-                        vec![
-                            Item::Knob("transient_link", "Transient Link", 2, 80.0, false),
-                            Item::Knob("release_link", "Release Link", 2, 80.0, false),
-                            Item::ToggleW("ms_mode", "Mid-Side", 56.0),
-                        ],
-                        10.0,
-                    ),
-                    (vec![Item::Pills("oversampling", os, "Oversampling", 156.0), Item::ToggleW("true_peak", "True Peak", 56.0)], 10.0),
-                    (
-                        vec![
-                            Item::Picker(idx("dither_bits"), choice("dither_bits"), "Dither", 88.0, false),
-                            Item::Picker(idx("dither_shape"), choice("dither_shape"), "Shape", 88.0, false),
-                        ],
-                        10.0,
-                    ),
-                ]
-            } else {
-                self.character_compressor_rack(d, def)
-            };
-            self.win_card(d, def, b, rack, clusters);
-            return rack.y + rack.h + 16.0;
+        if let Some(second) = second {
+            self.win_card(d, def, b, gap, second);
         }
-        if def.id != "glue-compressor" {
-            return row.y + row.h + 16.0;
-        }
-        let pills = |id: &'static str| -> Vec<(&'static str, f32)> {
-            def.param(id).map_or_else(Vec::new, |p| p.choices.iter().enumerate().map(|(i, c)| (*c, i as f32)).collect())
-        };
-        let rack = Row::rack(row.y + row.h + 12.0);
-        self.win_card(
-            d,
-            def,
-            b,
-            rack,
-            vec![
-                (vec![sidechain(), Item::Pills("sc_hpf", pills("sc_hpf"), "SC HPF (Hz)", 207.0)], 9.0),
-                (vec![Item::Knob("range", "Range", 1, 52.0, false), Item::Knob("makeup", "Makeup", 1, 52.0, false)], 9.0),
-                (vec![Item::Knob("color", "Color", 1, 52.0, false), Item::Knob("mix", "Mix", 1, 52.0, false)], 9.0),
-                (vec![Item::Knob("output_gain", "Output", 1, 52.0, false)], 9.0),
-            ],
-        );
-        rack.y + rack.h + 16.0
     }
 
-    /// Transient Shaper: Hold view in the header; one card with Attack and Sustain, Sense,
-    /// the shape picture (its handles set the two times), then Mix, Output and Clip.
-    pub(super) fn shaper_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder, y: f32) -> f32 {
-        let x = b.w - INSET - 77.5;
-        b.pill(PILL_GHOST_LATCH, ACT_HOLD, 0, x, 10.5, 77.5, "Hold view", self.win_held(d.id));
-        let row = Row::tall(y);
-        let pic = crate::devices_ui::window_shaper::PIC_W;
-        let clusters = vec![
-            (vec![Item::Knob("attack", "Attack", 2, 70.0, false), Item::Knob("sustain", "Sustain", 2, 70.0, false)], 10.0),
-            (vec![Item::Knob("sensitivity", "Sense", 1, 52.0, false)], 10.0),
-            (vec![Item::Blank(pic)], 10.0),
-            (
-                vec![
-                    Item::Knob("mix", "Mix", 1, 56.0, false),
-                    Item::Knob("output_gain", "Output", 1, 56.0, false),
-                    Item::ToggleW("clip", "Clip", 56.0),
-                ],
-                10.0,
-            ),
+    /// Character Compressor's first card: what the model's circuit has.
+    fn character_compressor_main(&self, def: &'static DeviceDef, model: i32) -> Vec<Vec<Item>> {
+        let knob = |id, name| Item::Knob(id, name, false);
+        let ratio = if model == CC_OPTO {
+            Item::Pills("ratio", vec![("Comp", 3.0), ("Limit", 8.0)], "Ratio", false)
+        } else {
+            knob("ratio", "Ratio")
+        };
+        let first = vec![knob("threshold", "Threshold"), ratio];
+        let times = vec![knob("attack", "Attack"), knob("release", "Release")];
+        let drive = vec![knob("drive", "Drive"), Item::Pills("oversampling", labels(def, "oversampling"), "Oversampling", false)];
+        let square = vec![Item::Picture(SQUARE)];
+        let out = vec![
+            knob("mix", "Mix"),
+            knob("makeup", "Makeup"),
+            Item::Switch("auto_gain", "Auto Gain", false),
+            Item::Switch("delta_monitor", "Delta", false),
         ];
-        let widths: Vec<f32> = clusters
-            .iter()
-            .map(|(items, gap)| items.iter().map(Item::width).sum::<f32>() + gap * (items.len().saturating_sub(1)) as f32)
-            .collect();
-        self.win_card(d, def, b, row, clusters);
-        let (xs, _) = gutter(INSET, b.w - 2.0 * INSET, &widths);
-        let mut sq = self.shaper_picture(d, def, accent_of(b));
-        sq.x = xs[2] * Z;
-        sq.y = (row.top() + 4.0) * Z;
-        sq.well = true;
-        b.square = sq;
-        row.y + row.h + 16.0
+        match model {
+            CC_CLEAN => vec![first, std::iter::once(knob("knee", "Knee")).chain(times).collect(), square, out],
+            CC_OPTO | CC_RMS_VCA => vec![first, square, drive, out],
+            _ => vec![first, times, square, drive, out],
+        }
+    }
+
+    /// Transient Shaper: Attack and Sustain, Sense, the shape picture (its handles set the two
+    /// times), then Mix and Output.
+    pub(super) fn shaper_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder) {
+        let header = vec![vec![Head::ActSwitch(ACT_HOLD, self.win_held(d.id), "Hold view")], vec![Head::Switch("clip", "Clip")]];
+        self.win_header(d, def, b, header);
+        let knob = |id, name| Item::Knob(id, name, false);
+        let clusters = vec![
+            vec![knob("attack", "Attack"), knob("sustain", "Sustain")],
+            vec![knob("sensitivity", "Sense")],
+            vec![Item::Picture(crate::devices_ui::window_shaper::PIC_W)],
+            vec![knob("mix", "Mix"), knob("output_gain", "Output")],
+        ];
+        let y = b.y;
+        let at = self.win_card(d, def, b, 14.0, clusters);
+        Self::win_picture(b, self.shaper_picture(d, def, b.accent), at[0], y);
     }
 
     /// Multiband Compressor: the global card (Input, the crossovers, Depth and Time, the
-    /// upward and downward amounts, Mix and Output), then the rack card of the selected band
-    /// (picker, Band Input, its thresholds and ratios, its times and makeup, its transfer).
-    pub(super) fn multiband_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder, y: f32) -> f32 {
-        let row = Row::main(y);
-        self.win_card(
-            d,
-            def,
-            b,
-            row,
-            vec![
-                (vec![Item::Knob("input_gain", "Input", 1, 52.0, false)], 10.0),
-                (
-                    vec![
-                        Item::Knob("low_crossover", "Low Crossover", 1, 84.0, false),
-                        Item::Knob("high_crossover", "High Crossover", 1, 84.0, false),
-                    ],
-                    10.0,
-                ),
-                (vec![Item::Knob("depth", "Depth", 2, 64.0, false), Item::Knob("time", "Time", 2, 64.0, false)], 10.0),
-                (vec![Item::Knob("upward", "Upward", 2, 64.0, false), Item::Knob("downward", "Downward", 2, 64.0, false)], 10.0),
-                (vec![Item::Knob("mix", "Mix", 1, 52.0, false), Item::Knob("output_gain", "Output", 1, 52.0, false)], 10.0),
-            ],
-        );
+    /// upward and downward amounts, Mix and Output), then the band the header picks (Band
+    /// Input, its thresholds and ratios, its times and makeup, its transfer).
+    pub(super) fn multiband_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder) {
         let band = self.multiband_band(d.id);
-        let ids = dstudio_core::builtin::MULTIBAND_BANDS[band];
-        let rack = Row::main(row.y + row.h + 12.0);
-        let clusters = vec![
-            (
-                vec![
-                    Item::Picker(MENU_MB_BAND, MB_BANDS[band].to_string(), "Band", 72.0, false),
-                    Item::Knob(ids[5], "Band Input", 2, 64.0, false),
-                ],
-                10.0,
-            ),
-            (vec![Item::Knob(ids[0], "Threshold", 2, 64.0, false), Item::Knob(ids[1], "Ratio", 2, 64.0, false)], 10.0),
-            (vec![Item::Knob(ids[6], "Up Threshold", 2, 80.0, false), Item::Knob(ids[7], "Up Ratio", 2, 60.0, false)], 10.0),
-            (
-                vec![
-                    Item::Knob(ids[2], "Attack", 1, 56.0, false),
-                    Item::Knob(ids[3], "Release", 1, 56.0, false),
-                    Item::Knob(ids[4], "Makeup", 1, 56.0, false),
-                ],
-                6.0,
-            ),
-            (vec![Item::Blank(86.0)], 10.0),
+        let bands = MB_BANDS.iter().enumerate().map(|(i, l)| (l.to_string(), i == band, i as i32)).collect();
+        self.win_header(d, def, b, vec![vec![Head::Pills(PILL_ACTION, ACT_MB_BAND, bands, "Band", 2.0)]]);
+        let knob = |id, name| Item::Knob(id, name, false);
+        let first = vec![
+            vec![knob("input_gain", "Input")],
+            vec![knob("low_crossover", "Low Crossover"), knob("high_crossover", "High Crossover")],
+            vec![knob("depth", "Depth"), knob("time", "Time")],
+            vec![knob("upward", "Upward"), knob("downward", "Downward")],
+            vec![knob("mix", "Mix"), knob("output_gain", "Output")],
         ];
-        let widths: Vec<f32> = clusters
-            .iter()
-            .map(|(items, gap)| items.iter().map(Item::width).sum::<f32>() + gap * (items.len().saturating_sub(1)) as f32)
-            .collect();
-        self.win_card(d, def, b, rack, clusters);
-        let (xs, _) = gutter(INSET, b.w - 2.0 * INSET, &widths);
-        let mut sq = self.dynamics_square(d, def, accent_of(b));
-        sq.x = (xs[4] + 4.0) * Z;
-        sq.y = (rack.top() + 4.0) * Z;
-        sq.well = true;
-        b.square = sq;
-        rack.y + rack.h + 16.0
+        self.win_card(d, def, b, 26.0, first);
+        let ids = dstudio_core::builtin::MULTIBAND_BANDS[band];
+        let second = vec![
+            vec![knob(ids[5], "Band Input")],
+            vec![knob(ids[0], "Threshold"), knob(ids[1], "Ratio")],
+            vec![knob(ids[6], "Up Threshold"), knob(ids[7], "Up Ratio")],
+            vec![knob(ids[2], "Attack"), knob(ids[3], "Release"), knob(ids[4], "Makeup")],
+            vec![Item::Picture(SQUARE)],
+        ];
+        let y = b.y;
+        let at = self.win_card(d, def, b, 26.0, second);
+        Self::win_picture(b, self.dynamics_square(d, def, b.accent), at[0], y);
     }
 
-    /// Band picker menu rows (panel-menu code MENU_MB_BAND).
-    pub(crate) fn win_mb_band_rows(&self, device: DeviceId) -> crate::devices_ui::modulation::MenuRows {
-        let cur = self.multiband_band(device);
-        MB_BANDS
-            .iter()
-            .enumerate()
-            .map(|(i, name)| {
-                let pick = Some(crate::devices::MenuPick::Window(device, ACT_MB_BAND, i as i32));
-                (name.to_string(), if i == cur { "\u{2713}".to_string() } else { String::new() }, pick, false)
-            })
-            .collect()
-    }
-
-    /// Character Compressor's rack card: the Section pills, then the section's controls
+    /// Character Compressor's second card: the Section pills, then the section's controls
     /// (Detector: release behaviour, lookahead and stereo; Sidechain: the detector's source
     /// and filters; Level: the slow rider and its weighting bands).
-    fn character_compressor_rack(&self, d: &Device, def: &'static DeviceDef) -> Vec<(Vec<Item>, f32)> {
-        let val = |id: &str| def.param(id).map_or(0.0, |p| self.panel_value(d, def, p));
+    fn character_compressor_section(&self, d: &Device, def: &'static DeviceDef) -> Vec<Vec<Item>> {
+        let model = def.param("model").map_or(0, |p| self.panel_value(d, def, p).round() as i32);
         let section = self.devices.wins.section.get(&d.id).copied().unwrap_or(0).min(2);
-        let pills = |id: &'static str| -> Vec<(&'static str, f32)> {
-            def.param(id).map_or_else(Vec::new, |p| p.choices.iter().enumerate().map(|(i, c)| (*c, i as f32)).collect())
-        };
-        let head = (vec![Item::ActionPills(ACT_SECTION, vec!["Detector", "Sidechain", "Level"], section, "Section", 220.0, false)], 10.0);
+        let knob = |id, name| Item::Knob(id, name, false);
+        let switch = |id, name| Item::Switch(id, name, false);
+        let head = vec![Item::ActionPills(ACT_SECTION, vec!["Detector", "Sidechain", "Level"], section, "Section", false)];
         match section {
             1 => vec![
                 head,
-                (vec![Item::Pills("sc_source", pills("sc_source"), "Source", 156.0)], 10.0),
-                (vec![Item::ToggleW("sc_hpf_on", "HPF", 64.0), Item::Knob("sc_hpf_freq", "HPF Freq", 1, 64.0, false)], 10.0),
-                (
-                    vec![
-                        Item::Knob("sc_eq_freq", "Bell Freq", 1, 64.0, false),
-                        Item::Knob("sc_eq_gain", "Bell Gain", 1, 64.0, false),
-                        Item::Knob("sc_eq_q", "Bell Q", 1, 64.0, false),
-                    ],
-                    6.0,
-                ),
-                (vec![Item::ToggleW("sc_listen", "Listen", 64.0)], 10.0),
+                vec![Item::Pills("sc_source", labels(def, "sc_source"), "Source", false)],
+                vec![switch("sc_hpf_on", "HPF"), knob("sc_hpf_freq", "HPF Freq")],
+                vec![knob("sc_eq_freq", "Bell Freq"), knob("sc_eq_gain", "Bell Gain"), knob("sc_eq_q", "Bell Q")],
+                vec![switch("sc_listen", "Listen")],
             ],
             2 => {
                 const BANDS: [[&str; 4]; 4] = [
@@ -452,51 +248,44 @@ impl Controller {
                 let [on, freq, q, weight] = BANDS[band];
                 vec![
                     head,
-                    (
-                        vec![
-                            Item::ToggleW("level_enabled", "Level", 64.0),
-                            Item::Knob("level_amount", "Amount", 1, 58.0, false),
-                            Item::Knob("level_response", "Response", 1, 58.0, false),
-                            Item::Knob("level_tilt", "Tilt", 1, 58.0, false),
-                        ],
-                        10.0,
-                    ),
-                    (
-                        vec![
-                            Item::ActionPills(ACT_TAME_BAND, vec!["1", "2", "3", "4"], band, "Band", 136.0, false),
-                            Item::ToggleW(on, "Band On", 64.0),
-                            Item::Knob(freq, "Freq", 1, 56.0, false),
-                            Item::Knob(q, "Q", 1, 56.0, false),
-                            Item::Knob(weight, "Weight", 1, 56.0, false),
-                        ],
-                        10.0,
-                    ),
+                    vec![
+                        switch("level_enabled", "Level"),
+                        knob("level_amount", "Amount"),
+                        knob("level_response", "Response"),
+                        knob("level_tilt", "Tilt"),
+                        Item::ActionPills(ACT_TAME_BAND, vec!["1", "2", "3", "4"], band, "Band", false),
+                        switch(on, "Band On"),
+                        knob(freq, "Freq"),
+                        knob(q, "Q"),
+                        knob(weight, "Weight"),
+                    ],
                 ]
             }
             _ => {
-                let model = val("model").round() as i32;
-                let release = if matches!(model, CC_OPTO | CC_RMS_VCA) {
-                    vec![Item::Knob("range", "Range", 1, 56.0, false)]
-                } else {
-                    vec![
-                        Item::ToggleW("adapt", "Adapt", 64.0),
-                        Item::Knob("hold", "Hold", 1, 56.0, false),
-                        Item::Knob("range", "Range", 1, 56.0, false),
-                    ]
-                };
+                let mut release = vec![knob("range", "Range")];
+                if !matches!(model, CC_OPTO | CC_RMS_VCA) {
+                    release.splice(0..0, [switch("adapt", "Adapt"), knob("hold", "Hold")]);
+                }
                 vec![
                     head,
-                    (release, 10.0),
-                    (vec![Item::Knob("lookahead", "Lookahead", 1, 64.0, false)], 10.0),
-                    (
-                        vec![
-                            Item::Knob("stereo_link", "Stereo Link", 1, 64.0, false),
-                            Item::Pills("ms_mode", pills("ms_mode"), "M/S Mode", 156.0),
-                        ],
-                        10.0,
-                    ),
+                    release,
+                    vec![knob("lookahead", "Lookahead")],
+                    vec![knob("stereo_link", "Stereo Link"), Item::Pills("ms_mode", labels(def, "ms_mode"), "M/S Mode", false)],
                 ]
             }
         }
     }
+}
+
+/// Least width of a header menu that names a track.
+pub(super) const TRACK_MENU_W: f32 = 152.0;
+
+/// A choice parameter's pills: each label with its value.
+pub(super) fn labels(def: &'static DeviceDef, id: &str) -> Vec<(&'static str, f32)> {
+    def.param(id).map_or_else(Vec::new, |p| p.choices.iter().enumerate().map(|(i, c)| (*c, i as f32)).collect())
+}
+
+/// The same with the numbers alone, where the column's name carries the unit.
+fn numbers(def: &'static DeviceDef, id: &str) -> Vec<(&'static str, f32)> {
+    labels(def, id).into_iter().map(|(l, v)| (l.split(' ').next().unwrap_or(l), v)).collect()
 }

@@ -34,22 +34,25 @@ fn read_ms(t: &str) -> Option<f32> {
     t.strip_suffix('s').and_then(|s| s.trim().parse::<f32>().ok()).map(|v| v * 1000.0)
 }
 
-/// "24 /s", "0.5 /s".
+/// "24/s", "0.5/s".
 pub fn density_text(v: f32) -> String {
-    if v < 10.0 && (v * 10.0).round() % 10.0 != 0.0 { format!("{v:.1} /s") } else { format!("{v:.0} /s") }
+    if v < 10.0 && (v * 10.0).round() % 10.0 != 0.0 { format!("{v:.1}/s") } else { format!("{v:.0}/s") }
 }
 
-/// "+0 st", "−12 st", "+0.3 st".
+/// "0 st", "−12 st", "+0.3 st".
 pub fn pitch_text(v: f32) -> String {
     let r = (v * 10.0).round() / 10.0;
-    let sign = if r < 0.0 { "\u{2212}" } else { "+" };
+    let sign = match r {
+        r if r < 0.0 => "\u{2212}",
+        r if r > 0.0 => "+",
+        _ => "",
+    };
     if r.fract() == 0.0 { format!("{sign}{:.0} st", r.abs()) } else { format!("{sign}{:.1} st", r.abs()) }
 }
 
-/// "0 st", "12 st", "0.3 st".
+/// "0.0 st", "12.0 st", "0.3 st".
 pub fn spread_text(v: f32) -> String {
-    let r = (v * 10.0).round() / 10.0;
-    if r.fract() == 0.0 { format!("{r:.0} st") } else { format!("{r:.1} st") }
+    format!("{v:.1} st")
 }
 
 const MS: Format = Format::Custom(TextFn(ms_text));
@@ -100,7 +103,7 @@ pub static GRAINS: DeviceDef = DeviceDef {
         ParamDef::choice("character", "Character", CHARACTERS, 0).help("Clean, worn tape, or a gritty 12-bit sampler."),
         ParamDef::new("mix", "Mix", 0.0, 100.0, 50.0, LINEAR, "%", Format::Percent).help("Level of the grains against the dry signal."),
         ParamDef::choice("mix_lock", "Mix Lock", OFF_ON, 0).locks(&["mix"]).help("Keep Mix when loading presets."),
-        ParamDef::new("output", "Output", -24.0, 12.0, 0.0, LINEAR, "dB", Format::Db).help("Output level of the grains."),
+        ParamDef::new("output", "Output", -24.0, 12.0, 0.0, LINEAR, "dB", Format::DbNoPlus).help("Output level of the grains."),
     ],
     layout: Layout {
         picker: &[Control::Menu("mode"), Control::Dropdown("scale"), Control::Dropdown("character"), Control::Toggle("freeze")],

@@ -44,13 +44,7 @@ fn ratio_text(v: f32) -> String {
 }
 
 fn attack_text(v: f32) -> String {
-    if v < 10.0 {
-        format!("{v:.2} ms")
-    } else if v < 100.0 {
-        format!("{v:.1} ms")
-    } else {
-        format!("{v:.0} ms")
-    }
+    if v < 99.995 { format!("{v:.2} ms") } else { format!("{v:.0} ms") }
 }
 
 fn release_text(v: f32) -> String {
@@ -510,9 +504,7 @@ fn transfer(def: &DeviceDef, d: &Device) -> Option<Transfer> {
             (x, x + character_transfer(model, x, thr, ratio, knee, range))
         })
         .collect();
-    let (a, b) = bend(model, thr, ratio, knee);
-    let bend = if range <= 0.0 { (thr, thr) } else { (a.max(lo), b.min(hi)) };
-    Some(Transfer { lo, hi, points, bend })
+    Some(Transfer { lo, hi, points })
 }
 
 pub static BEHAVIOR: Behavior = Behavior { detents, text, latch, transfer, ..Behavior::NONE };
@@ -597,23 +589,6 @@ pub fn character_transfer(model: u32, x: f32, thr: f32, ratio: f32, knee: f32, r
     g.max(-range.max(0.0)).min(0.0)
 }
 
-/// Input interval of the knee (the highlighted bend of the face).
-fn bend(model: u32, thr: f32, ratio: f32, knee: f32) -> (f32, f32) {
-    let k = match model {
-        CLEAN => knee,
-        VARI_MU => vari_mu_knee(ratio),
-        BUS_VCA => 4.0,
-        FET if ratio >= FET_ALL => 20.0,
-        FET => 4.0,
-        OPTO if ratio < OPTO_LIMIT_FROM => 10.0,
-        OPTO => 6.0,
-        _ => 10.0 + 10.0 * ((ratio - 1.0) / 9.0).clamp(0.0, 1.0),
-    };
-    let shift = if model == BUS_VCA && ratio < 10.0 { 3.0 * (10.0 - ratio) / 8.0 } else { 0.0 };
-    let m = 3.0 / 26.0 * 36.0;
-    (thr - shift - k / 2.0 - m, thr - shift + k / 2.0 + m)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -668,7 +643,7 @@ mod tests {
         assert_eq!(p("ratio").format(12.0), "12:1");
         assert_eq!(p("ratio").format(30.0), "\u{221e}:1");
         assert_eq!(p("attack").format(0.35), "0.35 ms");
-        assert_eq!(p("attack").format(10.0), "10.0 ms");
+        assert_eq!(p("attack").format(10.0), "10.00 ms");
         assert_eq!(p("attack").format(150.0), "150 ms");
         assert_eq!(p("release").format(200.0), "200 ms");
         assert_eq!(p("release").format(50.0), "50.0 ms");
@@ -760,6 +735,5 @@ mod tests {
         let t = transfer(def(), &def().instantiate()).unwrap();
         assert_eq!((t.lo, t.hi), (-30.0, 6.0));
         assert_eq!(t.points.len(), 49);
-        assert!(t.bend.0 < -18.0 && t.bend.1 > -18.0);
     }
 }

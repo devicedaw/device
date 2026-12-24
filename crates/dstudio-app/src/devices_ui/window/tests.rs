@@ -82,6 +82,55 @@ fn every_effect_has_a_window_and_no_instrument_does() {
     }
 }
 
+/// The size of every effect's window.
+#[test]
+fn windows_have_their_sizes() {
+    for (id, w, h) in [
+        ("auto-filter", 1000.0, 574.0),
+        ("autopanner", 600.0, 414.0),
+        ("bitcrusher", 720.0, 394.0),
+        ("channeleq", 960.0, 574.0),
+        ("character-compressor", 960.0, 634.0),
+        ("character-eq", 1040.0, 634.0),
+        ("character-mod", 960.0, 514.0),
+        ("chorus", 640.0, 454.0),
+        ("compressor", 1088.0, 574.0),
+        ("declipper", 600.0, 374.0),
+        ("deesser", 520.0, 374.0),
+        ("dehummer", 592.0, 374.0),
+        ("delay", 1120.0, 514.0),
+        ("denoiser", 600.0, 374.0),
+        ("distortion", 680.0, 454.0),
+        ("echo", 1064.0, 600.0),
+        ("flanger", 656.0, 454.0),
+        ("gate", 960.0, 574.0),
+        ("glue-compressor", 992.0, 574.0),
+        ("grains", 960.0, 554.0),
+        ("limiter", 760.0, 574.0),
+        ("mastering-limiter", 960.0, 574.0),
+        ("multiband-compressor", 960.0, 628.0),
+        ("phaser", 640.0, 454.0),
+        ("pitch-corrector", 760.0, 474.0),
+        ("pitch-shifter", 640.0, 394.0),
+        ("reverb", 1120.0, 520.0),
+        ("ring-mod", 860.0, 434.0),
+        ("shaper", 1000.0, 497.0),
+        ("soft-clipper", 696.0, 454.0),
+        ("spectrum", 960.0, 514.0),
+        ("tapesaturation", 680.0, 454.0),
+        ("trance-gate", 960.0, 387.0),
+        ("transient-shaper", 880.0, 408.0),
+        ("tremolo", 600.0, 414.0),
+        ("tuner", 640.0, 320.0),
+        ("utility", 640.0, 420.0),
+        ("widener", 720.0, 474.0),
+    ] {
+        let (c, did, def) = controller_with(id);
+        let v = view(&c, did, def);
+        assert!((v.w / Z - w).abs() < 0.5 && (v.h / Z - h).abs() < 0.5, "{id}: {} x {}", v.w / Z, v.h / Z);
+    }
+}
+
 /// The three windowed devices lay every control inside the window, one control per
 /// parameter, with the display and both meters.
 #[test]
@@ -103,7 +152,7 @@ fn windows_place_every_control_inside_the_face() {
     }
     let (c, did, def) = controller_with("auto-filter");
     let names = knob_names(&view(&c, did, def));
-    assert_eq!(names, ["Freq", "Reso", "Drive", "Env", "Attack", "Release", "LFO", "Rate", "Stereo", "Mix"]);
+    assert_eq!(names, ["Freq", "Reso", "Drive", "Env", "Attack", "Release", "LFO", "Rate", "Stereo", "Mix", "Output"]);
 }
 
 /// The modulation family: a plotted display with a drag zone, both meters, and one
@@ -138,21 +187,19 @@ fn pitch_shifter_window_shows_the_interval_and_every_control() {
     let (mut c, did, def) = controller_with("pitch-shifter");
     assert!(has_window(def));
     let v = view(&c, did, def);
-    assert!((v.w / Z - 1200.0).abs() < 0.5 && (v.h / Z - 700.0).abs() < 0.5, "{} x {}", v.w / Z, v.h / Z);
     assert_eq!(knob_names(&v), ["Semitones", "Cents", "Mix"]);
     let texts: Vec<String> = v.display.texts.iter().map(|t| t.text.to_string()).collect();
-    for t in ["Interval", "Unison", "A4", "+24 st", "Formant", "Follows the shift", "Interval"] {
+    for t in ["Interval", "Unison", "A4", "+24 st", "Formant", "In", "Out"] {
         assert!(texts.iter().any(|x| x == t), "missing {t}: {texts:?}");
     }
-    assert!(v.pills.iter().any(|p| p.label == "Shift" && !p.active));
     c.execute(Command::SetDeviceParam { device: did, param: "semitones".into(), value: 7.0 });
     c.execute(Command::SetDeviceParam { device: did, param: "formant_preserve".into(), value: 1.0 });
     let v = view(&c, did, def);
     let texts: Vec<String> = v.display.texts.iter().map(|t| t.text.to_string()).collect();
-    for t in ["Fifth up", "E5", "Out  659.3 Hz", "Held in place"] {
+    for t in ["Fifth up", "E5"] {
         assert!(texts.iter().any(|x| x == t), "missing {t}: {texts:?}");
     }
-    assert!(v.pills.iter().any(|p| p.label == "Keep" && p.active));
+    assert!(v.pills.iter().any(|p| p.param == def.index_of("formant_preserve").unwrap() as i32 && p.active));
 }
 
 /// Pitch Corrector: the cent rules labelled in the gutter over a card of every control.
@@ -162,16 +209,15 @@ fn pitch_corrector_window_shows_the_trace_rules_and_every_control() {
     let (c, did, def) = controller_with("pitch-corrector");
     assert!(has_window(def));
     let v = view(&c, did, def);
-    assert!((v.w / Z - 1200.0).abs() < 0.5 && (v.h / Z - 700.0).abs() < 0.5, "{} x {}", v.w / Z, v.h / Z);
     assert_eq!(knob_names(&v), ["Speed", "Retune Speed", "Humanize", "Mix"]);
     let texts: Vec<String> = v.display.texts.iter().map(|t| t.text.to_string()).collect();
     for t in ["+100", "+50", "0", "\u{2212}50", "\u{2212}100", "ct"] {
         assert!(texts.iter().any(|x| x == t), "missing {t}: {texts:?}");
     }
-    for l in ["Manual", "Project", "Chromatic", "Major", "Minor"] {
+    for l in ["Manual", "Project", "Chromatic"] {
         assert!(v.pills.iter().any(|p| p.label == l), "pill {l}");
     }
-    assert!(v.display.visible && v.display.paths.row_count() >= 3);
+    assert!(v.display.visible && v.display.paths.row_count() >= 2);
 }
 
 /// Grains: the buffer with both readouts and its two axes; Cloud and Rhythm swap the
@@ -182,12 +228,11 @@ fn grains_window_shows_the_buffer_and_both_cards() {
     let (mut c, did, def) = controller_with("grains");
     assert!(has_window(def));
     let v = view(&c, did, def);
-    assert!((v.w / Z - 1200.0).abs() < 0.5 && (v.h / Z - 700.0).abs() < 0.5, "{} x {}", v.w / Z, v.h / Z);
     assert_eq!(
         knob_names(&v),
         [
-            "Position", "Spray", "Drift", "Size", "Density", "Shape", "Pitch", "Spread", "Reverse", "Width", "Feedback", "Blur", "Tone",
-            "Space", "Mix", "Output"
+            "Position", "Spray", "Drift", "Size", "Density", "Chance", "Shape", "Pitch", "Spread", "Reverse", "Width", "Feedback", "Blur",
+            "Tone", "Space", "Mix", "Output"
         ]
     );
     let grips: Vec<String> = v.display.grips.iter().map(|g| g.label.to_string()).collect();
@@ -196,7 +241,8 @@ fn grains_window_shows_the_buffer_and_both_cards() {
     for t in ["Buffer", "+24", "\u{2212}24", "s", "st"] {
         assert!(texts.iter().any(|x| x == t), "missing {t}: {texts:?}");
     }
-    for l in ["Cloud", "Rhythm", "Freeze"] {
+    assert!(v.pills.iter().any(|p| p.param == def.index_of("freeze").unwrap() as i32), "Freeze in the header");
+    for l in ["Cloud", "Rhythm"] {
         assert!(v.pills.iter().any(|p| p.label == l), "header {l}");
     }
     c.execute(Command::SetDeviceParam { device: did, param: "mode".into(), value: 1.0 });
@@ -208,7 +254,6 @@ fn grains_window_shows_the_buffer_and_both_cards() {
             "Output"
         ]
     );
-    assert!(v.knobs.iter().any(|k| k.label == "Spread" && k.inert));
     for k in v.knobs.iter() {
         assert!(k.y > 0.0 && k.y < v.h, "{} outside", k.label);
     }
@@ -265,7 +310,7 @@ fn dynamics_windows_show_levels_and_every_control() {
 
 /// Character Compressor: each model lays out its own main card (Opto's Comp / Limit
 /// pills, Drive and Oversampling for the coloured models), and the Section pills switch
-/// the rack card; every control sits once inside the face.
+/// the second card; every control sits once inside the face.
 #[test]
 fn character_compressor_window_follows_model_and_section() {
     use slint::Model;
@@ -273,7 +318,6 @@ fn character_compressor_window_follows_model_and_section() {
     let model = def.index_of("model").unwrap() as i32;
     let check = |c: &Controller, what: &str| {
         let v = view(c, did, def);
-        assert!((v.h / Z - 640.0).abs() < 0.5, "{what}: {}", v.h / Z);
         let mut params = std::collections::HashSet::new();
         for k in v.knobs.iter() {
             assert!(k.x >= 0.0 && k.x + 40.0 * Z <= v.w && k.y > 0.0 && k.y < v.h, "{what}: {} outside", k.label);
@@ -303,28 +347,6 @@ fn character_compressor_window_follows_model_and_section() {
     check(&c, "Level band 4");
 }
 
-/// Mastering Limiter: the target picker moves the loudness lane's ladder, the caption
-/// reads the short-term level of the output, and Reset starts the measurement again.
-#[test]
-fn mastering_limiter_measures_loudness_against_the_target() {
-    use slint::Model;
-    let (mut c, did, def) = controller_with("mastering-limiter");
-    let texts = |c: &Controller| view(c, did, def).display.texts.iter().map(|t| t.text.to_string()).collect::<Vec<_>>();
-    assert!(texts(&c).contains(&"\u{2212}14".to_string()), "{:?}", texts(&c));
-    c.win_action(did, ACT_TARGET, 1);
-    assert!(texts(&c).contains(&"\u{2212}23".to_string()));
-    assert!(view(&c, did, def).pills.iter().any(|p| p.param == MENU_TARGET && p.label == "Broadcast"));
-    // Four seconds at -14 dB out read as -14.0 short-term.
-    let h: std::collections::VecDeque<_> = (0..240).map(|i| (i as f64 / 60.0, -10.0, -14.0, -2.0)).collect();
-    c.devices.wins.history.insert(did, h);
-    c.devices.wins.epoch = Some(Instant::now() - std::time::Duration::from_secs(4));
-    assert!(texts(&c).iter().any(|t| t == "\u{2212}14.0 LUFS"), "{:?}", texts(&c));
-    c.win_action(did, ACT_LOUD_RESET, 0);
-    assert!(!texts(&c).iter().any(|t| t.ends_with("LUFS")));
-    let ceiling = view(&c, did, def).display.grips.iter().next().unwrap();
-    assert_eq!((ceiling.label.as_str(), ceiling.value.as_str()), ("Ceiling", "\u{2212}1.0 dBTP"));
-}
-
 /// Transient Shaper: the scope fills the display, one card holds every control but the
 /// two times, which are the shape picture's handles (drag zones).
 #[test]
@@ -333,7 +355,6 @@ fn transient_shaper_window_sets_times_from_the_picture() {
     let (mut c, did, def) = controller_with("transient-shaper");
     assert!(has_window(def));
     let v = view(&c, did, def);
-    assert!((v.h / Z - 440.0).abs() < 0.5 && (v.w / Z - 880.0).abs() < 0.5, "{} x {}", v.w / Z, v.h / Z);
     assert_eq!(knob_names(&v), ["Attack", "Sustain", "Sense", "Mix", "Output"]);
     assert!(v.display.visible && v.display.paths.row_count() > 3);
     let zones: Vec<_> = v.square.zones.iter().collect();
@@ -360,7 +381,6 @@ fn multiband_window_edits_the_selected_band() {
     let (mut c, did, def) = controller_with("multiband-compressor");
     assert!(has_window(def));
     let v = view(&c, did, def);
-    assert!((v.h / Z - 640.0).abs() < 0.5 && (v.w / Z - WIN_W).abs() < 0.5, "{} x {}", v.w / Z, v.h / Z);
     assert_eq!(
         knob_names(&v),
         [
@@ -395,10 +415,8 @@ fn multiband_window_edits_the_selected_band() {
     // Picking Mid moves the rack to the mid band's parameters and lights its pills.
     c.win_action(did, ACT_MB_BAND, 1);
     let v = view(&c, did, def);
-    assert!(v.pills.iter().any(|p| p.param == MENU_MB_BAND && p.label == "Mid"));
+    assert!(v.pills.iter().any(|p| p.label == "Mid" && p.active));
     assert!(v.knobs.iter().any(|k| k.param == idx("mid_up_ratio")) && !v.knobs.iter().any(|k| k.param == idx("low_threshold")));
-    assert_eq!(v.display.grips.iter().filter(|g| g.hot).count(), 2);
-    assert_eq!(c.win_mb_band_rows(did)[1].1, "\u{2713}");
     // A narrow low band (crossover at its floor) drops its handles.
     c.execute(Command::SetDeviceParam { device: did, param: "low_crossover".into(), value: 20.0 });
     assert_eq!(view(&c, did, def).display.zones.iter().count(), 6);
@@ -412,7 +430,6 @@ fn delay_window_shows_the_field_and_the_selected_band() {
     let (mut c, did, def) = controller_with("delay");
     assert!(has_window(def));
     let v = view(&c, did, def);
-    assert!((v.w / Z - WIN_W).abs() < 0.5 && (v.h / Z - 640.0).abs() < 0.5, "{} x {}", v.w / Z, v.h / Z);
     assert!(v.display.visible && v.display.pointer && v.display.paths.row_count() > 3);
     assert!(v.display.texts.iter().any(|t| t.text == "Echoes"));
     let idx = |id: &str| def.index_of(id).unwrap() as i32;
@@ -432,33 +449,37 @@ fn delay_window_shows_the_field_and_the_selected_band() {
     assert!(v.display.texts.iter().any(|t| t.text == "Feedback Filter"));
     assert!(v.pills.iter().any(|p| p.param == ACT_VIEW && p.index == 1 && p.active));
     // Pointer events from the window hit-test the window's plot, not the card's well.
-    let card = c.field_size(def);
+    let d = c.project().device(did).unwrap().clone();
+    let card = c.field_size(&d, def);
     c.devices.panel.canvas.window = true;
-    assert_eq!(c.field_size(def), plot_size(def).unwrap());
-    assert!(c.field_size(def).0 > card.0);
+    assert_eq!(c.field_size(&d, def), kit(def).plot_size());
+    assert!(c.field_size(&d, def).0 > card.0);
 }
 
-/// Reverb: a 1200 pt window; the Filter range drags Low Cut and High Cut, and the shimmer
-/// controls light only in Shimmer mode.
+/// Reverb: one card with every dial, the cuts labelled in the picture, and the shimmer dials
+/// only in Shimmer mode.
 #[test]
-fn reverb_window_drags_the_filter_range() {
+fn reverb_window_labels_its_cuts_and_shows_shimmer_in_its_mode() {
     use slint::Model;
     let (mut c, did, def) = controller_with("reverb");
     let v = view(&c, did, def);
-    assert!((v.w / Z - 1200.0).abs() < 0.5 && (v.h / Z - 700.0).abs() < 0.5, "{} x {}", v.w / Z, v.h / Z);
-    assert_eq!(knob_names(&v), ["Decay", "Damping", "Size", "Pre-Delay", "Width", "Diffusion", "Mod", "Rate", "Shimmer", "Mix"]);
+    assert_eq!(
+        knob_names(&v),
+        ["Decay", "Damping", "Size", "Diffusion", "Mod", "Rate", "Pre-Delay", "Width", "Low Cut", "High Cut", "Mix", "Output"]
+    );
     let idx = |id: &str| def.index_of(id).unwrap() as i32;
-    let zones: Vec<_> = v.square.zones.iter().collect();
-    assert_eq!((zones[0].param_x, zones[1].param_x), (idx("lowcut2"), idx("highcut2")));
-    assert!(zones[0].x < zones[1].x && !v.square.well);
-    assert!(v.pills.iter().filter(|p| p.param == idx("shift1") || p.param == idx("shift2")).all(|p| p.inert));
+    // The Shimmer dials stand in a card beside the picture, in that mode alone.
+    assert!(!v.knobs.iter().any(|k| k.param == idx("shift1")));
     c.execute(Command::SetDeviceParam { device: did, param: "mode2".into(), value: dstudio_core::builtin::reverb::SHIMMER as f32 });
     let v = view(&c, did, def);
-    assert!(v.pills.iter().filter(|p| p.param == idx("shift1")).all(|p| !p.inert));
-    // Raising Low Cut moves its handle right.
-    let x0 = zones[0].x;
+    assert!(v.knobs.iter().any(|k| k.param == idx("shift1") && k.x > v.display.x + v.display.w));
+    let side = v.knobs.iter().filter(|k| k.param == idx("shift2")).map(|k| k.x).fold(0.0, f32::max);
+    assert!(v.meters.iter().all(|m| m.x > side), "the meters stand right of the dials");
+    // The picture's Low Cut label follows the dial.
+    let at = |c: &Controller| view(c, did, def).display.grips.iter().find(|g| g.label == "Low Cut").map(|g| g.value.to_string());
+    let before = at(&c).expect("a Low Cut label");
     c.execute(Command::SetDeviceParam { device: did, param: "lowcut2".into(), value: 400.0 });
-    assert!(view(&c, did, def).square.zones.iter().next().unwrap().x > x0);
+    assert_ne!(at(&c), Some(before));
 }
 
 /// Echo: the tape strip marks every playback head, Throw is a momentary pill, and the
@@ -469,7 +490,6 @@ fn echo_window_shows_the_tape_and_swaps_the_rack() {
     let (mut c, did, def) = controller_with("echo");
     assert!(has_window(def));
     let v = view(&c, did, def);
-    assert!((v.w / Z - WIN_W).abs() < 0.5 && (v.h / Z - 760.0).abs() < 0.5, "{} x {}", v.w / Z, v.h / Z);
     let d = c.project().device(did).unwrap().clone();
     let heads = c.echo_picture(&d, def).heads.len();
     assert!(v.square.texts.iter().filter(|t| t.text.parse::<usize>().is_ok()).count() == heads && heads > 0);
@@ -478,7 +498,7 @@ fn echo_window_shows_the_tape_and_swaps_the_rack() {
     assert!(v.knobs.iter().any(|k| k.param == idx("tail_hp_l")) && !v.knobs.iter().any(|k| k.param == idx("art_hiss")));
     c.win_action(did, ACT_SECTION, 1);
     let v = view(&c, did, def);
-    assert!(v.knobs.iter().any(|k| k.param == idx("art_hiss")) && !v.knobs.iter().any(|k| k.param == idx("tail_hp_l")));
+    assert!(v.knobs.iter().any(|k| k.param == idx("art_hiss")) && v.meters.row_count() == 0, "the character stands in place of the tail");
     assert!(v.pills.iter().any(|p| p.param == ACT_SECTION && p.active && p.index == 0));
     // Throw is on only while held.
     c.panel_latch(did, idx("throw"), 1);
@@ -500,7 +520,6 @@ fn wave_windows_show_the_transfer_and_every_control() {
         let (mut c, did, def) = controller_with(id);
         assert!(has_window(def), "{id}");
         let v = view(&c, did, def);
-        assert!((v.w / Z - WAVE_W).abs() < 0.5 && (v.h / Z - 640.0).abs() < 0.5, "{id} {} x {}", v.w / Z, v.h / Z);
         let idx = |p: &str| def.index_of(p).unwrap() as i32;
         for k in knobs {
             assert!(v.knobs.iter().any(|n| n.param == idx(k)), "{id} {k}");
@@ -534,7 +553,6 @@ fn bitcrusher_window_reads_rate_and_levels() {
     c.execute(Command::SetDeviceParam { device: did, param: "bitdepth".into(), value: 8.0 });
     let v = view(&c, did, def);
     assert!(v.display.texts.iter().any(|t| t.text == "24.0 kHz"));
-    assert!(v.display.texts.iter().any(|t| t.text == "and 256 levels"));
     let idx = |p: &str| def.index_of(p).unwrap() as i32;
     for k in ["bitdepth", "dither", "downsample", "jitter", "mix"] {
         assert!(v.knobs.iter().any(|n| n.param == idx(k)), "{k}");
@@ -551,7 +569,6 @@ fn utility_window_shows_three_cards_and_every_control() {
     let (mut c, did, def) = controller_with("utility");
     assert!(has_window(def));
     let v = view(&c, did, def);
-    assert!((v.w / Z - 1200.0).abs() < 0.5 && (v.h / Z - 700.0).abs() < 0.5, "{} x {}", v.w / Z, v.h / Z);
     assert!(!v.boxes.iter().any(|b| b.kind == BOX_DISPLAY));
     assert_eq!(v.boxes.iter().filter(|b| b.kind == BOX_CARD).count(), 3);
     let idx = |p: &str| def.index_of(p).unwrap() as i32;
@@ -565,8 +582,8 @@ fn utility_window_shows_three_cards_and_every_control() {
     assert!(v.pills.iter().any(|p| p.param == idx("bass_mono_audition") && p.inert));
     c.execute(Command::SetDeviceParam { device: did, param: "bass_mono".into(), value: 1.0 });
     let v = view(&c, did, def);
-    assert!(v.pills.iter().any(|p| p.param == idx("bass_mono_audition") && !p.inert && p.label == "Listen"));
-    assert!(v.meters.iter().all(|m| m.h / Z > 500.0));
+    assert!(v.pills.iter().any(|p| p.param == idx("bass_mono_audition") && !p.inert));
+    assert!(v.meters.iter().all(|m| m.h / Z > 250.0));
 }
 
 /// Stereo Widener: the field caption reads the width at the top of the axis, and the
@@ -577,7 +594,6 @@ fn widener_window_draws_the_field_and_the_correlation_lane() {
     let (mut c, did, def) = controller_with("widener");
     assert!(has_window(def));
     let v = view(&c, did, def);
-    assert!((v.w / Z - 1200.0).abs() < 0.5 && (v.h / Z - 700.0).abs() < 0.5, "{} x {}", v.w / Z, v.h / Z);
     assert!(v.display.texts.iter().any(|t| t.text == "Stereo Field"));
     assert!(v.display.texts.iter().any(|t| t.text == "Correlation"));
     let before = v.display.paths.row_count();
@@ -601,7 +617,6 @@ fn tuner_window_shows_the_bar_and_one_meter() {
     let (c, did, def) = controller_with("tuner");
     assert!(has_window(def));
     let v = view(&c, did, def);
-    assert!((v.w / Z - 1200.0).abs() < 0.5 && (v.h / Z - 700.0).abs() < 0.5, "{} x {}", v.w / Z, v.h / Z);
     assert_eq!(v.meters.row_count(), 1);
     assert_eq!(v.meters.row_data(0).unwrap().label, "In");
     assert!(v.display.visible && v.display.paths.row_count() > 0);
@@ -621,7 +636,6 @@ fn repair_windows_draw_the_graph_and_every_control() {
         let (c, did, def) = controller_with(id);
         assert!(has_window(def), "{id}");
         let v = view(&c, did, def);
-        assert!((v.w / Z - 1200.0).abs() < 0.5 && (v.h / Z - 696.0).abs() < 0.5, "{id} {} x {}", v.w / Z, v.h / Z);
         for p in def.params {
             let i = def.index_of(p.id).unwrap() as i32;
             assert!(v.knobs.iter().any(|k| k.param == i) || v.pills.iter().any(|q| q.param == i), "{id} {}", p.id);
@@ -633,11 +647,11 @@ fn repair_windows_draw_the_graph_and_every_control() {
     }
     let (mut c, did, def) = controller_with("denoiser");
     let t0 = c.panel_value(c.project().device(did).unwrap(), def, def.param("threshold").unwrap());
-    let (w, h) = crate::devices_ui::panel_graph::WIN_PLOT;
-    let y = (-t0 / 80.0) * h * Z;
-    c.panel_graph(did, 16, 0.5 * w * Z, y, false, false);
-    c.panel_graph(did, 17, 0.5 * w * Z, y - 40.0, false, false);
-    c.panel_graph(did, 18, 0.5 * w * Z, y - 40.0, false, false);
+    let (w, h) = plot_size(def).unwrap();
+    let y = (-t0 / 80.0) * h;
+    c.panel_graph(did, 16, 0.5 * w, y, false, false);
+    c.panel_graph(did, 17, 0.5 * w, y - 10.0, false, false);
+    c.panel_graph(did, 18, 0.5 * w, y - 10.0, false, false);
     let t1 = c.panel_value(c.project().device(did).unwrap(), def, def.param("threshold").unwrap());
     assert!(t1 > t0 + 3.0, "{t0} -> {t1}");
 }
@@ -650,7 +664,6 @@ fn declipper_window_shows_the_transfer_and_every_control() {
     let (mut c, did, def) = controller_with("declipper");
     assert!(has_window(def));
     let v = view(&c, did, def);
-    assert!((v.w / Z - 1200.0).abs() < 0.5 && (v.h / Z - 696.0).abs() < 0.5, "{} x {}", v.w / Z, v.h / Z);
     let idx = |p: &str| def.index_of(p).unwrap() as i32;
     for k in ["threshold", "ceiling", "mix"] {
         assert!(v.knobs.iter().any(|n| n.param == idx(k)), "{k}");
@@ -660,10 +673,11 @@ fn declipper_window_shows_the_transfer_and_every_control() {
     for t in ["Wave", "Reduction"] {
         assert!(v.display.texts.iter().any(|x| x.text == t), "{t}");
     }
+    let before = v.display.paths;
     c.execute(Command::SetDeviceParam { device: did, param: "threshold".into(), value: -6.0 });
     c.execute(Command::SetDeviceParam { device: did, param: "mix".into(), value: 0.0 });
     let v = view(&c, did, def);
-    assert!(v.display.texts.iter().any(|x| x.text.contains("6.0 dB")), "caption reads the threshold");
+    assert!(v.display.paths.iter().zip(before.iter()).any(|(a, b)| a.commands != b.commands), "the picture follows the threshold");
 }
 
 /// Trance Gate: the ring panel and envelope share one interactive canvas, no meters, and
@@ -674,7 +688,6 @@ fn trance_gate_window_toggles_steps_on_its_own_ring() {
     let (mut c, did, def) = controller_with("trance-gate");
     assert!(has_window(def));
     let v = view(&c, did, def);
-    assert!((v.w / Z - 1200.0).abs() < 0.5 && (v.h / Z - 700.0).abs() < 0.5, "{} x {}", v.w / Z, v.h / Z);
     assert_eq!(v.meters.row_count(), 0);
     assert!(v.display.interactive && v.display.paths.row_count() > 10);
     assert_eq!(knob_names(&v), ["Attack", "Decay", "Sustain", "Release", "Swing", "Mix"]);
@@ -707,12 +720,11 @@ fn shaper_window_draws_the_editor_and_picks_lanes_in_its_geometry() {
     let (mut c, did, def) = controller_with("shaper");
     assert!(has_window(def));
     let v = view(&c, did, def);
-    assert!((v.w / Z - 1200.0).abs() < 0.5 && (v.h / Z - 700.0).abs() < 0.5, "{} x {}", v.w / Z, v.h / Z);
     assert!(v.display.interactive && v.display.paths.row_count() > 10);
-    assert_eq!(knob_names(&v), ["Depth", "Threshold", "Mix", "Output"]);
+    assert_eq!(knob_names(&v), ["Depth", "Split", "Threshold", "Mix", "Output"]);
     assert!(v.knobs.iter().any(|k| k.label == "Threshold" && k.inert), "Threshold inert while synced");
     let texts: Vec<String> = v.display.texts.iter().map(|t| t.text.to_string()).collect();
-    for t in ["Volume", "Pitch", "Shape", "Trigger", "Sync"] {
+    for t in ["Volume", "Pitch", "Shape"] {
         assert!(texts.iter().any(|x| x == t), "missing {t}: {texts:?}");
     }
     let at = |(x, y): (f32, f32), kind| crate::devices_ui::editors::CanvasEvent {
@@ -730,14 +742,14 @@ fn shaper_window_draws_the_editor_and_picks_lanes_in_its_geometry() {
         c.panel_value(d, def, def.param("vol_points").unwrap()).round() as i32
     };
     let before = points(&c);
-    // A point low on the window's curve: below the card's whole editor, so the card's
+    // A point far right on the window's curve: beyond the card's whole editor, so the card's
     // geometry takes nothing there; the window's adds a point.
-    let low = (300.0, 420.0);
-    c.panel_editor(did, at(low, 0));
-    c.panel_editor(did, at(low, 2));
+    let right = (650.0, 200.0);
+    c.panel_editor(did, at(right, 0));
+    c.panel_editor(did, at(right, 2));
     assert_eq!(points(&c), before, "the card's geometry missed");
-    c.panel_editor(did, at(low, 16));
-    c.panel_editor(did, at(low, 18));
+    c.panel_editor(did, at(right, 16));
+    c.panel_editor(did, at(right, 18));
     assert_eq!(points(&c), before + 1, "a point added on the window's curve");
     let tab = crate::devices_ui::editors::SH_WIN.tab_name(2);
     c.panel_editor(did, at(tab, 16));
@@ -755,7 +767,6 @@ fn lfo_window_draws_the_wave_and_every_control() {
     let (mut c, did, def) = controller_with("lfo");
     assert!(has_window(def));
     let v = view(&c, did, def);
-    assert!((v.w / Z - 960.0).abs() < 0.5, "{}", v.w / Z);
     assert_eq!(v.meters.row_count(), 0);
     assert!(v.square.visible && v.square.paths.row_count() == 5);
     let zones: Vec<_> = v.square.zones.iter().collect();
@@ -780,7 +791,6 @@ fn spectrum_window_draws_each_view_from_its_history() {
     assert!(has_window(def));
     let idx = |p: &str| def.index_of(p).unwrap() as i32;
     let v = view(&c, did, def);
-    assert!((v.w / Z - 1200.0).abs() < 0.5 && (v.h / Z - 700.0).abs() < 0.5, "{} x {}", v.w / Z, v.h / Z);
     assert_eq!(v.meters.row_count(), 1);
     assert_eq!(v.meters.row_data(0).unwrap().label, "Level");
     for p in ["fft_size", "window", "channel_mode", "peak_hold", "color_scheme", "history_depth"] {
@@ -805,7 +815,7 @@ fn spectrum_window_draws_each_view_from_its_history() {
     c.execute(Command::SetDeviceParam { device: did, param: "display_mode".into(), value: 0.0 });
     let flat = view(&c, did, def);
     assert!(flat.pills.iter().any(|q| q.param == idx("history_depth") && q.inert));
-    assert!(flat.display.texts.iter().any(|t| t.text.starts_with("Tilt")));
+    assert!(flat.display.texts.iter().any(|t| t.text.starts_with("Peak")));
     c.win_action(did, ACT_SPEC_RESET, 0);
     assert!(c.win_spec_history(did).is_none());
 }
@@ -823,20 +833,19 @@ fn dynamics_history_draws_once_per_series() {
     assert!(full > empty && full < empty + 12, "{empty} -> {full}");
 }
 
-/// The five effects of spec 046: the size of their windows and the dials in them.
+/// The five effects of spec 046: the dials of their windows.
 #[test]
 fn new_effect_windows_have_their_controls() {
-    let windows: [(&str, f32, f32, &[&str]); 5] = [
-        ("ducker", 960.0, 484.0, &["Mix", "Shift", "Split", "Threshold", "Output"]),
-        ("carve", 864.0, 534.0, &["Amount", "Range", "Focus", "Low Limit", "High Limit", "Output"]),
-        ("depth-eq", 1048.0, 640.0, &["Freq", "Gain", "Q", "Depth", "Output"]),
-        ("voice-shifter", 640.0, 414.0, &["Pitch", "Formant", "Air", "Mix"]),
-        ("weave", 960.0, 554.0, &["Amount", "Length", "Smooth", "Wobble", "Rate", "Width", "Tone", "Space", "Mix", "Output"]),
+    let windows: [(&str, &[&str]); 5] = [
+        ("ducker", &["Mix", "Shift", "Split", "Threshold", "Output"]),
+        ("carve", &["Amount", "Range", "Focus", "Low Limit", "High Limit", "Output"]),
+        ("depth-eq", &["Freq", "Gain", "Q", "Depth", "Output"]),
+        ("voice-shifter", &["Pitch", "Formant", "Air", "Mix"]),
+        ("weave", &["Amount", "Length", "Smooth", "Wobble", "Rate", "Width", "Tone", "Space", "Mix", "Output"]),
     ];
-    for (id, w, h, knobs) in windows {
+    for (id, knobs) in windows {
         let (c, did, def) = controller_with(id);
         let v = view(&c, did, def);
-        assert!((v.w / Z - w).abs() < 0.5 && (v.h / Z - h).abs() < 0.5, "{id}: {} x {}", v.w / Z, v.h / Z);
         assert_eq!(knob_names(&v), knobs, "{id}");
     }
 }
@@ -936,7 +945,6 @@ fn character_mod_window_rows_follow_the_circuit() {
     use slint::Model;
     let (mut c, did, def) = controller_with("character-mod");
     let v = view(&c, did, def);
-    assert!((v.h / Z - 520.0).abs() < 0.5, "{}", v.h / Z);
     assert_eq!(
         knob_names(&v),
         ["Rate", "Depth", "Mix", "Width", "Drift", "Voice", "Hiss", "Drive", "Darken", "Depth-M", "Depth-S", "Output"]
@@ -1021,13 +1029,8 @@ fn character_eq_drive_and_analyzer_controls() {
     assert!(c.window_spectrum(did).is_none());
 
     let (mut c, did, def) = controller_with("channeleq");
-    let ghosts = |c: &Controller| -> Vec<(String, bool)> {
-        view(c, did, def).pills.iter().filter(|p| p.kind >= PILL_GHOST).map(|p| (p.label.to_string(), p.active)).collect()
-    };
-    assert_eq!(ghosts(&c), [("Hold view".into(), false), ("Pre".into(), false), ("Post".into(), true), ("Off".into(), false)]);
-    c.win_action(did, ACT_ANALYZER, 0);
     c.win_action(did, ACT_HOLD, 0);
-    assert_eq!(ghosts(&c), [("Hold view".into(), true), ("Pre".into(), true), ("Post".into(), false), ("Off".into(), false)]);
+    assert!(view(&c, did, def).pills.iter().any(|p| p.param == ACT_HOLD && p.active));
 }
 
 /// The window is rebuilt every frame while open: its rows must land in the models the

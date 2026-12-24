@@ -17,7 +17,7 @@ pub static AUTOPANNER: DeviceDef = DeviceDef {
             .help("How far the sound travels from the centre; 100% reaches the speakers."),
         ParamDef::choice("shape", "Shape", SHAPES, 0)
             .help("Path of the movement: smooth (Sine, Triangle), a jump between sides (Square) or a new random spot each cycle (Random)."),
-        ParamDef::new("phase", "Phase", 0.0, 360.0, 0.0, LINEAR, "deg", Format::Plain(0))
+        ParamDef::new("phase", "Phase", 0.0, 360.0, 0.0, LINEAR, "deg", Format::Degrees)
             .help("Start point of the LFO cycle (shifts the movement against the beat)."),
         ParamDef::new("mix", "Mix", 0.0, 100.0, 100.0, LINEAR, "%", Format::Percent).help("Blend of the panned and the untouched signal."),
         ParamDef::choice("sync", "Sync", FREE_SYNC, 1)

@@ -25,10 +25,10 @@ macro_rules! trance_gate_params {
         [
             ParamDef::choice("pattern", "Pattern", PATTERNS, 0).help("Which of the eight stored step patterns plays."),
             ParamDef::choice("rate", "Rate", RATES, 7).help("Length of one step as a note value."),
-            ParamDef::new("attack", "Attack", 0.5, 250.0, 3.0, Taper::Log, "ms", Format::Time).help("Fade-in time at the start of each step that is on."),
-            ParamDef::new("decay", "Decay", 1.0, 1000.0, 160.0, Taper::Log, "ms", Format::Time).help("Time to fall from full level to the sustain level."),
+            ParamDef::new("attack", "Attack", 0.5, 250.0, 3.0, Taper::Log, "ms", Format::MsAuto).help("Fade-in time at the start of each step that is on."),
+            ParamDef::new("decay", "Decay", 1.0, 1000.0, 160.0, Taper::Log, "ms", Format::MsAuto).help("Time to fall from full level to the sustain level."),
             ParamDef::new("sustain", "Sustain", 0.0, 100.0, 60.0, LINEAR, "%", Format::Percent).help("Level held after the decay while a step stays on."),
-            ParamDef::new("release", "Release", 1.0, 500.0, 40.0, Taper::Log, "ms", Format::Time).help("Fade-out time after a step ends."),
+            ParamDef::new("release", "Release", 1.0, 500.0, 40.0, Taper::Log, "ms", Format::MsAuto).help("Fade-out time after a step ends."),
             ParamDef::new("swing", "Swing", 0.0, 100.0, 0.0, LINEAR, "%", Format::Percent).help("Delays every second step by up to half a step."),
             ParamDef::new("mix", "Mix", 0.0, 100.0, 100.0, LINEAR, "%", Format::Percent).help("Blend of gated and dry signal."),
             $(
@@ -328,7 +328,7 @@ mod tests {
         assert!(d.params[8..].iter().all(|p| !p.automatable));
         assert_eq!(d.param("rate").unwrap().format(7.0), "1/16");
         assert_eq!(d.param("p5_steps").unwrap().format(12.0), "12 steps");
-        assert_eq!(d.param("attack").unwrap().format(3.0), "3 ms");
+        assert_eq!(d.param("attack").unwrap().format(3.0), "3.0 ms");
         assert_eq!(d.param("sustain").unwrap().format(60.0), "60%");
     }
 

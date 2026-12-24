@@ -73,7 +73,7 @@ pub struct Plot {
 pub struct Axis {
     /// (x 0..1, label, strong rule); an empty label draws the rule only.
     pub ticks: Vec<(f32, String, bool)>,
-    /// Name of the left ruler, at its foot on the axis row ("dB gain").
+    /// Unit of the left ruler, at its foot on the axis row ("ms").
     pub foot: String,
     /// Unit named at the row's left end ("Hz").
     pub start: String,
@@ -187,7 +187,7 @@ fn motion_axis(span: f32, hz: f32, foot: &str) -> Axis {
     let ticks = (0..=(span + 1e-4).floor() as usize)
         .map(|c| (c as f32 / span, if c == 0 { String::new() } else { time_text(c as f32 * period) }, c > 0))
         .collect();
-    Axis { ticks, foot: foot.into(), end: if period < 1.0 { "ms" } else { "s" }.into(), ..Axis::default() }
+    Axis { ticks, foot: foot.into(), ..Axis::default() }
 }
 
 /// Signed dB rung label: +12, 0, -12 (with a minus sign).
@@ -262,7 +262,7 @@ fn tremolo(i: &Input) -> Plot {
         fill: Fill::ToRest,
         widths: (1.6, 2.35),
         live,
-        axis: motion_axis(span, hz, "dB gain"),
+        axis: motion_axis(span, hz, ""),
         legend,
     }
 }
@@ -316,7 +316,7 @@ fn autopanner(i: &Input) -> Plot {
         fill: Fill::ToRest,
         widths: (1.6, 2.35),
         live,
-        axis: motion_axis(span, hz, "pan"),
+        axis: motion_axis(span, hz, ""),
         legend: vec![(Mark::Line(Style::Solid), "Pan".into()), (Mark::Band, "Off center".into())],
     }
 }
@@ -732,7 +732,7 @@ fn ring_axis(span: f32, period: f32) -> Axis {
     let labels = all(places);
     let mut ticks = vec![(0.0, String::new(), false)];
     ticks.extend(labels.into_iter().enumerate().map(|(k, t)| ((k + 1) as f32 / span, t, true)));
-    Axis { ticks, foot: "gain".into(), end: unit.into(), legend_in_caption: true, ..Axis::default() }
+    Axis { ticks, end: unit.into(), legend_in_caption: true, ..Axis::default() }
 }
 
 // ---------------------------------------------------------------- character mod
@@ -986,7 +986,7 @@ fn character_mod_window(
                         (1.0 - v / top, label)
                     })
                     .collect();
-                (Box::new(move |v| lin(v, top, 0.0)), ticks, Some(1.0), format!("{lo:.1} \u{2013} {hi:.1} ms"), "ms delay", true)
+                (Box::new(move |v| lin(v, top, 0.0)), ticks, Some(1.0), format!("{lo:.1} \u{2013} {hi:.1} ms"), "ms", true)
             }
             Unit::Hz => {
                 let (a, b) = (WIN_HZ.0.ln(), WIN_HZ.1.ln());
@@ -998,7 +998,7 @@ fn character_mod_window(
                     ticks,
                     Some(rest),
                     format!("{} \u{2013} {}", khz_text(lo), khz_text(hi)),
-                    "Hz sweep",
+                    "Hz",
                     true,
                 )
             }
@@ -1010,12 +1010,12 @@ fn character_mod_window(
                     })
                     .collect();
                 let readout = if lo <= -90.0 { "\u{221e} dB".into() } else { format!("{:.1} dB", -lo) };
-                (Box::new(|v| lin(v, 0.0, -24.0)), ticks, Some(0.0), readout, "dB gain", true)
+                (Box::new(|v| lin(v, 0.0, -24.0)), ticks, Some(0.0), readout, "dB", true)
             }
             Unit::Pos => {
                 let ticks = [(0.0, "L"), (0.25, ""), (0.5, "C"), (0.75, ""), (1.0, "R")].iter().map(|(y, l)| (*y, l.to_string())).collect();
                 let readout = format!("\u{00b1}{}%", (lo.abs().max(hi.abs()) * 100.0).round());
-                (Box::new(|v| lin(v, -1.0, 1.0)), ticks, Some(0.5), readout, "pan", true)
+                (Box::new(|v| lin(v, -1.0, 1.0)), ticks, Some(0.5), readout, "", true)
             }
         };
     let traces: Vec<Trace> = values
@@ -1108,7 +1108,7 @@ mod tests {
     fn character_mod_window_names_circuit_and_series() {
         let p = window_plot_of("character-mod");
         assert_eq!(p.axis.caption, "Twin BBD \u{00b7} I");
-        assert_eq!(p.axis.foot, "ms delay");
+        assert_eq!(p.axis.foot, "ms");
         assert!(p.readout.ends_with(" ms"), "{}", p.readout);
         let names: Vec<&str> = p.legend.iter().map(|l| l.1.as_str()).collect();
         assert_eq!(names, ["Left", "Right", "Sweep"]);

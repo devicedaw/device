@@ -7,7 +7,7 @@
 use crate::PanelCanvas;
 use crate::controller::Controller;
 use crate::devices_ui::analyzer_views::{SPECTRUM_BANDS, spectrum_color};
-use crate::devices_ui::canvas::{dashed, fill, path, push_tenths, rgba, stroke, text, white};
+use crate::devices_ui::canvas::{dashed, fill, path, push_tenths, rgba, stroke, text, white, window_caption};
 use crate::devices_ui::model;
 use crate::devices_ui::panel::Z;
 use crate::devices_ui::window::Kit;
@@ -31,6 +31,11 @@ pub(crate) const SPLIT_GRAM_Y: f32 = 278.0;
 const MAX_LINES: usize = 32;
 const MAX_ROWS: usize = 64;
 const COLS: usize = 96;
+/// Lines of the 3D floor's mesh: into the picture, and across each of its bands.
+const MESH_COLS: usize = 96;
+const MESH_ROWS: usize = 4;
+/// Steps in which the floor fades from the front to the back.
+const MESH_BANDS: usize = 8;
 /// Spectrogram ink steps.
 const STEPS: usize = 8;
 const HZ_TICKS: [(f32, &str); 9] = [
@@ -103,7 +108,7 @@ impl Controller {
         self.devices.wins.spec.get(&id)
     }
 
-    pub(crate) fn spectrum_window_canvas(&self, d: &Device, def: &'static DeviceDef, k: &Kit, _accent: Color) -> PanelCanvas {
+    pub(crate) fn spectrum_window_canvas(&self, d: &Device, def: &'static DeviceDef, k: &Kit, accent: Color) -> PanelCanvas {
         let v = |id: &str, dflt: f32| def.param(id).map_or(dflt, |p| self.panel_value(d, def, p));
         let (_, _, dw, dh) = k.display;
         let (pl, pt, pr, pb) = k.plot;
@@ -111,26 +116,17 @@ impl Controller {
         let mode = v("display_mode", 1.0).round() as i32;
         let (ceiling, range, slope) = (v("db_ceiling", 0.0), v("db_range", 90.0).max(1.0), v("slope", 4.5));
         let color = spectrum_color(v("color_scheme", 0.0).round() as usize);
-        let dim = white(0.32);
         let mut paths: Vec<PanelPath> = Vec::new();
         let mut texts: Vec<PanelText> = Vec::new();
         let frame = self.spectrum_frame(d.id);
         let history = self.win_spec_history(d.id);
         let depth = DEPTHS[(v("history_depth", 3.0).round().max(0.0) as usize).min(DEPTHS.len() - 1)];
 
-        // Caption: the loudest peak and the transport; the tilt on the right.
-        let cy = -(pt - 18.0) * Z;
-        let peak = frame.and_then(|(_, _, p)| p.iter().copied().reduce(f32::max));
-        texts.push(text(0.0, cy, 60.0 * Z, "Peak", white(0.55), 12.0 * Z, 0));
-        let mut x = (crate::text_measure::value_width("Peak") + 12.0) * Z;
-        let pk = peak_text(peak);
-        texts.push(text(x, cy, 100.0 * Z, pk.clone(), color, 12.0 * Z, 0));
-        x += (crate::text_measure::value_width(&pk) + 16.0) * Z;
-        if !self.project_playing() {
-            texts.push(text(x, cy, 80.0 * Z, "stopped", dim, 10.0 * Z, 0));
+        // The loudest peak stands above the curve; the 3D picture has no caption.
+        if mode != MODE_3D {
+            let peak = frame.and_then(|(_, _, p)| p.iter().copied().reduce(f32::max));
+            texts.extend(window_caption(0.0, -(pt - 18.0) * Z, "Peak", &peak_text(peak), accent));
         }
-        let tilt = format!("Tilt {}{:.1} dB/oct", if slope < 0.0 { "\u{2212}" } else { "+" }, slope.abs());
-        texts.push(text(pw, cy, 160.0 * Z, tilt, dim, 10.0 * Z, 2));
 
         if mode == MODE_3D {
             Self::spectrum_waterfall(history, depth, pw, ph, ceiling, range, color, &mut paths);
@@ -223,20 +219,30 @@ impl Controller {
         color: Color,
         paths: &mut Vec<PanelPath>,
     ) {
-        let depth = 0.38 * h;
+        let depth = 0.455 * h;
         let amp = 0.55 * h;
-        let inset = 0.1 * w;
-        let base = |k: f32| h - k * depth;
-        let span = |k: f32| (k * inset, w - k * inset);
-        // The floor: its outline and a few depth lines.
-        let (bl, br) = span(1.0);
-        let mut floor = format!("M0 {h:.1} L{w:.1} {h:.1} L{br:.1} {b:.1} L{bl:.1} {b:.1} Z ", b = base(1.0));
-        for i in 1..4 {
-            let k = i as f32 / 4.0;
-            let (l, r) = span(k);
-            let _ = write!(floor, "M{l:.1} {y:.1} H{r:.1} ", y = base(k));
+        let (edge_l, edge_r, inset) = (18.0 * Z, w - 10.0 * Z, 0.11 * w);
+        let base = |k: f32| h - 15.0 * Z - k * depth;
+        let span = |k: f32| (edge_l + k * inset, edge_r - k * inset);
+        // The floor: a faint mesh in the curve's colour that fades towards the back.
+        for band in 0..MESH_BANDS {
+            let (near, far) = (band as f32 / MESH_BANDS as f32, (band + 1) as f32 / MESH_BANDS as f32);
+            let ((nl, nr), (l, r)) = (span(near), span(far));
+            let (y0, y1) = (base(near), base(far));
+            let mut mesh = String::new();
+            for i in 0..=MESH_COLS {
+                let t = i as f32 / MESH_COLS as f32;
+                let _ = write!(mesh, "M{:.1} {y0:.1} L{:.1} {y1:.1} ", nl + t * (nr - nl), l + t * (r - l));
+            }
+            for i in 0..MESH_ROWS {
+                let k = near + (far - near) * i as f32 / MESH_ROWS as f32;
+                let (l, r) = span(k);
+                let _ = write!(mesh, "M{l:.1} {y:.1} H{r:.1} ", y = base(k));
+            }
+            let fade = 1.0 - (near + far) / 2.0;
+            paths.push(fill(format!("M{nl:.1} {y0:.1} H{nr:.1} L{r:.1} {y1:.1} H{l:.1} Z"), rgba(color, 0.035 * fade)));
+            paths.push(stroke(mesh, rgba(color, 0.03 * fade), 1.0));
         }
-        paths.push(stroke(floor, white(0.08), 1.0));
         let Some(hist) = history.filter(|h| !h.frames.is_empty()) else { return };
         // Lines sit at their age on the floor: the back is the oldest frame the history keeps,
         // so a history still filling up starts at the front.
@@ -362,9 +368,10 @@ mod tests {
         let mut lines = Vec::new();
         Controller::spectrum_waterfall(Some(&h), 32, 400.0, 200.0, 0.0, 90.0, Color::from_rgb_u8(255, 0, 0), &mut lines);
         // Floor, then a fill and a stroke per line; every line sits near the front edge.
-        assert_eq!(lines.len(), 1 + 2 * 3);
-        let first_x: f32 = lines[1].commands[1..].split_whitespace().next().unwrap().parse().unwrap();
-        assert!(first_x < 5.0, "the oldest of three frames is drawn at the front, not the back: {first_x}");
+        let floor = 2 * MESH_BANDS;
+        assert_eq!(lines.len(), floor + 2 * 3);
+        let first_x: f32 = lines[floor].commands[1..].split_whitespace().next().unwrap().parse().unwrap();
+        assert!(first_x < 25.0, "the oldest of three frames is drawn at the front, not the back: {first_x}");
     }
 
     #[test]

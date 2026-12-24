@@ -107,7 +107,8 @@ enum Hit {
     Mid(usize),
     Plot,
     Trigger,
-    Threshold,
+    /// A ready shape in the window's row.
+    Ready(usize),
     FilterHigh,
     FilterLow,
     Arp(arp::ArpHit),
@@ -223,11 +224,6 @@ fn alpha(c: Color, a: f32) -> Color {
 fn none() -> Color {
     Color::from_argb_u8(0, 0, 0, 0)
 }
-fn vgrad(top: Color, bottom: Color) -> Color {
-    let a = 0.5 * (top.alpha() as f32 + bottom.alpha() as f32) / 255.0;
-    alpha(top, a)
-}
-
 /// Field x / y (px) of a card-relative coordinate (pt at 100%).
 fn fx(x: f32) -> f32 {
     x * Z
@@ -289,9 +285,14 @@ impl PathData {
 struct Canvas {
     paths: Vec<PanelPath>,
     texts: Vec<PanelText>,
+    /// Its height (px) in a window; 0: a card's.
+    h: f32,
 }
 
 impl Canvas {
+    fn of_height(h: f32) -> Canvas {
+        Canvas { h: h * Z, ..Default::default() }
+    }
     fn path(&mut self, d: PathData, stroke: Color, width: f32, fill: Color) {
         if !d.empty() {
             self.paths.push(PanelPath { commands: d.0.into(), stroke, width: width * Z, fill, fill2: fill });
@@ -299,6 +300,16 @@ impl Canvas {
     }
     fn fill(&mut self, d: PathData, c: Color) {
         self.path(d, none(), 0.0, c);
+    }
+    /// Fill that runs from the opacity `top.1` at the height `top.0` to `bottom.1` at `bottom.0`.
+    fn shade(&mut self, d: PathData, c: Color, top: (f32, f32), bottom: (f32, f32)) {
+        // A path's gradient spans the whole canvas.
+        let h = if self.h > 0.0 { self.h } else { (CARD_H - FIELD_Y) * Z };
+        let at = |y: f32| top.1 + (bottom.1 - top.1) * (y - fy(top.0)) / (fy(bottom.0) - fy(top.0));
+        self.path(d, none(), 0.0, alpha(c, at(0.0)));
+        if let Some(p) = self.paths.last_mut() {
+            p.fill2 = alpha(c, at(h));
+        }
     }
     fn stroke(&mut self, d: PathData, c: Color, w: f32) {
         self.path(d, c, w, none());
@@ -385,9 +396,12 @@ struct EnvSim {
 }
 
 impl EnvSim {
+    /// A step starts: one that is on opens the gate, or leaves it open after another.
     fn gate(&mut self, on: bool, e: &Adsr) {
         if on {
-            self.stage = 1;
+            if matches!(self.stage, 0 | 4) {
+                self.stage = 1;
+            }
         } else if self.stage != 0 && self.stage != 4 {
             self.stage = 4;
             self.rel_rate = self.level / e.r.max(0.5);
@@ -493,11 +507,11 @@ pub(crate) struct TgGeo {
     pat_label: (f32, f32, f32),
     /// Envelope well and its fill, its caption (x, y), and the plot: x0, y0 (level 1), x1, y1 (level 0).
     env: (f32, f32, f32, f32),
-    env_fill: bool,
     env_label: (f32, f32),
     plot: (f32, f32, f32, f32),
     /// Field y (px) of y = 0: the card's canvas starts below its header.
     origin_y: f32,
+    window: bool,
 }
 
 const TG_CARD: TgGeo = TgGeo {
@@ -509,26 +523,26 @@ const TG_CARD: TgGeo = TgGeo {
     pat: (8.0, 285.0, 180.0, 18.0),
     pat_label: (8.0, 266.0, 19.0),
     env: (200.0, 85.0, 320.0, 104.0),
-    env_fill: true,
     env_label: (200.0, 66.0),
     plot: (210.0, 95.0, 510.0, 173.0),
     origin_y: FIELD_Y,
+    window: false,
 };
 
 /// The window: the ring and pattern track on the left panel, the envelope across the display.
 pub(crate) const TG_WIN: TgGeo = TgGeo {
     cx: 137.0,
-    cy: 128.0,
-    r: 127.0,
+    cy: 137.0,
+    r: 127.5,
     s: 1.53,
     ts: 1.1,
-    pat: (60.0, 278.0, 204.0, 26.0),
-    pat_label: (10.0, 278.0, 26.0),
-    env: (288.0, 0.0, 880.0, 516.0),
-    env_fill: false,
+    pat: (59.0, 277.0, 206.0, 28.0),
+    pat_label: (10.0, 277.0, 28.0),
+    env: (287.0, 0.0, 641.0, 203.0),
     env_label: (303.0, 3.0),
-    plot: (303.0, 25.0, 1152.0, 488.0),
+    plot: (303.0, 25.0, 912.0, 175.0),
     origin_y: 0.0,
+    window: true,
 };
 
 #[cfg(test)]
@@ -586,8 +600,8 @@ fn tg_cursor(hit: Hit) -> i32 {
 fn step_angle(i: f32, steps: u32) -> f32 {
     std::f32::consts::TAU * i / steps.max(1) as f32
 }
-/// Bands of the ring pieces' fill.
-const RING_BANDS: usize = 4;
+/// Bands of the ring pieces' fill over its even part, which brighten it towards the envelope.
+const RING_BANDS: usize = 8;
 
 fn polar(r: f32, a: f32) -> (f32, f32) {
     let g = tg_geo();
@@ -603,7 +617,6 @@ fn sector(r0: f32, r1: f32, a0: f32, a1: f32) -> PathData {
 
 // Shaper geometry (pt at 100%, card relative).
 const SH_W: f32 = 501.0;
-const SH_TRIGGER_SPLIT: f32 = 84.5; // divider from the pill's left
 const SH_KNOBS: [f32; 5] = [39.0, 111.0, 315.0, 388.5, 461.5];
 
 /// Where the Shaper's editor draws: the card's, or its window's (relative to the top left of
@@ -617,10 +630,11 @@ pub(crate) struct ShGeo {
     /// Curve well and its plot: x0, y top (1), x1, y bottom (0).
     well: (f32, f32, f32, f32),
     plot: (f32, f32, f32, f32),
-    /// Trigger pill: a menu named under it, with Threshold as a dial (the card), or one pill
-    /// that also holds the threshold, named to its left (the window).
+    /// Trigger pill.
     trigger: (f32, f32, f32, f32),
-    threshold_dial: bool,
+    /// The window: the strip's and the Trigger's controls stand in its header and card, and the
+    /// ready shapes in a row under the display.
+    window: bool,
 }
 
 const SH_CARD: ShGeo = ShGeo {
@@ -630,20 +644,52 @@ const SH_CARD: ShGeo = ShGeo {
     well: (8.0, 100.0, 485.0, 116.0),
     plot: (48.0, 109.0, 483.0, 206.0),
     trigger: (153.5, 246.0, 119.0, 19.0),
-    threshold_dial: true,
+    window: false,
 };
 
-/// The window: the tabs over the display, the strip and Trigger on the display's caption row,
-/// the curve across the rest of the display.
+/// The window: the tabs over the display, the curve across it.
 pub(crate) const SH_WIN: ShGeo = ShGeo {
     tabs_y: 20.0,
-    tab_x: [8.0, 96.0, 169.0, 248.0, 315.0, 388.0, 467.0],
-    strip_y: 58.0,
-    well: (0.0, 48.0, 1048.0, 466.0),
-    plot: (60.0, 92.0, 1032.0, 500.0),
-    trigger: (891.0, 58.0, 141.0, 19.0),
-    threshold_dial: false,
+    tab_x: [8.0, 95.0, 168.0, 246.5, 313.0, 386.0, 465.0],
+    well: (0.0, 48.0, 782.0, 229.0),
+    plot: (60.0, 60.0, 768.0, 265.0),
+    window: true,
+    ..SH_CARD
 };
+/// Room its row of ready shapes takes under the display.
+pub(crate) const SHAPER_SHAPES_H: f32 = 40.0;
+const SH_SHAPES: ShapeRow = ShapeRow { x: 62.0, y: 290.0, step: 78.0 };
+
+/// A row of ready shapes drawn as pictures on a dark track: the first one's left edge, the row's
+/// top, and the space from one to the next.
+struct ShapeRow {
+    x: f32,
+    y: f32,
+    step: f32,
+}
+
+impl ShapeRow {
+    const H: f32 = 24.0;
+    const PICTURE: (f32, f32) = (35.0, 13.0);
+
+    fn draw(&self, c: &mut Canvas, shapes: &[sh::Shape], own: Option<usize>, hot: Option<usize>, accent: Color) {
+        let w = self.step * shapes.len() as f32 + 2.0;
+        c.fill(PathData::default().rrect(self.x - 2.0, self.y - 1.0, w, Self::H + 2.0, 8.0), ink(0.02));
+        for (i, s) in shapes.iter().enumerate() {
+            let left = self.x + self.step * i as f32 + (self.step - 2.0 - Self::PICTURE.0) / 2.0;
+            let at = |p: (f32, f32)| (left + p.0 * Self::PICTURE.0, self.y + 5.5 + (1.0 - p.1) * Self::PICTURE.1);
+            let line: Vec<(f32, f32)> = curve_line(&sh::shape_points(s), 40).into_iter().map(at).collect();
+            let color = if own == Some(i) { accent } else { ink(if hot == Some(i) { 0.9 } else { 0.4 }) };
+            c.stroke(PathData::default().poly(&line), color, 1.0);
+        }
+    }
+
+    /// The shape at `p`, of `count`.
+    fn hit(&self, p: (f32, f32), count: usize) -> Option<usize> {
+        let inside = in_rect(p, self.x, self.y, self.step * count as f32 - 0.1, Self::H);
+        inside.then(|| ((p.0 - self.x) / self.step) as usize)
+    }
+}
 
 #[cfg(test)]
 impl ShGeo {
@@ -928,7 +974,7 @@ impl Controller {
     pub(crate) fn trance_gate_window_canvas(&self, d: &Device, def: &'static DeviceDef, accent: Color, w: f32, h: f32) -> PanelCanvas {
         let _g = TgScope::new(TG_WIN);
         let (hit, _) = self.hover_of(d.id);
-        let mut c = Canvas::default();
+        let mut c = Canvas::of_height(h);
         self.tg_draw(d, def, accent, &mut c);
         PanelCanvas {
             visible: true,
@@ -953,42 +999,51 @@ impl Controller {
         let env = self.adsr(d, def);
         let step_ms = self.step_ms(rate);
 
-        // Ring: one annular sector per step (swing-warped), then the gate-shape preview.
-        let gap = 0.6 / g.r;
-        for i in 0..steps as usize {
-            let a0 = step_angle(step_start(i, swing), steps) + gap;
-            let a1 = step_angle(if i + 1 == steps as usize { steps as f32 } else { step_start(i + 1, swing) }, steps) - gap;
-            if a1 <= a0 {
-                continue;
-            }
-            let on = mask >> i & 1 == 1;
-            let hot = hit == Hit::Step(i);
-            let fill = if on { alpha(accent, if hot { 0.16 } else { 0.08 }) } else { ink(if hot { 0.10 } else { 0.045 }) };
-            c.fill(sector(ri, g.r, a0, a1), fill);
-        }
+        // Ring: a piece for each off step and each run of on steps (swing-warped), then the
+        // gate's level over them, which falls into the off step after a run.
+        let gap = 1.1 / g.r;
+        let count = steps as usize;
+        let is_on = |i: usize| mask >> i & 1 == 1;
+        let start = |i: usize| step_angle(if i == count { steps as f32 } else { step_start(i, swing) }, steps);
         let levels = ring_levels(&env, steps, mask, swing, step_ms);
         let n = levels.len();
-        for i in (0..steps as usize).filter(|i| mask >> i & 1 == 1) {
-            let a0 = step_angle(step_start(i, swing), steps) + gap;
-            let a1 = step_angle(if i + 1 == steps as usize { steps as f32 } else { step_start(i + 1, swing) }, steps) - gap;
+        let r_of = |lv: f32| ri + (g.r - ri) * lv;
+        let mut from = 0;
+        while from < count {
+            let on = is_on(from);
+            let to = if on { (from..count).find(|&i| !is_on(i)).unwrap_or(count) } else { from + 1 };
+            let (a0, a1) = (start(from) + gap, start(to) - gap);
+            for i in from..to {
+                if hit == Hit::Step(i) {
+                    c.fill(sector(ri, g.r, start(i) + gap, start(i + 1) - gap), if on { alpha(accent, 0.08) } else { ink(0.055) });
+                }
+            }
+            from = to;
             if a1 <= a0 {
                 continue;
             }
+            c.fill(sector(ri, g.r, a0, a1), if on { alpha(accent, 0.12) } else { ink(0.045) });
             let j0 = ((a0 / std::f32::consts::TAU) * n as f32).ceil() as usize;
             let j1 = (((a1 / std::f32::consts::TAU) * n as f32).floor() as usize).min(n - 1);
-            let mut outer: Vec<(f32, f32)> = Vec::new();
-            let r_of = |lv: f32| ri + (g.r - ri) * lv;
-            outer.push(polar(r_of(levels[j0.min(n - 1)]), a0));
+            let mut outer: Vec<(f32, f32)> = vec![polar(r_of(levels[j0.min(n - 1)]), a0)];
+            let mut open = levels[j0.min(n - 1)] >= 0.004;
             for (j, lv) in levels.iter().enumerate().take(j1 + 1).skip(j0) {
+                if !on && *lv < 0.004 {
+                    break;
+                }
+                open |= *lv >= 0.004;
                 outer.push(polar(r_of(*lv), std::f32::consts::TAU * j as f32 / n as f32));
             }
-            outer.push(polar(r_of(levels[j1]), a1));
-            if levels[j0.min(n - 1)..=j1].iter().all(|l| *l < 0.004) {
+            if !open {
                 continue;
             }
-            // The fill brightens towards the envelope: bands that each start further out.
-            for band in 0..RING_BANDS {
-                let k = band as f32 / RING_BANDS as f32;
+            if on {
+                outer.push(polar(r_of(levels[j1]), a1));
+            }
+            // An even fill, then bands that each start further out.
+            let strength = if on { 1.0 } else { 0.6 };
+            for band in 0..=RING_BANDS {
+                let k = band.saturating_sub(1) as f32 / RING_BANDS as f32;
                 let mut shape = PathData::default().poly(&outer);
                 for (x, y) in outer.iter().rev() {
                     let (dx, dy) = (x - g.cx, y - g.cy);
@@ -996,7 +1051,7 @@ impl Controller {
                     let to = (ri + (r - ri) * k) / r;
                     shape = shape.l(g.cx + dx * to, g.cy + dy * to);
                 }
-                c.fill(shape.z(), alpha(accent, 0.13));
+                c.fill(shape.z(), alpha(accent, strength * if band == 0 { 0.2 } else { 0.045 }));
             }
             c.stroke(PathData::default().poly(&outer), accent, 1.5);
         }
@@ -1028,6 +1083,21 @@ impl Controller {
         );
         for (k, h) in [(0, Hit::StepMore), (1, Hit::StepFewer)] {
             let enabled = if k == 0 { steps < tg::MAX_STEPS } else { steps > 1 };
+            if g.window {
+                let (cx, cy, s) = (g.cx + 28.7, g.cy + (-19.3 + 18.0 * k as f32), if k == 0 { 1.0 } else { -1.0 });
+                let arrow = PathData::default().m(cx - 5.0, cy + 3.0 * s).l(cx, cy - 3.0 * s).l(cx + 5.0, cy + 3.0 * s).z();
+                c.fill(
+                    arrow,
+                    ink(if !enabled {
+                        0.15
+                    } else if hit == h {
+                        0.8
+                    } else {
+                        0.4
+                    }),
+                );
+                continue;
+            }
             let cy = g.cy + (-18.0 + 14.0 * k as f32) * s;
             c.chevron(
                 g.cx + 19.0 * s,
@@ -1043,9 +1113,11 @@ impl Controller {
             );
         }
         let rate_hot = hit == Hit::Rate;
+        // The rate ends 9 pt left of its chevron; the window centres both under the count.
+        let (end, cy) = if g.window { (g.cx + 5.7, g.cy + 23.0) } else { (g.cx + 18.0, g.cy + 14.0) };
         c.text(
-            g.cx - 26.0 * s,
-            g.cy + 5.0 * s,
+            end - 44.0 * s,
+            cy - 9.0 * s,
             44.0 * s,
             18.0 * s,
             tg::RATES[rate],
@@ -1054,11 +1126,16 @@ impl Controller {
             600,
             2,
         );
-        c.chevron(g.cx + 23.0 * s, g.cy + 14.0 * s, true, rgba(0xa6, 0xa8, 0xad, 1.0));
+        let chevron = if g.window { accent } else { rgba(0xa6, 0xa8, 0xad, 1.0) };
+        c.chevron(if g.window { g.cx + 14.7 } else { g.cx + 23.0 }, cy, true, chevron);
 
         // Pattern choice track.
         c.text(g.pat_label.0, g.pat_label.1, 80.0, g.pat_label.2, "Pattern", ink(0.4), 12.0, 600, 0);
-        c.outlined(g.pat.0, g.pat.1, g.pat.2, g.pat.3, false);
+        if g.window {
+            c.fill(PathData::default().rrect(g.pat.0, g.pat.1, g.pat.2, g.pat.3, g.pat.3 / 2.0), rgba(0, 0, 0, 0.45));
+        } else {
+            c.outlined(g.pat.0, g.pat.1, g.pat.2, g.pat.3, false);
+        }
         let cell = g.pat.2 / tg::PATTERN_COUNT as f32;
         for i in 0..tg::PATTERN_COUNT {
             let x = g.pat.0 + cell * i as f32;
@@ -1080,8 +1157,8 @@ impl Controller {
 
         // Envelope.
         c.text(g.env_label.0, g.env_label.1, 120.0, 19.0, "Envelope", ink(0.4), 12.0, 600, 0);
-        if g.env_fill {
-            c.fill(PathData::default().rrect(g.env.0, g.env.1, g.env.2, g.env.3, 6.0), WELL);
+        if !g.window {
+            c.fill(PathData::default().rrect(g.env.0, g.env.1, g.env.2, g.env.3, 6.0), rgba(0, 0, 0, 0.26));
         }
         let (gate_ms, span) = match &self.devices.panel.editors.gesture {
             Some(Gesture::Env { device, span, gate_ms, .. }) if *device == d.id => (*gate_ms, *span),
@@ -1127,7 +1204,7 @@ impl Controller {
         }
         let mut area = PathData::default().poly(&pts);
         area = area.l(x1, y1).l(x0, y1).z();
-        c.fill(area, vgrad(alpha(accent, 0.42), alpha(accent, 0.12)));
+        c.shade(area, accent, (y0, 0.42), (y1, 0.12));
         c.stroke(PathData::default().poly(&pts), accent, 1.5);
         let handles = [(Hit::EnvA, env.a, 1.0), (Hit::EnvD, env.a + env.d, env.s), (Hit::EnvR, gate_ms + env.r, 0.0)];
         for (hh, t, l) in handles {
@@ -1141,8 +1218,9 @@ impl Controller {
                 if hot { accent.brighter(0.6) } else { rgba(0x17, 0x18, 0x1b, 1.0) },
             );
         }
-        c.text(x0, y1 + 1.0, 80.0, 15.0, "Gate", ink(0.55), 10.5, 600, 0);
-        c.text(x1 - 100.0, y1 + 1.0, 100.0, 15.0, format!("{} ms", span.round()), ink(0.55), 10.5, 600, 2);
+        let ly = if g.window { y1 + 8.0 } else { y1 + 1.0 };
+        c.text(x0, ly, 80.0, 15.0, "Gate", ink(if g.window { 0.4 } else { 0.55 }), 10.5, 600, 0);
+        c.text(x1 - 100.0, ly, 100.0, 15.0, format!("{} ms", span.round()), ink(if g.window { 0.4 } else { 0.55 }), 10.5, 600, 2);
     }
 
     fn tg_hit(&self, d: &Device, def: &DeviceDef, p: (f32, f32)) -> Hit {
@@ -1223,11 +1301,15 @@ impl Controller {
     }
 
     /// The Shaper's expanded window picture (src/devices_ui/window/ places it): the lane tabs
-    /// over the display, the strip and Trigger on its caption row, the curve below. `w` x `h` pt.
+    /// over the display, the curve in it, the lane's ready shapes below. `w` x `h` pt.
     pub(crate) fn shaper_editor_window_canvas(&self, d: &Device, def: &'static DeviceDef, accent: Color, w: f32, h: f32) -> PanelCanvas {
         let _g = ShScope::new(SH_WIN);
-        let mut c = Canvas::default();
+        let mut c = Canvas::of_height(h);
         let cursor = self.sh_draw(d, def, accent, &mut c);
+        let (shapes, (hit, _)) = (sh::SHAPES[self.shaper_lane(d.id)], self.hover_of(d.id));
+        let hot = if let Hit::Ready(i) = hit { Some(i) } else { None };
+        c.text(0.0, SH_SHAPES.y, 48.0, ShapeRow::H, "Shape", ink(0.4), 12.0, 600, 2);
+        SH_SHAPES.draw(&mut c, shapes, None, hot, accent);
         PanelCanvas {
             visible: true,
             w: w * Z,
@@ -1285,7 +1367,7 @@ impl Controller {
         let shape_name = sh::matching_shape(lane, &pts).unwrap_or("Custom");
         let y = g.strip_y;
         let band = values[base + sh::BAND].round() as usize;
-        for p in strip_row(def, lane, band != 0) {
+        for p in if g.window { Vec::new() } else { strip_row(def, lane, band != 0) } {
             let value = match p.hit {
                 Hit::Shape => shape_name.to_string(),
                 Hit::Band => def.params[base + sh::BAND].format(band as f32),
@@ -1302,14 +1384,27 @@ impl Controller {
         self.curve_grid(d.id, c);
         let quarters = sh::DIVISION_QUARTERS[(values[base + sh::RATE].round() as usize).min(sh::DIVISIONS.len() - 1)];
         let rulers: Vec<(f32, String)> = match lane {
+            0 if g.window => [1.0, 0.5, 0.0].map(|y| (y, format!("{}%", fmt_num(100.0 * (1.0 - depth * (1.0 - y)))))).into(),
             0 => vec![(1.0, "100".into()), (0.5, fmt_num(100.0 * (1.0 - depth / 2.0))), (0.0, fmt_num(100.0 * (1.0 - depth)))],
             1 => vec![
-                (1.0, if depth as f64 * quarters > self.time_max_beats() { "Max".into() } else { "Cycle".into() }),
+                (
+                    1.0,
+                    match (depth as f64 * quarters > self.time_max_beats(), g.window) {
+                        (true, _) => "Max".into(),
+                        (false, true) if depth >= 1.0 => "1 cycle".into(),
+                        (false, _) => "Cycle".into(),
+                    },
+                ),
                 (0.0, "Now".into()),
             ],
             2 => vec![(1.0, "Wide".into()), (0.5, "As is".into()), (0.0, "Mono".into())],
             3 => vec![(1.0, "R".into()), (0.5, "C".into()), (0.0, "L".into())],
+            4 if g.window => vec![(1.0, def.params[8].format(values[8])), (0.0, def.params[7].format(values[7]))],
             5 => vec![(1.0, "Full".into()), (0.0, "Clean".into())],
+            6 if g.window => {
+                let reach = fmt_num(12.0 * depth);
+                vec![(1.0, format!("+{reach} st")), (0.5, "0 st".into()), (0.0, format!("{MINUS}{reach} st"))]
+            }
             6 => vec![(1.0, format!("+{}", fmt_num(12.0 * depth))), (0.5, "0".into()), (0.0, format!("{MINUS}{}", fmt_num(12.0 * depth)))],
             _ => vec![],
         };
@@ -1337,7 +1432,11 @@ impl Controller {
         for (ry, text) in &rulers {
             let py = sh_py(*ry);
             let r = ruler_box(*ry);
-            c.text(r.0, r.1, r.2, r.3, text.as_str(), ink(0.5), 10.0, 600, 0);
+            if g.window {
+                c.text(0.0, r.1, g.plot.0 - 12.5, r.3, text.as_str(), ink(0.5), 10.5, 600, 2);
+            } else {
+                c.text(r.0, r.1, r.2, r.3, text.as_str(), ink(0.5), 10.0, 600, 0);
+            }
             if (*ry - rest).abs() > 1e-4 {
                 c.stroke(PathData::default().m(g.plot.0, py).l(g.plot.2, py), ink(0.05), 1.0);
             }
@@ -1347,18 +1446,20 @@ impl Controller {
             self.curve_bubble(x, y, lane_text(lane, y, depth, quarters, self.time_max_beats(), values[7], values[8]), c);
         }
         // The Filter lane's ruler is its range: drag High (top) or Low (bottom).
-        if lane == 4 {
+        if lane == 4 && !g.window {
             for (idx, h, r) in [(8usize, Hit::FilterHigh, range_box(1.0)), (7, Hit::FilterLow, range_box(0.0))] {
                 let col = accent.brighter(if hit == h { 0.35 } else { 0.0 });
                 c.text(r.0, r.1, r.2, r.3, short_hz(values[idx]), alpha(col, dim), 10.0, 600, 2);
             }
         }
 
-        self.draw_trigger(d, def, c);
+        if !g.window {
+            self.draw_trigger(d, def, c);
+        }
 
         match hit {
-            Hit::LaneOn(_) | Hit::Lane(_) | Hit::Shape | Hit::Band | Hit::FilterType | Hit::Trigger => CURSOR_POINTER,
-            Hit::Split | Hit::Resonance | Hit::Bits | Hit::Decimate | Hit::Threshold | Hit::FilterHigh | Hit::FilterLow => CURSOR_NS,
+            Hit::LaneOn(_) | Hit::Lane(_) | Hit::Ready(_) | Hit::Shape | Hit::Band | Hit::FilterType | Hit::Trigger => CURSOR_POINTER,
+            Hit::Split | Hit::Resonance | Hit::Bits | Hit::Decimate | Hit::FilterHigh | Hit::FilterLow => CURSOR_NS,
             _ => curve_cursor(hit, &pts),
         }
     }
@@ -1379,33 +1480,14 @@ impl Controller {
         }
     }
 
-    /// The Trigger cell: [Sync / This track / source], in the Shaper's window with its threshold.
+    /// The card's Trigger cell: [Sync / This track / source], named under it.
     fn draw_trigger(&self, d: &Device, def: &'static DeviceDef, c: &mut Canvas) {
-        let g = sh_geo();
         let (hit, _) = self.hover_of(d.id);
-        let (tx, ty, tw, th) = g.trigger;
-        let audio = self.fv(d, def, 0) >= 0.5;
-        let split = if g.threshold_dial { tw } else { SH_TRIGGER_SPLIT };
-        c.outlined(tx, ty, tw, th, matches!(hit, Hit::Trigger | Hit::Threshold));
-        let source = self.trigger_source(d, def);
-        c.text(tx + 8.0, ty, split - 24.0, th, source, ink(0.95), 10.0, 600, 0);
-        c.chevron(tx + split - 11.0, ty + th / 2.0, true, ink(0.65));
-        if g.threshold_dial {
-            c.text(tx, 285.0, tw, 20.0, "Trigger", ink(0.92), 12.0, 600, 1);
-        } else {
-            c.fill(
-                PathData::default()
-                    .m(tx + split, ty + 3.0)
-                    .l(tx + split, ty + th - 3.0)
-                    .l(tx + split + 0.5, ty + th - 3.0)
-                    .l(tx + split + 0.5, ty + 3.0)
-                    .z(),
-                ink(0.08),
-            );
-            let thr_alpha = if audio { if hit == Hit::Threshold { 0.95 } else { 0.75 } } else { 0.35 };
-            c.text(tx + split, ty, tw - split, th, def.params[1].format(self.fv(d, def, 1)), ink(thr_alpha), 11.0, 600, 1);
-            c.text(tx - 60.0, ty, 52.0, th, "Trigger", ink(0.4), 11.5, 500, 2);
-        }
+        let (x, y, w, h) = sh_geo().trigger;
+        c.outlined(x, y, w, h, hit == Hit::Trigger);
+        c.text(x + 8.0, y, w - 24.0, h, self.trigger_source(d, def), ink(0.95), 10.0, 600, 0);
+        c.chevron(x + w - 11.0, y + h / 2.0, true, ink(0.65));
+        c.text(x, 285.0, w, 20.0, "Trigger", ink(0.92), 12.0, 600, 1);
     }
 
     /// The grid lines of the curve plot in the current geometry.
@@ -1431,18 +1513,24 @@ impl Controller {
         let g = sh_geo();
         let (hit, hp) = self.hover_of(id);
         let rest = curve.rest();
-        let mut dash = PathData::default();
-        let mut xx = g.plot.0;
-        while xx < g.plot.2 {
-            dash = dash.m(xx, sh_py(rest)).l((xx + 3.0).min(g.plot.2), sh_py(rest));
-            xx += 6.0;
+        // A curve that rests in the middle fills to that line, the others to the floor.
+        let centred = (rest - 0.5).abs() < 1e-4;
+        if centred || !g.window {
+            let mut dash = PathData::default();
+            let mut xx = g.plot.0;
+            while xx < g.plot.2 {
+                dash = dash.m(xx, sh_py(rest)).l((xx + 3.0).min(g.plot.2), sh_py(rest));
+                xx += 6.0;
+            }
+            c.stroke(dash, ink(0.22), 1.0);
         }
-        c.stroke(dash, ink(0.22), 1.0);
 
         let curve_alpha = if on { 1.0 } else { 0.4 };
         let line: Vec<(f32, f32)> = curve_line(pts, 240).into_iter().map(|(x, y)| (sh_px(x), sh_py(y))).collect();
-        let area = PathData::default().poly(&line).l(g.plot.2, g.plot.3).l(g.plot.0, g.plot.3).z();
-        c.fill(area, vgrad(alpha(accent, 0.3 * curve_alpha), alpha(accent, 0.04 * curve_alpha)));
+        let floor = if centred { sh_py(rest) } else { g.plot.3 };
+        let area = PathData::default().poly(&line).l(g.plot.2, floor).l(g.plot.0, floor).z();
+        let foot = if centred { 0.3 } else { 0.04 };
+        c.shade(area, accent, (g.plot.1, 0.26 * curve_alpha), (g.plot.3, foot * curve_alpha));
         c.stroke(PathData::default().poly(&line), alpha(accent, if on { 1.0 } else { 0.45 }), 2.0);
         let over_plot = in_rect(hp, g.well.0, g.well.1, g.well.2, g.well.3);
         let gesture = match &self.devices.panel.editors.gesture {
@@ -1524,23 +1612,24 @@ impl Controller {
                 return Hit::Lane(l);
             }
         }
-        let y = g.strip_y;
-        let banded = values[base + sh::BAND] >= 0.5;
-        if let Some(pill) = strip_row(def, lane, banded).iter().find(|r| in_rect(p, r.x, y, r.w, STRIP_H)) {
-            return pill.hit;
-        }
-        let (tx, ty, tw, th) = g.trigger;
-        let split = if g.threshold_dial { tw } else { SH_TRIGGER_SPLIT };
-        if in_rect(p, tx, ty, split, th) {
-            return Hit::Trigger;
-        }
-        if !g.threshold_dial && in_rect(p, tx + split, ty, tw - split, th) {
-            return if values[0] >= 0.5 { Hit::Threshold } else { Hit::None };
+        if g.window {
+            if let Some(i) = SH_SHAPES.hit(p, sh::SHAPES[lane].len()) {
+                return Hit::Ready(i);
+            }
+        } else {
+            let banded = values[base + sh::BAND] >= 0.5;
+            if let Some(pill) = strip_row(def, lane, banded).iter().find(|r| in_rect(p, r.x, g.strip_y, r.w, STRIP_H)) {
+                return pill.hit;
+            }
+            let (x, y, w, h) = g.trigger;
+            if in_rect(p, x, y, w, h) {
+                return Hit::Trigger;
+            }
         }
         if !in_rect(p, g.well.0, g.well.1, g.well.2, g.well.3) {
             return Hit::None;
         }
-        if lane == 4 {
+        if lane == 4 && !g.window {
             for (h, r) in [(Hit::FilterHigh, range_box(1.0)), (Hit::FilterLow, range_box(0.0))] {
                 if in_rect(p, r.0, r.1, r.2, r.3) {
                     return h;
@@ -1881,21 +1970,23 @@ impl Controller {
             (DOWN, Hit::Resonance) => self.begin_param(device, 6, hit, p, e, None),
             (DOWN, Hit::Bits) => self.begin_param(device, 9, hit, p, e, None),
             (DOWN, Hit::Decimate) => self.begin_param(device, 10, hit, p, e, None),
-            (DOWN, Hit::Threshold) => self.begin_param(device, 1, hit, p, e, None),
+            (DOWN, Hit::Ready(i)) => {
+                if let Some(shape) = sh::SHAPES[lane].get(i) {
+                    self.set_many(device, "Edit Shape", CurveOf::Lane(lane).writes(&sh::shape_points(shape)));
+                }
+            }
             (DOWN, Hit::FilterLow) => self.begin_param(device, 7, hit, p, e, None),
             (DOWN, Hit::FilterHigh) => self.begin_param(device, 8, hit, p, e, None),
             (DOUBLE, Hit::Split) => self.panel_reset(device, (base + sh::SPLIT) as i32),
             (DOUBLE, Hit::Resonance) => self.panel_reset(device, 6),
             (DOUBLE, Hit::Bits) => self.panel_reset(device, 9),
             (DOUBLE, Hit::Decimate) => self.panel_reset(device, 10),
-            (DOUBLE, Hit::Threshold) => self.panel_reset(device, 1),
             (DOUBLE, Hit::FilterLow) => self.panel_reset(device, 7),
             (DOUBLE, Hit::FilterHigh) => self.panel_reset(device, 8),
             (WHEEL, Hit::Split) => self.panel_step(device, (base + sh::SPLIT) as i32, step(e.wheel), e.shift),
             (WHEEL, Hit::Resonance) => self.panel_step(device, 6, step(e.wheel), e.shift),
             (WHEEL, Hit::Bits) => self.panel_step(device, 9, step(e.wheel), e.shift),
             (WHEEL, Hit::Decimate) => self.panel_step(device, 10, step(e.wheel), e.shift),
-            (WHEEL, Hit::Threshold) => self.panel_step(device, 1, step(e.wheel), e.shift),
             (WHEEL, Hit::FilterLow) => self.panel_step(device, 7, step(e.wheel), e.shift),
             (WHEEL, Hit::FilterHigh) => self.panel_step(device, 8, step(e.wheel), e.shift),
             _ => self.curve_event(device, def, CurveOf::Lane(lane), e, hit),

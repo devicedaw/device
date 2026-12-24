@@ -19,7 +19,7 @@ use std::cell::RefCell;
 
 /// The picture's size in the card (reference points), and its inner margin.
 pub(crate) const PIC_W: f32 = 332.0;
-pub(crate) const PIC_H: f32 = 104.0;
+pub(crate) const PIC_H: f32 = 72.0;
 const PIC_M: f32 = 6.0;
 /// The model hit: sample rate, length (the longest front plus the longest tail, ms),
 /// decay (ms), and where the log time axis turns (ms).

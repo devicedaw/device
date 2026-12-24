@@ -16,7 +16,7 @@ pub static TREMOLO: DeviceDef = DeviceDef {
         ParamDef::new("depth", "Depth", 0.0, 100.0, 70.0, LINEAR, "%", Format::Percent)
             .help("How far the volume dips at the bottom of each cycle."),
         ParamDef::choice("shape", "Shape", SHAPES, 0).help("LFO waveform: Sine and Triangle swell, Square chops, Saw Down ramps."),
-        ParamDef::new("stereo_phase", "Stereo Phase", 0.0, 180.0, 0.0, LINEAR, "deg", Format::Plain(0))
+        ParamDef::new("stereo_phase", "Stereo Phase", 0.0, 180.0, 0.0, LINEAR, "deg", Format::Degrees)
             .label("Stereo")
             .help("Offset of the right channel's LFO; 180 deg makes the channels alternate."),
         ParamDef::new("mix", "Mix", 0.0, 100.0, 100.0, LINEAR, "%", Format::Percent)

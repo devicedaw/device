@@ -71,16 +71,17 @@ paths are in `crates/dstudio-app/`.
   Compressor, Limiter, Gate, Glue Compressor, Character Compressor and Mastering
   Limiter; Transient Shaper; Multiband Compressor; Delay, Echo and Reverb; Distortion, Tape Saturation,
   Soft Clipper and Bit Crusher; Utility, Stereo Widener, Tuner and Spectrum; Trance Gate; De-Clipper, De-Esser, De-Hummer and De-Noiser; Pitch Shifter, Grains and Pitch Corrector; Shaper; LFO; Ducker, Carve, Depth EQ, Voice Shifter and Weave). Every built-in effect has one; the window button shows only on those cards. Instruments (Synth, Sampler, Drum Rack, Pad Sampler) and the Rack keep everything in their card and have no window button. A
-  window is a face 960 pt wide (Ring Mod 860): a top bar (power, presets, the device's header pills), a
+  window has the size its effect needs (`kit` in `window/mod.rs`: size, display, plot and meters): a header (power,
+  presets, then modes, views and the sidechain at the right, from a list of `Head`), a
   large display (the card's canvas drawn at window size with its axis and
-  legend), In / Out meters, and rows of controls laid out with the same
-  gutter rule (fixed clusters, even gaps, a rule in each inner gap). A field
+  legend), In / Out meters, and cards of controls 100 pt high (`win_card`, from groups of
+  `Item`: each group centred in its share, a rule between two). A field
   window's display (`window_fields.rs`) asks the card's curve model in
   `fields.rs` for its window form (`Input::win`): a taller ladder, a
   time or frequency axis with units under the plot, and a legend naming each
   series; dragging the plot moves the card field's two parameters. Character
   Mod's picture reads in its circuit's own unit (ms delay, Hz sweep, dB gain or
-  pan) with the band its series travel, and its rack card drops the artifacts
+  pan) with the band its series travel, and its second card drops the artifacts
   a circuit lacks; its Seed pill plays the next take (`ACT_SEED`). A dynamics
   window's display (`window_dynamics.rs`) is a level history: each
   meter poll appends the device's input, output and gain reduction
@@ -88,16 +89,12 @@ paths are in `crates/dstudio-app/`.
   span the header pills pick (1, 4 or 10 s, `ACT_SPAN`) as a gain-reduction lane
   over a dBFS level plot, one pixel per dB in both, with the threshold (or
   ceiling) as a dashed line you drag. Hold view freezes the history. Each
-  device's first card carries a transfer square: the static curve of the
+  device's card carries a transfer square: the static curve of the
   card's law over −48..0 dB with the knee and the live operating point
   (Character Compressor's comes from its model's computed curve). Character
-  Compressor's rack card switches between Detector, Sidechain and Level
+  Compressor's second card switches between Detector, Sidechain and Level
   sections (`ACT_SECTION`; the Level band pills reuse `ACT_TAME_BAND`).
-  Mastering Limiter's display adds a loudness lane: the output's short-term
-  level (unweighted mean power over 3 s) against the Target picker's level
-  (`MENU_TARGET`: Streaming −14, Broadcast −23, Hot −9 LUFS), restarted by
-  Loudness Reset (`ACT_LOUD_RESET`), and draws its ceiling as a second,
-  solid line with its own grip. Transient Shaper's window
+  Mastering Limiter draws its ceiling as a second line with its own pill. Transient Shaper's window
   (`window_shaper.rs`) scopes the output (the card's gain scope) with
   the gain it applied, and its card holds a picture of a model hit (the
   kernel's detector run on a synthetic kick) whose two handles drag Attack
@@ -105,24 +102,21 @@ paths are in `crates/dstudio-app/`.
   (`window_multiband.rs`) draws the three bands on a log 20 Hz..20 kHz
   axis against 0..−80 dBFS: each band's level and gain (the card's smoothed
   band meters), its Threshold and Up Threshold as lines you drag, and the two
-  crossovers as vertical handles. Its rack card edits the band picked in its
-  Band menu (`MENU_MB_BAND`, `ACT_MB_BAND`; the same selection as the card's)
+  crossovers as vertical handles. Its second card edits the band picked in
+  the header (`ACT_MB_BAND`; the same selection as the card's)
   beside that band's transfer square. Delay's and Reverb's windows draw their
   card's field (`panel_fields.rs`, `field_canvas`) at the plot's size, with
   its own wash image for the window (washes are keyed by device and surface),
   and send the display's pointer events through the card's field handlers:
   `field_size` hit-tests in the window's plot while the event comes from the
   window (`canvas.window`). The header carries the card's View pills
-  (`ACT_VIEW`), Delay's rack edits the repeat-EQ band picked in its Band menu
-  (`MENU_DELAY_BAND`, `ACT_DELAY_BAND`), and Reverb's Filter range is a bare
-  canvas (`range_canvas`, the window square without its well) whose two
-  handles drag Low Cut and High Cut. `--window-height` sets the OS window's
-  height for screenshots of the 700 pt Reverb window. Echo's window adds a
-  tape strip above the display (the window square, `echo_tape_canvas`): the
+  (`ACT_VIEW`), and Delay's card edits the repeat-EQ band picked in its Band menu
+  (`MENU_DELAY_BAND`, `ACT_DELAY_BAND`). Echo's window draws its tape as a loop
+  above the display (the window square, `echo_tape_canvas`): the
   erase and record heads and each playback head at its distance, lit while
   it plays. Its Throw pill is momentary (`PILL_MOMENTARY`, `panel_latch`),
-  and its Character latch (`ACT_SECTION`) swaps the rack between the tail
-  filters and ducking and the machine's character. The waveshapers
+  and its Character button (`ACT_SECTION`) puts the machine's character in the
+  place of the tail and the meters. The waveshapers
   (`window_wave.rs`) draw the static transfer from the core's
   `distortion_transfer`, `tape_transfer` and `clipper_transfer` as the sine
   peak out against the sine peak in on a 48 dB square, and the Bit Crusher
@@ -141,8 +135,8 @@ paths are in `crates/dstudio-app/`.
   the window's canvas sends its editor events with kind + 16 so they are hit
   tested in the window's geometry. The De-Clipper joins the waveshapers
   (its law is the card's `declipper_wave`); De-Esser, De-Hummer and
-  De-Noiser draw `graph_canvas` under a `WindowScope` (plot
-  `panel_graph::WIN_PLOT`), and their pointer events carry phase + 16 so
+  De-Noiser draw `graph_canvas` under a `WindowScope` (their
+  `plot_size`), and their pointer events carry phase + 16 so
   drags are hit tested at that size. Pitch Shifter and Grains draw
   `field_canvas` with `window` set (the field adds its axes, legend and
   readouts); Pitch Corrector draws `trace_window_canvas`, which shares

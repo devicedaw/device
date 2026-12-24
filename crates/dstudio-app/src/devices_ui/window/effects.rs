@@ -1,9 +1,10 @@
 //! Windows of the remaining effects: waveshapers, Utility, Spectrum, Tuner, the repair tools,
 //! Trance Gate, Widener, Shaper, LFO and Pitch Corrector.
 
+use super::controls::{Head, knob, switch};
+use super::dynamics::{TRACK_MENU_W, labels};
 use super::{
-    ACT_HOLD, ACT_SPEC_RESET, BOX_CARD, BOX_DISPLAY, Builder, INSET, Item, Kit, MENU_TRIGGER, PILL_GHOST, PILL_GHOST_LATCH, Row, TEXT,
-    TG_DISPLAY_X, accent_of, kit, pill_w,
+    ACT_HOLD, ACT_SPEC_RESET, BOX_CARD, BOX_DISPLAY, Builder, INSET, Item, Kit, MENU_TRIGGER, Menu, PILL_CHOICE, TEXT, TG_DISPLAY_X, kit,
 };
 use crate::PanelText;
 use crate::controller::Controller;
@@ -14,419 +15,281 @@ use dstudio_core::builtin::DeviceDef;
 use slint::Color;
 
 impl Controller {
-    /// Waveshapers and the Bit Crusher: one card under the display. Distortion: Drive and
-    /// Bias, the Mode pills, Tone, then Gain, Mix and Output. Tape Saturation: Drive and
-    /// Compression, Mode, Warmth and Noise, Mix and Output. Soft Clipper: Input and Ceiling,
-    /// Shape and Softness, Gain Match, Mix and Output. Bit Crusher (its card under the
-    /// display only, the meters running beside it): Bit Depth, Dither, Downsample and
-    /// Jitter, Mix.
-    pub(super) fn wave_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder, y: f32) -> f32 {
-        let pills = |id: &str| -> Vec<(&'static str, f32)> {
-            def.param(id).map_or_else(Vec::new, |p| p.choices.iter().enumerate().map(|(i, c)| (*c, i as f32)).collect())
+    /// Waveshapers and the Bit Crusher: the mode in the header, one card under the display.
+    pub(super) fn wave_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder) {
+        let out = || vec![knob("mix", "Mix"), knob("output_gain", "Output")];
+        let (header, clusters) = match def.id {
+            "distortion" => (
+                vec![vec![Head::Choice("mode", "Mode")]],
+                vec![
+                    vec![knob("drive", "Drive"), knob("bias", "Bias")],
+                    vec![knob("tone", "Tone")],
+                    vec![knob("output", "Gain"), knob("mix", "Mix"), knob("output_gain", "Output")],
+                ],
+            ),
+            "tapesaturation" => (
+                vec![vec![Head::Choice("mode", "Mode")]],
+                vec![
+                    vec![knob("drive", "Drive"), knob("compression", "Compression")],
+                    vec![knob("warmth", "Warmth"), knob("noise", "Noise")],
+                    out(),
+                ],
+            ),
+            "soft-clipper" => (
+                vec![vec![Head::Choice("shape", "Shape")], vec![Head::Switch("gain_match", "Gain Match")]],
+                vec![vec![knob("input", "Input"), knob("ceiling", "Ceiling")], vec![knob("softness", "Softness")], out()],
+            ),
+            "declipper" => (
+                vec![vec![Head::Choice("oversampling", "Oversampling")]],
+                vec![vec![knob("threshold", "Threshold"), knob("ceiling", "Ceiling")], vec![knob("mix", "Mix")]],
+            ),
+            _ => (
+                vec![vec![Head::Switch("smooth", "Smooth")]],
+                vec![
+                    vec![knob("bitdepth", "Bit Depth")],
+                    vec![knob("dither", "Dither"), knob("downsample", "Downsample"), knob("jitter", "Jitter")],
+                    out(),
+                ],
+            ),
         };
-        let knob = |id, name, size, w| Item::Knob(id, name, size, w, false);
-        let row = Row::main(y);
-        let clusters = match def.id {
-            "distortion" => vec![
-                (vec![knob("drive", "Drive", 2, 70.0), knob("bias", "Bias", 1, 52.0)], 8.0),
-                (vec![Item::Pills("mode", pills("mode"), "Mode", 268.0)], 8.0),
-                (vec![knob("tone", "Tone", 1, 52.0)], 8.0),
-                (vec![knob("output", "Gain", 1, 62.0), knob("mix", "Mix", 1, 52.0), knob("output_gain", "Output", 1, 62.0)], 8.0),
-            ],
-            "tapesaturation" => vec![
-                (vec![knob("drive", "Drive", 2, 70.0), knob("compression", "Compression", 1, 76.0)], 8.0),
-                (vec![Item::Pills("mode", pills("mode"), "Mode", 224.0)], 8.0),
-                (vec![knob("warmth", "Warmth", 1, 76.0), knob("noise", "Noise", 1, 76.0)], 8.0),
-                (vec![knob("mix", "Mix", 1, 76.0), knob("output_gain", "Output", 1, 76.0)], 8.0),
-            ],
-            "soft-clipper" => vec![
-                (vec![knob("input", "Input", 2, 64.0), knob("ceiling", "Ceiling", 2, 64.0)], 12.0),
-                (vec![Item::Pills("shape", pills("shape"), "Shape", 184.0), knob("softness", "Softness", 1, 62.0)], 24.0),
-                (
-                    vec![
-                        Item::ToggleW("gain_match", "Gain Match", 72.0),
-                        knob("mix", "Mix", 1, 62.0),
-                        knob("output_gain", "Output", 1, 62.0),
-                    ],
-                    14.0,
-                ),
-            ],
-            "declipper" => vec![
-                (vec![knob("threshold", "Threshold", 2, 76.0), knob("ceiling", "Ceiling", 2, 76.0)], 8.0),
-                (vec![Item::Pills("oversampling", pills("oversampling"), "Oversampling", 130.0)], 8.0),
-                (vec![knob("mix", "Mix", 1, 62.0)], 8.0),
-            ],
-            _ => vec![
-                (vec![knob("bitdepth", "Bit Depth", 2, 70.0)], 8.0),
-                (
-                    vec![knob("dither", "Dither", 1, 76.0), knob("downsample", "Downsample", 1, 76.0), knob("jitter", "Jitter", 1, 76.0)],
-                    14.0,
-                ),
-                (vec![knob("mix", "Mix", 1, 76.0)], 8.0),
-            ],
-        };
-        // The Bit Crusher's card ends under the display, its meters running down beside it.
-        let full = b.w;
-        if def.id == "bitcrusher" {
-            b.w = kit(def).display.2 + 2.0 * INSET;
-        }
-        self.win_card(d, def, b, row, clusters);
-        b.w = full;
-        row.y + row.h + 16.0
+        self.win_header(d, def, b, header);
+        self.win_card(d, def, b, 26.0, clusters);
     }
 
-    /// Utility: three cards in the face's left part, each its controls centred: Channel
-    /// Mode and the two phase switches; Width, Mono, Bass Mono with its frequency and
-    /// Listen; Gain, Balance, Mute and DC Filter.
-    pub(super) fn utility_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder) -> f32 {
-        let idx = |id: &str| def.index_of(id).map_or(-1, |i| i as i32);
-        let val = |id: &str| def.param(id).map_or(0.0, |p| self.panel_value(d, def, p));
-        let label = |id: &str| def.param(id).map_or_else(String::new, |p| p.format(self.panel_value(d, def, p)));
-        let knob = |id, name, size, w, inert| Item::Knob(id, name, size, w, inert);
-        let full = b.w;
-        b.w = kit(def).display.2 + 2.0 * INSET;
-        let bass = val("bass_mono") >= 0.5;
-        let rows = [
-            (
-                Row { y: 60.0, h: 96.0, dial: 28.0, value: 45.0, pill: 11.0, picker: 11.0 },
-                vec![
-                    Item::Picker(idx("channel_mode"), label("channel_mode"), "Channel Mode", 116.0, false),
-                    Item::ToggleW("phase_l", "Phase L", 100.0),
-                    Item::ToggleW("phase_r", "Phase R", 56.0),
-                ],
-            ),
-            (
-                Row { y: 168.0, h: 112.0, dial: 29.0, value: 54.0, pill: 27.0, picker: 27.0 },
-                vec![
-                    knob("width", "Width", 1, 78.0, false),
-                    Item::ToggleW("mono", "Mono", 78.0),
-                    Item::ToggleW("bass_mono", "Bass Mono", 106.0),
-                    knob("bass_mono_freq", "Frequency", 1, 52.0, !bass),
-                    Item::Latch("bass_mono_audition", "Listen", "Audition", 120.0, !bass),
-                ],
-            ),
-            (
-                Row { y: 292.0, h: 118.0, dial: 32.0, value: 59.0, pill: 35.0, picker: 35.0 },
-                vec![
-                    knob("gain", "Gain", 2, 81.0, false),
-                    knob("balance", "Balance", 1, 87.0, false),
-                    Item::ToggleW("mute", "Mute", 92.0),
-                    Item::ToggleW("dc_filter", "DC Filter", 64.0),
-                ],
-            ),
+    /// Utility: three cards, each its controls centred: Channel Mode and the two phase
+    /// switches; Width, Mono, Bass Mono with its frequency and Audition; Gain, Balance, Mute
+    /// and DC Filter.
+    pub(super) fn utility_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder) {
+        let off = def.param("bass_mono").is_none_or(|p| self.panel_value(d, def, p) < 0.5);
+        // (card top, height, where its controls' row starts)
+        let cards = [
+            (60.0, 96.0, 50.0, vec![Item::Picker(self.menu(d, def, "channel_mode"), "Channel Mode", false)]),
+            (168.0, 112.0, 174.0, vec![knob("width", "Width"), switch("mono", "Mono")]),
+            (292.0, 112.0, 298.0, vec![knob("gain", "Gain"), knob("balance", "Balance")]),
         ];
-        for (row, items) in rows {
-            self.win_card(d, def, b, row, vec![(items, 0.0)]);
+        let rest = [
+            vec![switch("phase_l", "Phase L"), switch("phase_r", "Phase R")],
+            vec![
+                switch("bass_mono", "Bass Mono"),
+                Item::Knob("bass_mono_freq", "Frequency", off),
+                Item::Switch("bass_mono_audition", "Audition", off),
+            ],
+            vec![switch("mute", "Mute"), switch("dc_filter", "DC Filter")],
+        ];
+        for ((y, h, row, mut items), rest) in cards.into_iter().zip(rest) {
+            b.rect(BOX_CARD, b.left, y, b.right - b.left, h);
+            // The two halves stand further apart than the controls of each.
+            items.push(Item::Picture(0.0));
+            items.extend(rest);
+            self.win_row(d, def, b, row, UTILITY_GAP, vec![items]);
         }
-        b.w = full;
-        700.0
     }
 
-    /// Spectrum: header (View pills, Reset and Hold view, History and Color), the analyser
-    /// in the display (the Split view's spectrogram in a well of its own below the 2D
-    /// part), and one card: FFT, Window, Channel | Slope, Ceiling, Range | Smoothing,
-    /// Averaging, Peak Hold, Decay.
-    pub(super) fn spectrum_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder, y: f32) -> f32 {
-        let val = |id: &str| def.param(id).map_or(0.0, |p| self.panel_value(d, def, p));
-        let idx = |id: &str| def.index_of(id).map_or(-1, |i| i as i32);
-        let label = |id: &str| def.param(id).map_or_else(String::new, |p| p.format(self.panel_value(d, def, p)));
-        let mode = val("display_mode").round() as i32;
-        let mut x = self.header_choice(d, def, b, "display_mode", b.w - INSET);
-        x = Self::header_rule(b, x);
-        let rw = pill_w("Reset") + 4.0;
-        b.pill(PILL_GHOST, ACT_SPEC_RESET, 0, x - rw, 10.5, rw, "Reset", false);
-        x -= rw + 10.0 + 77.5;
-        b.pill(PILL_GHOST_LATCH, ACT_HOLD, 0, x, 10.5, 77.5, "Hold view", self.win_held(d.id));
-        x = Self::header_rule(b, x);
-        x = self.header_picker(d, def, b, "history_depth", "History", x, mode == crate::devices_ui::window_spectrum::MODE_2D);
-        self.header_picker(d, def, b, "color_scheme", "Color", x - 24.0, false);
+    /// Spectrum: colours and history, the held picture and Reset, the view in the header; the
+    /// analysis, the scale and the ballistics below.
+    pub(super) fn spectrum_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder) {
+        use crate::devices_ui::window_spectrum::{MODE_2D, MODE_SPLIT, SPLIT_GRAM_Y};
+        let mode = def.param("display_mode").map_or(0, |p| self.panel_value(d, def, p).round() as i32);
+        let header = vec![
+            vec![
+                Head::NamedMenu(self.menu(d, def, "color_scheme"), "Color", false),
+                Head::NamedMenu(self.menu(d, def, "history_depth"), "History", mode == MODE_2D),
+            ],
+            vec![Head::ActSwitch(ACT_HOLD, self.win_held(d.id), "Hold view"), Head::Button(ACT_SPEC_RESET, "Reset")],
+            vec![Head::Choice("display_mode", "")],
+        ];
+        self.win_header(d, def, b, header);
         // Split: the 2D part in the display, the spectrogram in its own well below.
-        if mode == crate::devices_ui::window_spectrum::MODE_SPLIT {
-            let k = kit(def);
-            if let Some(bx) = b.boxes.iter_mut().find(|bx| bx.kind == BOX_DISPLAY) {
-                bx.h = (k.plot.1 + crate::devices_ui::window_spectrum::SPLIT_GRAM_Y - 16.0) * Z;
-            }
+        if mode == MODE_SPLIT
+            && let Some(bx) = b.boxes.iter_mut().find(|bx| bx.kind == BOX_DISPLAY)
+        {
+            bx.h = (kit(def).plot.1 + SPLIT_GRAM_Y - 16.0) * Z;
         }
-        let row = Row::main(y);
-        self.win_card(
-            d,
-            def,
-            b,
-            row,
-            vec![
-                (
-                    vec![
-                        Item::Picker(idx("fft_size"), label("fft_size"), "FFT", 104.0, false),
-                        Item::Picker(idx("window"), label("window"), "Window", 104.0, false),
-                        Item::Picker(idx("channel_mode"), label("channel_mode"), "Channel", 104.0, false),
-                    ],
-                    0.0,
-                ),
-                (
-                    vec![
-                        Item::Knob("slope", "Slope", 2, 70.0, false),
-                        Item::Knob("db_ceiling", "Ceiling", 2, 70.0, false),
-                        Item::Knob("db_range", "Range", 2, 70.0, false),
-                    ],
-                    4.0,
-                ),
-                (
-                    vec![
-                        Item::Knob("smoothing", "Smoothing", 1, 76.0, false),
-                        Item::Knob("averaging", "Averaging", 1, 76.0, false),
-                        Item::Picker(idx("peak_hold"), label("peak_hold"), "Peak Hold", 90.0, false),
-                        Item::Knob("decay", "Decay", 1, 70.0, false),
-                    ],
-                    4.0,
-                ),
-            ],
-        );
-        row.y + row.h + 16.0
+        let pick = |id, name| Item::Picker(self.menu(d, def, id), name, false);
+        // As wide as the usual choices; the longest name is wider.
+        let window = self.menu(d, def, "window").at_least("Blackman");
+        let clusters = vec![
+            vec![pick("fft_size", "FFT"), Item::Picker(window, "Window", false), pick("channel_mode", "Channel")],
+            vec![knob("slope", "Slope"), knob("db_ceiling", "Ceiling"), knob("db_range", "Range")],
+            vec![knob("smoothing", "Smoothing"), knob("averaging", "Averaging"), pick("peak_hold", "Peak Hold"), knob("decay", "Decay")],
+        ];
+        self.win_card(d, def, b, 14.0, clusters);
     }
 
-    /// Tuner: a short card: Tuning and Reference, then Mute Output.
-    pub(super) fn tuner_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder, y: f32) -> f32 {
-        let idx = |id: &str| def.index_of(id).map_or(-1, |i| i as i32);
-        let label = |id: &str| def.param(id).map_or_else(String::new, |p| p.format(self.panel_value(d, def, p)));
-        let row = Row { y, h: 68.0, dial: 20.0, value: 17.0, pill: 4.0, picker: 4.0 };
-        self.win_card(
-            d,
-            def,
-            b,
-            row,
-            vec![
-                (
-                    vec![
-                        Item::Picker(idx("tuning"), label("tuning"), "Tuning", 124.0, false),
-                        Item::Picker(idx("reference"), label("reference"), "Reference", 124.0, false),
-                    ],
-                    0.0,
-                ),
-                (vec![Item::ToggleW("mute_output", "Mute Output", 96.0)], 0.0),
-            ],
-        );
-        row.y + row.h + 16.0
+    /// Tuner: Tuning, Reference and Mute in the header; the display fills the window.
+    pub(super) fn tuner_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder) {
+        let menu = |id, name| vec![Head::Menu(self.menu(d, def, id), name, 0.0, false)];
+        let header = vec![menu("tuning", "Tuning"), menu("reference", "Reference"), vec![Head::Switch("mute_output", "Mute")]];
+        self.win_header(d, def, b, header);
     }
 
-    /// De-Esser, De-Hummer and De-Noiser: one card with every control (the De-Esser's Listen
-    /// switch in a cluster of its own).
-    pub(super) fn repair_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder, y: f32) -> f32 {
-        let listen = || Item::Pills("listen", vec![("Off", 0.0), ("On", 1.0)], "Listen", 96.0);
-        let knob = |id, name, size, w| Item::Knob(id, name, size, w, false);
-        let row = Row::main(y);
-        let clusters = match def.id {
-            "deesser" => vec![
-                (
-                    vec![
-                        knob("frequency", "Frequency", 2, 86.0),
-                        knob("bandwidth", "Bandwidth", 2, 86.0),
-                        knob("threshold", "Threshold", 1, 76.0),
-                        knob("reduction", "Reduction", 1, 76.0),
-                        knob("mix", "Mix", 1, 76.0),
-                    ],
-                    0.0,
-                ),
-                (vec![listen()], 0.0),
-            ],
-            "dehummer" => vec![
-                (
-                    vec![
-                        knob("frequency", "Frequency", 2, 86.0),
-                        knob("num_harmonics", "Harmonics", 2, 86.0),
-                        knob("notch_width", "Q", 1, 66.0),
-                        knob("depth", "Depth", 1, 66.0),
-                        knob("mix", "Mix", 1, 66.0),
-                    ],
-                    0.0,
-                ),
-                (vec![listen()], 0.0),
-            ],
-            _ => vec![
-                (
-                    vec![
-                        knob("threshold", "Threshold", 2, 86.0),
-                        knob("reduction", "Reduction", 2, 86.0),
-                        knob("frequency_smoothing", "Freq Smooth", 1, 92.0),
-                        knob("attack", "Attack", 1, 92.0),
-                        knob("release", "Release", 1, 92.0),
-                        knob("mix", "Mix", 1, 92.0),
-                    ],
-                    0.0,
-                ),
-                (vec![listen()], 0.0),
-            ],
+    /// The De-Hummer's mains pills: they set Frequency, which reaches the odd hums in between.
+    fn mains(&self, d: &Device, def: &'static DeviceDef) -> Head {
+        let hz = def.param("frequency").map_or(0.0, |p| self.panel_value(d, def, p));
+        let index = def.index_of("frequency").map_or(-1, |i| i as i32);
+        let items = [50.0, 60.0].iter().enumerate().map(|(i, v)| (format!("{v:.0} Hz"), (hz - v).abs() < 0.05, i as i32)).collect();
+        Head::Pills(PILL_CHOICE, index, items, "Mains", 2.0)
+    }
+
+    /// De-Esser, De-Hummer and De-Noiser: Listen in the header, one card with every control.
+    pub(super) fn repair_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder) {
+        let listen = vec![Head::Switch("listen", "Listen")];
+        let (header, controls) = match def.id {
+            "deesser" => (
+                vec![listen],
+                vec![
+                    knob("frequency", "Frequency"),
+                    knob("bandwidth", "Bandwidth"),
+                    knob("threshold", "Threshold"),
+                    knob("reduction", "Reduction"),
+                    knob("mix", "Mix"),
+                ],
+            ),
+            "dehummer" => (
+                vec![vec![self.mains(d, def)], listen],
+                vec![
+                    knob("frequency", "Frequency"),
+                    knob("num_harmonics", "Harmonics"),
+                    knob("notch_width", "Q"),
+                    knob("depth", "Depth"),
+                    knob("mix", "Mix"),
+                ],
+            ),
+            _ => (
+                vec![listen],
+                vec![
+                    knob("threshold", "Threshold"),
+                    knob("reduction", "Reduction"),
+                    knob("frequency_smoothing", "Freq Smooth"),
+                    knob("attack", "Attack"),
+                    knob("release", "Release"),
+                    knob("mix", "Mix"),
+                ],
+            ),
         };
-        self.win_card(d, def, b, row, clusters);
-        row.y + row.h + 16.0
+        self.win_header(d, def, b, header);
+        self.win_card(d, def, b, 26.0, vec![controls]);
     }
 
     /// Trance Gate: the ring panel down the left; under the envelope, one card with the
     /// envelope's Attack, Decay, Sustain and Release, Swing, and Mix.
-    pub(super) fn trance_gate_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder, y: f32) -> f32 {
-        let knob = |id, name| Item::Knob(id, name, 1, 62.0, false);
-        let row = Row { y, h: 100.0, dial: 26.0, value: 52.0, pill: 28.0, picker: 44.0 };
-        b.rect(BOX_CARD, INSET, 56.0, TG_DISPLAY_X - INSET - 14.0, row.y + row.h - 56.0);
-        b.left = TG_DISPLAY_X;
-        self.win_card(
-            d,
-            def,
-            b,
-            row,
-            vec![
-                (vec![knob("attack", "Attack"), knob("decay", "Decay"), knob("sustain", "Sustain"), knob("release", "Release")], 0.0),
-                (vec![knob("swing", "Swing")], 0.0),
-                (vec![knob("mix", "Mix")], 0.0),
-            ],
-        );
-        b.left = INSET;
-        row.y + row.h + 16.0
+    pub(super) fn trance_gate_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder) {
+        let (_, top, _, _) = kit(def).display;
+        b.rect(BOX_CARD, INSET, top, TG_DISPLAY_X - INSET - 12.0, b.y + super::CARD_H - top);
+        let envelope = vec![knob("attack", "Attack"), knob("decay", "Decay"), knob("sustain", "Sustain"), knob("release", "Release")];
+        self.win_card(d, def, b, 26.0, vec![envelope, vec![knob("swing", "Swing")], vec![knob("mix", "Mix")]]);
     }
 
-    /// Stereo Widener: one card under the display: Width and Low Cut, Mid and Side Gain, Mix.
-    pub(super) fn widener_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder, y: f32) -> f32 {
-        let knob = |id, name, size, w| Item::Knob(id, name, size, w, false);
-        let full = b.w;
-        b.w = kit(def).display.2 + 2.0 * INSET;
-        let row = Row::main(y);
-        self.win_card(
-            d,
-            def,
-            b,
-            row,
-            vec![
-                (vec![knob("width2", "Width", 2, 76.0), knob("lowcut", "Low Cut", 2, 76.0)], 10.0),
-                (vec![knob("midgain", "Mid Gain", 1, 76.0), knob("sidegain", "Side Gain", 1, 76.0)], 2.0),
-                (vec![knob("mix", "Mix", 2, 76.0)], 10.0),
-            ],
-        );
-        b.w = full;
-        row.y + row.h + 16.0
+    /// Stereo Widener: Mono in the header; Width and Low Cut, Mid and Side Gain, Mix and Output.
+    pub(super) fn widener_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder) {
+        self.win_header(d, def, b, vec![vec![Head::Switch("mono", "Mono")]]);
+        let clusters = vec![
+            vec![knob("width2", "Width"), knob("lowcut", "Low Cut")],
+            vec![knob("midgain", "Mid Gain"), knob("sidegain", "Side Gain")],
+            vec![knob("mix", "Mix"), knob("output_gain", "Output")],
+        ];
+        self.win_card(d, def, b, 26.0, clusters);
     }
 
-    /// Shaper: the shown lane's Rate and Depth, the trigger's Threshold (inert while synced),
-    /// then Mix and Output.
-    pub(super) fn shaper_lanes_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder, y: f32) -> f32 {
+    /// Shaper: the Trigger in the header; the shown lane's Rate and Depth, the band it works on,
+    /// what the Filter and Crush lanes set, the trigger's Threshold (inert while synced), then Mix and Output.
+    pub(super) fn shaper_lanes_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder) {
         use dstudio_core::builtin::shaper as sh;
+        let trigger = Menu::of(MENU_TRIGGER, &self.trigger_source(d, def), &[]);
+        self.win_header(d, def, b, vec![vec![Head::Menu(trigger, "Trigger", TRACK_MENU_W, false)]]);
         let val = |i: usize| def.params.get(i).map_or(0.0, |p| self.panel_value(d, def, p));
         let base = sh::lane_base(self.shaper_lane(d.id));
-        let rate = &def.params[base + sh::RATE];
+        let id = |i: usize| def.params[base + i].id;
         let synced = val(def.index_of("trigger").unwrap_or(0)) < 0.5;
-        let row = Row::main(y);
-        self.win_card(
-            d,
-            def,
-            b,
-            row,
-            vec![
-                (
-                    vec![
-                        Item::Picker((base + sh::RATE) as i32, rate.format(val(base + sh::RATE)), "Rate", 72.0, false),
-                        Item::Knob(def.params[base + sh::DEPTH].id, "Depth", 2, 72.0, false),
-                    ],
-                    14.0,
-                ),
-                (vec![Item::Knob("threshold", "Threshold", 2, 84.0, synced)], 14.0),
-                (vec![Item::Knob("mix", "Mix", 2, 72.0, false), Item::Knob("output", "Output", 2, 72.0, false)], 14.0),
-            ],
-        );
-        row.y + row.h + 16.0
+        let full = val(base + sh::BAND) < 0.5;
+        let mut clusters = vec![
+            vec![Item::Picker(self.menu(d, def, id(sh::RATE)), "Rate", false), knob(id(sh::DEPTH), "Depth")],
+            vec![Item::Pills(id(sh::BAND), labels(def, id(sh::BAND)), "Band", false), Item::Knob(id(sh::SPLIT), "Split", full)],
+            vec![Item::Knob("threshold", "Threshold", synced)],
+            vec![knob("mix", "Mix"), knob("output", "Output")],
+        ];
+        // The Filter lane's group fills the card: its controls stand closer.
+        let gap = match self.shaper_lane(d.id) {
+            4 => {
+                let types = Item::Pills("filter_type", labels(def, "filter_type"), "Type", false);
+                clusters
+                    .insert(2, vec![types, knob("filter_low", "Low"), knob("filter_high", "High"), knob("filter_resonance", "Resonance")]);
+                10.0
+            }
+            5 => {
+                clusters.insert(2, vec![knob("crush_bits", "Bits"), knob("crush_decimate", "Decimate")]);
+                26.0
+            }
+            _ => 26.0,
+        };
+        b.y += crate::devices_ui::editors::SHAPER_SHAPES_H;
+        self.win_card(d, def, b, gap, clusters);
     }
 
     /// Ducker: Length and the Trigger in the header; Mix and Shift, then the band that ducks, the
     /// key that starts it (inert while synced), Smooth and Output.
-    pub(super) fn ducker_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder, y: f32) -> f32 {
+    pub(super) fn ducker_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder) {
         let val = |id: &str| def.param(id).map_or(0.0, |p| self.panel_value(d, def, p));
-        let left = Self::header_menu(b, MENU_TRIGGER, &self.trigger_source(d, def), "Trigger", b.w - INSET, false);
-        let right = Self::header_rule(b, left);
-        self.header_choice(d, def, b, "length", right);
+        let trigger = Menu::of(MENU_TRIGGER, &self.trigger_source(d, def), &[]);
+        let header = vec![vec![Head::Choice("length", "")], vec![Head::Menu(trigger, "Trigger", TRACK_MENU_W, false)]];
+        self.win_header(d, def, b, header);
         let (full, synced) = (val("band") < 0.5, val("trigger") < 0.5);
-        let row = Row::main(y);
-        self.win_card(
-            d,
-            def,
-            b,
-            row,
+        let clusters = vec![
+            vec![knob("mix", "Mix"), knob("shift", "Shift")],
             vec![
-                (vec![Item::Knob("mix", "Mix", 2, 62.0, false), Item::Knob("shift", "Shift", 2, 62.0, false)], 14.0),
-                (
-                    vec![
-                        Item::Pills("band", vec![("Full", 0.0), ("Lows", 1.0)], "Band", 86.0),
-                        Item::Knob("split", "Split", 2, 62.0, full),
-                        Item::Toggle("listen", "Listen", full),
-                    ],
-                    14.0,
-                ),
-                (
-                    vec![
-                        Item::PillsDim("key_band", vec![("Full", 0.0), ("Lows", 1.0), ("Highs", 2.0)], "Key", 136.0, synced),
-                        Item::Knob("threshold", "Threshold", 2, 72.0, synced),
-                        Item::Toggle("loop", "Loop", synced),
-                    ],
-                    14.0,
-                ),
-                (vec![Item::Toggle("smooth", "Smooth", false)], 0.0),
-                (vec![Item::Knob("output", "Output", 2, 62.0, false)], 0.0),
+                Item::Pills("band", labels(def, "band"), "Band", false),
+                Item::Knob("split", "Split", full),
+                Item::Switch("listen", "Listen", full),
             ],
-        );
-        row.y + row.h + 16.0
+            vec![
+                Item::Pills("key_band", labels(def, "key_band"), "Key", synced),
+                Item::Knob("threshold", "Threshold", synced),
+                Item::Switch("loop", "Loop", synced),
+            ],
+            vec![switch("smooth", "Smooth")],
+            vec![knob("output", "Output")],
+        ];
+        b.y += crate::devices_ui::editors::DUCK_SHAPES_H;
+        self.win_card(d, def, b, 14.0, clusters);
     }
 
     /// Carve: Speed, Listen and the track to make room for in the header; Amount and Range, Focus,
     /// the two limits and the Output below.
-    pub(super) fn carve_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder, y: f32) -> f32 {
-        let source = d.sidechain.map_or("None", |t| self.project().track(t).map_or("Removed", |t| t.name.as_str()));
-        let left = Self::header_menu(b, -1, source, sidechain_name(def), b.w - INSET, false);
-        let right = Self::header_rule(b, left);
-        let left = self.header_latch(d, def, b, "listen", right);
-        let left = Self::header_name(b, "Listen", left - 8.0, false);
-        let right = Self::header_rule(b, left);
-        self.header_choice(d, def, b, "speed", right);
-        let row = Row::main(y);
-        let knob = |id, name| Item::Knob(id, name, 2, 72.0, false);
-        let clusters = vec![
-            (vec![knob("amount", "Amount"), knob("range", "Range")], 14.0),
-            (vec![knob("focus", "Focus")], 0.0),
-            (vec![knob("low_limit", "Low Limit"), knob("high_limit", "High Limit")], 14.0),
-            (vec![knob("output", "Output")], 0.0),
+    pub(super) fn carve_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder) {
+        let header = vec![
+            vec![Head::Choice("speed", "")],
+            vec![Head::Switch("listen", "Listen")],
+            vec![Head::Menu(self.track_menu(d), sidechain_name(def), TRACK_MENU_W, false)],
         ];
-        self.win_card(d, def, b, row, clusters);
-        row.y + row.h + 16.0
+        self.win_header(d, def, b, header);
+        let clusters = vec![
+            vec![knob("amount", "Amount"), knob("range", "Range")],
+            vec![knob("focus", "Focus")],
+            vec![knob("low_limit", "Low Limit"), knob("high_limit", "High Limit")],
+            vec![knob("output", "Output")],
+        ];
+        self.win_card(d, def, b, 26.0, clusters);
     }
 
     /// Voice Shifter: Mode and Link in the header; Pitch, Formant, Air and Mix below.
-    pub(super) fn voice_shifter_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder, y: f32) -> f32 {
-        let left = self.header_latch(d, def, b, "link", b.w - INSET);
-        let left = Self::header_name(b, "Link", left - 8.0, false);
-        let right = Self::header_rule(b, left);
-        self.header_choice(d, def, b, "mode", right);
-        let row = Row::rack(y);
-        let knob = |id, name| Item::Knob(id, name, 2, 62.0, false);
-        let clusters = vec![
-            (vec![knob("pitch", "Pitch")], 0.0),
-            (vec![knob("formant", "Formant")], 0.0),
-            (vec![knob("air", "Air"), knob("mix", "Mix")], 14.0),
-        ];
-        // The meters stand beside the dials too, down the whole window.
-        let full = b.w;
-        b.w = kit(def).display.2 + 2.0 * INSET;
-        self.win_card(d, def, b, row, clusters);
-        b.w = full;
-        row.y + row.h + 16.0
+    pub(super) fn voice_shifter_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder) {
+        self.win_header(d, def, b, vec![vec![Head::Choice("mode", "")], vec![Head::Switch("link", "Link")]]);
+        let clusters = vec![vec![knob("pitch", "Pitch")], vec![knob("formant", "Formant")], vec![knob("air", "Air"), knob("mix", "Mix")]];
+        self.win_card(d, def, b, 26.0, clusters);
     }
 
     /// LFO: the wave (two cycles, the live position dotted; drag sideways for Rate, up or
     /// down for Depth) across the display, captioned with the shape and the cycle length,
     /// over Shape, Timebase, Rate, Phase and Depth.
-    pub(super) fn lfo_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder, k: &Kit, y: f32) -> f32 {
+    pub(super) fn lfo_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder, k: &Kit) {
         use slint::Model;
         let val = |id: &str| def.param(id).map_or(0.0, |p| self.panel_value(d, def, p));
-        let idx = |id: &str| def.index_of(id).map_or(-1, |i| i as i32);
         let fmt = |id: &str| def.param(id).map_or_else(String::new, |p| p.format(val(id)));
         let sync = val("sync") >= 0.5;
         let rate = if sync { "rateSync" } else { "rate" };
         let (dx, dy, dw, dh) = k.display;
         let (l, t, r, bt) = k.plot;
-        let mut wave = self.lfo_window_wave(d, def, (dw - l - r) * Z, (dh - t - bt) * Z, accent_of(b));
+        let mut wave = self.lfo_window_wave(d, def, (dw - l - r) * Z, (dh - t - bt) * Z, b.accent);
         wave.x = (dx + l) * Z;
         wave.y = (dy + t) * Z;
         let cy = -(t - 12.0) * Z;
@@ -440,59 +303,27 @@ impl Controller {
         texts.push(crate::devices_ui::canvas::text(at, cy, 200.0 * Z, cycle, Color::from_argb_u8(0xb3, 0xe5, 0xe5, 0xe8), 11.0 * Z, 0));
         wave.texts = model(texts);
         b.square = wave;
-        let row = Row::main(y);
-        self.win_card(
-            d,
-            def,
-            b,
-            row,
-            vec![
-                (
-                    vec![
-                        Item::Picker(idx("shape"), fmt("shape"), "Shape", 118.0, false),
-                        Item::Pills("sync", vec![("Free", 0.0), ("Sync", 1.0)], "Timebase", 108.0),
-                    ],
-                    14.0,
-                ),
-                (vec![Item::Knob(rate, "Rate", 2, 72.0, false), Item::Knob("phase", "Phase", 2, 72.0, false)], 14.0),
-                (vec![Item::Knob("depth", "Depth", 2, 72.0, false)], 14.0),
-            ],
-        );
-        row.y + row.h + 16.0
+        let clusters = vec![
+            vec![Item::Picker(self.menu(d, def, "shape"), "Shape", false), Item::Pills("sync", labels(def, "sync"), "Timebase", false)],
+            vec![knob(rate, "Rate"), knob("phase", "Phase")],
+            vec![knob("depth", "Depth")],
+        ];
+        self.win_card(d, def, b, 26.0, clusters);
     }
 
-    /// Pitch Corrector: Follow, Key and Scale (the Key picker inert while the project's key is
-    /// followed), then Speed, Retune Speed and Humanize, then Mix.
-    pub(super) fn pitch_corrector_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder, y: f32) -> f32 {
-        let val = |id: &str| def.param(id).map_or(0.0, |p| self.panel_value(d, def, p));
-        let idx = |id: &str| def.index_of(id).map_or(-1, |i| i as i32);
-        let fmt = |id: &str| def.param(id).map_or_else(String::new, |p| p.format(val(id)));
-        let row = Row::main(y);
-        self.win_card(
-            d,
-            def,
-            b,
-            row,
-            vec![
-                (
-                    vec![
-                        Item::Pills("key_follow", vec![("Manual", 0.0), ("Project", 1.0)], "Follow", 136.0),
-                        Item::Picker(idx("key"), fmt("key"), "Key", 56.0, val("key_follow") >= 0.5),
-                        Item::Pills("scale", vec![("Chromatic", 0.0), ("Major", 1.0), ("Minor", 2.0)], "Scale", 210.0),
-                    ],
-                    16.0,
-                ),
-                (
-                    vec![
-                        Item::Knob("speed", "Speed", 2, 72.0, false),
-                        Item::Knob("retune_speed_ms", "Retune Speed", 2, 96.0, false),
-                        Item::Knob("humanize", "Humanize", 1, 72.0, false),
-                    ],
-                    14.0,
-                ),
-                (vec![Item::Knob("mix", "Mix", 2, 72.0, false)], 14.0),
-            ],
-        );
-        row.y + row.h + 16.0
+    /// Pitch Corrector: Follow, Key (inert while the project's key is followed) and Scale in the
+    /// header; Speed, Retune Speed and Humanize, then Mix.
+    pub(super) fn pitch_corrector_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder) {
+        let header = vec![
+            vec![Head::Choice("key_follow", "Follow")],
+            vec![Head::Menu(self.menu(d, def, "key"), "Key", 0.0, false)],
+            vec![Head::Menu(self.menu(d, def, "scale"), "Scale", 0.0, false)],
+        ];
+        self.win_header(d, def, b, header);
+        let speeds = vec![knob("speed", "Speed"), knob("retune_speed_ms", "Retune Speed"), knob("humanize", "Humanize")];
+        self.win_card(d, def, b, 26.0, vec![speeds, vec![knob("mix", "Mix")]]);
     }
 }
+
+/// Space between the controls of a Utility card.
+const UTILITY_GAP: f32 = 16.0;

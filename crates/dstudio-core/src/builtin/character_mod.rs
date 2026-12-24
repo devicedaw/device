@@ -6,6 +6,18 @@
 
 use super::*;
 
+/// Speed with three figures: "0.513 Hz", "2.40 Hz", "12.5 Hz".
+fn rate_text(v: f32) -> String {
+    let decimals = if v < 0.9995 {
+        3
+    } else if v < 9.995 {
+        2
+    } else {
+        1
+    };
+    format!("{v:.decimals$} Hz")
+}
+
 /// Circuits in the order of the model parameter.
 pub const CIRCUITS: &[&str] =
     &["Single BBD", "Crossed", "Twin BBD", "Ensemble", "Tape", "Photocell", "Flanger", "Phaser", "Tremolo", "Rotary", "Panner"];
@@ -111,9 +123,11 @@ pub static CHARACTER_MOD: DeviceDef = DeviceDef {
             .label("Mode")
             .help("Side-to-side panning, or a source circling the listener."),
         ParamDef::choice("input", "Input", &["Off", "Lo", "Hi"], 0).help("Input level into the circuit: Lo and Hi drive it harder."),
-        ParamDef::new("rate", "Rate", 0.02, 20.0, 0.513, Taper::Linear { skew: 0.35 }, "Hz", Format::Freq)
+        ParamDef::new("rate", "Rate", 0.02, 20.0, 0.513, Taper::Linear { skew: 0.35 }, "Hz", Format::Custom(TextFn(rate_text)))
             .help("Modulation speed while the timebase is Free."),
-        ParamDef::choice("sync", "Sync", OFF_ON, 0).label("Timebase").help("Off runs at Rate in Hz; On follows the song tempo at Note."),
+        ParamDef::choice("sync", "Sync", FREE_SYNC, 0)
+            .label("Timebase")
+            .help("Free runs at Rate in Hz; Sync follows the song tempo at Note."),
         ParamDef::choice("note", "Note", MOD_NOTES, 10).help("Modulation cycle as a note value while synced."),
         ParamDef::new("depth", "Depth", 0.0, 100.0, 50.0, LINEAR, "%", Format::Percent)
             .step(0.1)

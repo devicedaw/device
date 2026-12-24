@@ -14,7 +14,7 @@ pub static PHASER: DeviceDef = DeviceDef {
             .help("Speed of the sweep while the timebase is Free."),
         ParamDef::new("depth", "Depth", 0.0, 100.0, 70.0, LINEAR, "%", Format::Percent)
             .help("Range of the sweep; 100% covers 200 Hz to 8 kHz."),
-        ParamDef::new("feedback", "Feedback", -95.0, 95.0, 40.0, LINEAR, "%", Format::Percent)
+        ParamDef::new("feedback", "Feedback", -95.0, 95.0, 40.0, LINEAR, "%", Format::SignedPercent)
             .help("Resonance of the notches' edges; negative values invert it."),
         ParamDef::new("mix", "Mix", 0.0, 100.0, 50.0, LINEAR, "%", Format::Percent)
             .help("Balance of the dry signal and the phased copy; 50% gives the deepest notches."),

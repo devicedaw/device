@@ -473,7 +473,9 @@ export component DeviceCanvas inherits Rectangle {
             x: w.x; y: w.y; width: w.w; height: w.h;
             source: w.img; image-fit: fill; image-rendering: smooth;
         }
+        // Path fits its viewbox inside its own stroke; grown by the stroke, the drawing keeps its scale.
         for p in root.f.paths: Path {
+            x: -p.width / 2; y: -p.width / 2; width: parent.width + p.width; height: parent.height + p.width;
             viewbox-width: parent.width / 1px; viewbox-height: parent.height / 1px;
             commands: p.commands; stroke: Tokens.ink(p.stroke); stroke-width: p.width; fill: p.fill2 == p.fill ? Tokens.ink(p.fill) : @linear-gradient(180deg, Tokens.ink(p.fill) 0%, Tokens.ink(p.fill2) 100%);
             stroke-line-join: round; stroke-line-cap: round;
@@ -491,21 +493,29 @@ export component DeviceCanvas inherits Rectangle {
         for g in root.f.grips: Rectangle {
             property <length> w: grip-row.preferred-width;
             x: g.anchor == 0 ? g.x : g.anchor == 1 ? g.x - self.w / 2 : g.x - self.w;
-            y: g.y - 8px * zm; height: 16px * zm; width: self.w;
+            // A window's grips are a size larger than a card's.
+            property <length> half: (root.window ? 10px : 8px) * zm;
+            y: g.y - self.half; height: 2 * self.half; width: self.w;
             border-radius: self.height / 2; background: g.hot ? PanelStyle.pill-hot : PanelStyle.pill;
             drop-shadow-blur: 2px; drop-shadow-offset-y: 1px; drop-shadow-color: Tokens.ink(#00000073);
             grip-row := HorizontalLayout {
-                padding-left: 8px * zm; padding-right: 8px * zm; spacing: 5px * zm;
+                padding-left: (root.window ? 9.5px : 8px) * zm; padding-right: (root.window ? 10px : 8px) * zm; spacing: (root.window ? 7px : 5px) * zm;
                 if !g.plain: Path {
-                    width: 7px * zm; height: 7px * zm; y: (16px * zm - 7px * zm) / 2;
-                    viewbox-width: 7; viewbox-height: 7; fill: Tokens.ink(#ffffff66); stroke-width: 0;
+                    property <length> dots: (root.window ? 9px : 7px) * zm;
+                    width: self.dots; height: self.dots; y: (parent.height - self.dots) / 2;
+                    viewbox-width: 7; viewbox-height: 7; fill: root.window ? Tokens.ink(#ffffff8c) : Tokens.ink(#ffffff66); stroke-width: 0;
                     commands: "M0.6 0.6m-0.6 0a0.6 0.6 0 1 0 1.2 0a0.6 0.6 0 1 0 -1.2 0 M3.5 0.6m-0.6 0a0.6 0.6 0 1 0 1.2 0a0.6 0.6 0 1 0 -1.2 0 M6.4 0.6m-0.6 0a0.6 0.6 0 1 0 1.2 0a0.6 0.6 0 1 0 -1.2 0 M0.6 3.5m-0.6 0a0.6 0.6 0 1 0 1.2 0a0.6 0.6 0 1 0 -1.2 0 M3.5 3.5m-0.6 0a0.6 0.6 0 1 0 1.2 0a0.6 0.6 0 1 0 -1.2 0 M6.4 3.5m-0.6 0a0.6 0.6 0 1 0 1.2 0a0.6 0.6 0 1 0 -1.2 0 M0.6 6.4m-0.6 0a0.6 0.6 0 1 0 1.2 0a0.6 0.6 0 1 0 -1.2 0 M3.5 6.4m-0.6 0a0.6 0.6 0 1 0 1.2 0a0.6 0.6 0 1 0 -1.2 0 M6.4 6.4m-0.6 0a0.6 0.6 0 1 0 1.2 0a0.6 0.6 0 1 0 -1.2 0";
                 }
-                Text { text: g.label; color: Tokens.ink(#ffffff8c); font-size: 11px * zm; font-weight: 500; vertical-alignment: center; }
+                if g.label != "": Text { text: g.label; color: Tokens.ink(#ffffff8c); font-size: 11px * zm; font-weight: 500; vertical-alignment: center; }
                 Text { text: g.value; color: root.accent; font-size: 11px * zm; font-weight: 650; letter-spacing: -0.04 * 11px * zm; vertical-alignment: center; }
             }
         }
-        for z in root.f.zones: ZoneDrag { x: z.x; y: z.y; width: z.w; height: z.h; device: root.device; zone: z; }
+        TouchArea {
+            enabled: root.f.probe;
+            changed mouse-x => { if (self.has-hover) { Studio.win-action(root.device, 17, self.mouse-x / 1px); } }
+            changed has-hover => { Studio.win-action(root.device, 17, self.has-hover ? self.mouse-x / 1px : -1); }
+            for z in root.f.zones: ZoneDrag { x: z.x; y: z.y; width: z.w; height: z.h; device: root.device; zone: z; }
+        }
         // pointer: Rust hit-tests the well (non-linear handles: src/devices_ui/panel_graph.rs, src/devices_ui/canvas.rs);
         // a press focuses the canvas so window shortcuts (undo, Escape) and canvas keys keep working.
         if root.f.pointer: TouchArea {

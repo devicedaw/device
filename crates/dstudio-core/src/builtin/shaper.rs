@@ -57,6 +57,10 @@ pub const MAX_POINTS: usize = 16;
 /// Parameters before the first lane, and per lane (on, rate, depth, band, split, points, 16 x (x, y, bend)).
 pub const GLOBALS: usize = 11;
 pub const LANE_STRIDE: usize = 54;
+pub const TRIGGER: usize = 0;
+pub const THRESHOLD: usize = 1;
+/// Engine readout: the level of the signal that restarts the cycles (dB), while a key does.
+pub const READ_KEY: usize = 0;
 /// Curve value (0..1) each lane rests at: the effect is neutral there.
 pub const REST: [f32; 7] = [1.0, 0.0, 0.5, 0.5, 1.0, 0.0, 0.5];
 /// Longest repeat the Time lane can reach (the engine's buffer, seconds):

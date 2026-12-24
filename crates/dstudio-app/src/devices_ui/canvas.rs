@@ -334,10 +334,10 @@ fn win_grid(p: &Plot, ticks: &[f32], stopped: bool, paths: &mut Vec<PanelPath>, 
 /// Legend entry glyphs of a window's response plot.
 #[derive(Clone, Copy)]
 pub(super) enum Legend {
-    /// The selected band's own curve (dotted).
-    Band,
-    /// Dynamic bands' reach (a region).
-    Dynamic,
+    /// The selected band's own curve (dotted; dimmed while it changes nothing).
+    Band(bool),
+    /// Dynamic bands' reach (a region, dimmed while no band is dynamic).
+    Dynamic(bool),
     /// The Auto Filter's sweep band (dimmed while it is not drawn).
     Sweep(bool),
     /// The response curve.
@@ -353,6 +353,11 @@ pub(super) enum Legend {
 const LEVEL_SPAN_DB: f32 = 72.0;
 /// The analyser's ink (the shared mid ink, never the accent: that is the parameters').
 const WASH_INK: Color = Color::from_rgb_u8(0xa6, 0xa8, 0xad);
+
+/// The fill of a window's display, for dots and rings that hide the line behind them.
+pub(crate) const DISPLAY_FILL: Color = Color::from_rgb_u8(0x12, 0x12, 0x14);
+/// The selected band's own curve.
+const BAND_INK: Color = Color::from_argb_u8(0x99, 0xff, 0xff, 0xff);
 
 /// The analyser's wash: a body of energy standing off the plot's floor, brighter where it
 /// is loud, with a hairline along its top; bins are log spaced across the whole plot.
@@ -384,19 +389,22 @@ pub(super) fn win_legend(p: &Plot, entries: &[(Legend, &str)], accent: Color, pa
     for (kind, label) in entries {
         let dim = |c: Color, on: bool| if on { c } else { rgba(c, c.alpha() as f32 / 255.0 * 0.35) };
         let on = match kind {
-            Legend::Band => {
+            Legend::Band(shown) => {
                 let mut d = String::new();
                 let mut gx = x;
                 while gx < x + glyph {
                     d.push_str(&format!("M{gx:.1} {y:.1} L{:.1} {y:.1} ", (gx + 1.5 * Z).min(x + glyph)));
                     gx += 3.5 * Z;
                 }
-                paths.push(stroke(d, rgba(accent, 0.6), 1.25 * Z));
-                true
+                paths.push(stroke(d, dim(BAND_INK, *shown), 1.25 * Z));
+                *shown
             }
-            Legend::Dynamic => {
-                paths.push(fill(format!("M{x:.1} {:.1} h{glyph:.1} v{:.1} h{:.1} Z", y - 4.0 * Z, 8.0 * Z, -glyph), rgba(accent, 0.18)));
-                false
+            Legend::Dynamic(shown) => {
+                paths.push(fill(
+                    format!("M{x:.1} {:.1} h{glyph:.1} v{:.1} h{:.1} Z", y - 4.0 * Z, 8.0 * Z, -glyph),
+                    dim(rgba(accent, 0.3), *shown),
+                ));
+                *shown
             }
             Legend::Sweep(shown) => {
                 paths.push(fill(
@@ -443,6 +451,15 @@ pub(super) fn win_legend(p: &Plot, entries: &[(Legend, &str)], accent: Color, pa
 }
 
 pub(crate) const MUTE_TEXT: Color = Color::from_rgb_u8(0xa6, 0xa8, 0xad);
+
+/// The caption above a window's picture: what it shows, dim, and its number in the track's colour.
+pub(crate) fn window_caption(x: f32, y: f32, name: &str, value: &str, accent: Color) -> [PanelText; 2] {
+    let name_w = (crate::text_measure::value_width(name) * 1.2 + 6.0) * Z;
+    [
+        PanelText { weight: 600, ..text(x, y, name_w + 10.0 * Z, name, rgba(MUTE_TEXT, 0.8), 12.0 * Z, 0) },
+        PanelText { weight: 600, ..text(x + name_w, y, 260.0 * Z, value, accent, 12.0 * Z, 0) },
+    ]
+}
 
 // ---------------------------------------------------------------- EQ
 
@@ -763,9 +780,12 @@ impl Controller {
             if let Some((bins, held)) = spec {
                 win_analyzer(p, bins, held, accent, &mut paths, &mut texts);
             }
-            let mut legend = vec![(Legend::Analyzer(spec.is_some()), "Analyzer"), (Legend::Band, "Band")];
+            let selected = self.eq_band(d, def, v, sel);
+            let shows = v.band_on(sel, &val) && (!selected.shape.has_gain() || selected.gain_db.abs() > 0.05);
+            let mut legend = vec![(Legend::Analyzer(spec.is_some()), "Analyzer"), (Legend::Band(shows), "Band")];
             if v.bands.iter().any(|b| b.dyn_on.is_some()) {
-                legend.push((Legend::Dynamic, "Dynamic"));
+                let dynamic = (0..v.bands.len()).any(|i| v.band_on(i, &val) && v.bands[i].dyn_on.is_some_and(|p| val(p) >= 0.5));
+                legend.push((Legend::Dynamic(dynamic), "Dynamic"));
             }
             legend.push((Legend::Response, "Response"));
             win_legend(p, &legend, accent, &mut paths, &mut texts);
@@ -796,6 +816,9 @@ impl Controller {
             let pts: Vec<(f32, f32)> =
                 freqs.iter().map(|&f| (p.x(f), p.y(eq::sections_db(&own, f, fs) as f32).clamp(-2.0, p.h + 2.0))).collect();
             paths.push(fill(area(&pts, p.y(0.0)), rgba(accent, 0.16)));
+            if win {
+                paths.push(stroke(dashed(&pts, 1.5 * Z, 2.0 * Z), BAND_INK, 1.0));
+            }
         }
         paths.push(fill(area(&total, p.y(0.0)), rgba(accent, 0.07)));
         // Reach of dynamic bands: the curve with every dynamic band at its full range.
@@ -825,9 +848,10 @@ impl Controller {
         // Q wings of the selected band.
         let field = &self.devices.panel.canvas;
         let hot = |h: Hit| field.drag.as_ref().is_some_and(|g| g.device == d.id && g.hit == h) || field.hover == Some((d.id, h));
-        if v.band_on(sel, &val) && sel_band.shape != Shape::DualLow {
+        // In a window they show while the pointer is on one.
+        let h = hot(Hit::Wing(sel));
+        if v.band_on(sel, &val) && sel_band.shape != Shape::DualLow && (h || !win) {
             let hw = wing_octaves(sel_band.q);
-            let h = hot(Hit::Wing(sel));
             for side in [-1.0f32, 1.0] {
                 let x = p.x(sel_band.freq as f64 * 2f64.powf((side * hw) as f64));
                 if x > 0.5 && x < p.w - 0.5 {
@@ -840,6 +864,20 @@ impl Controller {
         let mut dots = Vec::new();
         for n in nodes {
             let is_sel = n.band == sel;
+            if win {
+                // Off bands are parked as hollow dots; the selected band has a ring around its dot.
+                let clear = rgba(accent, 0.0);
+                if is_sel {
+                    dots.push(PanelDot { x: n.x, y: n.y, r: 8.0 * Z, fill: clear, ring: 1.0, ring_color: rgba(accent, 0.65) });
+                }
+                dots.push(if n.on {
+                    PanelDot { x: n.x, y: n.y, r: n.r + 0.6 * Z, fill: rgba(accent, 0.75), ring: 0.0, ring_color: clear }
+                } else {
+                    let ring_color = white(if is_sel { 0.9 } else { 0.6 });
+                    PanelDot { x: n.x, y: n.y, r: 4.4 * Z, fill: DISPLAY_FILL, ring: 1.6 * Z, ring_color }
+                });
+                continue;
+            }
             let color = if n.on { accent } else { rgba(accent, 0.55) };
             if is_sel {
                 dots.push(PanelDot { x: n.x, y: n.y, r: n.r + 3.5 * Z, fill: white(0.12), ring: 1.5 * Z, ring_color: color });
@@ -1018,7 +1056,8 @@ impl Controller {
         let mut pills = Vec::new();
         let (ex, ey, ew, eh) = self.af_env_rect(env_x, corner, &p);
         let env_p = def.param("env_amount");
-        if st.dj.is_none() {
+        // The window has a dial for it.
+        if st.dj.is_none() && !win {
             let base_x = p.x(st.cutoff as f64);
             if (env_x - base_x).abs() > 1.0 {
                 paths.push(stroke(hline(ey + eh / 2.0, base_x.min(ex + ew / 2.0), base_x.max(ex + ew / 2.0)), rgba(accent, 0.3), 1.0));
@@ -1051,7 +1090,7 @@ impl Controller {
 
         // Corner handle and its value pill.
         let corner_hot = hot(Hit::Corner);
-        if corner_hot {
+        if corner_hot && !win {
             dots.push(PanelDot {
                 x: corner.0,
                 y: corner.1,
@@ -1061,7 +1100,24 @@ impl Controller {
                 ring_color: rgba(accent, 0.5),
             });
         }
-        dots.push(PanelDot { x: corner.0, y: corner.1, r: 5.0 * Z, fill: rgba(accent, 0.95), ring: 0.0, ring_color: accent });
+        if win {
+            dots.push(PanelDot {
+                x: corner.0,
+                y: corner.1,
+                r: 10.0 * Z,
+                fill: rgba(accent, 0.0),
+                ring: 1.0,
+                ring_color: rgba(accent, if corner_hot { 0.6 } else { 0.3 }),
+            });
+        }
+        dots.push(PanelDot {
+            x: corner.0,
+            y: corner.1,
+            r: if win { 5.5 } else { 5.0 } * Z,
+            fill: rgba(accent, 0.95),
+            ring: 0.0,
+            ring_color: accent,
+        });
         let (name, value) = self.af_corner_text(d, def);
         if corner_hot {
             let right = corner.0 + 14.0 * Z + 80.0 * Z < p.w;
@@ -1083,14 +1139,6 @@ impl Controller {
                 _ => 0,
             };
         if win {
-            // The corner's value in the plot's top-left corner, the legend under the axis.
-            let (caption, value) = match st.dj {
-                Some(_) => ("Filter", value.clone()),
-                None => ("Cutoff", value.clone()),
-            };
-            let cw = crate::text_measure::value_width(caption) * 1.1 * Z;
-            texts.push(text(8.0 * Z, 12.0 * Z, 80.0 * Z, caption, accent, 11.0 * Z, 0));
-            texts.push(text(8.0 * Z + cw + 5.0 * Z, 12.0 * Z, 80.0 * Z, value, accent, 11.0 * Z, 0));
             let wash = self.window_spectrum(d.id).is_some();
             win_legend(
                 &p,
@@ -1141,7 +1189,7 @@ impl Controller {
     fn af_hit(&self, d: &Device, def: &DeviceDef, x: f32, y: f32) -> Hit {
         let (_, _, _, p) = self.af_plot(def);
         let (corner, (lo, hi, sweep), env_x) = self.af_parts(d, def, &p);
-        if self.af_setting(d, def).dj.is_none() {
+        if self.af_setting(d, def).dj.is_none() && !self.devices.panel.canvas.window {
             let (ex, ey, ew, eh) = self.af_env_rect(env_x, corner, &p);
             let m = 2.0 * Z;
             if x >= ex - m && x <= ex + ew + m && y >= ey - m && y <= ey + eh + m {

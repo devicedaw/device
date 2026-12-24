@@ -152,7 +152,7 @@ fn area(commands: String, top: Color, bottom: Color) -> PanelPath {
 }
 
 /// Rounded rectangle as a path (fill, optional border stroke).
-fn rounded(x: f32, y: f32, w: f32, h: f32, r: f32, fill: Color, border: Color, border_width: f32) -> PanelPath {
+pub(crate) fn rounded(x: f32, y: f32, w: f32, h: f32, r: f32, fill: Color, border: Color, border_width: f32) -> PanelPath {
     let r = r.min(w / 2.0).min(h / 2.0);
     let (x1, y1) = (x + w, y + h);
     let commands = format!(
@@ -290,6 +290,20 @@ fn flat_glyph(x: f32, y: f32, g: f32) -> String {
     )
 }
 
+/// Where a tuner picture draws, in its own units of `z` px.
+pub(crate) struct TunerAt {
+    pub(crate) w: f32,
+    pub(crate) h: f32,
+    pub(crate) z: f32,
+    /// The tuning bar: its inset from both sides, top and height.
+    pub(crate) bar: (f32, f32, f32),
+    /// Width of the in-tune zone, height of the flat and sharp signs, size of the dash shown without a note.
+    pub(crate) zone: f32,
+    pub(crate) sign: f32,
+    pub(crate) dash: (f32, f32),
+    pub(crate) window: bool,
+}
+
 impl Controller {
     /// Fold new engine data into the custom views of the selected track's devices.
     pub(crate) fn panel_poll_views(&mut self) {
@@ -417,32 +431,39 @@ impl Controller {
     }
 
     /// The Pitch Corrector's window display (w x h px): the trace over rules every 25 ct,
-    /// the ±100 / ±50 / 0 rules labelled in the left gutter and "ct" under them.
+    /// the ±100 / ±50 / 0 rules carrying their label at the left end, "ct" under them.
     pub(crate) fn trace_window_canvas(&self, d: &Device, def: &'static DeviceDef, w: f32, h: f32, accent: Color) -> PanelCanvas {
-        let edge = 43.0 * Z;
-        let mid = h / 2.0;
-        let y_of = |ct: f32| (mid - ct / 100.0 * (mid - edge)).clamp(2.0 * Z, h - 2.0 * Z);
-        let gutter = 34.0 * Z;
+        let (mid, per_ct) = (h / 2.0 + 1.0 * Z, 1.145 * Z);
+        let y_of = |ct: f32| (mid - ct * per_ct).clamp(2.0 * Z, h - 2.0 * Z);
+        let x0 = 4.0 * Z;
+        let label = |ct: f32, t: String| PanelText {
+            weight: 600,
+            ..crate::devices_ui::canvas::text(10.0 * Z, y_of(ct), 34.0 * Z, t, white(0.4), 10.5 * Z, 0)
+        };
         let mut layers = Vec::new();
         let mut texts = Vec::new();
-        for (cts, a) in [(&[0.0][..], 0.2), (&[50.0, -50.0, 100.0, -100.0][..], 0.09), (&[25.0, -25.0, 75.0, -75.0][..], 0.045)] {
+        for (cts, a) in [(&[0.0, 50.0, -50.0, 100.0, -100.0][..], 0.09), (&[25.0, -25.0, 75.0, -75.0][..], 0.035)] {
             let mut g = String::new();
             for c in cts {
-                let labelled = (*c as i32) % 50 == 0;
-                hline(&mut g, if labelled { gutter } else { 0.0 }, w, y_of(*c).round() + 0.5);
-                if labelled {
-                    let t = match *c as i32 {
-                        0 => "0".to_string(),
-                        v if v > 0 => format!("+{v}"),
-                        v => format!("\u{2212}{}", -v),
-                    };
-                    texts.push(text(6.0 * Z, y_of(*c) - 7.0 * Z, gutter, 14.0 * Z, &t, white(0.4), 9.5 * Z, 600, 0));
+                let y = y_of(*c).round() + 0.5;
+                if (*c as i32) % 50 != 0 {
+                    hline(&mut g, x0, w, y);
+                    continue;
                 }
+                let t = match *c as i32 {
+                    0 => "0".to_string(),
+                    v if v > 0 => format!("+{v}"),
+                    v => format!("\u{2212}{}", -v),
+                };
+                // The rule stops around its own label.
+                hline(&mut g, x0, x0 + 3.0 * Z, y);
+                hline(&mut g, (13.0 + crate::text_measure::value_width(&t) * 1.1) * Z, w, y);
+                texts.push(label(*c, t));
             }
             layers.push(line(g, white(a), 1.0));
         }
-        texts.push(text(6.0 * Z, y_of(-100.0) + 8.0 * Z, gutter, 14.0 * Z, "ct", white(0.4), 9.5 * Z, 600, 0));
-        let over = self.trace_layers(d, def, gutter, w, &y_of, accent, &mut layers);
+        texts.push(PanelText { y: y_of(-115.0), ..label(0.0, "ct".into()) });
+        let over = self.trace_layers(d, def, x0, w, &y_of, accent, &mut layers);
         PanelCanvas { well: false, ..canvas(0.0, 0.0, w, h, "", String::new(), [Vec::new(), layers, over], texts) }
     }
 
@@ -513,12 +534,16 @@ impl Controller {
     }
 
     fn tuner_canvas(&self, d: &Device, def: &'static DeviceDef, w_pt: f32, accent: Color) -> PanelCanvas {
-        self.tuner_canvas_at(d, def, w_pt, TUNER_BOTTOM - VIEW_Y, Z, accent)
+        let h = TUNER_BOTTOM - VIEW_Y;
+        let bar_h = (0.15 * h).round().clamp(18.0, 28.0);
+        let at =
+            TunerAt { w: w_pt, h, z: Z, bar: (26.0, h - 32.0 - bar_h, bar_h), zone: 22.0, sign: 13.0, dash: (24.0, 5.0), window: false };
+        self.tuner_canvas_at(d, def, at, accent)
     }
 
-    /// The tuner picture `w` x `h` units drawn at `z` px per unit (the card's is Z; the
-    /// expanded window draws it larger).
-    pub(crate) fn tuner_canvas_at(&self, d: &Device, def: &'static DeviceDef, w: f32, h: f32, z: f32, accent: Color) -> PanelCanvas {
+    /// The tuner picture at the size and place its card or window gives it.
+    pub(crate) fn tuner_canvas_at(&self, d: &Device, def: &'static DeviceDef, at: TunerAt, accent: Color) -> PanelCanvas {
+        let TunerAt { w, h, z, .. } = at;
         let empty = TunerView::default();
         let tv = self.devices.panel.analyzers.tuners.get(&d.id).unwrap_or(&empty);
         let tuning = def.param("tuning").map_or(0, |p| self.panel_value(d, def, p).round() as usize).min(TUNING_STRINGS.len() - 1);
@@ -528,7 +553,7 @@ impl Controller {
         let dim = 1.0 - 0.55 * tv.hold;
         // String chips.
         let note_top = if strings.is_empty() {
-            8.0
+            if at.window { 15.5 } else { 8.0 }
         } else {
             let total = strings.len() as f32 * 30.0 - 6.0;
             let x0 = (w - total) / 2.0;
@@ -545,9 +570,8 @@ impl Controller {
             40.0
         };
         // Tuning bar.
-        let bar_h = (0.15 * h).round().clamp(18.0, 28.0);
-        let bar_top = h - 32.0 - bar_h;
-        let (bar_x, bar_w) = (26.0, w - 52.0);
+        let (bar_x, bar_top, bar_h) = at.bar;
+        let bar_w = w - 2.0 * bar_x;
         let cx = bar_x + bar_w / 2.0;
         under.push(rect(bar_x * z, bar_top * z, bar_w * z, bar_h * z, 6.0 * z, white(0.06)));
         let mut ticks = String::new();
@@ -560,11 +584,20 @@ impl Controller {
             );
         }
         layers.push(line(ticks, white(0.16), 1.0));
+        if at.window {
+            // The window has room for a tick every ten cents.
+            let mut tens = String::new();
+            for c in [10.0f32, 20.0, 30.0, 40.0, 60.0, 70.0, 80.0, 90.0] {
+                let x = ((bar_x + c / 100.0 * bar_w) * z).round() + 0.5;
+                vline(&mut tens, x, (bar_top + 0.37 * bar_h) * z, (bar_top + 0.63 * bar_h) * z);
+            }
+            layers.push(line(tens, white(0.09), 1.0));
+        }
         let tuned = tv.tuned * voice;
         let zone = rounded(
-            (cx - 11.0) * z,
+            (cx - at.zone / 2.0) * z,
             bar_top * z,
-            22.0 * z,
+            at.zone * z,
             bar_h * z,
             4.0 * z,
             mix(white(0.10), alpha(SUCCESS, 0.4), tuned),
@@ -573,10 +606,11 @@ impl Controller {
         );
         under.push(zone);
         let mut needle = String::new();
-        vline(&mut needle, cx * z, (bar_top + 5.0) * z, (bar_top + bar_h - 5.0) * z);
-        layers.push(line(needle, white(0.4), 2.0 * z));
+        let inset = if at.window { 3.0 } else { 5.0 };
+        vline(&mut needle, cx * z, (bar_top + inset) * z, (bar_top + bar_h - inset) * z);
+        layers.push(line(needle, white(0.4), 2.0 * Z));
         // Flat and sharp signs 9 pt outside the bar ends.
-        let g = 13.0;
+        let g = at.sign;
         let gy = bar_top + (bar_h - g) / 2.0;
         layers.push(line(flat_glyph((bar_x - 9.0 - 0.6 * g) * z, gy * z, g * z), white(0.45), 1.6 * z));
         layers.push(line(sharp_glyph((bar_x + bar_w + 9.0) * z, gy * z, g * z), white(0.45), 1.5 * z));
@@ -625,7 +659,8 @@ impl Controller {
                 0,
             ));
         } else {
-            over.push(rect((w / 2.0 - 12.0) * z, (cy - 2.5) * z, 24.0 * z, 5.0 * z, 1.0 * z, white(0.25)));
+            let (dw, dh) = at.dash;
+            over.push(rect((w - dw) / 2.0 * z, (cy - dh / 2.0) * z, dw * z, dh * z, 1.0 * Z, white(0.25)));
         }
         // Status chevrons: right of centre when flat (play higher), left when sharp.
         if voice > 0.001 && !tv.in_tune && tv.cents.abs() > 0.5 {
