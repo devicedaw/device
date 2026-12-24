@@ -374,13 +374,13 @@ public:
                 }
                 tl = tr = 0.0f;
                 for (std::size_t g = 0; g < grain_count_;) {
-                    Grain& v = grains_[g];
-                    const float w = dsp::fast_sin(0.5f * v.phase);
-                    tl += grain_line_[0].read(v.back) * w * w * v.gl;
-                    tr += grain_line_[1].read(v.back) * w * w * v.gr;
-                    v.back += v.drift;
-                    v.phase += v.step;
-                    if (v.phase >= 1.0f) v = grains_[--grain_count_];
+                    Grain& grain = grains_[g];
+                    const float w = dsp::fast_sin(0.5f * grain.phase);
+                    tl += grain_line_[0].read(grain.back) * w * w * grain.gl;
+                    tr += grain_line_[1].read(grain.back) * w * w * grain.gr;
+                    grain.back += grain.drift;
+                    grain.phase += grain.step;
+                    if (grain.phase >= 1.0f) grain = grains_[--grain_count_];
                     else ++g;
                 }
                 tl *= grain_gain;
