@@ -6,8 +6,9 @@
 //!   cargo bench -p dstudio-core --bench library
 
 use dstudio_core::PPQ;
-use dstudio_core::library::{self, PartType};
+use dstudio_core::library::{self, MadeSet, PartType};
 use dstudio_core::shape::{self, Curve, Shape, ShapeKey};
+use dstudio_core::steer::{Control, Controls};
 use std::hint::black_box;
 use std::time::Instant;
 
@@ -72,5 +73,17 @@ fn main() {
             black_box(shape::apply(&notes, &s, Some(PartType::Chords), None, clip));
         });
         println!("{:<30} {m:>10.1} {p:>10.1}", format!("{name} ({} notes)", notes.len()));
+    }
+
+    // Last, because the allocations of one table change the instruction counts of those after it.
+    println!("{:<30} {:>10} {:>10}", "set of six, all Controls set", "median us", "p99 us");
+    let mut controls = Controls::default();
+    Control::ALL.iter().zip([60, 40, 50, 30, 50, -40, 20, 60]).for_each(|(&c, v)| controls.set(c, v));
+    for part in PartType::ALL.map(Some).into_iter().chain([None]) {
+        let made = MadeSet { controls, ..MadeSet::first(part, 3) };
+        let (m, p) = median_us(2000, || {
+            black_box(library::patterns_of(made, None, 16 * PPQ, 4 * PPQ));
+        });
+        println!("{:<30} {m:>10.1} {p:>10.1}", part.map_or("Drums (16 steps)".into(), |p| format!("{} (4 bars)", p.label())));
     }
 }

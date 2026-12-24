@@ -42,6 +42,7 @@ pub mod silence;
 pub mod smart_quantize;
 pub mod smf;
 pub mod snapshot;
+pub mod steer;
 pub mod steps;
 pub mod tempo;
 pub mod warp;

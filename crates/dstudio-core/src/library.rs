@@ -13,6 +13,7 @@
 use crate::midi::{self, Note};
 use crate::model::ProjectKey;
 use crate::shape::{Shape, ShapeSlot};
+use crate::steer::{self, Controls, Steer};
 use crate::steps::{StepLane, StepPattern, StepRate, StepRows};
 use crate::{PPQ, Ticks};
 use serde::{Deserialize, Serialize};
@@ -454,6 +455,11 @@ fn styles(part: PartType) -> &'static [Style] {
     }
 }
 
+/// The names of a part's styles, in the order sets go through them.
+pub fn styles_named(part: PartType) -> Vec<&'static str> {
+    styles(part).iter().map(|s| s.0).collect()
+}
+
 /// Chord spans for four chords over a clip: one chord per bar from four bars
 /// up (the progression repeats), faster on shorter clips.
 fn spans(prog: [u8; 4], clip: Ticks, ticks_per_bar: Ticks) -> Vec<(i32, Ticks, Ticks)> {
@@ -477,6 +483,19 @@ const NOTES_HINT: usize = 128;
 /// The six patterns of a MIDI part's Create: set number `set` (0 = the first
 /// Create) for this genre and key, written to fill `clip` ticks.
 pub fn create_set(part: PartType, genre: usize, key: Option<ProjectKey>, set: u32, clip: Ticks, ticks_per_bar: Ticks) -> Vec<LibPattern> {
+    styled_set(part, genre, key, set, None, clip, ticks_per_bar)
+}
+
+/// `create_set`, with every other pattern in one style when `style` names it.
+fn styled_set(
+    part: PartType,
+    genre: usize,
+    key: Option<ProjectKey>,
+    set: u32,
+    style: Option<u8>,
+    clip: Ticks,
+    ticks_per_bar: Ticks,
+) -> Vec<LibPattern> {
     let styles = styles(part);
     let f = feel(genre);
     let mut taken: Vec<&str> = Vec::new();
@@ -484,7 +503,8 @@ pub fn create_set(part: PartType, genre: usize, key: Option<ProjectKey>, set: u3
         .map(|i| {
             let seed = (part as u64) << 40 ^ (genre as u64) << 32 ^ (set as u64) << 8 ^ i as u64;
             let mut rng = Rng::new(seed + 1);
-            let (name, play) = styles[(i + set as usize) % styles.len()];
+            let turn = style.filter(|_| i % 2 == 0).map_or(i + set as usize, usize::from);
+            let (name, play) = styles[turn % styles.len()];
             let prog = PROGRESSIONS[f.progressions[(rng.below(64) as usize + i) % f.progressions.len()]];
             let mut c = Ctx {
                 scale: Scale::new(key, f.minor),
@@ -647,6 +667,19 @@ pub struct MadeSet {
     /// The row last played from this set (Type switches back to it).
     #[serde(default)]
     pub last: u8,
+    /// The pattern controls it was made with.
+    #[serde(default, skip_serializing_if = "Controls::is_neutral")]
+    pub controls: Controls,
+    /// The style its description named (every other pattern plays it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<u8>,
+}
+
+impl MadeSet {
+    /// The first set of a part in a genre, as the library writes it.
+    pub fn first(part: Option<PartType>, genre: u8) -> Self {
+        MadeSet { part, genre, set: 0, last: 0, controls: Controls::default(), style: None }
+    }
 }
 
 /// A clip's pattern list state (the sidebar's Patterns tab), saved with the clip.
@@ -657,6 +690,9 @@ pub struct Composer {
     pub part: PartType,
     /// The Genre field (index into GENRES) the next Create builds on.
     pub genre: u8,
+    /// The pattern controls the next Create uses.
+    #[serde(default, skip_serializing_if = "Controls::is_neutral")]
+    pub controls: Controls,
     /// The last set made per part (at most one entry per part, drums included).
     pub made: Vec<MadeSet>,
     /// The row playing in the clip (of the shown part's set), None while the kept notes play.
@@ -683,6 +719,7 @@ impl Composer {
         if self.genre as usize >= GENRES.len() || self.made.iter().any(|m| m.genre as usize >= GENRES.len()) {
             return Err("genre out of range".into());
         }
+        self.made.iter().map(|m| &m.controls).chain([&self.controls]).try_for_each(Controls::validate)?;
         if self.playing.is_some_and(|i| i as usize >= SET_SIZE) || self.made.iter().any(|m| m.last as usize >= SET_SIZE) {
             return Err("playing row out of range".into());
         }
@@ -716,10 +753,24 @@ impl Composer {
 
 /// The patterns of a made set, for a clip of `clip` ticks.
 pub fn patterns_of(made: MadeSet, key: Option<ProjectKey>, clip: Ticks, ticks_per_bar: Ticks) -> Vec<LibPattern> {
-    match made.part {
-        Some(part) => create_set(part, made.genre as usize, key, made.set, clip, ticks_per_bar),
-        None => create_drum_set(made.genre as usize, made.set),
+    let seed = |i: usize| (made.genre as u64) << 16 ^ (made.set as u64) << 8 ^ i as u64;
+    let Some(part) = made.part else {
+        let mut set = create_drum_set(made.genre as usize, made.set);
+        if !made.controls.is_neutral() {
+            for (i, lp) in set.iter_mut().enumerate() {
+                let steered = lp.pattern.take().map(|p| steer::steer_steps(p, &made.controls, seed(i)));
+                lp.notes = steered.as_ref().map(StepPattern::bake).unwrap_or_default();
+                lp.pattern = steered;
+            }
+        }
+        return set;
+    };
+    let mut set = styled_set(part, made.genre as usize, key, made.set, made.style, clip, ticks_per_bar);
+    for (i, lp) in set.iter_mut().enumerate() {
+        let steer = Steer { controls: &made.controls, key, seed: seed(i), clip, bar: ticks_per_bar.max(PPQ) };
+        lp.notes = steer.notes(std::mem::take(&mut lp.notes));
     }
+    set
 }
 
 #[cfg(test)]

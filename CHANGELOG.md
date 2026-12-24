@@ -68,6 +68,9 @@ Fixed or Removed. Write it for people who use Device, not for developers.
   every output at once.
 - Work on notes and sound together: the stack button in the bottom panel's header shows the clip editor above the devices
   instead of one or the other.
+- Controls for patterns: click **Controls** in a MIDI clip's Patterns tab and set how dense, long, high, wide, off the beat,
+  repeated, airy or lively the next ones are. Or describe them ("sparse lo-fi stabs"): Device reads the words by itself, or
+  pick **Assistant** to let it write the part.
 
 ### Changed
 
@@ -91,6 +94,8 @@ Fixed or Removed. Write it for people who use Device, not for developers.
   first point keeps the song before it as it was. Clip titles stay bright above the lanes.
 - Return tracks stand beside the master in the mixer and stay there while you scroll.
 - Settings › Shortcuts lists the key for voice input, **Talk**, with the assistant's keys.
+- The Patterns tab has the field for the description and the round button that makes patterns at its foot, and Type and Genre
+  in one row above the list.
 - The Shape tab shows all its controls at once, two to a row, with the curve brushes under them.
 - The Settings window is smaller and tidier. The plugin window switches moved to its Plugins page, and the assistant's
   voice input to its Audio page.

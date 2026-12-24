@@ -1930,11 +1930,12 @@ export component AppWindow inherits Window {
                 check: cm.m == 3 || cm.m >= 6;
                 max-rows: cm.m == 5 || cm.m >= 8 ? 12 : 99;
                 section: cm.m == 3 ? 4 : cm.m == 7 ? 6 : -1;
-                width: cm.m <= 1 ? 47.6px : cm.m == 2 ? 56px : cm.m == 3 || cm.m == 12 ? 108px : cm.m == 4 ? 61px : cm.m == 5 ? 104px : cm.m == 8 ? 60px : cm.m == 9 ? 150px : cm.m == 10 ? 105px : 72px;
-                x: cm.m == 10 ? 260px + 3.4px : cm.m == 12 ? 260px + 387px : cm.m >= 8 ? 260px + 883.5px : cm.m == 0 ? 260px + 206.2px : cm.m == 1 ? 260px + 273.95px : cm.m == 2 ? 260px + 347.6px : cm.m == 3 ? 260px + 550.5px : cm.m == 4 ? 5px + 48px
-                    : cm.m == 6 ? 260px + 211.5px : cm.m == 7 ? 260px + 264px : Studio.composer-drums ? 5px + 53.5px : 5px + 153px;
+                width: cm.m <= 1 ? 47.6px : cm.m == 2 ? 56px : cm.m == 3 || cm.m == 12 ? 108px : cm.m == 4 || cm.m == 5 ? 114px : cm.m == 8 ? 60px : cm.m == 9 ? 150px : cm.m == 10 ? 105px : cm.m == 13 ? 146px : 72px;
+                x: cm.m == 13 ? 22.5px : cm.m == 10 ? 260px + 3.4px : cm.m == 12 ? 260px + 387px : cm.m >= 8 ? 260px + 883.5px : cm.m == 0 ? 260px + 206.2px : cm.m == 1 ? 260px + 273.95px : cm.m == 2 ? 260px + 347.6px : cm.m == 3 ? 260px + 550.5px : cm.m == 4 ? 15.5px
+                    : cm.m == 6 ? 260px + 211.5px : cm.m == 7 ? 260px + 264px : Studio.composer-drums ? 15.5px : 135.5px;
                 y: cm.m <= 2 ? cm.bp-y + 27px + 24.4px
                     : cm.m == 10 ? cm.lane-y + 1.7px - self.height
+                    : cm.m == 13 ? root.height - 5px - 59.5px - 5.1px - self.height
                     : cm.m == 3 || cm.m >= 6 ? root.height - 5px - 24.5px + 7px - 10.2px - self.height
                     : cm.bp-y + cm.fy + 20.4px + self.height <= root.height - 5px ? cm.bp-y + cm.fy + 20.4px : cm.bp-y + cm.fy - 5.1px - self.height;
                 picked(i) => { Studio.clip-menu-pick(i); }

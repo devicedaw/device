@@ -566,6 +566,7 @@ pub struct Controller {
     pub(crate) composer_row_model: Rc<VecModel<PatternRow>>,
     /// The rows last pushed to `composer_row_model` (rebuilt only when they change).
     pub(crate) composer_rows_shown: std::cell::RefCell<Vec<crate::composer::RowView>>,
+    pub(crate) composer_ui: crate::composer::ComposerUi,
     pub(crate) composer_shape_model: Rc<VecModel<ShapeRow>>,
     pub(crate) composer_shape_shown: std::cell::RefCell<Vec<crate::devices_ui::shape_rack::ShapeRowView>>,
     /// The clip sidebar tab picked (true: Shape); None until one is picked.
@@ -758,6 +759,7 @@ impl Controller {
             seq_flash_model: Rc::new(VecModel::default()),
             composer_row_model: Rc::new(VecModel::default()),
             composer_rows_shown: Default::default(),
+            composer_ui: Default::default(),
             composer_shape_model: Rc::new(VecModel::default()),
             composer_shape_shown: Default::default(),
             composer_shape_tab: None,
@@ -850,6 +852,7 @@ impl Controller {
             .collect();
         s.set_seq_lane_tips(ModelRc::new(VecModel::from(tips)));
         s.set_composer_rows(ModelRc::from(self.composer_row_model.clone()));
+        s.set_composer_controls(ModelRc::from(self.composer_ui.controls.clone()));
         s.set_composer_shape_rows(ModelRc::from(self.composer_shape_model.clone()));
         s.set_menu_items(ModelRc::from(self.menu_model.clone()));
         s.set_sub_items(ModelRc::from(self.sub_model.clone()));

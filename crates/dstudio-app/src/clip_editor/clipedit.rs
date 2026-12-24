@@ -24,7 +24,7 @@ pub const MENU_SEP: f32 = 10.6;
 /// warp (`dstudio_core::warp`, presets and modes in the same order); Type and Genre pick the
 /// sidebar's library part (dstudio_core::library::GENRES has a feel for each).
 /// Genre lists a fixed set of entries.
-const CLIP_MENUS: [&[&str]; 13] = [
+const CLIP_MENUS: [&[&str]; 14] = [
     &["0.5x", "0.75x", "1x", "1.25x", "1.5x", "2x"],
     &["On", "Off"],
     &["Auto", "Drums", "Melody", "Vocal", "Re-pitch"],
@@ -38,6 +38,7 @@ const CLIP_MENUS: [&[&str]; 13] = [
     &lanes::LANE_NAMES,
     &["Select", "Draw"],
     &["1/8", "1/16"],
+    &crate::composer::WAYS,
 ];
 const GRID_DENOMS: [u32; 8] = [4, 8, 16, 32, 6, 12, 24, 48];
 
@@ -1107,6 +1108,7 @@ impl Controller {
             3 => GRID_DENOMS.iter().position(|&d| d == self.pr.grid).map_or(-1, |i| i as i32),
             6 | 7 => self.seq_menu_active(menu == 7),
             4 | 5 => self.composer_menu_active(menu == 5),
+            13 => self.composer_ui.ask as i32,
             10 => lanes::lane_index(self.pr.lane) as i32,
             11 => self.pr.pen as i32,
             12 => ClipSwing::GRIDS.iter().position(|&g| g == self.pr_swing().grid).map_or(-1, |i| i as i32),
@@ -1131,6 +1133,7 @@ impl Controller {
         match menu {
             4 => return self.composer_type(i),
             5 => return self.composer_genre(i),
+            13 => return self.composer_way(i == 1),
             6 => return self.seq_set_length(i),
             7 => return self.seq_set_rate(i),
             8 => return self.pr_scale_root(i),
@@ -1155,6 +1158,7 @@ impl Controller {
         s.set_composer_genre_text(CLIP_MENUS[5].get(v.genre as usize).copied().unwrap_or("Any").into());
         s.set_composer_original(v.original);
         s.set_composer_create_text(v.create_label.into());
+        self.push_composer_foot(s, &v.controls);
         s.set_composer_shape_ok(v.shape_ok);
         s.set_composer_shape_tab(v.shape_tab);
         s.set_shape_drawing(self.shape_ui.drawing);
