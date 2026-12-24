@@ -44,7 +44,6 @@ pub static RACK: DeviceDef = DeviceDef {
         view: Some(View::Custom("chain")),
         sliders: &[],
         clusters: &[],
-        faces: &[],
         min_height: 0.0,
         shown_when: &[],
         fixed_width: 0.0,

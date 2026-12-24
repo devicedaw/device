@@ -26,10 +26,9 @@ pub static DECLIPPER: DeviceDef = DeviceDef {
         view: Some(View::Custom("declipper-wave")),
         sliders: &[],
         clusters: &[&[Control::Knob("threshold"), Control::Knob("ceiling")], &[Control::Knob("mix")]],
-        faces: &[],
         min_height: 202.0,
         shown_when: &[],
-        fixed_width: 244.0,
+        fixed_width: 268.0,
         ..Layout::EMPTY
     },
     factory: &[

@@ -4,8 +4,6 @@
 use super::*;
 use crate::device::PluginKind;
 
-const OFF_ON: &[&str] = &["Off", "On"];
-
 pub static TRANSIENT_SHAPER: DeviceDef = DeviceDef {
     id: "transient-shaper",
     name: "Transient Shaper",
@@ -34,16 +32,15 @@ pub static TRANSIENT_SHAPER: DeviceDef = DeviceDef {
         ParamDef::choice("clip", "Clip", OFF_ON, 0).help("Soft-clips the output at 0 dBFS, after the output gain."),
     ],
     layout: Layout {
-        picker: &[],
+        picker: &[Control::Toggle("clip")],
         view: Some(View::Custom("gain-scope")),
         sliders: &[Control::Slider("output_gain")],
         clusters: &[
             &[Control::Knob("attack"), Control::Knob("sustain")],
             &[Control::Knob("sensitivity")],
             &[Control::Knob("attack_time"), Control::Knob("sustain_time")],
-            &[Control::Toggle("clip"), Control::Knob("mix")],
+            &[Control::Knob("mix")],
         ],
-        faces: &[],
         fixed_width: 0.0,
         min_height: 199.0,
         shown_when: &[],

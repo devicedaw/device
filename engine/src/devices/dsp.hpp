@@ -38,6 +38,39 @@ struct Smoother {
     bool settled(float target) const noexcept { return std::fabs(y - target) <= 1e-6f * std::max(1.0f, std::fabs(target)); }
 };
 
+// The Output control most devices end with: a smoothed gain in dB over the finished block.
+// Costs nothing while it rests at 0 dB.
+class OutputGain {
+public:
+    void prepare(double sample_rate) noexcept { gain_.set_time(15.0f, sample_rate); }
+    void reset() noexcept { primed_ = false; }
+    void apply(float* l, float* r, uint32_t n, float db) noexcept {
+        const float g = db_to_gain(std::clamp(db, -24.0f, 24.0f));
+        if (!primed_) {
+            gain_.snap(g);
+            primed_ = true;
+        }
+        if (gain_.settled(g)) {
+            gain_.snap(g);
+            if (g == 1.0f) return;
+            for (uint32_t i = 0; i < n; ++i) {
+                l[i] *= g;
+                r[i] *= g;
+            }
+            return;
+        }
+        for (uint32_t i = 0; i < n; ++i) {
+            const float s = gain_.next(g);
+            l[i] *= s;
+            r[i] *= s;
+        }
+    }
+
+private:
+    Smoother gain_;
+    bool primed_ = false;
+};
+
 // ---------------------------------------------------------------- fast math
 // Branch-light approximations for per-sample (and oversampled) use.
 

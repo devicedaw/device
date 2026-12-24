@@ -266,20 +266,25 @@ system. Any built-in device can use them.
    - Ids, ranges, defaults, units, tapers and the panel arrangement are
      defined here. Write descriptions in your own words. Never copy code,
      CSS, images, audio or preset files from any other product.
-   - `Layout`: `picker` (segmented `Menu`s, `Segments` with their own
-     labels, `Dropdown` pills for long lists, `ModeDropdown` (a type menu
+   - `Layout`: `picker` (the control row above the picture, from the left:
+     segmented `Menu`s, `Bare` ones without a label (Free / Sync), `Waves`
+     drawn as pictures, `Values` for common values of a continuous
+     parameter, `Dropdown` pills for long lists, `ModeDropdown` (a type menu
      whose last entry switches a mode parameter, e.g. Auto Filter's DJ),
-     toggles, `Latch` on/off pills, `Sidechain`, pills;
-     `Gap` or the sidechain picker pushes what follows to the right),
+     `Toggle` for On/Off parameters, `Sidechain`, pills),
      `view` (`DynamicsStrip`, `Field`, `Eq` or `Custom`), `sliders`,
      `clusters` of knobs (`Swap` holds alternatives in one cell, such as
-     Rate / Rate Sync), `faces` (drawings inside a knob), `shown_when`
+     Rate / Rate Sync), `centred` (dials with a mark in the middle instead
+     of a value arc), `curve` (the static curve of a dynamics device, drawn
+     in its window), `shown_when`
      (mode-dependent controls: hidden parameters get no control and no
      automation entry), `fixed_width` (card width in pt; 0 derives it from
      the dial row and view).
-   - A card narrower than 240 pt hides the preset label and arrows and opens
-     the preset menu from a chevron after the name. `Control::Toggle` on an
-     Off/On choice draws a latch capsule in the dial row.
+   - A card narrower than 320 pt shows one preset button instead of the
+     preset label and arrows.
+   - Every card has the same parts: control row, picture without a heading,
+     sliders (an effect's output level is always the slider), dials. Keep
+     switches in the control row, never between the dials.
    - `View::Field` is a plotted well (motion / response / sweep
      fields): name a curve model in `crates/dstudio-app/src/devices_ui/fields.rs`
      (traces, fill or band, ticks, caption value, live overlay), the caption,
@@ -298,12 +303,9 @@ system. Any built-in device can use them.
      undo step (Character Mod's circuit switch resets untouched artifacts),
      add an arm to `builtin::linked_writes`; the panel then commits one
      labelled `Command::Batch`.
-   - Dynamics additions: `Toggle` latches (a latch in a knob cell in the dial
-     row; a right-aligned "<label> <choice>" pill in the picker row), detent
-     ticks on discrete knobs with more than two choices (drawn like the
-     Behavior detents), transfer faces
-     (`SoftKneeCurve`, `BrickWall`, `Expander`, `BusVca`, `PushWall`), and an
-     empty picker moves the view row up.
+   - Dials over a choice with up to eight positions mark them around the
+     ring. Static curves for `Layout::curve`: `SoftKneeCurve`, `BrickWall`,
+     `Expander`, `BusVca`, `PushWall`, `Computed`.
    - Views: `View::Strip(Strip::new("<line param>").range(top_db, floor_db).second("<param>"))`
      is the level / gain-reduction strip with a draggable dashed line, an
      optional solid second line (Alt+drag moves both by the same dB, one undo
@@ -317,8 +319,9 @@ system. Any built-in device can use them.
      `DeviceDef::sidechain_enable` (the parameter that follows the sidechain
      picker).
    - `View::Strip(Strip::new("threshold").range(top, floor))` is the
-     dynamics strip with its own dB range. Value arcs and slider fills start
-     at 0 when the range spans it (−12..24 dB starts at 0 dB). Cards without
+     dynamics strip with its own dB range. Slider fills start
+     at 0 when the range spans it (−12..24 dB starts at 0 dB); a dial's arc
+     always starts at the minimum. Cards without
      a field spread their knob cells evenly across the card.
    - `Format::Custom(fn)` gives device-specific text; parsing still reads
      the unit ("1.2 s" → 1200 ms, "2k" → 2000 Hz).
@@ -326,7 +329,7 @@ system. Any built-in device can use them.
      state-dependent detents (drags snap within 0.025 of the range, arrow
      keys step between them, ticks drawn on the ring), value text, latches
      (a knob that becomes a two-state pill in some modes) and the curve of a
-     `Face::Transfer` knob. Start from `Behavior::NONE`.
+     `Curve::Computed` device. Start from `Behavior::NONE`.
 2. **DSP kernel.** Add `engine/src/devices/<id>.cpp`: a `BuiltinProcessor`
    (`prepare` may allocate; `reset` / `process` are real-time: no
    allocation, locks, I/O or exceptions) and a `BuiltinDescriptor` whose

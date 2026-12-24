@@ -4,8 +4,6 @@
 use super::*;
 use crate::device::PluginKind;
 
-const OFF_ON: &[&str] = &["Off", "On"];
-
 /// "+7 st", "−12 st", "+0 st".
 pub fn semitones_text(v: f32) -> String {
     signed_int(v, "st")
@@ -74,11 +72,11 @@ pub static PITCH_SHIFTER: DeviceDef = DeviceDef {
         ParamDef::new("mix", "Mix", 0.0, 100.0, 100.0, LINEAR, "%", Format::Percent).help("Blend of shifted and dry signal."),
     ],
     layout: Layout {
+        picker: &[Control::Toggle("formant_preserve")],
         view: Some(View::Custom("pitch-shifter")),
-        clusters: &[&[Control::Knob("semitones"), Control::Knob("cents")], &[Control::Toggle("formant_preserve")], &[Control::Knob("mix")]],
+        clusters: &[&[Control::Knob("semitones"), Control::Knob("cents")], &[Control::Knob("mix")]],
         min_height: 220.0,
         fixed_width: 332.0,
-        spread_dials: true,
         ..Layout::EMPTY
     },
     factory: &[

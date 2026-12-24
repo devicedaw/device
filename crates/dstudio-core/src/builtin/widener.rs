@@ -18,11 +18,14 @@ pub static WIDENER: DeviceDef = DeviceDef {
         ParamDef::new("lowcut", "Low Cut", 20.0, 500.0, 120.0, Taper::Log, "Hz", Format::Freq)
             .help("Below this frequency the widening fades out so the bass stays centred."),
         ParamDef::new("mix", "Mix", 0.0, 100.0, 100.0, LINEAR, "%", Format::Percent0).help("Blend of widened and original signal."),
+        ParamDef::choice("mono", "Mono", OFF_ON, 0).help("Plays both sides as one, after Mix, to check how the sound holds up in mono."),
+        ParamDef::new("output_gain", "Output", -12.0, 12.0, 0.0, LINEAR, "dB", Format::Db)
+            .help("Final level after Mix; it still trims when Mix is at 0%."),
     ],
     layout: Layout {
-        picker: &[],
+        picker: &[Control::Toggle("mono")],
         view: Some(View::Custom("stereo-field")),
-        sliders: &[],
+        sliders: &[Control::Slider("output_gain")],
         clusters: &[&[
             Control::Knob("width2"),
             Control::Knob("lowcut"),
@@ -30,10 +33,10 @@ pub static WIDENER: DeviceDef = DeviceDef {
             Control::Knob("sidegain"),
             Control::Knob("mix"),
         ]],
-        faces: &[],
         min_height: 176.0,
         shown_when: &[],
         fixed_width: 388.0,
+        spread_dials: true,
         ..Layout::EMPTY
     },
     factory: &[

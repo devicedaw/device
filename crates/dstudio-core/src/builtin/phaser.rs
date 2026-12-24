@@ -30,14 +30,13 @@ pub static PHASER: DeviceDef = DeviceDef {
             .help("Final level after Mix; it still trims when Mix is at 0%."),
     ],
     layout: Layout {
-        picker: &[Control::Menu("stages"), Control::Gap, Control::Menu("sync")],
+        picker: &[Control::Menu("stages"), Control::Bare("sync", FREE_SYNC)],
         view: Some(View::Field(Field::new("phaser", "First notch", &["rate", "rate_sync"], &["feedback"], 289.0))),
         sliders: &[Control::Slider("output_gain")],
         clusters: &[
             &[Control::Swap(&["rate", "rate_sync"]), Control::Knob("depth")],
             &[Control::Knob("feedback"), Control::Knob("width"), Control::Knob("mix")],
         ],
-        faces: &[],
         min_height: 202.0,
         fixed_width: 0.0,
         shown_when: &[("rate", "sync", &[0]), ("rate_sync", "sync", &[1])],

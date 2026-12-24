@@ -6,7 +6,6 @@
 use super::*;
 use crate::device::PluginKind;
 
-pub(super) const OFF_ON: &[&str] = &["Off", "On"];
 /// Warp choices shared with the Pad Sampler: re-pitch (a note changes the
 /// sound's length) or stretch the sound to a note length at the project tempo.
 pub(super) const WARP: &[&str] = &["Re-pitch", "Whole note", "Half note", "Quarter note", "Eighth note"];
@@ -86,7 +85,6 @@ pub static SAMPLER: DeviceDef = DeviceDef {
         view: Some(View::Custom("sampler")),
         sliders: &[],
         clusters: &[],
-        faces: &[],
         min_height: 265.0,
         shown_when: &[],
         fixed_width: 798.0,

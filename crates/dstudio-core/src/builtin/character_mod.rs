@@ -70,8 +70,6 @@ pub fn rate_default(circuit: u32, mode: u32) -> Option<f32> {
     }
 }
 
-const OFF_ON: &[&str] = &["Off", "On"];
-
 pub static CHARACTER_MOD: DeviceDef = DeviceDef {
     id: "character-mod",
     name: "Character Mod",
@@ -161,27 +159,25 @@ pub static CHARACTER_MOD: DeviceDef = DeviceDef {
     layout: Layout {
         picker: &[
             Control::Dropdown("model"),
-            Control::Dropdown("mode_single"),
-            Control::Dropdown("mode_crossed"),
-            Control::Dropdown("mode_twin"),
-            Control::Dropdown("mode_tape"),
-            Control::Dropdown("mode_photocell"),
-            Control::Dropdown("mode_flanger"),
-            Control::Dropdown("mode_phaser"),
-            Control::Dropdown("mode_trem"),
-            Control::Dropdown("mode_rotary"),
-            Control::Dropdown("mode_panner"),
-            Control::Gap,
-            Control::Segments("sync", FREE_SYNC),
+            Control::Menu("mode_single"),
+            Control::Menu("mode_crossed"),
+            Control::Menu("mode_twin"),
+            Control::Menu("mode_tape"),
+            Control::Menu("mode_photocell"),
+            Control::Menu("mode_flanger"),
+            Control::Menu("mode_phaser"),
+            Control::Menu("mode_trem"),
+            Control::Menu("mode_rotary"),
+            Control::Menu("mode_panner"),
+            Control::Bare("sync", FREE_SYNC),
         ],
-        view: Some(View::Field(Field::new("character-mod", "Sweep", &["rate", "note"], &["depth"], 354.0))),
+        view: Some(View::Field(Field::new("character-mod", "Sweep", &["rate", "note"], &["depth"], 300.0))),
         sliders: &[Control::Slider("trim")],
         clusters: &[
             &[Control::Swap(&["rate", "note"]), Control::Knob("depth")],
             &[Control::Knob("width"), Control::Knob("voice")],
             &[Control::Knob("mix")],
         ],
-        faces: &[],
         min_height: 202.0,
         fixed_width: 0.0,
         shown_when: &[

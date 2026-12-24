@@ -44,6 +44,9 @@ Fixed or Removed. Write it for people who use Device, not for developers.
   and flatten the result into clips.
 - Envelope Follower, a modulator that moves other controls with the loudness of its track, or of another one you pick:
   open a filter on every hit, or pull a reverb down under a voice.
+- More on the effect cards: an **Output** level on Auto Filter, Auto-Panner, Tremolo, Delay, Reverb, Stereo Widener and
+  Bit Crusher, **Mono** on the Stereo Widener, **Smooth** on the Bit Crusher, **Listen** on the De-Hummer and De-Noiser to
+  hear what they take out, and a **Sidechain** on the Gate.
 - Effects on the master: click the Master row or strip to select it, then add effects, plugins and chains as on any track.
   It also has a trim and a pan knob, and all of it can be automated.
 - Record options beside the record button: the count-in, and whether notes recorded over a MIDI clip join it or replace the
@@ -58,6 +61,8 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 
 - Modulated dials show how far each source reaches as an arc around the dial, with a dot at the live value. LFO and Envelope
   Follower have a Modulators category of their own in the browser and in Add device.
+- All effect cards have the same layout: menus and switches in a row on top, the picture with its Output level, and the
+  dials from edge to edge below it.
 - The Shape tab shows all its controls at once, two to a row, with the curve brushes under them.
 - The Settings window is smaller and tidier. The plugin window switches moved to its Plugins page, and the assistant's
   voice input to its Audio page.

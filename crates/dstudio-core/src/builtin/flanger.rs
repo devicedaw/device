@@ -21,14 +21,13 @@ pub static FLANGER: DeviceDef = DeviceDef {
         ParamDef::new("output_gain", "Output", -12.0, 12.0, 0.0, LINEAR, "dB", Format::Db).help("Final level after Mix; it still trims when Mix is at 0%."),
     ],
     layout: Layout {
-        picker: &[Control::Dropdown("mode"), Control::Gap, Control::Menu("sync")],
-        view: Some(View::Field(Field::new("flanger", "First notch", &["rate", "rate_sync"], &["feedback"], 300.0))),
+        picker: &[Control::Menu("mode"), Control::Bare("sync", FREE_SYNC)],
+        view: Some(View::Field(Field::new("flanger", "First notch", &["rate", "rate_sync"], &["feedback"], 289.0))),
         sliders: &[Control::Slider("output_gain")],
         clusters: &[
             &[Control::Swap(&["rate", "rate_sync"]), Control::Knob("depth")],
             &[Control::Knob("feedback"), Control::Knob("width"), Control::Knob("mix")],
         ],
-        faces: &[],
         min_height: 202.0,
         fixed_width: 0.0,
         shown_when: &[("rate", "sync", &[0]), ("rate_sync", "sync", &[1])],

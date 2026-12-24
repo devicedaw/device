@@ -22,11 +22,10 @@
 //! band, comb and gate views with handles, grip pills and a spectrum overlay)
 //! live in src/devices_ui/panel_graph.rs.
 //!
-//! Picker row: Menu = segmented choice, Dropdown = menu pill, Toggle = latch
-//! pill, Views = the card's view switch (UI state), Gap = flexible space.
-//! Dial row: a Toggle is a latch cell (momentary while held when the
-//! parameter says so); reversed parameters draw and drag their ring the other
-//! way; inert parameters (Layout::inert_when) are dimmed and ignore gestures.
+//! Picker row: Menu = segmented choice (Bare = without its label), Dropdown =
+//! menu pill, Toggle = label and On / Off pill, Views = the card's view switch
+//! (UI state). Dial row: value arcs start at the minimum; reversed parameters
+//! draw and drag their ring the other way; inert parameters (Layout::inert_when) are dimmed and ignore gestures.
 
 use crate::controller::Controller;
 use crate::devices::{DevMenu, MenuPick};
@@ -35,7 +34,7 @@ use crate::devices_ui::fields::{self, Fill, Live, Style};
 use crate::devices_ui::model;
 use crate::text_measure::{choice_width, name_width, value_width};
 use crate::{DeviceCard, PanelCanvas, PanelEq, PanelField, PanelKnob, PanelPick, PanelSlider, PanelStrip, PanelTick};
-use dstudio_core::builtin::{CLUSTER_GAP, Control, DeviceDef, Face, Field, KNOB_CELL, KNOB_GAP, ParamDef, Strip, Transfer, View};
+use dstudio_core::builtin::{CLUSTER_GAP, Control, Curve, DeviceDef, Field, KNOB_CELL, KNOB_GAP, ParamDef, Strip, Transfer, View};
 use dstudio_core::{Command, Device, DeviceId, TrackId};
 use slint::{ModelRc, SharedString, VecModel};
 use std::borrow::Cow;
@@ -45,18 +44,18 @@ use std::collections::{HashMap, VecDeque};
 pub const Z: f32 = 0.85;
 /// Card padding, slider column width and the gap between view and sliders.
 pub(crate) const PAD: f32 = 8.0;
+/// Widest distance between two dials of a custom card.
+const MAX_DIAL_STEP: f32 = 77.5;
 const SLIDER_W: f32 = 62.0;
 const VIEW_GAP: f32 = 10.0;
-/// View row top, caption zone above the well, well bottom (card relative).
-/// Cards without a picker row start the view row higher (VIEW_Y_NO_PICKER).
-pub(crate) const VIEW_Y: f32 = 63.0;
-pub(crate) const VIEW_Y_NO_PICKER: f32 = 37.0;
-pub(crate) const CAPTION_H: f32 = 19.0;
-pub(crate) const VIEW_BOTTOM: f32 = 214.0;
+/// The well of every card's picture: top and bottom (card relative).
+pub(crate) const VIEW_Y: f32 = 66.0;
+pub(crate) const VIEW_BOTTOM: f32 = 216.0;
 /// Dial row top (card relative).
 pub(crate) const DIAL_Y: f32 = 229.0;
-/// Slider rail top below the view row top.
-const SLIDER_TOP: f32 = 23.0;
+/// Slider rail (card relative).
+const SLIDER_TOP: f32 = 74.0;
+const SLIDER_BOTTOM: f32 = 177.0;
 /// Dynamics strip history length (slots across the well).
 pub(crate) const HISTORY: usize = 240;
 /// Readout level of silence (below every strip floor).
@@ -176,6 +175,24 @@ fn labels_model(def: &DeviceDef, p: &ParamDef, labels: &[&str]) -> ModelRc<Share
     })
 }
 
+/// A waveform choice as a line in a 16 x 16 box, by its name.
+fn wave_glyph(name: &str) -> &'static str {
+    match name {
+        "Sine" => "M1.5 8 C3 2.5 6.2 2.5 8 8 S13 13.5 14.5 8",
+        "Triangle" => "M1.5 9.5 L5 4 L11 12 L14.5 6.5",
+        "Square" => "M1.5 8 V4 H6 V12 H10.5 V4 H14.5 V8",
+        "Saw" => "M1.5 10.5 L7.5 4.5 V11.5 L14.5 4.5",
+        "Noise" => "M1 8 H2.5 L3.5 5.5 L4.5 11 L5.5 3.5 L6.5 12.5 L7.5 5 L8.5 11.5 L9.5 4 L10.5 12 L11.5 6 L12.5 10 L13.5 8 H15",
+        "Random" => "M1.5 9 H4 V5 H6.5 V12 H9 V3.5 H11.5 V10 H14.5",
+        _ => "",
+    }
+}
+
+fn wave_glyphs(def: &DeviceDef, p: &ParamDef) -> ModelRc<SharedString> {
+    let glyphs: Vec<&str> = p.choices.iter().map(|c| wave_glyph(c)).collect();
+    labels_model(def, p, &glyphs)
+}
+
 /// Width of one segment of a choice track (pt): every segment is as wide as the
 /// longest choice plus 12, at least 20.
 pub(crate) fn segment_width(labels: &[&str]) -> f32 {
@@ -191,9 +208,9 @@ fn dropdown_width(p: &ParamDef) -> f32 {
     (30.0 + longest).ceil()
 }
 
-/// Off / on labels of a latch.
-fn latch_labels(p: &ParamDef) -> (&'static str, &'static str) {
-    p.latch.unwrap_or(("Off", "On"))
+/// Width of an On/Off pill (pt).
+fn toggle_width() -> f32 {
+    (value_width("Off").max(value_width("On")) + 16.76).ceil()
 }
 
 fn views_model(def: &DeviceDef) -> ModelRc<SharedString> {
@@ -268,14 +285,16 @@ pub(crate) fn reuse_card_models(old: &DeviceCard, new: &mut DeviceCard) {
 }
 
 /// x of each visible dial-row cell (card relative, unscaled). Knobs
-/// are spaced evenly: the gap follows from the card width and the cell
-/// count of the widest state, and the visible cells are centred (so a mode
-/// with fewer knobs keeps the same spacing).
+/// are spaced evenly: the gap follows from the cells of the widest state
+/// (from the card's width with Layout::spread_dials), and the visible cells
+/// are centred in the card (so a mode with fewer knobs keeps the spacing).
 fn dial_xs(def: &DeviceDef, visible: &[&'static str]) -> Vec<(&'static str, f32)> {
-    let (w, cells) = def.layout.widest_row();
+    let (row, cells) = def.layout.widest_row();
+    let width = def.layout.width();
+    let w = if def.layout.spread_dials { width } else { row };
     let gap = if cells > 1 { (w - 2.0 * PAD - cells as f32 * KNOB_CELL) / (cells - 1) as f32 } else { 0.0 };
     let n = visible.len() as f32;
-    let x0 = (w - n * KNOB_CELL - (n - 1.0).max(0.0) * gap) / 2.0;
+    let x0 = (width - n * KNOB_CELL - (n - 1.0).max(0.0) * gap) / 2.0;
     visible.iter().enumerate().map(|(i, id)| (*id, x0 + i as f32 * (KNOB_CELL + gap))).collect()
 }
 
@@ -290,6 +309,9 @@ fn snap_to_detent(p: &ParamDef, detents: &[f32], norm: f32, fine: bool) -> Optio
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(v, _)| v)
 }
+
+/// A dial over a choice marks its positions when it has at most this many.
+const MARKED_STEPS: usize = 8;
 
 /// Detent tick marks just outside a knob ring (44 x 44 view box centred on the
 /// 32 pt ring): from one ring stroke (1.76) to 2.5 strokes past the ring's centre line.
@@ -313,9 +335,8 @@ pub(crate) fn view_right(def: &DeviceDef) -> f32 {
 }
 
 /// Plot area of a field w pt wide (px at the 85% design zoom): width and height.
-fn field_plot_size(f: &Field, w: f32) -> (f32, f32) {
-    let well_y = if f.caption.is_empty() { 0.0 } else { CAPTION_H };
-    ((w - FIELD_GUTTER) * Z, (VIEW_BOTTOM - VIEW_Y - well_y - FIELD_TOP - FIELD_BOTTOM) * Z)
+fn field_plot_size(w: f32) -> (f32, f32) {
+    ((w - FIELD_GUTTER) * Z, (VIEW_BOTTOM - VIEW_Y - FIELD_TOP - FIELD_BOTTOM) * Z)
 }
 
 /// x of each shown dial-row cell (card relative, unscaled). Hidden dials drop out and
@@ -355,10 +376,14 @@ fn knob_xs(def: &DeviceDef, d: &Device) -> Vec<(&'static str, f32)> {
         }
     }
     if matches!(def.layout.view, Some(View::Custom(_))) && cells.len() > 1 {
-        // Custom bodies spread the cells across the whole card (fixed-width cards too).
-        let step = (def.layout.width() - 2.0 * PAD - KNOB_CELL) / (cells.len() - 1) as f32;
+        // Custom bodies spread the cells across the whole card (fixed-width cards too); a few
+        // dials on a wide card stay together in its middle.
+        let gaps = (cells.len() - 1) as f32;
+        let free = def.layout.width() - 2.0 * PAD - KNOB_CELL;
+        let step = (free / gaps).min(MAX_DIAL_STEP);
+        let start = PAD + (free - gaps * step) / 2.0;
         for (k, cell) in cells.iter_mut().enumerate() {
-            cell.1 = PAD + k as f32 * step;
+            cell.1 = start + k as f32 * step;
         }
     } else if matches!(def.layout.view, Some(View::Field(_))) && cells.len() > 1 {
         let row = x - KNOB_GAP - PAD;
@@ -468,86 +493,34 @@ pub fn soft_knee_gr(x: f32, threshold: f32, ratio: f32, knee: f32) -> f32 {
     }
 }
 
-/// Static transfer curve (output dB for input dB) of a knob face, the input
-/// level the axis is laid out around and the span its knee highlight covers.
-/// None for \`Face::Transfer\`, whose curve the device computes.
-pub(crate) fn face_law(face: Face, num: impl Fn(&str) -> f32) -> Option<(Box<dyn Fn(f32) -> f32>, f32, (f32, f32))> {
-    Some(match face {
-        Face::SoftKneeCurve { threshold, ratio, knee } => {
+/// Static curve (output dB for input dB) of a dynamics device, the input level it bends at and
+/// the span of its knee. None for `Curve::Computed`, whose curve the device computes.
+pub(crate) fn curve_law(curve: Curve, num: impl Fn(&str) -> f32) -> Option<(Box<dyn Fn(f32) -> f32>, f32, (f32, f32))> {
+    Some(match curve {
+        Curve::SoftKneeCurve { threshold, ratio, knee } => {
             let (t, r, k) = (num(threshold), num(ratio), num(knee).max(0.0));
             (Box::new(move |x| x + soft_knee_gr(x, t, r, k)), t, (t - k / 2.0, t + k / 2.0))
         }
-        Face::BrickWall { ceiling } => {
+        Curve::BrickWall { ceiling } => {
             let c = num(ceiling);
             (Box::new(move |x: f32| x.min(c)), c, (c, c))
         }
-        Face::Expander { threshold, ratio } => {
+        Curve::Expander { threshold, ratio } => {
             let (t, r) = (num(threshold), num(ratio).max(1.0));
             (Box::new(move |x| if x < t { t + (x - t) * r } else { x }), t, (t, t))
         }
-        Face::BusVca { threshold, ratio, range } => {
+        Curve::BusVca { threshold, ratio, range } => {
             let r = num(ratio);
             // The bus VCA's working threshold sits lower for the gentler ratios (as the kernel).
             let (t, depth) = (num(threshold) - 3.0 * (10.0 - r) / 8.0, num(range).max(0.0));
             (Box::new(move |x| x + soft_knee_gr(x, t, r, 4.0).max(-depth)), t, (t - 2.0, t + 2.0))
         }
-        Face::PushWall { threshold, ceiling } => {
+        Curve::PushWall { threshold, ceiling } => {
             let (t, c) = (num(threshold), num(ceiling));
             (Box::new(move |x| (x + c - t).min(c)), t, (t, t))
         }
-        Face::Transfer => return None,
+        Curve::Computed => return None,
     })
-}
-
-/// Transfer-face paths in a 32 x 32 box: (curve, knee highlight, dashed unity line).
-/// The input axis spans 12 dB below `at` to 24 dB above it (at least to 0 dB).
-fn law_face(law: &dyn Fn(f32) -> f32, at: f32, knee: (f32, f32)) -> (String, String, String) {
-    law_face_in(law, at - 12.0, (at + 24.0).max(0.0), knee)
-}
-
-/// A brick wall's face: 24 dB below the ceiling up to just above it (at least 0 dB), so
-/// the curve runs up the diagonal and flattens near the top.
-fn wall_face(law: &dyn Fn(f32) -> f32, ceiling: f32, knee: (f32, f32)) -> (String, String, String) {
-    law_face_in(law, ceiling - 24.0, (ceiling + 1.0).max(0.0), knee)
-}
-
-fn law_face_in(law: &dyn Fn(f32) -> f32, lo: f32, hi: f32, (knee_lo, knee_hi): (f32, f32)) -> (String, String, String) {
-    let (pad, span) = (3.0, 26.0);
-    let px = |db: f32| pad + (db - lo) / (hi - lo) * span;
-    let py = |db: f32| 32.0 - pad - ((db - lo) / (hi - lo) * span).clamp(-pad, span + pad);
-    let point = |x: f32| (px(x), py(law(x)));
-    let n = 48;
-    let curve: Vec<(f32, f32)> = (0..=n).map(|i| point(lo + (hi - lo) * i as f32 / n as f32)).collect();
-    let margin = 3.0 / span * (hi - lo);
-    let (b0, b1) = ((knee_lo - margin).max(lo), (knee_hi + margin).min(hi));
-    let bend: Vec<(f32, f32)> = (0..=16).map(|i| point(b0 + (b1 - b0) * i as f32 / 16.0)).collect();
-    let mut unity = String::new();
-    let mut t = 0.0;
-    while t < span {
-        let t1 = (t + 2.0).min(span);
-        unity.push_str(&format!("M{:.2} {:.2} L{:.2} {:.2} ", pad + t, 32.0 - pad - t, pad + t1, 32.0 - pad - t1));
-        t += 4.0;
-    }
-    (polyline(&curve), polyline(&bend), unity)
-}
-
-/// Face paths of a device-computed transfer curve in a 32 x 32 box: (curve,
-/// bend highlight, dashed unity line), laid out like [soft_knee_face].
-pub(crate) fn transfer_face(t: &Transfer) -> (String, String, String) {
-    let (lo, hi) = (t.lo, t.hi.max(t.lo + 1.0));
-    let (pad, span) = (3.0, 26.0);
-    let px = |db: f32| pad + (db - lo) / (hi - lo) * span;
-    let py = |db: f32| 32.0 - pad - ((db - lo) / (hi - lo) * span).clamp(-pad, span + pad);
-    let curve: Vec<(f32, f32)> = t.points.iter().map(|(x, y)| (px(*x), py(*y))).collect();
-    let bend: Vec<(f32, f32)> = t.points.iter().filter(|(x, _)| *x >= t.bend.0 && *x <= t.bend.1).map(|(x, y)| (px(*x), py(*y))).collect();
-    let mut unity = String::new();
-    let mut s = 0.0;
-    while s < span {
-        let s1 = (s + 2.0).min(span);
-        unity.push_str(&format!("M{:.2} {:.2} L{:.2} {:.2} ", pad + s, 32.0 - pad - s, pad + s1, 32.0 - pad - s1));
-        s += 4.0;
-    }
-    (polyline(&curve), if bend.len() > 1 { polyline(&bend) } else { String::new() }, unity)
 }
 
 /// Strip paths for a level history in a w x wh well: [input fill, gain-reduction
@@ -660,7 +633,7 @@ impl Controller {
         self.live_device(d, def)
     }
 
-    /// Transfer curve of a `Face::Transfer` knob.
+    /// The computed static curve of a dynamics device.
     pub(crate) fn device_transfer(&self, live: &Device, def: &DeviceDef) -> Option<Transfer> {
         dstudio_core::builtin::behavior(def).and_then(|b| (b.transfer)(def, live)).or_else(|| self.view_transfer(live, def))
     }
@@ -674,9 +647,8 @@ impl Controller {
         let idx = |id: &str| def.index_of(id).map_or(-1, |i| i as i32);
         let live = self.live_device(d, def);
         let live = live.as_ref();
-        let number = |id: &str| def.param(id).map_or(0.0, |p| p.number(self.panel_value(d, def, p)));
 
-        // Picker row; a Gap, the sidechain picker and everything after them align right.
+        // Picker row, from the left.
         let mut picks = Vec::new();
         if let Some(pick) = self.view_picker(d, def) {
             picks.push(pick);
@@ -701,37 +673,16 @@ impl Controller {
                         ..Default::default()
                     });
                 }
-                (Control::Latch(_), Some(p)) => picks.push(PanelPick {
-                    kind: 5,
-                    param: idx(p.id),
-                    label: s(def.label_of(d, p)),
-                    selected: self.panel_value(d, def, p).round() as i32,
-                    enabled: true,
-                    ..Default::default()
-                }),
-                // Latches align right unless the row places its own gap;
-                // the label carries the state.
                 (Control::Toggle(_), Some(p)) => {
-                    if !def.layout.picker.contains(&Control::Gap) && !picks.iter().any(|q: &PanelPick| q.kind == 4) {
-                        picks.push(PanelPick { kind: 4, ..Default::default() });
-                    }
                     let on = self.panel_value(d, def, p) >= 0.5;
-                    let (off_text, on_text) = match p.latch {
-                        Some((off, on_text)) => (off.to_string(), on_text.to_string()),
-                        None => (format!("{} Off", p.label), format!("{} On", p.label)),
-                    };
-                    // As wide as its wider state label + 16.76, rounded up.
-                    // Reverb's Dry latch has a fixed 54 pt basis.
-                    let width =
-                        if def.id == "reverb" { 54.0 } else { (value_width(&off_text).max(value_width(&on_text)) + 16.76).ceil() } * Z;
-                    let label = if on { on_text } else { off_text };
                     picks.push(PanelPick {
                         kind: 5,
                         param: idx(p.id),
-                        label: s(label),
+                        label: s(def.label_of(d, p)),
+                        value: s(if on { "On" } else { "Off" }),
                         selected: on as i32,
                         enabled: true,
-                        width,
+                        width: toggle_width() * Z,
                         ..Default::default()
                     });
                 }
@@ -756,8 +707,18 @@ impl Controller {
                     width: segment_width(if def.id == "glue-compressor" { &["Auto"] } else { p.choices }) * Z,
                     ..Default::default()
                 }),
+                (Control::Waves(_), Some(p)) => picks.push(PanelPick {
+                    kind: 1,
+                    param: idx(p.id),
+                    label: s(def.label_of(d, p)),
+                    choices: choices_model(def, p),
+                    glyphs: wave_glyphs(def, p),
+                    selected: self.panel_value(d, def, p).round() as i32,
+                    enabled: true,
+                    width: 28.0 * Z,
+                    ..Default::default()
+                }),
                 (Control::Sidechain, _) => {
-                    picks.push(PanelPick { kind: 4, ..Default::default() });
                     let source = match d.sidechain {
                         None => "None".to_string(),
                         Some(t) => self.project().track(t).map_or_else(|| "Removed".to_string(), |t| t.name.clone()),
@@ -766,7 +727,7 @@ impl Controller {
                     // where the row leaves less room. Other cards: the longest option + 30.
                     let w = match def.id {
                         "character-compressor" | "glue-compressor" => 140.0,
-                        "echo" => 130.0,
+                        "echo" => 110.0,
                         "compressor" => 79.0,
                         _ => {
                             let own = self.project().find_device(d.id).map(|(t, _)| t.id);
@@ -790,17 +751,31 @@ impl Controller {
                         ..Default::default()
                     });
                 }
-                (Control::Segments(_, labels), Some(p)) => picks.push(PanelPick {
+                (Control::Bare(_, labels), Some(p)) => picks.push(PanelPick {
                     kind: 1,
                     param: idx(p.id),
                     label: s(def.label_of(d, p)),
+                    bare: true,
                     choices: labels_model(def, p, labels),
                     selected: self.panel_value(d, def, p).round() as i32,
                     enabled: true,
                     width: segment_width(labels) * Z,
                     ..Default::default()
                 }),
-                (Control::Gap, _) => picks.push(PanelPick { kind: 4, ..Default::default() }),
+                (Control::Values(_, label, values), Some(p)) => {
+                    let v = self.panel_value(d, def, p);
+                    let labels: Vec<&str> = values.iter().map(|(l, _)| *l).collect();
+                    picks.push(PanelPick {
+                        kind: 1,
+                        param: idx(p.id),
+                        label: s(*label),
+                        choices: labels_model(def, p, &labels),
+                        selected: values.iter().position(|(_, x)| (x - v).abs() < 0.05).map_or(-1, |i| i as i32),
+                        enabled: true,
+                        width: segment_width(&labels) * Z,
+                        ..Default::default()
+                    });
+                }
                 (Control::ModeDropdown { mode, .. }, Some(p)) => {
                     // The mode's second choice is one more entry of the type menu (Auto Filter: DJ).
                     let m = def.param(mode);
@@ -813,7 +788,7 @@ impl Controller {
                         label: s(p.label),
                         value: s(value),
                         enabled: true,
-                        width: 57.0 * Z,
+                        width: 54.0 * Z,
                         ..Default::default()
                     });
                 }
@@ -832,12 +807,8 @@ impl Controller {
             }
         }
 
-        // Without a picker row the view row moves up into its place.
-        let view_y = if def.layout.picker.is_empty() { VIEW_Y_NO_PICKER } else { VIEW_Y };
-        // Without a gap the row's items stay on the left.
-        if !picks.iter().any(|p| p.kind == 4) {
-            picks.push(PanelPick { kind: 4, ..Default::default() });
-        }
+        // The space after the last item.
+        picks.push(PanelPick { kind: 4, ..Default::default() });
         // Captions take the table-measured width (rounded up), not the rendered text's.
         for p in &mut picks {
             p.label_w = name_width(&p.label).ceil() * Z;
@@ -883,21 +854,20 @@ impl Controller {
             Some(View::Custom("auto-filter")) => canvas = self.auto_filter_field(d, def, accent),
             Some(v) => {
                 if let Some(st) = v.strip() {
-                    strip = self.dynamics_strip(d, def, st, view_right - PAD, view_y);
+                    strip = self.dynamics_strip(d, def, st, view_right - PAD);
                 }
             }
             None => {}
         }
-        let (slider_top, slider_bottom) = if eqv.is_some() { (EQ_SLIDER_TOP, EQ_SLIDER_BOTTOM) } else { (view_y + SLIDER_TOP, 174.0) };
+        let (slider_top, slider_bottom) = if eqv.is_some() { (EQ_SLIDER_TOP, EQ_SLIDER_BOTTOM) } else { (SLIDER_TOP, SLIDER_BOTTOM) };
         let bands = self.view_field(d, def, live);
         let body = match def.layout.view {
             // Pointer bodies with several grab targets (src/devices_ui/panel_fields.rs).
             Some(View::Custom(_)) if crate::devices_ui::panel_fields::field_name(def).is_some() => {
-                crate::devices_ui::views::CustomBody { canvas: self.panel_field(d, def, view_right), ..Default::default() }
+                crate::devices_ui::views::CustomBody { canvas: self.panel_field(d, def), ..Default::default() }
             }
             Some(View::Custom(name)) if name != "auto-filter" => {
-                let view_y = if def.layout.picker.is_empty() { VIEW_Y_NO_PICKER } else { VIEW_Y };
-                self.custom_body(d, def, name, (PAD, view_y, view_right - PAD, VIEW_BOTTOM - view_y))
+                self.custom_body(d, def, name, (PAD, VIEW_Y, view_right - PAD, VIEW_BOTTOM - VIEW_Y))
             }
             _ => crate::devices_ui::views::CustomBody::default(),
         };
@@ -924,22 +894,25 @@ impl Controller {
                 let v = self.panel_value(d, def, p);
                 let n = p.to_normalized(v);
                 let detents = def.detents(live, p);
-                let latch = def.layout.clusters.iter().flat_map(|c| c.iter()).any(|c| *c == Control::Toggle(id));
-                let (off_label, on_label) = latch_labels(p);
+                let centred = def.layout.centred.contains(&id);
                 let mut k = PanelKnob {
                     param: idx(id),
                     x: x * Z,
                     y: y * Z,
                     label: s(def.label_of(d, p)),
-                    value: s(if latch { if v >= 0.5 { on_label } else { off_label }.to_string() } else { def.text(live, p, v) }),
+                    value: s(def.text(live, p, v)),
                     norm: if p.reversed { 1.0 - n } else { n },
                     cell: body.cell * Z,
-                    origin: p.origin(),
-                    ticks: s(detent_ticks(p, detents)),
+                    // A centred dial has no value arc, only a mark at the middle.
+                    origin: if centred { n } else { 0.0 },
+                    ticks: s(if centred {
+                        detent_ticks(p, &[p.from_normalized(0.5)])
+                    } else if (1..=MARKED_STEPS).contains(&p.choices.len()) {
+                        detent_ticks(p, &(0..p.choices.len()).map(|i| i as f32).collect::<Vec<_>>())
+                    } else {
+                        detent_ticks(p, detents)
+                    }),
                     dim: body.dim.contains(&id),
-                    latch,
-                    on: latch && v >= 0.5,
-                    momentary: p.momentary,
                     inert: def.is_inert(d, id),
                     ..Default::default()
                 };
@@ -949,30 +922,6 @@ impl Controller {
                     k.norm = if l.on { 1.0 } else { 0.0 };
                     k.ticks = s("");
                     return Some(k);
-                }
-                if def.layout.clusters.iter().any(|c| c.contains(&Control::Toggle(id))) {
-                    k.face = 2; // latch capsule
-                }
-                match def.layout.faces.iter().find(|(f, _)| *f == slot).map(|(_, f)| *f) {
-                    Some(Face::Transfer) => {
-                        if let Some(t) = self.device_transfer(live, def) {
-                            let (curve, bend, unity) = transfer_face(&t);
-                            k.face = 1;
-                            k.face_curve = s(curve);
-                            k.face_bend = s(bend);
-                            k.face_unity = s(unity);
-                        }
-                    }
-                    Some(face) => {
-                        let wall = matches!(face, Face::BrickWall { .. });
-                        let Some((law, at, knee)) = face_law(face, number) else { return Some(k) };
-                        let (curve, bend, unity) = if wall { wall_face(&law, at, knee) } else { law_face(&law, at, knee) };
-                        k.face = 1;
-                        k.face_curve = s(curve);
-                        k.face_bend = s(bend);
-                        k.face_unity = s(unity);
-                    }
-                    None => {}
                 }
                 Some(k)
             })
@@ -1037,10 +986,8 @@ impl Controller {
         card
     }
 
-    fn dynamics_strip(&self, d: &Device, def: &DeviceDef, st: Strip, w: f32, view_y: f32) -> PanelStrip {
-        let (w, h) = (w * Z, (VIEW_BOTTOM - view_y) * Z);
-        let well_y = CAPTION_H * Z;
-        let wh = h - well_y;
+    fn dynamics_strip(&self, d: &Device, def: &DeviceDef, st: Strip, w: f32) -> PanelStrip {
+        let (w, wh) = (w * Z, (VIEW_BOTTOM - VIEW_Y) * Z);
         let (top, floor) = (st.top_db, st.floor_db);
         let span = top - floor;
         let y_of = |db: f32| ((top - db) / span).clamp(0.0, 1.0) * wh;
@@ -1076,11 +1023,9 @@ impl Controller {
         PanelStrip {
             visible: true,
             x: PAD * Z,
-            y: view_y * Z,
+            y: VIEW_Y * Z,
             w,
-            h,
-            well_y,
-            caption: s("Reduction"),
+            h: wh,
             readout: s(fmt_db(gr_now)),
             ticks: TICK_MODELS
                 .with(|m| m.borrow_mut().entry(format!("{}/{wh}/{top}/{floor}", def.id)).or_insert_with(|| model(ticks)).clone()),
@@ -1109,11 +1054,10 @@ impl Controller {
         ids.iter().find(|id| def.is_shown(d, id)).and_then(|id| def.index_of(id))
     }
 
-    /// A plotted field (View::Field) w pt wide: caption, ticks, traces, fill / band, live overlay.
+    /// A plotted field (View::Field) w pt wide: ticks, traces, fill / band, live overlay.
     fn field_view(&self, d: &Device, def: &DeviceDef, f: &Field, w: f32) -> PanelField {
-        let (pw, ph) = field_plot_size(f, w);
+        let (pw, ph) = field_plot_size(w);
         let (w, h) = (w * Z, (VIEW_BOTTOM - VIEW_Y) * Z);
-        let well_y = if f.caption.is_empty() { 0.0 } else { CAPTION_H * Z };
         let (px, py) = (FIELD_GUTTER * Z, FIELD_TOP * Z);
         let get = |id: &str| def.param(id).map_or(0.0, |p| self.panel_value(d, def, p));
         let input = fields::Input {
@@ -1172,8 +1116,7 @@ impl Controller {
             y: VIEW_Y * Z,
             w,
             h,
-            well_y,
-            caption: s(f.caption),
+            name: s(f.name),
             readout: s(plot.readout),
             ticks: model(ticks),
             rest: s(rest_y.map(|y| format!("M{px:.2} {y:.2} L{:.2} {y:.2}", px + pw)).unwrap_or_default()),
@@ -1193,7 +1136,7 @@ impl Controller {
             x_param: xi.map_or(-1, |i| i as i32),
             y_param: yi.map_or(-1, |i| i as i32),
             plot_x: px,
-            plot_y: well_y + py,
+            plot_y: py,
             plot_w: pw,
             plot_h: ph,
         }
@@ -1517,7 +1460,7 @@ impl Controller {
         let Some((d, def)) = self.panel_def(device) else { return };
         let Some(View::Field(f)) = def.layout.view else { return };
         let axes = [Self::field_axis(d, def, f.x), Self::field_axis(d, def, f.y)];
-        let (pw, ph) = field_plot_size(&f, view_right(def) - PAD);
+        let (pw, ph) = field_plot_size(view_right(def) - PAD);
         self.axes_drag(device, axes, phase, [dx, dy], [1.0 / pw.max(1.0), 1.0 / ph.max(1.0)], fine);
     }
 
@@ -1709,6 +1652,17 @@ impl Controller {
         if index == VIEW_SELECT {
             self.panel_view(device, 1, choice as f32);
             return;
+        }
+        // A picker of common values (Mains 50 / 60 Hz) writes the value of its segment.
+        let common = self.panel_def(device).and_then(|(_, def)| {
+            let p = def.params.get(usize::try_from(index).ok()?)?;
+            def.layout.picker.iter().find_map(|c| match c {
+                Control::Values(id, _, values) if *id == p.id => values.get(usize::try_from(choice).ok()?).map(|v| v.1),
+                _ => None,
+            })
+        });
+        if common.is_some() {
+            return self.panel_set(device, index, |_, _, _| common);
         }
         // Picking a Key or Scale while it shows the followed project key turns Follow off and
         // writes both values (the picked one and the one shown for the other) in one gesture.
@@ -2014,16 +1968,6 @@ mod tests {
     }
 
     #[test]
-    fn transfer_face_paths() {
-        let t = Transfer { lo: -30.0, hi: 6.0, points: vec![(-30.0, -30.0), (-18.0, -18.0), (6.0, -12.0)], bend: (-20.0, -16.0) };
-        let (curve, bend, unity) = transfer_face(&t);
-        assert!(curve.starts_with("M3.0 29.0"));
-        assert_eq!(bend.matches('L').count(), 0, "a single bend point draws nothing");
-        assert!(bend.is_empty());
-        assert!(!unity.is_empty());
-    }
-
-    #[test]
     fn field_cards_centre_an_even_dial_row() {
         let xs = |id: &str| {
             let mut v: Vec<f32> = {
@@ -2036,9 +1980,9 @@ mod tests {
             v.dedup();
             v
         };
-        // Tremolo knob centres 115 .. 342 pt, character mod 66 .. 376 pt.
-        assert_eq!(xs("tremolo"), [84.0, 159.67, 235.33, 311.0]);
-        assert_eq!(xs("character-mod"), [35.0, 112.5, 190.0, 267.5, 345.0]);
+        // Tremolo knob centres 88.5 .. 315.5 pt, character mod 39 .. 349 pt.
+        assert_eq!(xs("tremolo"), [57.5, 133.17, 208.83, 284.5]);
+        assert_eq!(xs("character-mod"), [8.0, 85.5, 163.0, 240.5, 318.0]);
         assert_eq!(xs("ring-mod"), [9.0, 86.5, 164.0, 241.5, 319.0]);
     }
 
@@ -2089,35 +2033,11 @@ mod tests {
             std::hint::black_box(strip_paths(std::hint::black_box(&slots), Strip::new("threshold"), 368.0, 112.2));
         }
         let strip = t0.elapsed().as_secs_f64() * 1e6 / n as f64;
-        let t0 = std::time::Instant::now();
-        for i in 0..n {
-            let t = -24.0 + (i % 7) as f32;
-            let (law, at, knee) = face_law(Face::SoftKneeCurve { threshold: "t", ratio: "r", knee: "k" }, |id| match id {
-                "t" => t,
-                "r" => 4.0,
-                _ => 6.0,
-            })
-            .unwrap();
-            std::hint::black_box(law_face(&law, at, knee));
-        }
-        let face = t0.elapsed().as_secs_f64() * 1e6 / n as f64;
-        let cc = dstudio_core::builtin::find("character-compressor").unwrap();
-        let mut d = cc.instantiate();
-        d.params.insert("model".into(), 1.0);
-        let b = dstudio_core::builtin::behavior(cc).unwrap();
-        let t0 = std::time::Instant::now();
-        for i in 0..n {
-            d.params.insert("threshold".into(), -24.0 + (i % 7) as f32);
-            std::hint::black_box(transfer_face(&(b.transfer)(cc, &d).unwrap()));
-        }
-        let vm = t0.elapsed().as_secs_f64() * 1e6 / n as f64;
-        println!(
-            "panel model: strip paths (240-slot history) {strip:.2} us, transfer face {face:.2} us, Vari-Mu face {vm:.2} us per refresh"
-        );
+        println!("panel model: strip paths (240-slot history) {strip:.2} us per refresh");
     }
 
     #[test]
-    fn face_laws() {
+    fn curve_laws() {
         let num = |id: &str| match id {
             "t" => -10.0,
             "c" => -1.0,
@@ -2125,15 +2045,15 @@ mod tests {
             "range" => 3.0,
             _ => 0.0,
         };
-        let law = |f: Face| face_law(f, num).unwrap().0;
-        let wall = law(Face::BrickWall { ceiling: "c" });
+        let law = |c: Curve| curve_law(c, num).unwrap().0;
+        let wall = law(Curve::BrickWall { ceiling: "c" });
         assert_eq!((wall(-20.0), wall(5.0)), (-20.0, -1.0));
-        let push = law(Face::PushWall { threshold: "t", ceiling: "c" });
+        let push = law(Curve::PushWall { threshold: "t", ceiling: "c" });
         assert_eq!((push(-30.0), push(0.0)), (-21.0, -1.0));
-        let gate = law(Face::Expander { threshold: "t", ratio: "r" });
+        let gate = law(Curve::Expander { threshold: "t", ratio: "r" });
         assert_eq!((gate(-12.0), gate(-5.0)), (-18.0, -5.0));
         // Bus VCA reduction stops at the range.
-        assert_eq!(law(Face::BusVca { threshold: "t", ratio: "r", range: "range" })(10.0), 7.0);
+        assert_eq!(law(Curve::BusVca { threshold: "t", ratio: "r", range: "range" })(10.0), 7.0);
     }
 
     #[test]

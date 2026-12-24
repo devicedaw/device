@@ -33,7 +33,6 @@ pub static TAPE_SATURATION: DeviceDef = DeviceDef {
             &[Control::Knob("warmth"), Control::Knob("noise")],
             &[Control::Knob("mix")],
         ],
-        faces: &[],
         min_height: 202.0,
         shown_when: &[],
         fixed_width: 0.0,

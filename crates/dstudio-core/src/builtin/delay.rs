@@ -26,8 +26,6 @@ pub const DIVISIONS: &[&str] = &[
 pub const DIVISION_BEATS: [f32; 15] =
     [8.0, 4.0, 3.0, 2.0, 4.0 / 3.0, 1.5, 1.0, 2.0 / 3.0, 0.75, 0.5, 1.0 / 3.0, 0.375, 0.25, 1.0 / 6.0, 0.125];
 pub const MODES: &[&str] = &["Tape", "Digital", "BBD"];
-const OFF_ON: &[&str] = &["Off", "On"];
-const FREE_SYNC: &[&str] = &["Free", "Sync"];
 /// EQ bands acting on the repeats: name, default freq, Q, enabled.
 pub const BANDS: [(&str, f32, f32, bool); 6] = [
     ("High Pass", 20.0, 0.71, false),
@@ -228,17 +226,13 @@ pub static DELAY: DeviceDef = DeviceDef {
             .help("Synced delay time of the right side while unlinked."),
         ParamDef::new("timeMsR", "Time R", 1.0, 12000.0, 500.0, Taper::Log, "ms", MS)
             .help("Free delay time of the right side while unlinked."),
+        ParamDef::new("output_gain", "Output", -12.0, 12.0, 0.0, LINEAR, "dB", Format::Db)
+            .help("Final level after Mix; it still trims when Mix is at 0%."),
     ],
     layout: Layout {
-        picker: &[
-            Control::Toggle("link"),
-            Control::Toggle("sync"),
-            Control::Menu("mode"),
-            Control::Gap,
-            Control::Views,
-            Control::Toggle("dry"),
-        ],
+        picker: &[Control::Toggle("link"), Control::Menu("mode"), Control::Views, Control::Toggle("dry"), Control::Bare("sync", FREE_SYNC)],
         view: Some(View::Custom("delay")),
+        sliders: &[Control::Slider("output_gain")],
         clusters: &[
             &[Control::Knob("timeMs"), Control::Knob("timeDivision"), Control::Knob("timeMsR"), Control::Knob("timeDivisionR")],
             &[Control::Knob("feedback"), Control::Knob("grit")],

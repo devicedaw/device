@@ -304,7 +304,6 @@ pub static ARPEGGIATOR: DeviceDef = DeviceDef {
         view: Some(View::Custom(ID)),
         sliders: &[],
         clusters: &[],
-        faces: &[],
         min_height: 220.0,
         shown_when: &[],
         fixed_width: 823.0,

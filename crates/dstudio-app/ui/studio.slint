@@ -83,21 +83,19 @@ export struct FileGuide { x: length, y: length, h: length }
 // One plugin card in the bottom-panel device chain (src/devices.rs). x is bottom-panel relative
 // and already includes the chain scroll and a drag offset.
 // ---- built-in device panel (src/devices_ui/panel.rs builds these from the DeviceDef) ----
-// Knob cell (card relative x, y). face 1 = soft-knee transfer curve instead of the ring (paths
-// in a 32 x 32 view box); face 2 = On/Off latch (value = state name, norm 0 / 1). origin: the
-// arc's start as a norm. ticks: detent marks across the ring (32 x 32 view box). dim: drawn at
-// 55% (the control has no effect in the current state). latch: an On/Off cluster parameter drawn
-// as a latch cell (value = its text, on = lit); momentary: on only while held; inert: ignores gestures.
+// Knob cell (card relative x, y). face 2 = On/Off latch (value = state name, norm 0 / 1). origin:
+// the arc's start as a norm. ticks: detent marks across the ring (32 x 32 view box). dim: drawn at
+// 55% (the control has no effect in the current state). inert: ignores gestures.
 // mod-*: modulation display (src/devices_ui/modulation.rs): the reach of every source around the set value
 // (lo..hi, 0..1), the live modulated position and the first source's colour.
 export struct PanelKnob {
-    param: int, x: length, y: length, label: string, value: string, norm: float, origin: float, dim: bool, face: int, face-curve: string, face-bend: string, face-unity: string, ticks: string,
+    param: int, x: length, y: length, label: string, value: string, norm: float, origin: float, dim: bool, face: int, ticks: string,
     mod-on: bool, mod-lo: float, mod-hi: float, mod-now: float, mod-color: color, selected: bool, mapped: bool,
     // Text the value editor starts with (empty = value).
     edit: string,
     // Knob cell width (0 = the 62 pt default).
     cell: length,
-    latch: bool, on: bool, momentary: bool, inert: bool,
+    inert: bool,
     // Device windows (ui/device_window.slint): ring size 1 = 40 pt, 2 = 48 pt (0 = the card's 32 pt);
     // x is then the cell's left edge, y the ring's centre and label-y the top of the value line.
     size: int, label-y: length,
@@ -120,9 +118,12 @@ export struct ChainFrame { x: length, w: length, armed: bool, color: color, empt
 export struct ChainGap { x: length, meter: bool, plus: bool, l: float, r: float }
 // Picker row item. kind 0 caption, 1 segmented choice, 2 menu pill (param -1: sidechain, else a
 // choice menu), 3 value box, 4 flexible gap, 5 latch (On/Off parameter; label shows the state,
-// selected 0 / 1), 6 action button, 7 view switch / tabs (choices = view names, selected = shown view; UI state). dim: a menu pill shown at 60% until hovered
+// selected 0 / 1; with a value, the label stands before it and the latch reads the value),
+// 6 action button, 7 view switch / tabs (choices = view names, selected = shown view; UI state).
+// glyphs: a picture per segment (16 x 16 path) in place of its text.
+// bare: a segmented choice without its label. dim: a menu pill shown at 60% until hovered
 // (values that follow the project, e.g. the Pitch Corrector's key while Follow is Project).
-export struct PanelPick { kind: int, param: int, label: string, label-w: length, choices: [string], selected: int, value: string, enabled: bool, width: length, dim: bool }
+export struct PanelPick { kind: int, param: int, label: string, label-w: length, choices: [string], selected: int, value: string, enabled: bool, width: length, dim: bool, bare: bool, glyphs: [string] }
 // Vertical slider column (x = column left, card relative).
 // zero: normalised position the fill starts from (0 = bottom; 0 dB on a range through zero).
 // mod-*: the reach of its modulation sources, as on PanelKnob.
@@ -131,8 +132,7 @@ export struct PanelSlider {
     mod-on: bool, mod-lo: float, mod-hi: float, mod-now: float, mod-color: color,
 }
 export struct PanelTick { y: length, text: string, rule: bool }
-// Device field (View::Custom): layers of paths in field coordinates (the well below the
-// caption when well = true, else the field box), texts, grip pills and drag zones.
+// Device field (View::Custom): layers of paths in field coordinates, texts, grip pills and drag zones.
 // fill .. fill2: vertical gradient from the top to the bottom of the well (equal = solid).
 // label: accessible value when it differs from the readout (e.g. the Tuner's spoken note).
 export struct PanelPath { commands: string, stroke: color, width: length, fill: color, fill2: color }
@@ -146,7 +146,7 @@ export struct PanelDot { x: length, y: length, r: length, fill: color, ring: len
 // Drag zone: param-x / param-y (-1 = axis unused), norm per px (rate-x < 0: dragging right lowers).
 export struct PanelZone { x: length, y: length, w: length, h: length, param-x: int, param-y: int, rate-x: float, rate-y: float }
 export struct PanelCanvas {
-    visible: bool, well: bool, x: length, y: length, w: length, h: length, well-y: length,
+    visible: bool, well: bool, x: length, y: length, w: length, h: length,
     caption: string, readout: string,
     paths: [PanelPath], texts: [PanelText], dots: [PanelDot], grips: [PanelGrip], zones: [PanelZone],
     // pointer: raw pointer, wheel and key events over the well go to Rust (Studio.panel-graph*),
@@ -154,9 +154,9 @@ export struct PanelCanvas {
     // release, hover, right press, double-click, wheel, leave) goes to Rust as
     // Studio.panel-editor, with window coordinates for menus, for editors with their own
     // gestures and menus (src/devices_ui/editors.rs). cursor: 0 default, 1 move, 2 ew-resize,
-    // 3 ns-resize, 4 pointer, 5 crosshair. readout-accent: the caption value is drawn in the
-    // track colour. label / value: the pointer well's accessible name and value.
-    pointer: bool, interactive: bool, cursor: int, readout-accent: bool, label: string, value: string,
+    // 3 ns-resize, 4 pointer, 5 crosshair. caption / readout: the picture's accessible name
+    // and value. label / value: the pointer well's.
+    pointer: bool, interactive: bool, cursor: int, label: string, value: string,
 }
 // Intensity image of a field well (Reverb tail), stretched (bilinear) over the box x/y/w/h in
 // well coordinates under the paths. Kept out of PanelCanvas: an image field in that struct
@@ -165,11 +165,11 @@ export struct PanelWash { device: int, window: bool, img: image, x: length, y: l
 // Freely placed control (custom card bodies): kind 0 latch (On/Off parameter), 1 menu pill
 // (choice parameter, opens a menu of its choices).
 export struct PanelButton { kind: int, param: int, x: length, y: length, w: length, label: string, on: bool }
-// Dynamics strip: caption + readout above a well; paths are in well coordinates (view box w x well-h).
+// Dynamics strip: a well with paths in its own coordinates; readout is its accessible value.
 // Draggable dashed line and an optional solid second line (Alt+drag moves both).
 export struct PanelStrip {
-    visible: bool, x: length, y: length, w: length, h: length, well-y: length,
-    caption: string, readout: string, ticks: [PanelTick],
+    visible: bool, x: length, y: length, w: length, h: length,
+    readout: string, ticks: [PanelTick],
     in-fill: string, gr-fill: string, in-line: string, out-line: string,
     thresh-param: int, thresh-y: length, thresh-dash: string, thresh-label: string, thresh-value: string, thresh-rate: float,
     second-param: int, second-y: length, second-line: string, second-label: string, second-value: string, second-rate: float,
@@ -213,13 +213,14 @@ export struct PanelSampler {
     pic-fill: string, pic-line: string, pic-grid: string, handles: [PanelHandle], pic-pads: [PanelPad],
 }
 
-// Plotted field (View::Field): caption + readout above a well; paths in well coordinates.
+// Plotted field (View::Field): a well with paths in its own coordinates; name and readout are
+// its accessible name and value.
 // plot-*: the drag area (well relative). band: fill is a min..max band (alpha .16) instead of
 // the area under the first trace (alpha .28). dot: live LFO dot at dot-x / dot-y; live: the
 // live response curve or the dot's trail, in the track colour.
 export struct PanelField {
-    visible: bool, x: length, y: length, w: length, h: length, well-y: length,
-    caption: string, readout: string, ticks: [PanelTick], rest: string,
+    visible: bool, x: length, y: length, w: length, h: length,
+    name: string, readout: string, ticks: [PanelTick], rest: string,
     fill: string, band: bool, main: string, main-w: length, main-hot-w: length,
     alt: string, alt-alpha: float, third: string, third-alpha: float,
     live: string, dot: bool, dot-x: length, dot-y: length,
@@ -230,7 +231,8 @@ export struct PanelField {
 // value cells. Lengths are card relative.
 export struct EqTab { label: string, on: bool }
 export struct EqGlyph { commands: string, name: string, choice: int }
-export struct EqCell { x: length, w: length, label: string, value: string, param: int, enabled: bool, rate: float }
+// value: the whole text, as it is edited and read out; number and unit: its two parts as drawn.
+export struct EqCell { x: length, w: length, label: string, value: string, number: string, unit: string, param: int, enabled: bool, rate: float }
 export struct PanelEq {
     visible: bool,
     tabs: [EqTab], selected: int, tab-w: length,

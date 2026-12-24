@@ -5,7 +5,6 @@ use super::*;
 use crate::device::PluginKind;
 
 const STYLES: &[&str] = &["Clean", "Opto", "Punch", "Smooth"];
-const OFF_ON: &[&str] = &["Off", "On"];
 
 pub static COMPRESSOR: DeviceDef = DeviceDef {
     id: "compressor",
@@ -36,7 +35,7 @@ pub static COMPRESSOR: DeviceDef = DeviceDef {
             &[Control::Knob("threshold"), Control::Knob("ratio")],
             &[Control::Knob("attack"), Control::Knob("release"), Control::Knob("knee"), Control::Knob("makeup_gain"), Control::Knob("mix")],
         ],
-        faces: &[("ratio", Face::SoftKneeCurve { threshold: "threshold", ratio: "ratio", knee: "knee" })],
+        curve: Some(Curve::SoftKneeCurve { threshold: "threshold", ratio: "ratio", knee: "knee" }),
         min_height: 217.0,
         shown_when: &[],
         ..Layout::EMPTY

@@ -4,8 +4,6 @@
 use super::*;
 use crate::device::PluginKind;
 
-const OFF_ON: &[&str] = &["Off", "On"];
-
 pub static DEESSER: DeviceDef = DeviceDef {
     id: "deesser",
     name: "De-Esser",
@@ -23,16 +21,14 @@ pub static DEESSER: DeviceDef = DeviceDef {
         ParamDef::new("mix", "Mix", 0.0, 100.0, 100.0, LINEAR, "%", Format::Percent).help("Blend of the processed and the dry signal."),
     ],
     layout: Layout {
-        picker: &[],
+        picker: &[Control::Toggle("listen")],
         view: Some(View::Custom("deesser-graph")),
         sliders: &[],
         clusters: &[
             &[Control::Knob("frequency"), Control::Knob("bandwidth")],
             &[Control::Knob("threshold"), Control::Knob("reduction")],
-            &[Control::Toggle("listen")],
             &[Control::Knob("mix")],
         ],
-        faces: &[],
         min_height: 176.0,
         shown_when: &[],
         fixed_width: 0.0,

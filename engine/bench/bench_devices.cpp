@@ -379,6 +379,7 @@ int main(int argc, char** argv) {
     row("declipper (-3 dB, clipping, 8x)", bench_kernel("declipper", {-3.f, -0.3f, 2.f, 100.f}, blocks, 0));
     row("deesser (defaults)", bench_kernel("deesser", {7000.f, 1.f, -36.f, 8.f, 0.f, 100.f}, blocks, 0));
     row("dehummer (defaults, 4 notches)", bench_kernel("dehummer", {60.f, 4.f, 5.f, -30.f, 100.f}, blocks, 0));
+    row("dehummer (listening)", bench_kernel("dehummer", {60.f, 4.f, 5.f, -30.f, 100.f, 1.f}, blocks, 0));
     row("dehummer (8 notches)", bench_kernel("dehummer", {60.f, 8.f, 5.f, -30.f, 100.f}, blocks, 0));
     row("denoiser (defaults)", bench_kernel("denoiser", {-40.f, -20.f, 50.f, 5.f, 50.f, 100.f}, blocks, 0));
 
@@ -426,6 +427,7 @@ int main(int argc, char** argv) {
         row(name, bench_kernel("soft-clipper", {12.f, -3.f, 50.f, static_cast<float>(m), 0.f, 100.f, 0.f}, blocks, 0));
     }
     row("bitcrusher (8 bit, 4x down, jitter)", bench_kernel("bitcrusher", {8.f, 4.f, 100.f, 50.f, 30.f}, blocks, 0));
+    row("bitcrusher (smooth, output -3 dB)", bench_kernel("bitcrusher", {8.f, 4.f, 100.f, 50.f, 30.f, 1.f, -3.f}, blocks, 0));
     row("widener (200%)", bench_kernel("widener", {200.f, 0.f, 0.f, 120.f, 100.f}, blocks, 0));
     row("utility (width, bass mono, DC)", bench_kernel("utility", {-3.f, 10.f, 150.f, 0.f, 0.f, 1.f, 0.f, 1.f, 120.f, 0.f, 0.f, 1.f}, blocks, 0));
     // Modulation devices at their defaults, then the heavier settings.

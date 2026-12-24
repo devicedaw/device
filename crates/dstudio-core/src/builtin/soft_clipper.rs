@@ -5,7 +5,6 @@ use super::*;
 use crate::device::PluginKind;
 
 const SHAPES: &[&str] = &["Smooth", "Warm", "Hard"];
-const OFF_ON: &[&str] = &["Off", "On"];
 
 pub static SOFT_CLIPPER: DeviceDef = DeviceDef {
     id: "soft-clipper",
@@ -32,7 +31,6 @@ pub static SOFT_CLIPPER: DeviceDef = DeviceDef {
         view: Some(View::Custom("wave")),
         sliders: &[Control::Slider("output_gain")],
         clusters: &[&[Control::Knob("input"), Control::Knob("ceiling")], &[Control::Knob("softness")], &[Control::Knob("mix")]],
-        faces: &[],
         min_height: 202.0,
         shown_when: &[],
         fixed_width: 0.0,

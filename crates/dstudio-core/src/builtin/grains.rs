@@ -13,7 +13,6 @@ pub const RATES: &[&str] = &["1/2", "1/4.", "1/4", "1/4T", "1/8.", "1/8", "1/8T"
 pub const RATE_BEATS: [f32; 12] = [2.0, 1.5, 1.0, 2.0 / 3.0, 0.75, 0.5, 1.0 / 3.0, 0.375, 0.25, 1.0 / 6.0, 0.125, 0.0625];
 pub const SCALES: &[&str] = &["Free", "Chromatic", "Octaves", "Oct + 5th", "Key", "Key Chord", "Pentatonic"];
 pub const CHARACTERS: &[&str] = &["Clean", "Tape", "Sampler"];
-const OFF_ON: &[&str] = &["Off", "On"];
 pub const RHYTHM: u32 = 1;
 
 /// "250 ms", "4.5 ms", "1.20 s".
@@ -104,13 +103,7 @@ pub static GRAINS: DeviceDef = DeviceDef {
         ParamDef::new("output", "Output", -24.0, 12.0, 0.0, LINEAR, "dB", Format::Db).help("Output level of the grains."),
     ],
     layout: Layout {
-        picker: &[
-            Control::Menu("mode"),
-            Control::Dropdown("scale"),
-            Control::Dropdown("character"),
-            Control::Gap,
-            Control::Toggle("freeze"),
-        ],
+        picker: &[Control::Menu("mode"), Control::Dropdown("scale"), Control::Dropdown("character"), Control::Toggle("freeze")],
         view: Some(View::Custom("grains")),
         sliders: &[Control::Slider("mix")],
         // Cloud [size, density] [shape, pitch, spread] [feedback, space];

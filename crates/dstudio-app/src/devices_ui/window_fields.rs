@@ -36,15 +36,6 @@ const W_DASH: f32 = 1.25;
 const CAPTION_BASELINE: f32 = 16.73;
 const CAPTION_GAP: f32 = 12.0;
 
-/// Window caption of each field device (the card's caption where it has one).
-fn caption(def: &DeviceDef, f: &Field) -> &'static str {
-    match def.id {
-        "autopanner" => "Pan",
-        "ring-mod" => "Modulation",
-        _ => f.caption,
-    }
-}
-
 /// Width of 12 pt bold chrome text (the caption's label).
 fn label_w(t: &str) -> f32 {
     crate::text_measure::value_width(t) * 1.2
@@ -69,7 +60,7 @@ impl Controller {
 
         // Caption: the name and the picture's one value, on the band above the plot.
         let base = (CAPTION_BASELINE - t) * Z;
-        let label: String = if plot.axis.caption.is_empty() { caption(def, &f).into() } else { plot.axis.caption.clone() };
+        let label: String = if plot.axis.caption.is_empty() { f.name.into() } else { plot.axis.caption.clone() };
         let lx = if def.id == "ring-mod" { 0.0 } else { 2.0 * Z };
         texts.push(PanelText { weight: 700, ..text(lx, base - 4.4 * Z, 240.0 * Z, label.clone(), MUTE_TEXT, 12.0 * Z, 0) });
         let vx = lx + (label_w(&label) + CAPTION_GAP) * Z;

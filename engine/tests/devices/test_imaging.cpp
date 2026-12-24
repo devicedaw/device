@@ -10,7 +10,7 @@ constexpr double kRate = 48000.0;
 
 // Defaults of the dstudio_core definitions, registry order.
 const std::vector<float> kUtility = {0.f, 0.f, 100.f, 0.f, 0.f, 0.f, 0.f, 0.f, 120.f, 0.f, 0.f, 0.f};
-const std::vector<float> kWidener = {200.f, 0.f, 0.f, 120.f, 100.f};
+const std::vector<float> kWidener = {200.f, 0.f, 0.f, 120.f, 100.f, 0.f, 0.f};
 
 double max_diff(const Signal& a, const Signal& b, std::size_t from = 0) {
     double e = 0;
@@ -173,4 +173,17 @@ TEST_CASE(widener_mix_zero_and_width_zero) {
     mono.set("width2", 0.f);
     auto [ml, mr] = mono.run(l, r);
     CHECK(max_diff(ml, mr, 2000) < 1e-6);
+}
+
+TEST_CASE(widener_mono_plays_the_middle_on_both_sides) {
+    DeviceRig r("widener", kWidener, kRate, 256);
+    r.set("mono", 1.f);
+    const Signal a = tone(9600, 500.0, kRate, 0.3), b = tone(9600, 700.0, kRate, 0.2);
+    const auto [l, rr] = r.run(a, b);
+    double off = 0.0;
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        const double mid = 0.5 * (a[i] + b[i]);
+        off = std::max(off, std::fabs(l[i] - mid) + std::fabs(rr[i] - mid));
+    }
+    CHECK(off < 1e-5);
 }

@@ -16,7 +16,7 @@
 
 use crate::controller::Controller;
 use crate::devices_ui::model;
-use crate::devices_ui::panel::Z;
+use crate::devices_ui::panel::{VIEW_BOTTOM, VIEW_Y, Z};
 use crate::{PanelCanvas, PanelGrip, PanelPath, PanelText};
 use dstudio_core::builtin::{DeviceDef, ParamDef, View};
 use dstudio_core::{Command, Device, DeviceId};
@@ -40,8 +40,6 @@ const DECAY_DB_PER_S: f32 = 42.0;
 const STALE: Duration = Duration::from_millis(100);
 /// Responses are drawn at a fixed drawing rate.
 const DRAW_RATE: f64 = 48000.0;
-/// Caption zone above the well (pt).
-const CAPTION: f32 = 19.0;
 const DRAG_SLOP: f32 = 3.0;
 
 /// Which graph a card shows.
@@ -200,16 +198,14 @@ impl Geo {
     }
 }
 
-/// Graph rectangle on the card (pt, card relative): below the picker row when
-/// there is one (the view row), else where the picker row would be.
+/// Graph rectangle on the card (pt, card relative): the view row, under the picker row.
 fn placement(def: &DeviceDef) -> (f32, f32, f32, f32) {
-    let y = if def.layout.picker.is_empty() { 38.5 } else { 63.0 };
-    (8.0, y, def.layout.width() - 16.0, 216.5 - y)
+    (8.0, VIEW_Y, def.layout.width() - 16.0, VIEW_BOTTOM - VIEW_Y)
 }
 
 fn geo(kind: Kind, def: &DeviceDef) -> Geo {
     let (_, _, w, h) = placement(def);
-    let (w, h) = if in_window() { (WIN_PLOT.0 * Z, WIN_PLOT.1 * Z) } else { (w * Z, (h - CAPTION) * Z) };
+    let (w, h) = if in_window() { (WIN_PLOT.0 * Z, WIN_PLOT.1 * Z) } else { (w * Z, h * Z) };
     let full = |lo, hi, top, bottom| Geo { w, h, x0: 0.0, x1: w, y0: 0.0, y1: h, lo, hi, top, bottom };
     match kind {
         // Wave plot inset 8 pt in the well, amplitude axis +-1.25.
@@ -642,7 +638,7 @@ impl Controller {
             }
         }
         // Draw order: rules, spectrum, layers, axis labels, dots, grip pills.
-        let (ww, wh) = if win { (g.w, g.h) } else { (w * Z, (h - CAPTION) * Z) };
+        let (ww, wh) = if win { (g.w, g.h) } else { (w * Z, h * Z) };
         let rule = |commands: String, a: f32| PanelPath { commands: s(commands), stroke: ink(a), width: 1.0, fill: none(), fill2: none() };
         let mut paths: Vec<PanelPath> = Vec::new();
         paths.extend(
@@ -694,7 +690,6 @@ impl Controller {
             y: y * Z,
             w: ww,
             h: h * Z,
-            well_y: CAPTION * Z,
             caption: s(caption),
             readout: s(value),
             paths: model(paths),
@@ -704,7 +699,6 @@ impl Controller {
             pointer: true,
             interactive: false,
             cursor,
-            readout_accent: true,
             ..Default::default()
         }
     }
@@ -1159,9 +1153,9 @@ mod tests {
     }
 
     #[test]
-    fn graph_placement_follows_the_picker_row() {
-        assert_eq!(placement(def("declipper")), (8.0, 63.0, 228.0, 153.5));
-        assert_eq!(placement(def("deesser")), (8.0, 38.5, 455.0, 178.0));
+    fn the_graph_fills_the_view_row() {
+        assert_eq!(placement(def("declipper")), (8.0, 66.0, 252.0, 150.0));
+        assert_eq!(placement(def("deesser")), (8.0, 66.0, 372.0, 150.0));
     }
 
     #[test]

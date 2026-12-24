@@ -29,7 +29,6 @@ pub static ENVELOPE_FOLLOWER: DeviceDef = DeviceDef {
         view: Some(View::Custom("envelope-follower")),
         sliders: &[],
         clusters: &[],
-        faces: &[],
         min_height: 0.0,
         shown_when: &[],
         fixed_width: 0.0,

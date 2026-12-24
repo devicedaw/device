@@ -18,6 +18,7 @@
 //             (gain falling: the band closes)
 //   mix       the mask is pulled toward unity: 1 - mix * (1 - g), so the dry
 //             path is the same STFT and stays phase aligned
+//   Listen    the mask is turned round (1 - g): only what is taken out is heard
 // Latency: N samples (1024 at 48 kHz), reported for delay compensation.
 // Readouts: applied reduction (dB, <= 0, power weighted over the spectrum),
 // then the input spectrum bands.
@@ -34,9 +35,9 @@ namespace dstudio {
 
 namespace {
 
-enum Param : uint32_t { kThreshold, kReduction, kSmoothing, kAttack, kRelease, kMix, kParamCount };
-constexpr const char* kParamIds[kParamCount] = {"threshold", "reduction", "frequency_smoothing", "attack", "release", "mix"};
-constexpr float kDefaults[kParamCount] = {-40.0f, -20.0f, 50.0f, 5.0f, 50.0f, 100.0f};
+enum Param : uint32_t { kThreshold, kReduction, kSmoothing, kAttack, kRelease, kMix, kListen, kParamCount };
+constexpr const char* kParamIds[kParamCount] = {"threshold", "reduction", "frequency_smoothing", "attack", "release", "mix", "listen"};
+constexpr float kDefaults[kParamCount] = {-40.0f, -20.0f, 50.0f, 5.0f, 50.0f, 100.0f, 0.0f};
 
 constexpr uint32_t kReadoutCount = 1 + dsp::kSpectrumBands;
 struct ReadoutIds {
@@ -122,6 +123,7 @@ public:
         att_ = std::exp(-frame_ms / std::clamp(p[kAttack], 0.01f, 5000.0f));
         rel_ = std::exp(-frame_ms / std::clamp(p[kRelease], 0.1f, 50000.0f));
         mix_target_ = std::clamp(p[kMix], 0.0f, 100.0f) * 0.01f;
+        listen_ = p[kListen] >= 0.5f;
         if (mix_ < 0.0f) mix_ = mix_target_;
         spectrum_.push(l, r, n);
 
@@ -185,7 +187,7 @@ private:
             const float pw = r0[k] * r0[k] + i0[k] * i0[k] + r1[k] * r1[k] + i1[k] * i1[k];
             psum += static_cast<double>(pw);
             wsum += static_cast<double>(pw * g * g);
-            target[k] = g;
+            target[k] = listen_ ? 1.0f - g : g;
         }
         reduction_db_ = psum > 1e-12 ? std::min(0.0f, static_cast<float>(10.0 * std::log10(wsum / psum + 1e-30))) : 0.0f;
         for (int c = 0; c < 2; ++c) {
@@ -212,6 +214,7 @@ private:
     float ola_gain_ = 0.5f, level_norm_ = 1.0f;
     float threshold_ = -40.0f, reduction_ = -20.0f, smoothing_ = 0.5f, att_ = 0.0f, rel_ = 0.0f;
     float mix_ = -1.0f, mix_target_ = 1.0f, reduction_db_ = 0.0f;
+    bool listen_ = false;
     dsp::RealFft fft_;
     std::vector<float> win_, frame_, level_, target_, gain_db_;
     std::vector<float> in_[2], out_[2], acc_[2], re_[2], im_[2];

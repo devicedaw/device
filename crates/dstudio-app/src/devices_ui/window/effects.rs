@@ -211,6 +211,7 @@ impl Controller {
     /// De-Esser, De-Hummer and De-Noiser: one card with every control (the De-Esser's Listen
     /// switch in a cluster of its own).
     pub(super) fn repair_window(&self, d: &Device, def: &'static DeviceDef, b: &mut Builder, y: f32) -> f32 {
+        let listen = || Item::Pills("listen", vec![("Off", 0.0), ("On", 1.0)], "Listen", 96.0);
         let knob = |id, name, size, w| Item::Knob(id, name, size, w, false);
         let row = Row::main(y);
         let clusters = match def.id {
@@ -225,29 +226,35 @@ impl Controller {
                     ],
                     0.0,
                 ),
-                (vec![Item::Pills("listen", vec![("Off", 0.0), ("On", 1.0)], "Listen", 96.0)], 0.0),
+                (vec![listen()], 0.0),
             ],
-            "dehummer" => vec![(
-                vec![
-                    knob("frequency", "Frequency", 2, 86.0),
-                    knob("num_harmonics", "Harmonics", 2, 86.0),
-                    knob("notch_width", "Q", 1, 66.0),
-                    knob("depth", "Depth", 1, 66.0),
-                    knob("mix", "Mix", 1, 66.0),
-                ],
-                0.0,
-            )],
-            _ => vec![(
-                vec![
-                    knob("threshold", "Threshold", 2, 86.0),
-                    knob("reduction", "Reduction", 2, 86.0),
-                    knob("frequency_smoothing", "Freq Smooth", 1, 92.0),
-                    knob("attack", "Attack", 1, 92.0),
-                    knob("release", "Release", 1, 92.0),
-                    knob("mix", "Mix", 1, 92.0),
-                ],
-                0.0,
-            )],
+            "dehummer" => vec![
+                (
+                    vec![
+                        knob("frequency", "Frequency", 2, 86.0),
+                        knob("num_harmonics", "Harmonics", 2, 86.0),
+                        knob("notch_width", "Q", 1, 66.0),
+                        knob("depth", "Depth", 1, 66.0),
+                        knob("mix", "Mix", 1, 66.0),
+                    ],
+                    0.0,
+                ),
+                (vec![listen()], 0.0),
+            ],
+            _ => vec![
+                (
+                    vec![
+                        knob("threshold", "Threshold", 2, 86.0),
+                        knob("reduction", "Reduction", 2, 86.0),
+                        knob("frequency_smoothing", "Freq Smooth", 1, 92.0),
+                        knob("attack", "Attack", 1, 92.0),
+                        knob("release", "Release", 1, 92.0),
+                        knob("mix", "Mix", 1, 92.0),
+                    ],
+                    0.0,
+                ),
+                (vec![listen()], 0.0),
+            ],
         };
         self.win_card(d, def, b, row, clusters);
         row.y + row.h + 16.0

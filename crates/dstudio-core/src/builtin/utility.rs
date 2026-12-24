@@ -10,7 +10,6 @@ use super::*;
 use crate::device::PluginKind;
 
 const CHANNELS: &[&str] = &["Stereo", "Left", "Right", "Swap"];
-const OFF_ON: &[&str] = &["Off", "On"];
 
 pub static UTILITY: DeviceDef = DeviceDef {
     id: "utility",
@@ -42,10 +41,10 @@ pub static UTILITY: DeviceDef = DeviceDef {
         view: Some(View::Custom("utility")),
         sliders: &[],
         clusters: &[],
-        faces: &[],
         min_height: 176.0,
         shown_when: &[],
-        fixed_width: 221.5,
+        fixed_width: 240.0,
+        centred: &["balance"],
         ..Layout::EMPTY
     },
     factory: &[

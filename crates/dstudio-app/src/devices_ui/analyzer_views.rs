@@ -12,7 +12,7 @@
 
 use crate::controller::Controller;
 use crate::devices_ui::model;
-use crate::devices_ui::panel::{DIAL_Y, Z, polyline};
+use crate::devices_ui::panel::{DIAL_Y, VIEW_BOTTOM, VIEW_Y, Z, polyline};
 use crate::devices_ui::views::CustomBody;
 use crate::{PanelCanvas, PanelPath, PanelText};
 use dstudio_core::builtin::{DeviceDef, TUNING_STRINGS, View};
@@ -27,43 +27,35 @@ use std::time::{Duration, Instant};
 pub struct ViewMetrics {
     /// Knob cell width.
     pub cell: f32,
-    /// Cells spread with the free space between them (else around them).
-    pub between: bool,
 }
 
 pub fn metrics(view: &str) -> Option<ViewMetrics> {
     match view {
-        "pitch-trace" => Some(ViewMetrics { cell: 76.0, between: false }),
-        "tuner" => Some(ViewMetrics { cell: 62.0, between: false }),
-        "spectrum" => Some(ViewMetrics { cell: 66.0, between: true }),
+        "pitch-trace" => Some(ViewMetrics { cell: 76.0 }),
+        "tuner" => Some(ViewMetrics { cell: 62.0 }),
+        "spectrum" => Some(ViewMetrics { cell: 66.0 }),
         _ => None,
     }
 }
 
-/// Left edge of knob cell `i` of `n` in a dial row spread over a card `width` wide (card relative, pt).
+/// Left edge of knob cell `i` of `n` in a dial row that fills a card `width` wide from edge to
+/// edge (card relative, pt).
 pub fn spread_x(m: &ViewMetrics, width: f32, i: usize, n: usize) -> f32 {
-    let inner = width - 16.0;
-    if m.between && n > 1 {
-        8.0 + i as f32 * (inner - m.cell) / (n - 1) as f32
-    } else {
-        let slot = inner / n.max(1) as f32;
-        8.0 + slot * i as f32 + (slot - m.cell) / 2.0
-    }
+    FIELD_X + i as f32 * (width - 2.0 * FIELD_X - m.cell) / n.saturating_sub(1).max(1) as f32
 }
 
 /// Field geometry (card relative, pt): the view row of the template for the
-/// trace and the spectrum (caption above a well), the whole body for the tuner.
+/// trace and the spectrum, the whole body for the tuner.
 const FIELD_X: f32 = 8.0;
-const FIELD_Y: f32 = 63.0;
-const FIELD_BOTTOM: f32 = 214.0;
-const CAPTION_H: f32 = 19.0;
 const TUNER_BOTTOM: f32 = 303.0;
-/// Plot gutter left of the trace and spectrum grids.
+/// Plot gutter left of the spectrum grid.
 const GUTTER: f32 = 24.0;
+/// Room at either side of the Pitch Corrector card's trace.
+const TRACE_INSET: f32 = 6.0;
 
 const TRACE_FRAMES: usize = 256;
 const TRACE_WINDOW: f32 = 4.0;
-const TRACE_RANGE_CT: f32 = 120.0;
+const TRACE_RANGE_CT: f32 = 130.0;
 const BANDS: usize = 256;
 /// Bands of a Spectrum frame (log spaced 20 Hz..20 kHz).
 pub(crate) const SPECTRUM_BANDS: usize = BANDS;
@@ -183,17 +175,7 @@ fn rect(x: f32, y: f32, w: f32, h: f32, radius: f32, fill: Color) -> PanelPath {
 }
 
 /// Canvas of one view: boxes under the layers, the layers, boxes over them, texts.
-fn canvas(
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
-    well_y: f32,
-    caption: &str,
-    label: String,
-    paths: [Vec<PanelPath>; 3],
-    texts: Vec<PanelText>,
-) -> PanelCanvas {
+fn canvas(x: f32, y: f32, w: f32, h: f32, caption: &str, label: String, paths: [Vec<PanelPath>; 3], texts: Vec<PanelText>) -> PanelCanvas {
     PanelCanvas {
         visible: true,
         well: true,
@@ -201,7 +183,6 @@ fn canvas(
         y,
         w,
         h,
-        well_y,
         caption: s(caption),
         value: s(label),
         paths: model(paths.into_iter().flatten().collect()),
@@ -419,22 +400,20 @@ impl Controller {
     }
 
     fn trace_canvas(&self, d: &Device, def: &'static DeviceDef, w: f32, accent: Color) -> PanelCanvas {
-        let (w, h) = (w * Z, (FIELD_BOTTOM - FIELD_Y) * Z);
-        let body_y = CAPTION_H * Z;
-        let bh = h - body_y;
-        let x0 = GUTTER * Z;
+        let (w, bh) = (w * Z, (VIEW_BOTTOM - VIEW_Y) * Z);
+        let (x0, x1) = (TRACE_INSET * Z, w - TRACE_INSET * Z);
         let mid = bh / 2.0;
         let y_of = |ct: f32| mid - ct / TRACE_RANGE_CT * mid;
         let mut layers = Vec::new();
         for (cts, a) in [(&[0.0][..], 0.26), (&[50.0, -50.0][..], 0.10), (&[100.0, -100.0][..], 0.06)] {
             let mut g = String::new();
             for c in cts {
-                hline(&mut g, x0, w, y_of(*c).round() + 0.5);
+                hline(&mut g, x0, x1, y_of(*c).round() + 0.5);
             }
             layers.push(line(g, white(a), 1.0));
         }
-        let over = self.trace_layers(d, def, x0, w, &y_of, accent, &mut layers);
-        canvas(FIELD_X * Z, FIELD_Y * Z, w, h, body_y, "Pitch", String::new(), [Vec::new(), layers, over], Vec::new())
+        let over = self.trace_layers(d, def, x0, x1, &y_of, accent, &mut layers);
+        canvas(FIELD_X * Z, VIEW_Y * Z, w, bh, "Pitch", String::new(), [Vec::new(), layers, over], Vec::new())
     }
 
     /// The Pitch Corrector's window display (w x h px): the trace over rules every 25 ct,
@@ -464,7 +443,7 @@ impl Controller {
         }
         texts.push(text(6.0 * Z, y_of(-100.0) + 8.0 * Z, gutter, 14.0 * Z, "ct", white(0.4), 9.5 * Z, 600, 0));
         let over = self.trace_layers(d, def, gutter, w, &y_of, accent, &mut layers);
-        PanelCanvas { well: false, ..canvas(0.0, 0.0, w, h, 0.0, "", String::new(), [Vec::new(), layers, over], texts) }
+        PanelCanvas { well: false, ..canvas(0.0, 0.0, w, h, "", String::new(), [Vec::new(), layers, over], texts) }
     }
 
     /// The trace's runs (input against corrected, per target note) into `layers`, from x0 to
@@ -534,7 +513,7 @@ impl Controller {
     }
 
     fn tuner_canvas(&self, d: &Device, def: &'static DeviceDef, w_pt: f32, accent: Color) -> PanelCanvas {
-        self.tuner_canvas_at(d, def, w_pt, TUNER_BOTTOM - FIELD_Y, Z, accent)
+        self.tuner_canvas_at(d, def, w_pt, TUNER_BOTTOM - VIEW_Y, Z, accent)
     }
 
     /// The tuner picture `w` x `h` units drawn at `z` px per unit (the card's is Z; the
@@ -662,13 +641,11 @@ impl Controller {
                 ));
             }
         }
-        canvas(FIELD_X * z, FIELD_Y * z, w * z, h * z, 0.0, "", tv.spoken.clone(), [under, layers, over], texts)
+        canvas(FIELD_X * z, VIEW_Y * z, w * z, h * z, "", tv.spoken.clone(), [under, layers, over], texts)
     }
 
     fn spectrum_canvas(&self, d: &Device, def: &'static DeviceDef, w: f32, _accent: Color) -> PanelCanvas {
-        let (w, h) = (w * Z, (FIELD_BOTTOM - FIELD_Y) * Z);
-        let body_y = CAPTION_H * Z;
-        let bh = h - body_y;
+        let (w, bh) = (w * Z, (VIEW_BOTTOM - VIEW_Y) * Z);
         let x0 = GUTTER * Z;
         let value = |id: &str, dflt: f32| def.param(id).map_or(dflt, |p| self.panel_value(d, def, p));
         let ceiling = value("db_ceiling", 0.0);
@@ -677,7 +654,7 @@ impl Controller {
         let color = PALETTE[(value("color_scheme", 0.0).round() as usize).min(PALETTE.len() - 1)];
         let x_of = |hz: f32| x0 + (hz / 20.0).ln() / 1000f32.ln() * (w - x0);
         let y_of = |db: f32| (ceiling - db) / range * bh;
-        let mut layers = Vec::new();
+        let (mut layers, mut texts) = (Vec::new(), Vec::new());
         let (mut strong, mut weak) = (String::new(), String::new());
         vline(&mut strong, x_of(100.0).round() + 0.5, 0.0, bh);
         vline(&mut strong, x_of(1000.0).round() + 0.5, 0.0, bh);
@@ -694,6 +671,10 @@ impl Controller {
             let y = y_of(db);
             if y > 2.0 && y < bh - 2.0 {
                 hline(if db == 0.0 { &mut strong } else { &mut weak }, x0, w, y.round() + 0.5);
+                if y > 8.0 * Z && y < bh - 8.0 * Z {
+                    let label = if db < 0.0 { format!("\u{2212}{:.0}", -db) } else { format!("{db:.0}") };
+                    texts.push(text(0.0, y - 7.0 * Z, x0 - 3.0 * Z, 14.0 * Z, &label, white(0.4), 9.0 * Z, 600, 2));
+                }
             }
             db -= step;
         }
@@ -724,7 +705,7 @@ impl Controller {
                 layers.push(line(curve, alpha(color, 0.95), 1.2 * Z));
             }
         }
-        canvas(FIELD_X * Z, FIELD_Y * Z, w, h, body_y, "Spectrum", String::new(), [Vec::new(), layers, Vec::new()], Vec::new())
+        canvas(FIELD_X * Z, VIEW_Y * Z, w, bh, "Spectrum", String::new(), [Vec::new(), layers, Vec::new()], texts)
     }
 }
 
@@ -775,12 +756,12 @@ mod tests {
 
     #[test]
     fn knob_rows_spread_like_the_reference() {
-        // Pitch Corrector: four 76 pt cells around free space (centres 52.9 .. 322.1).
+        // Pitch Corrector: four 76 pt cells from edge to edge (centres 46 .. 315).
         let m = metrics("pitch-trace").unwrap();
         let c: Vec<f32> = (0..4)
             .map(|i| spread_x(&m, dstudio_core::builtin::find("pitch-corrector").unwrap().layout.width(), i, 4) + m.cell / 2.0)
             .collect();
-        assert!((c[0] - 52.9).abs() < 0.1 && (c[3] - 322.1).abs() < 0.1, "{c:?}");
+        assert_eq!((c[0], c[3]), (46.0, 315.0));
         // Spectrum: five 66 pt cells from edge to edge (centres 41 .. 356).
         let m = metrics("spectrum").unwrap();
         let c: Vec<f32> =

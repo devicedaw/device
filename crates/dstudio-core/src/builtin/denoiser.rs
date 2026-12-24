@@ -23,9 +23,12 @@ pub static DENOISER: DeviceDef = DeviceDef {
         ParamDef::new("release", "Release", 1.0, 500.0, 50.0, Taper::Log, "ms", Format::Plain(0))
             .help("How fast a band closes when it falls below the threshold."),
         ParamDef::new("mix", "Mix", 0.0, 100.0, 100.0, LINEAR, "%", Format::Percent).help("Blend of the processed and the dry signal."),
+        ParamDef::choice("listen", "Listen", OFF_ON, 0)
+            .reset_on_load()
+            .help("Plays only what is taken out, to check that nothing else goes with it."),
     ],
     layout: Layout {
-        picker: &[],
+        picker: &[Control::Toggle("listen")],
         view: Some(View::Custom("denoiser-graph")),
         sliders: &[],
         clusters: &[
@@ -33,7 +36,6 @@ pub static DENOISER: DeviceDef = DeviceDef {
             &[Control::Knob("frequency_smoothing"), Control::Knob("attack"), Control::Knob("release")],
             &[Control::Knob("mix")],
         ],
-        faces: &[],
         min_height: 176.0,
         shown_when: &[],
         fixed_width: 0.0,

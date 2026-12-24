@@ -338,7 +338,6 @@ impl Controller {
                 label: s(p.label),
                 value: s(p.format(v)),
                 norm: p.to_normalized(v),
-                origin: p.origin(),
                 ..Default::default()
             })
         };

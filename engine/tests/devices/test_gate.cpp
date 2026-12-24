@@ -1,5 +1,5 @@
 // Gate (engine/src/devices/gate.cpp): threshold and ratio, hold, attack /
-// release, lookahead, detector high-pass, mix and readouts.
+// release, lookahead, detector high-pass, sidechain, mix and readouts.
 #include "device_harness.hpp"
 
 using namespace devtest;
@@ -7,8 +7,8 @@ using namespace devtest;
 namespace {
 
 // Defaults of dstudio_core::builtin::gate, registry order: threshold, ratio,
-// attack, hold, release, lookahead, sidechain_hpf, mix.
-const std::vector<float> kDefaults = {-40.f, 10.f, 0.5f, 50.f, 100.f, 5.f, 80.f, 100.f};
+// attack, hold, release, lookahead, sidechain_hpf, mix, sidechain.
+const std::vector<float> kDefaults = {-40.f, 10.f, 0.5f, 50.f, 100.f, 5.f, 80.f, 100.f, 0.f};
 constexpr double kRate = 48000.0;
 constexpr uint32_t kLatency = 960; // 20 ms
 
@@ -97,4 +97,14 @@ TEST_CASE(gate_mix_and_readouts) {
     CHECK(ro[2] < -60.0f);
     g.run_mono(Signal(48000, 0.0f));
     CHECK_EQ(g.readouts()[2], 0.0f); // nothing audible to reduce
+}
+
+TEST_CASE(gate_opens_on_the_sidechain) {
+    auto r = rig();
+    r.set("ratio", 100.f);
+    r.set("sidechain", 1.f);
+    const Signal quiet = tone(24000, 500.0, kRate, 0.003); // under the threshold
+    const Signal key = tone(24000, 500.0, kRate, 0.5), silence(24000, 0.0f);
+    CHECK_NEAR(end_gain_db(r.run(quiet, quiet, &key).first, quiet), 0.0, 0.01);
+    CHECK(end_gain_db(r.run(quiet, quiet, &silence).first, quiet) < -80.0);
 }

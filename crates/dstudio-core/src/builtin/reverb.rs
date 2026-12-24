@@ -9,7 +9,6 @@ pub const SHIMMER: u32 = 4;
 pub const HAZE: u32 = 5;
 const SHIFT1: &[&str] = &["-Oct", "-5th", "-4th", "-10c", "+10c", "+4th", "+5th", "+Oct", "+Oct+5th", "+2 Oct"];
 const SHIFT2: &[&str] = &["Off", "-Oct", "-5th", "-4th", "-10c", "+10c", "+4th", "+5th", "+Oct", "+Oct+5th", "+2 Oct"];
-const OFF_ON: &[&str] = &["Off", "On"];
 
 /// "0.45 s", "2.0 s".
 pub fn seconds_text(v: f32) -> String {
@@ -89,10 +88,13 @@ pub static REVERB: DeviceDef = DeviceDef {
             .help("How much pitch-shifted sound feeds the tail."),
         ParamDef::new("diffusion", "Diffusion", 0.0, 100.0, 50.0, LINEAR, "%", Format::Percent)
             .help("How smeared and cloud-like the haze builds up."),
+        ParamDef::new("output_gain", "Output", -12.0, 12.0, 0.0, LINEAR, "dB", Format::Db)
+            .help("Final level after Mix; it still trims when Mix is at 0%."),
     ],
     layout: Layout {
-        picker: &[Control::Dropdown("mode2"), Control::Gap, Control::Views, Control::Toggle("dry")],
+        picker: &[Control::Dropdown("mode2"), Control::Views, Control::Toggle("dry")],
         view: Some(View::Custom("reverb")),
+        sliders: &[Control::Slider("output_gain")],
         // Hidden dials drop out and empty clusters disappear: [3,3,1] (Room..Spring),
         // [1,2,3,1] (Shimmer), [3,2,1,1] (Haze).
         clusters: &[

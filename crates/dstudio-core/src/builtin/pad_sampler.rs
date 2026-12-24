@@ -2,7 +2,7 @@
 //! that alternate hit by hit, with one set of settings. The Drum Rack repeats
 //! these settings for each of its 16 pads (drum_rack.rs).
 
-use super::sampler::{OFF_ON, WARP};
+use super::sampler::WARP;
 use super::*;
 use crate::device::PluginKind;
 
@@ -74,7 +74,6 @@ pub static PAD_SAMPLER: DeviceDef = DeviceDef {
         view: Some(View::Custom("pad-sampler")),
         sliders: &[],
         clusters: &[],
-        faces: &[],
         min_height: 265.0,
         shown_when: &[],
         fixed_width: 599.0,

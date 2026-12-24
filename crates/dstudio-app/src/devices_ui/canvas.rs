@@ -13,7 +13,7 @@
 
 use crate::controller::Controller;
 use crate::devices_ui::model;
-use crate::devices_ui::panel::Z;
+use crate::devices_ui::panel::{VIEW_BOTTOM, VIEW_Y, Z, view_right};
 use crate::{EqCell, EqGlyph, EqTab, PanelCanvas, PanelDot, PanelEq, PanelGrip, PanelPath, PanelText};
 use dstudio_core::builtin::eq::{self, EqView, NodeDoubleClick, Shape};
 use dstudio_core::builtin::{DeviceDef, FilterSetting, ParamDef, View, dj_map};
@@ -32,10 +32,7 @@ pub const EQ_SLIDER_TOP: f32 = 75.0;
 pub const EQ_SLIDER_BOTTOM: f32 = 235.0;
 /// Left gutter of the dB labels (rules start after it).
 const GUTTER: f32 = 28.0;
-/// Auto Filter field (card relative pt): canvas, caption strip, axis strip, dB window.
-const AF_Y: f32 = 63.0;
-const AF_BOTTOM: f32 = 215.0;
-const AF_CAPTION: f32 = 19.0;
+/// Auto Filter field (pt): axis strip, dB window.
 const AF_AXIS: f32 = 15.0;
 const AF_TOP_DB: f32 = 24.0;
 const AF_BOTTOM_DB: f32 = -30.0;
@@ -653,7 +650,7 @@ impl Controller {
         let mut dots = Vec::new();
         for n in &nodes {
             let is_sel = n.band == sel;
-            let color = if n.on { accent } else { AXIS };
+            let color = if n.on { accent } else { rgba(accent, 0.55) };
             if is_sel {
                 dots.push(PanelDot { x: n.x, y: n.y, r: n.r + 3.5 * Z, fill: white(0.12), ring: 1.5 * Z, ring_color: color });
             }
@@ -714,7 +711,6 @@ impl Controller {
             y: fy,
             w: p.w,
             h: if win { fh + crate::devices_ui::window::PLOT_B * Z } else { fh },
-            well_y: 0.0,
             well: !win,
             paths: model(paths),
             texts: model(texts),
@@ -748,11 +744,15 @@ impl Controller {
         let band = &v.bands[sel];
         let cell = |label: &str, id: &str, enabled: bool, text: Option<String>| {
             let p = def.param(id);
+            let value = text.unwrap_or_else(|| p.map(|p| p.format(val(id))).unwrap_or_default());
+            let (number, unit) = value.rsplit_once(' ').unwrap_or((&value, ""));
             EqCell {
                 x: 0.0,
                 w: 0.0,
                 label: s(label),
-                value: s(text.unwrap_or_else(|| p.map(|p| p.format(val(id))).unwrap_or_default())),
+                number: s(number),
+                unit: s(unit),
+                value: s(value.as_str()),
                 param: idx(id),
                 enabled,
                 rate: 1.0 / 160.0,
@@ -775,7 +775,7 @@ impl Controller {
             cells[i].w = v.cells[i] * Z;
             right -= 6.0;
         }
-        let bank_w = 109.0;
+        let bank_w = 137.0;
         let eq_out = PanelEq {
             visible: true,
             tabs: model(tabs),
@@ -832,11 +832,10 @@ impl Controller {
         if win && let Some((w, h)) = crate::devices_ui::window::plot_size(def) {
             return (0.0, 0.0, h, Plot { w, h, top_db: AF_TOP_DB, bottom_db: AF_BOTTOM_DB, axis: 0.0, park: 0.0 });
         }
-        let width = def.layout.width();
-        let (x, y) = (PAD * Z, AF_Y * Z);
-        let w = (width - 2.0 * PAD) * Z;
-        let h = (AF_BOTTOM - AF_Y) * Z;
-        (x, y, h, Plot { w, h: h - AF_CAPTION * Z, top_db: AF_TOP_DB, bottom_db: AF_BOTTOM_DB, axis: AF_AXIS * Z, park: 0.0 })
+        let (x, y) = (PAD * Z, VIEW_Y * Z);
+        let w = (view_right(def) - PAD) * Z;
+        let h = (VIEW_BOTTOM - VIEW_Y) * Z;
+        (x, y, h, Plot { w, h, top_db: AF_TOP_DB, bottom_db: AF_BOTTOM_DB, axis: AF_AXIS * Z, park: 0.0 })
     }
 
     fn af_setting(&self, d: &Device, def: &DeviceDef) -> FilterSetting {
@@ -1046,7 +1045,6 @@ impl Controller {
             y: fy,
             w: p.w,
             h: if win { fh + crate::devices_ui::window::PLOT_B * Z } else { fh },
-            well_y: if win { 0.0 } else { AF_CAPTION * Z },
             caption: s(if win { "" } else { "Response" }),
             well: !win,
             paths: model(paths),

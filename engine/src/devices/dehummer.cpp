@@ -8,6 +8,7 @@
 // (a = 1 - 10^(Depth / 20)). This is the response the panel draws. Each
 // harmonic's a_k glides to 0 when Harmonics drops below k (no clicks), and
 // stages above 0.45 * the sample rate are skipped. Mix blends with the dry.
+// Listen plays what the notches take out instead.
 // Readouts: the input spectrum bands.
 #include "builtin.hpp"
 #include "dsp.hpp"
@@ -20,9 +21,9 @@ namespace dstudio {
 
 namespace {
 
-enum Param : uint32_t { kFrequency, kHarmonics, kWidth, kDepth, kMix, kParamCount };
-constexpr const char* kParamIds[kParamCount] = {"frequency", "num_harmonics", "notch_width", "depth", "mix"};
-constexpr float kDefaults[kParamCount] = {60.0f, 4.0f, 5.0f, -30.0f, 100.0f};
+enum Param : uint32_t { kFrequency, kHarmonics, kWidth, kDepth, kMix, kListen, kParamCount };
+constexpr const char* kParamIds[kParamCount] = {"frequency", "num_harmonics", "notch_width", "depth", "mix", "listen"};
+constexpr float kDefaults[kParamCount] = {60.0f, 4.0f, 5.0f, -30.0f, 100.0f, 0.0f};
 constexpr uint32_t kMaxHarmonics = 8;
 constexpr uint32_t kCoeffStride = 16;
 
@@ -41,6 +42,7 @@ public:
         freq_.set_time(30.0f, sr_);
         q_.set_time(30.0f, sr_);
         mix_.set_time(20.0f, sr_);
+        listen_.set_time(20.0f, sr_);
         for (auto& a : amount_) a.set_time(30.0f, sr_);
         spectrum_.prepare(sr_);
     }
@@ -60,6 +62,7 @@ public:
         const float q = std::clamp(p[kWidth], 0.1f, 50.0f);
         const float a = 1.0f - dsp::db_to_gain(std::clamp(p[kDepth], -120.0f, 0.0f));
         const float mix = std::clamp(p[kMix], 0.0f, 100.0f) * 0.01f;
+        const float listen = p[kListen] >= 0.5f ? 1.0f : 0.0f;
         float target[kMaxHarmonics];
         for (uint32_t k = 0; k < kMaxHarmonics; ++k) {
             const bool audible = static_cast<double>(freq) * (k + 1) < 0.45 * sr_;
@@ -69,6 +72,7 @@ public:
             freq_.snap(freq);
             q_.snap(q);
             mix_.snap(mix);
+            listen_.snap(listen);
             for (uint32_t k = 0; k < kMaxHarmonics; ++k) amount_[k].snap(target[k]);
             primed_ = true;
             countdown_ = 0;
@@ -98,8 +102,9 @@ public:
                 yr -= ak * svf_[1][k].process(yr, c_[k]);
             }
             const float m = mix_.next(mix);
-            l[i] = xl + m * (yl - xl);
-            r[i] = xr + m * (yr - xr);
+            const float keep = 1.0f - listen_.next(listen);
+            l[i] = keep * xl + (2.0f * keep - 1.0f) * m * (yl - xl);
+            r[i] = keep * xr + (2.0f * keep - 1.0f) * m * (yr - xr);
         }
         for (uint32_t k = active; k < kMaxHarmonics; ++k) {
             amount_[k].snap(0.0f);
@@ -115,7 +120,7 @@ private:
     double sr_ = 48000.0;
     uint32_t countdown_ = 0, active_ = 0;
     bool primed_ = false;
-    dsp::Smoother freq_, q_, mix_, amount_[kMaxHarmonics];
+    dsp::Smoother freq_, q_, mix_, listen_, amount_[kMaxHarmonics];
     dsp::SvfCoeffs c_[kMaxHarmonics];
     dsp::Svf svf_[2][kMaxHarmonics];
     dsp::SpectrumTap spectrum_;
