@@ -8,7 +8,7 @@ pub static WIDENER: DeviceDef = DeviceDef {
     id: "widener",
     name: "Stereo Widener",
     kind: PluginKind::Effect,
-    category: "Imaging",
+    category: "Utility",
     purpose: "Mid/side widening: scales the side signal for a wider or narrower image while keeping the low end centred.",
     params: &[
         ParamDef::new("width2", "Width", 0.0, 400.0, 200.0, LINEAR, "%", Format::Percent0)

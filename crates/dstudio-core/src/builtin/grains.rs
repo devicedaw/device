@@ -94,7 +94,7 @@ pub static GRAINS: DeviceDef = DeviceDef {
     id: "grains",
     name: "Grains",
     kind: PluginKind::Effect,
-    category: "Delay",
+    category: "Reverb & Delay",
     purpose: "Chops the incoming sound into grains and replays them: clouds, frozen pads, shimmer, stutters and reshuffled chops, with random pitch kept in key.",
     params: &[
         ParamDef::choice("mode", "Mode", MODES, 0).help("Cloud scatters grains freely; Rhythm fires them on the beat."),

@@ -622,7 +622,7 @@ pub struct Controller {
     pub(crate) chain_frames_model: Rc<VecModel<crate::ChainFrame>>,
     pub(crate) chain_gaps_model: Rc<VecModel<crate::ChainGap>>,
     pub(crate) window_cards_model: Rc<VecModel<DeviceCard>>,
-    pub(crate) add_results_model: Rc<VecModel<MenuItem>>,
+    pub(crate) add_rows_model: Rc<VecModel<crate::AddRow>>,
     pub(crate) devmenu_model: Rc<VecModel<MenuItem>>,
     pub(crate) scan_dirs_model: Rc<VecModel<PluginRow>>,
     pub(crate) plugin_rows_model: Rc<VecModel<PluginRow>>,
@@ -800,7 +800,7 @@ impl Controller {
             chain_frames_model: Rc::new(VecModel::default()),
             chain_gaps_model: Rc::new(VecModel::default()),
             window_cards_model: Rc::new(VecModel::default()),
-            add_results_model: Rc::new(VecModel::default()),
+            add_rows_model: Rc::new(VecModel::default()),
             devmenu_model: Rc::new(VecModel::default()),
             scan_dirs_model: Rc::new(VecModel::default()),
             plugin_rows_model: Rc::new(VecModel::default()),
@@ -870,7 +870,7 @@ impl Controller {
         s.set_chain_frames(ModelRc::from(self.chain_frames_model.clone()));
         s.set_chain_gaps(ModelRc::from(self.chain_gaps_model.clone()));
         s.set_device_window_cards(ModelRc::from(self.window_cards_model.clone()));
-        s.set_add_results(ModelRc::from(self.add_results_model.clone()));
+        s.set_add_rows(ModelRc::from(self.add_rows_model.clone()));
         s.set_devmenu_items(ModelRc::from(self.devmenu_model.clone()));
         s.set_scan_dirs(ModelRc::from(self.scan_dirs_model.clone()));
         s.set_plugin_rows(ModelRc::from(self.plugin_rows_model.clone()));

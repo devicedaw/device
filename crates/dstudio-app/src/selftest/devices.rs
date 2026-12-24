@@ -194,27 +194,24 @@ fn device_steps() -> Vec<Step> {
             }),
         ),
         Check(
-            "devices: Effects tab lists Audio Units with plugins (catalogue scanned) [needs engine plugin scanning]",
+            "devices: Effects tab lists the categories and Audio Units with plugins (catalogue scanned) [needs engine plugin scanning]",
             Box::new(|c, a| {
                 let rows = tree_labels(a);
-                let au = rows.iter().find(|r| r.0 == 0 && r.1 == "Audio Units").map(|r| r.2.clone());
+                let au = rows.iter().position(|r| r.1 == "Audio Units").and_then(|i| a.global::<Studio>().get_tree().row_data(i));
                 let ok = a.global::<Studio>().get_browser_tab() == 1
-                    && au.as_deref().and_then(|n| n.parse::<usize>().ok()).is_some_and(|n| n > 0);
-                ok.then_some(()).ok_or(format!(
-                    "tab {} Audio Units count {au:?}; scan {}",
-                    a.global::<Studio>().get_browser_tab(),
-                    scan_state(c)
-                ))
+                    && rows.first().is_some_and(|r| r.1 == "EQ & Filter")
+                    && au.is_some_and(|r| r.expander != 0);
+                ok.then_some(()).ok_or(format!("tab {} rows {rows:?}; scan {}", a.global::<Studio>().get_browser_tab(), scan_state(c)))
             }),
         ),
         Do("devices: type “AULowpass” into the browser search", Box::new(|a| retype(a, browser_search(), "AULowpass"))),
         Check(
-            "devices: search shows Audio Units › Apple › AULowpass; record history [needs engine plugin scanning]",
+            "devices: search shows AULowpass from Audio Units · Apple; record history [needs engine plugin scanning]",
             Box::new(move |c, a| {
                 h0.set(c.doc.history_labels().len());
                 let rows = tree_labels(a);
                 let names: Vec<&str> = rows.iter().map(|r| r.1.as_str()).collect();
-                (names.first() == Some(&"Audio Units")
+                (rows.first().is_some_and(|r| r.2 == "Audio Units · Apple")
                     && tree_row_of(a, "AULowpass").is_some()
                     && a.global::<Studio>().get_browser_search() == "AULowpass")
                     .then_some(())
@@ -295,33 +292,18 @@ fn device_steps() -> Vec<Step> {
                 if let Ok(mut c) = ctl.try_borrow_mut() {
                     c.update_ui(a);
                 }
-                let add_x = add_card_x(a, ctl);
-                click(a, bottom_x() + add_x + 60.0, bottom_y() + 34.5 + 56.5 + 22.0 + 11.0);
+                add_panel_page(a, ctl, "Audio Units");
+                add_panel_pick(a, ctl, &["Apple"]);
             }),
         ),
         Check(
             "devices: Audio Units list open with AUDelay [needs engine plugin scanning]",
             Box::new(|c, a| {
-                let items = devmenu_labels(a);
-                (a.global::<Studio>().get_devmenu_open() && items.iter().any(|r| r.0 == "AUDelay" && r.2)).then_some(()).ok_or(format!(
-                    "open {} items {:?}; scan {}",
-                    a.global::<Studio>().get_devmenu_open(),
-                    items.iter().take(4).collect::<Vec<_>>(),
-                    scan_state(c)
-                ))
+                let items = add_panel_labels(a);
+                items.iter().any(|r| r == "AUDelay").then_some(()).ok_or(format!("rows {items:?}; scan {}", scan_state(c)))
             }),
         ),
-        Do(
-            "devices: pick AUDelay",
-            Box::new(|a| {
-                if let Some(i) = devmenu_labels(a).iter().position(|r| r.0 == "AUDelay") {
-                    let (x, y) = devmenu_row(a, i);
-                    click(a, x, y);
-                } else {
-                    key(a, Key::Escape, false, false);
-                }
-            }),
-        ),
+        DoC("devices: pick AUDelay", Box::new(|a, ctl| add_panel_pick(a, ctl, &["AUDelay"]))),
         Check(
             "devices: chain = AULowpass, AUDelay (AddDevice), one undo step, list closed [needs engine plugin scanning]",
             Box::new(move |c, a| {
@@ -708,8 +690,7 @@ pub(super) fn add_search_steps() -> Vec<Step> {
             "add search: the field has the focus and lists Utility",
             Box::new(|c, a| {
                 let s = a.global::<Studio>();
-                let found =
-                    (0..s.get_add_results().row_count()).filter_map(|i| s.get_add_results().row_data(i)).any(|m| m.label == "Utility");
+                let found = add_panel_labels(a).iter().any(|l| l == "Utility");
                 let empty = track_devices(c, TrackKind::Audio).is_empty();
                 (s.get_search_focused() && found && empty)
                     .then_some(())
@@ -720,15 +701,7 @@ pub(super) fn add_search_steps() -> Vec<Step> {
             "add search: click the Utility result",
             Box::new(move |a, ctl| {
                 refresh(a, ctl);
-                let s = a.global::<Studio>();
-                let Some(i) =
-                    (0..s.get_add_results().row_count()).filter_map(|i| s.get_add_results().row_data(i)).position(|m| m.label == "Utility")
-                else {
-                    return;
-                };
-                let (x, y) = card_xy(a, 60.0, 56.5 + i as f32 * 22.0 + 11.0);
-                click(a, x, y);
-                refresh(a, ctl);
+                add_panel_pick(a, ctl, &["Utility"]);
             }),
         ),
         Check(
@@ -756,7 +729,7 @@ pub(super) fn add_search_steps() -> Vec<Step> {
         DoC(
             "add search: clear the search",
             Box::new(move |a, ctl| {
-                ctl.borrow_mut().add_search("");
+                ctl.borrow_mut().add_panel_search("");
                 refresh(a, ctl);
             }),
         ),

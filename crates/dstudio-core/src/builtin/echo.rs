@@ -375,7 +375,7 @@ pub static ECHO: DeviceDef = DeviceDef {
     id: "echo",
     name: "Echo",
     kind: PluginKind::Effect,
-    category: "Delay",
+    category: "Reverb & Delay",
     purpose: "A vintage multi-head echo: a tape loop, a magnetic drum or a cartridge, with worn-tape artefacts, a spring, ducking and a throw switch.",
     params: &[
         ParamDef::choice("machine", "Machine", MACHINES, 0).help("Which echo machine: tape loop, magnetic drum or cartridge."),

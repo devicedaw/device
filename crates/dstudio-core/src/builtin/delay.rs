@@ -162,7 +162,7 @@ pub static DELAY: DeviceDef = DeviceDef {
     id: "delay",
     name: "Delay",
     kind: PluginKind::Effect,
-    category: "Delay",
+    category: "Reverb & Delay",
     purpose: "Repeats the sound in time with the song or freely, as clean digital, warm tape or murky bucket-brigade echoes, with an EQ on the repeats.",
     params: &[
         ParamDef::new("time", "BPM", 40.0, 250.0, 120.0, LINEAR, "BPM", Format::Plain(0))

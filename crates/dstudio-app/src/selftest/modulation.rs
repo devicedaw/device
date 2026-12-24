@@ -199,22 +199,10 @@ pub(super) fn modulation_steps() -> Vec<Step> {
             }),
         ),
         DoC(
-            "chain: Add device › Chains",
+            "chain: Add device › Chains, its + ",
             Box::new(|a, ctl| {
-                // The Add device card is scrolled out of view by now: use its row callback.
-                a.global::<Studio>().invoke_add_category(4, 600.0, 300.0);
-                if let Ok(mut c) = ctl.try_borrow_mut() {
-                    c.update_ui(a);
-                }
-            }),
-        ),
-        Do(
-            "chain: pick Empty chain",
-            Box::new(|a| {
-                if let Some(i) = devmenu_labels(a).iter().position(|r| r.0 == "Empty chain") {
-                    let (x, y) = devmenu_row(a, i);
-                    click(a, x, y);
-                }
+                add_panel_page(a, ctl, "Chains");
+                click(a, bottom_x() + add_card_x(a, ctl) + 182.5 - 17.0, bottom_y() + 34.5 + 13.0);
             }),
         ),
         Check(
@@ -341,10 +329,14 @@ pub(super) fn modulation_steps() -> Vec<Step> {
             "chain: ✕ on the chain head",
             Box::new(|a, ctl| {
                 let Some(head) = chain_head(&ctl.borrow()).map(|d| d.id) else { return };
+                // A row wider than the view has the Add device panel over it: folded, on the last
+                // 48 pt; open, a click beside it only folds it.
+                let s = a.global::<Studio>();
+                let open_to = if s.get_add_over() { 0.0 } else { win().0 - 5.0 - if s.get_add_strip() { 48.0 } else { 0.0 } };
                 match cards(a).into_iter().find(|cd| cd.id as u64 == head.0) {
-                    // Click the ✕ when the card is on screen; otherwise (a smaller
-                    // window, or a longer device row) press it through its callback.
-                    Some(cd) if bottom_x() + cd.x + cd.width <= win().0 - 5.0 => {
+                    // Click the ✕ when it is in the open; otherwise (a smaller window, or a
+                    // longer device row) press it through its callback.
+                    Some(cd) if bottom_x() + cd.x + cd.width <= open_to => {
                         let (x, y) = card_xy(&cd, cd.width - 14.5, 13.5);
                         click(a, x, y);
                     }

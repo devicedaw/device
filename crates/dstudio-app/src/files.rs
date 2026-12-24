@@ -498,7 +498,7 @@ impl Controller {
             self.files.scroll = 0.0;
             self.files_refresh();
         } else {
-            self.devices.tab = loc.tab.min(2);
+            self.devices.tab = loc.tab.min(crate::devices_ui::browser_tree::MODULATORS);
             self.devices.tree_scroll = 0.0;
             self.devices.selected = None;
         }

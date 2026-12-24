@@ -68,9 +68,14 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 ### Changed
 
 - Modulated dials show how far each source reaches as an arc around the dial, with a dot at the live value. LFO and Envelope
-  Follower have a Modulators category of their own in the browser and in Add device.
+  Follower stand under Modulators in the browser and in Add device.
 - All effect cards have the same layout: menus and switches in a row on top, the picture with its Output level, and the
   dials from edge to edge below it.
+- Browser › Devices has the tabs Instruments, Effects, MIDI and Modulators. Effects stand in eight folders by what they do,
+  each opens into its presets, and plugins are grouped by vendor. Click the heart on a row to like it, and **Liked** to see
+  only those. A search lists what it finds with the place it is in.
+- **Add device** is a list you click through inside its panel, with the same folders and a search of the open page. It stays
+  where you were after adding a device. When the devices fill the panel it folds to a strip at the right edge.
 - The effects' large windows are laid out anew: each is as large as its effect needs, with presets, modes and the sidechain
   in the header, one row of dials, and labels on the lines you can drag. The Echo draws its tape as a loop, the Shaper has
   its ready shapes in a row, and the Delay and the Reverb fit all their dials in one card.

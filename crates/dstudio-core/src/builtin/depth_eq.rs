@@ -74,7 +74,7 @@ pub static DEPTH_EQ: DeviceDef = DeviceDef {
     id: "depth-eq",
     name: "Depth EQ",
     kind: PluginKind::Effect,
-    category: "EQ",
+    category: "EQ & Filter",
     purpose: "Shapes tone with eight bands that also place their range nearer or further away, by what they do to the middle and the sides.",
     params: &[
         freq("band1_freq", "Band 1 Freq", 20.0),

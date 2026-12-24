@@ -69,7 +69,7 @@ pub static CHANNEL_EQ: DeviceDef = DeviceDef {
     id: "channeleq",
     name: "Channel EQ",
     kind: PluginKind::Effect,
-    category: "EQ",
+    category: "EQ & Filter",
     purpose: "Shapes tone with eight bands: cut rumble and harshness, lift presence or air, and tidy the extremes with high- and low-pass filters.",
     params: &[
         freq("band0_freq", "HP Freq", 20.0),

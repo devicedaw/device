@@ -55,15 +55,7 @@ pub(super) fn builtin_each_steps() -> Vec<Step> {
                 if let Ok(mut c) = ctl.try_borrow_mut() {
                     c.update_ui(a);
                 }
-                let add_x = add_card_x(a, ctl);
-                click(a, bottom_x() + add_x + 60.0, bottom_y() + 34.5 + 56.5 + 11.0);
-                if let Ok(mut c) = ctl.try_borrow_mut() {
-                    c.update_ui(a);
-                }
-                if let Some(i) = devmenu_labels(a).iter().position(|r| r.0 == name) {
-                    let (x, y) = devmenu_row(a, i);
-                    click(a, x, y);
-                }
+                add_effect(a, ctl, name);
             }),
         ));
         steps.push(Check(
@@ -153,7 +145,7 @@ pub(super) fn builtin_device_steps() -> Vec<Step> {
     vec![
         Do("builtin: Escape (close menus)", Box::new(|a| key(a, Key::Escape, false, false))),
         DoC(
-            "builtin: select the first audio track, Devices tab, Add device › Built-in",
+            "builtin: select the first audio track, Devices tab, Add device › Built-in › Dynamics",
             Box::new(move |a, ctl| {
                 let i = track_of(&ctl.borrow(), TrackKind::Audio).unwrap_or(0);
                 click_track_header(a, ctl, i);
@@ -164,28 +156,17 @@ pub(super) fn builtin_device_steps() -> Vec<Step> {
                 if let Ok(mut c) = ctl.try_borrow_mut() {
                     c.update_ui(a);
                 }
-                let add_x = add_card_x(a, ctl);
-                click(a, bottom_x() + add_x + 60.0, bottom_y() + 34.5 + 56.5 + 11.0);
+                add_panel_folder(a, ctl, "Dynamics");
             }),
         ),
         Check(
             "builtin: the Built-in list offers Compressor",
             Box::new(|_, a| {
-                let items = devmenu_labels(a);
-                (a.global::<Studio>().get_devmenu_open() && items.iter().any(|r| r.0 == "Compressor" && r.2))
-                    .then_some(())
-                    .ok_or(format!("items {items:?}"))
+                let items = add_panel_labels(a);
+                items.iter().any(|r| r == "Compressor").then_some(()).ok_or(format!("items {items:?}"))
             }),
         ),
-        Do(
-            "builtin: pick Compressor",
-            Box::new(|a| {
-                if let Some(i) = devmenu_labels(a).iter().position(|r| r.0 == "Compressor") {
-                    let (x, y) = devmenu_row(a, i);
-                    click(a, x, y);
-                }
-            }),
-        ),
+        DoC("builtin: pick Compressor", Box::new(|a, ctl| add_panel_pick(a, ctl, &["Compressor"]))),
         Check(
             "builtin: Compressor added (AddDevice) at its defaults, one undo step; generated card has 7 knobs, 1 slider, a strip",
             Box::new(move |c, a| {
@@ -562,15 +543,7 @@ pub(super) fn dynamics_device_steps() -> Vec<Step> {
             Box::new(move |a, ctl| {
                 h0.set(ctl.borrow().doc.history_labels().len());
                 key(a, Key::Escape, false, false);
-                let add_x = add_card_x(a, ctl);
-                click(a, bottom_x() + add_x + 60.0, bottom_y() + 34.5 + 56.5 + 11.0);
-                if let Ok(mut c) = ctl.try_borrow_mut() {
-                    c.update_ui(a);
-                }
-                if let Some(i) = devmenu_labels(a).iter().position(|r| r.0 == name) {
-                    let (x, y) = devmenu_row(a, i);
-                    click(a, x, y);
-                }
+                add_effect(a, ctl, name);
             }),
         ));
         v.push(Check(
@@ -680,12 +653,7 @@ pub(super) fn limiter_family_steps() -> Vec<Step> {
                 if let Ok(mut c) = ctl.try_borrow_mut() {
                     c.update_ui(a);
                 }
-                let add_x = add_card_x(a, ctl);
-                click(a, bottom_x() + add_x + 60.0, bottom_y() + 34.5 + 56.5 + 11.0);
-                if let Some(i) = devmenu_labels(a).iter().position(|r| r.0 == name) {
-                    let (x, y) = devmenu_row(a, i);
-                    click(a, x, y);
-                }
+                add_effect(a, ctl, name);
             }),
         ));
         out.push(Check(
@@ -1115,7 +1083,7 @@ pub(super) fn restoration_device_steps() -> Vec<Step> {
         let hist = Rc::new(Cell::new(0usize));
         let (h0, h1, h2, h3) = (hist.clone(), hist.clone(), hist.clone(), hist.clone());
         steps.push(DoC(
-            leak(format!("restoration: clear the audio track's chain, open Add device › Built-in for {name}")),
+            leak(format!("restoration: clear the audio track's chain, add {name} from the Add device panel")),
             Box::new(move |a, ctl| {
                 key(a, Key::Escape, false, false);
                 let i = track_of(&ctl.borrow(), TrackKind::Audio).unwrap_or(0);
@@ -1129,17 +1097,7 @@ pub(super) fn restoration_device_steps() -> Vec<Step> {
                     h0.set(c.doc.history_labels().len());
                     c.update_ui(a);
                 }
-                let add_x = add_card_x(a, ctl);
-                click(a, bottom_x() + add_x + 60.0, bottom_y() + 34.5 + 56.5 + 11.0);
-            }),
-        ));
-        steps.push(Do(
-            leak(format!("restoration: pick {name}")),
-            Box::new(move |a| {
-                if let Some(i) = devmenu_labels(a).iter().position(|r| r.0 == name && r.2) {
-                    let (x, y) = devmenu_row(a, i);
-                    click(a, x, y);
-                }
+                add_effect(a, ctl, name);
             }),
         ));
         steps.push(Check(
@@ -1295,7 +1253,7 @@ pub(super) fn time_fx_steps() -> Vec<Step> {
     vec![
         Do("time fx: Escape (close menus)", Box::new(|a| key(a, Key::Escape, false, false))),
         DoC(
-            "time fx: select the audio track, clear its chain, Add device › Built-in",
+            "time fx: select the audio track, clear its chain, Add device › Built-in › Reverb & Delay",
             Box::new(|a, ctl| {
                 let i = track_of(&ctl.borrow(), TrackKind::Audio).unwrap_or(0);
                 click_track_header(a, ctl, i);
@@ -1306,15 +1264,14 @@ pub(super) fn time_fx_steps() -> Vec<Step> {
                     }
                     c.update_ui(a);
                 }
-                let add_x = add_card_x(a, ctl);
-                click(a, bottom_x() + add_x + 60.0, bottom_y() + 34.5 + 56.5 + 11.0);
+                add_panel_folder(a, ctl, "Reverb & Delay");
             }),
         ),
         Check(
-            "time fx: the Built-in list offers Delay, Echo, Reverb, Pitch Shifter and Grains",
+            "time fx: the folder lists Delay, Echo, Reverb and Grains",
             Box::new(|_, a| {
-                let items = devmenu_labels(a);
-                let all = ["Delay", "Echo", "Reverb", "Pitch Shifter", "Grains"].iter().all(|n| items.iter().any(|r| r.0 == *n && r.2));
+                let items = add_panel_labels(a);
+                let all = ["Delay", "Echo", "Reverb", "Grains"].iter().all(|n| items.iter().any(|r| r == n));
                 all.then_some(()).ok_or(format!("items {items:?}"))
             }),
         ),
@@ -1322,10 +1279,7 @@ pub(super) fn time_fx_steps() -> Vec<Step> {
             "time fx: pick Delay, add the other four",
             Box::new(|a, ctl| {
                 mark(&A, &ctl.borrow());
-                if let Some(i) = devmenu_labels(a).iter().position(|r| r.0 == "Delay") {
-                    let (x, y) = devmenu_row(a, i);
-                    click(a, x, y);
-                }
+                add_panel_pick(a, ctl, &["Delay"]);
                 let mut c = ctl.borrow_mut();
                 let Some(t) = track_of(&c, TrackKind::Audio).map(|i| c.project().tracks[i].id) else { return };
                 for id in &IDS[1..] {
@@ -1640,13 +1594,7 @@ pub(super) fn modulation_device_steps() -> Vec<Step> {
             Box::new(move |a, ctl| {
                 h0.set(ctl.borrow().doc.history_labels().len());
                 refresh(a, ctl);
-                let add_x = add_card_x(a, ctl);
-                click(a, bottom_x() + add_x + 60.0, bottom_y() + 34.5 + 56.5 + 11.0);
-                refresh(a, ctl);
-                if let Some(i) = devmenu_labels(a).iter().position(|r| r.0 == name) {
-                    let (x, y) = devmenu_row(a, i);
-                    click(a, x, y);
-                }
+                add_effect(a, ctl, name);
             }),
         ));
         steps.push(Check(
@@ -1787,15 +1735,7 @@ fn add_builtin(a: &AppWindow, ctl: &Ctl, name: &str) {
     if let Ok(mut c) = ctl.try_borrow_mut() {
         c.update_ui(a);
     }
-    let add_x = add_card_x(a, ctl);
-    click(a, bottom_x() + add_x + 60.0, bottom_y() + 34.5 + 56.5 + 11.0);
-    if let Ok(mut c) = ctl.try_borrow_mut() {
-        c.update_ui(a);
-    }
-    if let Some(i) = devmenu_labels(a).iter().position(|r| r.0 == name) {
-        let (x, y) = devmenu_row(a, i);
-        click(a, x, y);
-    }
+    add_effect(a, ctl, name);
 }
 
 /// Picks row \`label\` of the parameter menu of \`param\` (a device panel pill).

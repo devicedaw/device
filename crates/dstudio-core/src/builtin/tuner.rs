@@ -15,7 +15,7 @@ pub static TUNER: DeviceDef = DeviceDef {
     id: "tuner",
     name: "Tuner",
     kind: PluginKind::Effect,
-    category: "Analyzer",
+    category: "Utility",
     purpose: "Shows which note is played and how many cents it is off; audio passes through unless Mute is on.",
     params: &[
         ParamDef::choice("reference", "Reference", REFERENCE, 0).label("A4").help("Pitch of A4 the notes are measured against."),

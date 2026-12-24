@@ -528,12 +528,12 @@ pub(super) fn synth_steps() -> Vec<Step> {
             Box::new(|a, ctl| {
                 let mut c = ctl.borrow_mut();
                 c.browser_tab(0);
-                for k in ["i/builtin", "i/b/synth", "i/b/synth/Drums"] {
+                for k in ["b/synth-v2", "b/synth-v2/Drums/"] {
                     c.devices.expanded.insert(k.into());
                 }
                 c.update_ui(a);
-                if let Some(i) = c.devices.entries.iter().position(|e| e.key == "i/b/synth/Drums/Analog Kick") {
-                    c.tree_click(i);
+                if let Some(i) = c.devices.entries.iter().position(|e| e.key == "b/synth-v2/Analog Kick") {
+                    c.tree_click(i, false);
                 }
             }),
         ),
@@ -646,25 +646,22 @@ pub(super) fn sampler_steps() -> Vec<Step> {
     vec![
         Do("sampler: Escape (close menus)", Box::new(|a| key(a, Key::Escape, false, false))),
         DoC(
-            "sampler: select the instrument track, Devices tab, Add device › Built-in",
+            "sampler: select the instrument track, Devices tab, the instrument menu",
             Box::new(move |a, ctl| {
-                {
-                    let mut c = ctl.borrow_mut();
-                    let t = track_of(&c, TrackKind::Instrument).map(|i| c.project().tracks[i].id);
-                    if let Some(t) = t {
-                        c.select_track(t);
-                    }
-                    c.set_bottom_tab(crate::controller::BottomTab::Devices);
-                    c.devmenu_dismiss();
-                    h0.set(c.doc.history_labels().len());
-                    // The chain is long here (Synth + plugin inserts): open Add device › Built-in directly.
-                    c.add_category(0, 600.0, 520.0);
-                    c.update_ui(a);
+                let mut c = ctl.borrow_mut();
+                let t = track_of(&c, TrackKind::Instrument).map(|i| c.project().tracks[i].id);
+                if let Some(t) = t {
+                    c.select_track(t);
                 }
+                c.set_bottom_tab(crate::controller::BottomTab::Devices);
+                c.devmenu_dismiss();
+                h0.set(c.doc.history_labels().len());
+                c.open_inst_menu(600.0, 520.0);
+                c.update_ui(a);
             }),
         ),
         Check(
-            "sampler: the Built-in list offers Sampler, Drum Rack and Pad Sampler",
+            "sampler: the menu offers Sampler, Drum Rack and Pad Sampler",
             Box::new(|c, a| {
                 let items = devmenu_labels(a);
                 let has = |n: &str| items.iter().any(|r| r.0 == n && r.2);
