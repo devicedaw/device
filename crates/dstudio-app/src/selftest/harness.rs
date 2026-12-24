@@ -240,6 +240,18 @@ pub(super) fn menu_row_xy(a: &AppWindow, label: &str) -> Option<(f32, f32)> {
     Some((s.get_menu_x() + 40.0, s.get_menu_y() + m.y + crate::clip_editor::clipedit::MENU_ROW / 2.0))
 }
 
+/// Click `label` in the open submenu of the open context menu.
+pub(super) fn click_submenu(a: &AppWindow, label: &str) {
+    use crate::clip_editor::clipedit::{MENU_ROW, MENU_W};
+    let s = a.global::<Studio>();
+    let items = s.get_sub_items();
+    let Some(m) = (0..items.row_count()).filter_map(|i| items.row_data(i)).find(|m| m.label == label) else {
+        eprintln!("self-test: no {label} in the submenu");
+        return;
+    };
+    click(a, s.get_menu_x() + MENU_W - 4.0 + 40.0, s.get_menu_y() + s.get_sub_y() + m.y + MENU_ROW / 2.0);
+}
+
 pub(super) fn insp_in() -> (f32, f32) {
     (bottom_x() + 80.0, bottom_y() + 37.0 + 9.5)
 }

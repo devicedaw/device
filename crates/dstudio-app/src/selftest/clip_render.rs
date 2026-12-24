@@ -44,16 +44,6 @@ pub(super) fn clip_render_steps() -> Vec<Step> {
             click(a, s.get_menu_x() + 40.0, s.get_menu_y() + m.y + crate::clip_editor::clipedit::MENU_ROW / 2.0);
         }
     }
-    fn click_sub(a: &AppWindow, label: &str) {
-        let s = a.global::<Studio>();
-        if let Some(m) = entry(&s.get_sub_items(), label) {
-            click(
-                a,
-                s.get_menu_x() + 209.0 - 4.0 + 40.0,
-                s.get_menu_y() + s.get_sub_y() + m.y + crate::clip_editor::clipedit::MENU_ROW / 2.0,
-            );
-        }
-    }
     fn clip_xy(c: &Controller, id: ClipId) -> (f32, f32) {
         let i = c.clip_ids.iter().position(|&k| k == id).unwrap_or(0);
         let (x, y, w, h) = c.clip_vis[i].rect(&c.view);
@@ -299,7 +289,7 @@ pub(super) fn clip_render_steps() -> Vec<Step> {
                 ok.then_some(()).ok_or(format!("open {} rows {}", s.get_sub_open(), sub.row_count()))
             }),
         ),
-        Do("clip render: choose Bounce to new track", Box::new(|a| click_sub(a, "Bounce to new track"))),
+        Do("clip render: choose Bounce to new track", Box::new(|a| click_submenu(a, "Bounce to new track"))),
         Check(
             "clip render: a new audio track 'Render synth (Bounce)' below holds a clip at beat 4 (2-4 s); the MIDI clip is disabled; one undo step",
             Box::new(move |c, _| {

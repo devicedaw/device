@@ -272,6 +272,72 @@ fn spectrum(mono: &[f64], rate: f64, out: &mut Summary) {
     out.key = key(&chroma);
 }
 
+/// Lowest and highest pitch [`pitches`] looks for (E1 to E6).
+const PITCHES: std::ops::RangeInclusive<u8> = 28..=88;
+/// Overtones that count towards a pitch, each this much less than the one below it.
+const OVERTONES: usize = 8;
+const OVERTONE_FALL: f64 = 0.84;
+/// Frames per look: long enough to tell low semitones apart.
+const LONG: usize = 16384;
+
+/// The pitches heard in `mono` with how strongly each sounds, strongest first. A pitch counts by
+/// its overtones, and what it explains is taken away before the next one is looked for, so an
+/// overtone isn't taken for a note.
+pub fn pitches(mono: &[f64], rate: f64) -> Vec<(u8, f64)> {
+    let mut power = vec![0.0; LONG / 2];
+    power_spectra(mono, LONG, LONG / 2, |p| {
+        for (t, v) in power.iter_mut().zip(p) {
+            *t += v;
+        }
+    });
+    // The spectrum's peaks as (pitch, not rounded; height).
+    let height: Vec<f64> = power.iter().map(|p| p.sqrt()).collect();
+    let floor = height.iter().fold(0.0f64, |a, &b| a.max(b)) * 0.01;
+    let mut peaks: Vec<(f64, f64)> = Vec::new();
+    for k in 2..LONG / 2 - 1 {
+        let (a, b, c) = (height[k - 1], height[k], height[k + 1]);
+        if b > floor && b >= a && b > c {
+            let bend = a - 2.0 * b + c;
+            let shift = if bend < 0.0 { 0.5 * (a - c) / bend } else { 0.0 };
+            peaks.push((69.0 + 12.0 * ((k as f64 + shift) * rate / LONG as f64 / 440.0).log2(), b));
+        }
+    }
+    let near = |peaks: &[(f64, f64)], at: f64| {
+        let from = peaks.partition_point(|p| p.0 < at - 0.4);
+        (from..peaks.len()).take_while(|&i| peaks[i].0 <= at + 0.4).max_by(|&a, &b| peaks[a].1.total_cmp(&peaks[b].1))
+    };
+    let overtone = |pitch: u8, h: usize| f64::from(pitch) + 12.0 * (h as f64).log2();
+    let mut found: Vec<(u8, f64)> = Vec::new();
+    while found.len() < 10 {
+        let strength = |pitch: u8| {
+            let heights: Vec<f64> = (1..=OVERTONES).map(|h| near(&peaks, overtone(pitch, h)).map_or(0.0, |i| peaks[i].1)).collect();
+            // Without a tone of its own it is only the common root of the ones above it.
+            if heights[0] < 0.15 * heights.iter().fold(0.0f64, |a, &b| a.max(b)) {
+                return 0.0;
+            }
+            heights.iter().enumerate().map(|(i, m)| m * OVERTONE_FALL.powi(i as i32)).sum()
+        };
+        let Some((pitch, s)) =
+            PITCHES.filter(|p| found.iter().all(|f| f.0 != *p)).map(|p| (p, strength(p))).max_by(|a, b| a.1.total_cmp(&b.1))
+        else {
+            break;
+        };
+        if s <= 0.0 || found.first().is_some_and(|f| s < 0.15 * f.1) {
+            break;
+        }
+        found.push((pitch, s));
+        // Overtones fall off about as a saw's do: what is louder than that is a note of its own (over
+        // a strong bass, most of a chord stands on the bass's overtones).
+        let own = near(&peaks, overtone(pitch, 1)).map_or(0.0, |i| peaks[i].1);
+        for h in 1..=OVERTONES {
+            if let Some(i) = near(&peaks, overtone(pitch, h)) {
+                peaks[i].1 = (peaks[i].1 - own / h as f64).max(0.0);
+            }
+        }
+    }
+    found
+}
+
 fn correlation(a: &[f64; 12], b: &[f64; 12]) -> f64 {
     let (ma, mb) = (a.iter().sum::<f64>() / 12.0, b.iter().sum::<f64>() / 12.0);
     let (mut num, mut da, mut db) = (0.0, 0.0, 0.0);

@@ -58,7 +58,7 @@ own chords. Chords are saved with the project and follow a key change of the son
 
 ## Out of scope
 
-- Reading chords from audio clips.
+- Reading chords from audio clips (added in [spec 052](../052-chords-from-audio/spec.md)).
 - Devices that follow the chord track.
 
 ## Open questions

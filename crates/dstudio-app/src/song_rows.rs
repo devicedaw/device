@@ -7,15 +7,19 @@
 //!   The same map is the master row's "Song › Tempo" automation lane (src/automation.rs).
 //! - Chords: the chord track (`dstudio_core::chord`). A double-click adds a chord or opens one in
 //!   the chord editor (src/chord_editor.rs); chords drag, resize at both edges, split, duplicate,
-//!   copy and paste. "Write chords" fills the row with what the song's MIDI clips play.
+//!   copy and paste. "Write chords" fills the row with what the song's MIDI clips play; an audio
+//!   clip's menu has it too, to the row or to a new MIDI track.
 
 use crate::AppWindow;
-use crate::controller::{Controller, MenuAction};
+use crate::controller::{Controller, JobResult, MenuAction};
 use crate::gpu::RectInst;
 use crate::timeline::{self, Px, RULER_H, Scene};
 use dstudio_core::chord::{self, ChordEvent, MIN_CHORD_LENGTH};
-use dstudio_core::{Command, PPQ, TempoPoint, Ticks};
+use dstudio_core::render_plan::{self, RenderMode};
+use dstudio_core::{ClipId, Command, MidiClip, Note, PPQ, TempoPoint, Ticks, Track, TrackId, TrackKind};
+use dstudio_engine::offline::{self, OfflineError, OfflineRender};
 use slint::ComponentHandle as _;
+use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::time::{Duration, Instant};
 
 /// Row heights (29 and 27 px at 100 % zoom).
@@ -63,6 +67,17 @@ pub enum TempoField {
     Flatten,
 }
 
+/// What a worker heard in an audio clip that lasts from `from` to `to`.
+pub struct HeardChords {
+    doc_epoch: u64,
+    clip: ClipId,
+    from: Ticks,
+    to: Ticks,
+    /// Onto a new instrument track instead of the chord track.
+    new_track: bool,
+    result: Result<Vec<ChordEvent>, OfflineError>,
+}
+
 /// View state of the two rows.
 #[derive(Default)]
 pub struct SongRows {
@@ -81,6 +96,8 @@ pub struct SongRows {
     /// Where the open row menu was opened (ticks), and in which row.
     pub menu: Option<(Ticks, bool)>,
     pub editor: Option<crate::chord_editor::ChordEditor>,
+    /// An audio clip is being listened to for chords.
+    listening: bool,
     pub draw: Option<SongRowsDraw>,
     /// Bumped when the number field opens: it then takes the tempo to edit.
     field_serial: i32,
@@ -415,17 +432,7 @@ impl Controller {
     pub fn write_chords(&mut self, from: Ticks, to: Ticks) -> bool {
         let p = self.project();
         let found = if to > from { chord::chords_in_clips(p, from, to, true) } else { Vec::new() };
-        if found.is_empty() {
-            self.set_status("No chords found to read there", 3);
-            return false;
-        }
-        let all = chord::replace_range(&p.chords, from, to, &found);
-        let n = found.len();
-        self.song_rows.shown = true;
-        self.song_rows_sync_view();
-        self.set_chords("Write Chords", all);
-        self.set_status(format!("Wrote {n} chord{}", if n == 1 { "" } else { "s" }), 1);
-        true
+        self.put_chords(from, to, &found)
     }
 
     /// Something else was selected: Delete and the like act on that.
@@ -442,14 +449,103 @@ impl Controller {
         let notes: Vec<(Ticks, Ticks, u8)> =
             c.playing_notes().iter().map(|n| (from + n.start, (from + n.start + n.length).min(to), n.pitch)).collect();
         let found = chord::chords_in(&notes, from, to, p.ticks_per_bar(), true);
+        self.put_chords(from, to, &found);
+    }
+
+    /// `found` on the chord track in place of what was there from `from` to `to`.
+    fn put_chords(&mut self, from: Ticks, to: Ticks, found: &[ChordEvent]) -> bool {
         if found.is_empty() {
             self.set_status("No chords found to read there", 3);
-            return;
+            return false;
         }
-        let all = chord::replace_range(&p.chords, from, to, &found);
+        let all = chord::replace_range(&self.project().chords, from, to, found);
         self.song_rows.shown = true;
         self.song_rows_sync_view();
         self.set_chords("Write Chords", all);
+        self.wrote_chords(found.len());
+        true
+    }
+
+    fn wrote_chords(&mut self, n: usize) {
+        self.set_status(format!("Wrote {n} chord{}", if n == 1 { "" } else { "s" }), 2);
+    }
+
+    /// Audio clip menu › Write chords: renders the clip as it plays (warped and pitched, without
+    /// its track's devices) and listens for chords on a worker, then writes them to the chord
+    /// track or, with `new_track`, as notes on a new instrument track.
+    pub fn write_audio_chords(&mut self, id: ClipId, new_track: bool) {
+        if self.song_rows.listening {
+            return self.set_status("Still listening for chords. One moment.", 3);
+        }
+        let p = self.project();
+        let Some(span) = render_plan::clip_span(p, id) else { return };
+        let (from, to, bar, rate) = (span.start, span.end, p.ticks_per_bar(), self.rate);
+        let mut project = render_plan::render_project(p, &span, RenderMode::Material);
+        project.master.gain = 1.0;
+        project.master.mute = false;
+        let map = project.tempo_map();
+        let start = map.ticks_to_frames(from, rate);
+        let frames = (map.ticks_to_frames(to, rate) - start).max(0) as usize;
+        let render = OfflineRender { project, rate, transients: self.transients_by_asset(), plugins: Vec::new(), start, frames };
+        let (tx, doc_epoch) = (self.jobs_tx.clone(), self.doc_epoch);
+        let spawned = std::thread::Builder::new().name("chords".into()).spawn(move || {
+            let result = offline::render(render, &AtomicBool::new(false), &AtomicUsize::new(0)).map(|stereo| {
+                let mono: Vec<f64> = stereo.chunks_exact(2).map(|f| 0.5 * (f64::from(f[0]) + f64::from(f[1]))).collect();
+                chord::chords_in_audio(&mono, rate, (from, to), |t| (map.ticks_to_frames(t, rate) - start) as f64, bar, true)
+            });
+            let _ = tx.send(JobResult::AudioChords(HeardChords { doc_epoch, clip: id, from, to, new_track, result }));
+        });
+        match spawned {
+            Ok(_) => {
+                self.pending_jobs += 1;
+                self.song_rows.listening = true;
+                self.set_status("Listening for chords…", 60);
+            }
+            Err(e) => self.set_status(format!("Could not listen to the clip: {e}"), 5),
+        }
+    }
+
+    pub(crate) fn finish_audio_chords(&mut self, heard: HeardChords) {
+        self.song_rows.listening = false;
+        // The project was closed, or the clip deleted, in the meantime.
+        if heard.doc_epoch != self.doc_epoch || self.project().clip(heard.clip).is_none() {
+            self.status = None;
+            return;
+        }
+        let HeardChords { clip, from, to, new_track, result, .. } = heard;
+        let found = match result {
+            Ok(f) => f,
+            Err(OfflineError::Cancelled) => return,
+            Err(OfflineError::Failed(e)) => return self.set_status(format!("Could not listen to the clip: {e}"), 5),
+        };
+        if new_track && !found.is_empty() {
+            self.add_chord_track(clip, from, to, &found);
+        } else {
+            self.put_chords(from, to, &found);
+        }
+    }
+
+    /// A new instrument track under the clip's, with a MIDI clip that plays `chords`.
+    fn add_chord_track(&mut self, source: ClipId, from: Ticks, to: Ticks, chords: &[ChordEvent]) {
+        let p = self.project();
+        let Some((t, _)) = p.find_clip(source) else { return };
+        let (track, clip) = (TrackId(p.next_id), ClipId(p.next_id + 1));
+        let mut notes = Vec::new();
+        for c in chords {
+            for pitch in c.chord.notes(48) {
+                let id = notes.len() as u32 + 1;
+                notes.push(Note { id, pitch, start: c.start - from, length: c.length, velocity: 100, muted: false });
+            }
+        }
+        let mut new = Track::new(track, TrackKind::Instrument, "Chords", crate::controller::next_track_color(p));
+        new.midi_clips.push(MidiClip { id: clip, name: "Chords".into(), notes, ..MidiClip::empty(from, to - from) });
+        // Beside the clip's track, so in its group too.
+        new.output = p.tracks[t].output;
+        let add = Command::AddTrack { index: Some(t + 1), track: new };
+        if self.execute(Command::Batch { label: "Write Chords".into(), commands: vec![add] }) {
+            self.select_track(track);
+            self.wrote_chords(chords.len());
+        }
     }
 
     // ---------------------------------------------------------------- pointer

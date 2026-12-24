@@ -634,6 +634,11 @@ pub fn detect(weight: &[f64; 12], bass: Option<u8>, flats: bool) -> Option<Chord
     best.map(|(_, c)| c)
 }
 
+/// What sounds in a stretch: how much of each pitch class, and the class at the bottom.
+type Sounding = ([f64; 12], Option<u8>);
+/// A beat of audio (start, end) with the pitches heard in it.
+type Beat = (Ticks, Ticks, Vec<(u8, f64)>);
+
 /// The chords played in `from..to` by `notes` (start, end, pitch): bars whose notes make one chord
 /// get it, others are looked at in halves down to a beat, and equal neighbours join.
 pub fn chords_in(notes: &[(Ticks, Ticks, u8)], from: Ticks, to: Ticks, bar: Ticks, flats: bool) -> Vec<ChordEvent> {
@@ -651,13 +656,70 @@ pub fn chords_in(notes: &[(Ticks, Ticks, u8)], from: Ticks, to: Ticks, bar: Tick
             here.push(sorted[next]);
             next += 1;
         }
-        window(&here, at.max(from), end, flats, &mut out);
+        window(&|a, b| notes_sounding(&here, a, b), at.max(from), end, flats, &mut out);
         at += bar;
     }
     out
 }
 
-fn window(notes: &[(Ticks, Ticks, u8)], from: Ticks, to: Ticks, flats: bool, out: &mut Vec<ChordEvent>) {
+/// The chords heard in `mono`, audio that lasts from `from` to `to`; `frame` is where a tick is in
+/// it. The pitches of each beat stand for its notes, then it goes as in [`chords_in`].
+pub fn chords_in_audio(
+    mono: &[f64],
+    rate: f64,
+    (from, to): (Ticks, Ticks),
+    frame: impl Fn(Ticks) -> f64,
+    bar: Ticks,
+    flats: bool,
+) -> Vec<ChordEvent> {
+    let bar = bar.max(PPQ);
+    let first = from.div_euclid(bar) * bar;
+    let mut beats: Vec<Beat> = Vec::new();
+    let mut at = first;
+    while at < to {
+        let (a, b) = (at.max(from), (at + PPQ).min(to));
+        let part = |t: Ticks| (frame(t).max(0.0) as usize).min(mono.len());
+        if b > a {
+            beats.push((a, b, crate::listen::pitches(&mono[part(a)..part(b).max(part(a))], rate)));
+        }
+        at += PPQ;
+    }
+    // Beats far below the loudest are its tail or noise.
+    let loud = |b: &Beat| b.2.first().map_or(0.0, |p| p.1);
+    let top = beats.iter().map(loud).fold(0.0, f64::max);
+    beats.retain(|b| loud(b) > 0.02 * top);
+    let sounding = |a: Ticks, b: Ticks| -> Sounding {
+        let mut pitch = [0.0f64; 128];
+        for (s, e, heard) in &beats {
+            // Square roots, so a loud bass doesn't make passing notes of the chord over it.
+            let inside = (b.min(*e) - a.max(*s)).max(0) as f64;
+            for &(p, w) in heard {
+                pitch[p as usize] += w.sqrt() * inside;
+            }
+        }
+        let mut weight = [0.0f64; 12];
+        for (p, w) in pitch.iter().enumerate() {
+            weight[p % 12] += w;
+        }
+        let strongest = pitch.iter().fold(0.0f64, |a, &b| a.max(b));
+        let bass = pitch.iter().position(|&w| w > 0.0 && w >= 0.3 * strongest).map(|p| p % 12);
+        // The bass's fifth is easily lost in its overtone of the same pitch.
+        if let Some(b) = bass {
+            let fifth = (b + 7) % 12;
+            weight[fifth] = weight[fifth].max(0.1 * weight.iter().sum::<f64>());
+        }
+        (weight, bass.map(|b| b as u8))
+    };
+    let mut out = Vec::new();
+    let mut at = first;
+    while at < to {
+        window(&sounding, at.max(from), (at + bar).min(to), flats, &mut out);
+        at += bar;
+    }
+    out
+}
+
+fn notes_sounding(notes: &[(Ticks, Ticks, u8)], from: Ticks, to: Ticks) -> Sounding {
     let mut weight = [0.0f64; 12];
     let mut bass: Option<u8> = None;
     for &(s, e, pitch) in notes {
@@ -670,17 +732,21 @@ fn window(notes: &[(Ticks, Ticks, u8)], from: Ticks, to: Ticks, flats: bool, out
             }
         }
     }
+    (weight, bass.map(|b| b % 12))
+}
+
+fn window(sounding: &impl Fn(Ticks, Ticks) -> Sounding, from: Ticks, to: Ticks, flats: bool, out: &mut Vec<ChordEvent>) {
+    let (weight, bass) = sounding(from, to);
     let half = (to - from) / 2;
-    let total: f64 = weight.iter().sum();
-    if total <= 0.0 {
+    if weight.iter().sum::<f64>() <= 0.0 {
         return;
     }
-    let found = detect(&weight, bass.map(|b| b % 12), flats);
+    let found = detect(&weight, bass, flats);
     // Two different halves mean the chord changes inside: prefer them over one richer chord.
     if half >= PPQ {
         let mut parts = Vec::new();
-        window(notes, from, from + half, flats, &mut parts);
-        window(notes, from + half, to, flats, &mut parts);
+        window(sounding, from, from + half, flats, &mut parts);
+        window(sounding, from + half, to, flats, &mut parts);
         let covered = parts.first().is_some_and(|p| p.start == from) && parts.last().is_some_and(|p| p.end() == to);
         if parts.len() > 1 && covered || found.is_none() {
             for p in parts {
@@ -841,5 +907,46 @@ mod tests {
             [(0, 4, "C".into()), (4, 2, "Am7".into()), (6, 2, "F/A".into()), (8, 4, "G7".into())]
         );
         assert!(chords_in(&[(0, BAR, 60)], 0, BAR, BAR, true).is_empty(), "one note is no chord");
+    }
+
+    #[test]
+    fn chords_are_read_from_audio() {
+        // A saw per note over a bass, a snare-like noise burst on every other beat, 120 BPM.
+        let rate = 44100.0;
+        let song: [(&str, &[u8]); 4] =
+            [("C", &[36, 60, 64, 67]), ("Am", &[45, 60, 64, 69]), ("F", &[41, 60, 65, 69]), ("G7", &[43, 59, 62, 65, 67])];
+        let bar = rate as usize * 2;
+        let tone = |p: u8, t: f64| {
+            let hz = 440.0 * ((f64::from(p) - 69.0) / 12.0).exp2();
+            (1..=12).map(|h| (std::f64::consts::TAU * hz * f64::from(h) * t).sin() / f64::from(h)).sum::<f64>()
+        };
+        let mut seed = 1u32;
+        let mono: Vec<f64> = (0..bar * song.len())
+            .map(|i| {
+                let t = i as f64 / rate;
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                let beat = (t * 2.0).fract();
+                let snare =
+                    if (t * 2.0) as usize % 2 == 1 { (-beat * 12.0).exp() * (f64::from(seed) / f64::from(u32::MAX) - 0.5) } else { 0.0 };
+                0.1 * song[i / bar].1.iter().map(|&p| tone(p, t)).sum::<f64>() + snare
+            })
+            .collect();
+        let frame = |t: Ticks| t as f64 / PPQ as f64 * rate / 2.0;
+        let read = names(&chords_in_audio(&mono, rate, (0, 4 * BAR), frame, BAR, true));
+        let want: Vec<_> = song.iter().enumerate().map(|(i, s)| (i as Ticks * 4, 4, s.0.to_string())).collect();
+        assert_eq!(read, want);
+        assert!(chords_in_audio(&vec![0.0; bar], rate, (0, BAR), frame, BAR, true).is_empty());
+
+        // Two chords in a bar, a bass three times as loud as each note over it.
+        let halves: [(&str, &[u8]); 4] =
+            [("G", &[43, 62, 67, 71]), ("Em", &[40, 64, 67, 71]), ("F", &[41, 60, 65, 69]), ("Am", &[45, 60, 64, 69])];
+        let mono: Vec<f64> = (0..2 * bar)
+            .map(|i| {
+                let notes = halves[2 * i / bar].1;
+                0.1 * (2.0 * tone(notes[0], i as f64 / rate) + notes.iter().map(|&p| tone(p, i as f64 / rate)).sum::<f64>())
+            })
+            .collect();
+        let read = names(&chords_in_audio(&mono, rate, (0, 2 * BAR), frame, BAR, true));
+        assert_eq!(read, halves.iter().enumerate().map(|(i, h)| (2 * i as Ticks, 2, h.0.to_string())).collect::<Vec<_>>());
     }
 }

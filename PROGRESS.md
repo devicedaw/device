@@ -1151,3 +1151,8 @@ The bottom panel can show the clip editor above the devices (`splitters.rs`: `pa
 `Controller::is_armed` is true for a track armed with R and, while there is none, for the selected one; `Track::arm` is only the
 R button. The engine gets the result in the snapshot (`auto_arm_tick`). Automation lanes take the track's colour
 (`lane_color` in `automation.rs`). Return strips stand in the master's block of the mixer.
+
+### 2026-12-24: chords from audio clips (spec 052)
+
+`listen::pitches` hears the notes in a stretch of audio, `chord::chords_in_audio` makes chords of them, on the same path as
+notes from MIDI clips. The clip is rendered as Consolidate renders it, on a worker (`write_audio_chords` in `song_rows.rs`).

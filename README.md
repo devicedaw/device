@@ -298,7 +298,7 @@ decisions behind rendering, recording, plugins, delay compensation and automatio
 | Delay compensation | ✅ | |
 | Export | ✅ | |
 | Tempo changes | ✅ | |
-| Chord track | ✅ | Reads chords from MIDI clips, not from audio yet |
+| Chord track | ✅ | Reads chords from MIDI and audio clips |
 | Assistant | ✅ | Passes a live test against the Anthropic API (tracks, MIDI, built-in effects and their settings, tempo and volume, Point mode); needs your own Anthropic API key |
 | AI apps (MCP) | ✅ | Claude Code on macOS wrote a bassline, added a Reverb and set the tempo through it in one undo step; not yet tried in Claude Desktop or Cursor. ChatGPT can't connect (it only supports MCP servers on the internet) |
 | Windows and Linux audio | 🚧 | Windows: playback, recording, buffer sizes down to 128 samples and switching outputs checked on one PC's built-in sound card (WASAPI shared mode); ASIO drivers play and record, checked with FlexASIO only (no hardware ASIO driver yet); no exclusive mode. Linux plays through PipeWire or straight through ALSA in CI on a headless PipeWire server, but has not run on a physical sound card |
