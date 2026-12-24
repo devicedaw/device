@@ -474,7 +474,9 @@ pub fn apply(notes: &[Note], shape: &Shape, part: Option<PartType>, key: Option<
     if on(ShapeKey::Density) || on(ShapeKey::Vary) {
         v = thin(&v, shape, part == Some(PartType::Chords) || (part.is_none() && polyphonic(&v)));
     }
-    shift_octaves(&mut v, |start| 12 * (shape.index_at(ShapeKey::Octave, beat(start)) as i32 - MAX_OCTAVE as i32));
+    if on(ShapeKey::Octave) {
+        shift_octaves(&mut v, |start| 12 * (shape.index_at(ShapeKey::Octave, beat(start)) as i32 - MAX_OCTAVE as i32));
+    }
     let base_vel = neutral_velocity(part);
     for n in &mut v {
         let b = beat(n.start);
@@ -638,7 +640,8 @@ fn pitch_of(deg: i32, (root, steps): Scale) -> i32 {
 
 /// Voices: a third under each note, then a fifth, in the scale.
 fn add_voices(v: &[Note], shape: &Shape, scale: Scale) -> Vec<Note> {
-    let mut out = v.to_vec();
+    let mut out = Vec::with_capacity(3 * v.len());
+    out.extend_from_slice(v);
     for n in v {
         let voices = shape.index_at(ShapeKey::Voices, beat(n.start)) as i32 + 1;
         let (deg, off) = degree(n.pitch as i32, scale);
