@@ -1257,6 +1257,7 @@ impl Controller {
             return;
         }
         *self.composer_rows_shown.borrow_mut() = v.rows.clone();
+        s.set_composer_playing(v.rows.iter().position(|r| r.playing).map_or(-1, |i| i as i32));
         let rows: Vec<PatternRow> = v
             .rows
             .into_iter()

@@ -929,11 +929,13 @@ export global Studio {
     in property <string> composer-part-text: "Chords";
     in property <string> composer-genre-text: "Any";
     in property <[PatternRow]> composer-rows;
+    in property <int> composer-playing: -1;  // the row that plays
     in property <bool> composer-original;    // a pattern plays in place of the kept notes
     in property <string> composer-create-text: "Create chords";
     callback composer-create();
     callback composer-load(int);
     callback composer-original-pick();
+    callback composer-keep();               // the pattern that plays becomes the clip's own notes
     in property <bool> composer-ask;         // the arrow sends the words to the Assistant
     in property <string> composer-ask-text;  // the way's name in the strip, and its hint
     in property <string> composer-ask-hint;

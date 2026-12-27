@@ -610,6 +610,7 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
     on!(on_composer_control, |c, i: i32, op: i32, value: f32| c.composer_control(i, op, value));
     on!(on_composer_load, |c, i: i32| c.composer_load(i.max(0) as usize));
     on!(on_composer_original_pick, |c| c.composer_original());
+    on!(on_composer_keep, |c| c.composer_keep());
     // Export audio and Export MIDI ask for a file with the controller NOT borrowed.
     {
         let ctl = ctl.clone();

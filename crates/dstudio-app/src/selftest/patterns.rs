@@ -387,7 +387,7 @@ pub(super) fn pattern_library_steps() -> Vec<Step> {
     }
     let h = |_: u8| hist.clone();
     let (h0, h1, h2, h3, h4, h5) = (h(0), h(1), h(2), h(3), h(4), h(5));
-    let (h6, h7) = (h(6), h(7));
+    let (h6, h7, h14) = (h(6), h(7), h(14));
     let (h8, h9, h10, h11, hsync) = (h(8), h(9), h(10), h(11), h(12));
     let (h12, h13) = (h(13), h(14));
     /// The round button at the foot of the sidebar.
@@ -497,6 +497,14 @@ pub(super) fn pattern_library_steps() -> Vec<Step> {
             Box::new(move |c, _| {
                 one(&h2, c, "Load Pattern")?;
                 (comp(c).and_then(|k| k.playing) == Some(2)).then_some(()).ok_or("row 3 not playing".into())
+            }),
+        ),
+        Do("patterns: press ↑", Box::new(|a| key(a, Key::UpArrow, false, false))),
+        Check(
+            "patterns: ↑ after a click in the list plays the row above (one undo step)",
+            Box::new(move |c, _| {
+                one(&h14, c, "Load Pattern")?;
+                (comp(c).and_then(|k| k.playing) == Some(1)).then_some(()).ok_or("row 2 not playing".into())
             }),
         ),
         Do(

@@ -18,7 +18,7 @@ use dstudio_core::library::{self, Composer, LibPattern, MadeSet, PartType};
 use dstudio_core::midi::{MidiClip, Note};
 use dstudio_core::shape::{self, Shape};
 use dstudio_core::steer::{self, Control, Controls};
-use dstudio_core::{Command, PPQ};
+use dstudio_core::{ClipId, Command, PPQ};
 use slint::{Model, VecModel};
 use std::rc::Rc;
 
@@ -39,6 +39,9 @@ pub struct ComposerUi {
     pub text: String,
     pub controls_open: bool,
     pub controls: Rc<VecModel<crate::PatternControl>>,
+    /// The clip whose pattern list was used last, and the press count then: ↑ and ↓ step through
+    /// the list until the next press elsewhere.
+    keys: Option<(ClipId, i32)>,
 }
 
 /// One list row: name, lit while it plays, and up to PREVIEW_MAX notes as
@@ -216,6 +219,7 @@ impl Controller {
         comp.made.push(made);
         comp.playing = Some(0);
         let first = self.set_patterns(&c, made).into_iter().next();
+        self.composer_ui.keys = Some((c.id, self.press_epoch));
         self.commit_composer(&c, ComposerEdit::Create, comp, first);
     }
 
@@ -325,6 +329,7 @@ impl Controller {
         let Some(c) = self.composer_clip() else { return };
         let Some(made) = Self::shown_set(&c) else { return };
         let Some(lp) = self.set_patterns(&c, made).into_iter().nth(row) else { return };
+        self.composer_ui.keys = Some((c.id, self.press_epoch));
         let mut comp = self.composer_keeping(&c);
         if comp.playing == Some(row as u8) {
             return;
@@ -334,6 +339,34 @@ impl Controller {
             m.last = row as u8;
         }
         self.commit_composer(&c, ComposerEdit::Load, comp, Some(lp));
+    }
+
+    /// ↑ or ↓ after the list was used: the row above or below plays. False when the key is not for
+    /// the list.
+    pub(crate) fn composer_key(&mut self, key: &str) -> bool {
+        let step = match key {
+            "Up" => -1,
+            "Down" => 1,
+            _ => return false,
+        };
+        let Some(c) = self.composer_clip().filter(|c| self.pr_visible() && self.composer_ui.keys == Some((c.id, self.press_epoch))) else {
+            return false;
+        };
+        let Some(playing) = c.composer.and_then(|k| k.playing) else { return false };
+        self.composer_load((playing as i32 + step).clamp(0, library::SET_SIZE as i32 - 1) as usize);
+        true
+    }
+
+    /// The Keep pill of the row that plays: its notes, as they sound now, become the clip's own.
+    pub fn composer_keep(&mut self) {
+        let Some(c) = self.composer_clip() else { return };
+        let Some(mut comp) = c.composer.clone().filter(|k| k.playing.is_some()) else { return };
+        comp.playing = None;
+        comp.kept.clear();
+        comp.kept_pattern = None;
+        comp.base.clear();
+        comp.set_shape(None, Shape::neutral(None));
+        self.commit_composer(&c, ComposerEdit::Keep, comp, None);
     }
 
     /// The card's Original pill: the kept notes play again.
@@ -396,5 +429,34 @@ impl Controller {
 
     pub fn composer_is_drums(&self) -> bool {
         self.pr_clip().is_some_and(Self::is_drum_clip)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dstudio_core::Project;
+
+    #[test]
+    fn arrows_step_through_the_patterns_and_keep_makes_one_the_clips_own() {
+        let engine = std::sync::Arc::new(dstudio_engine::Engine::new(dstudio_engine::Config::default()).unwrap());
+        let mut c = Controller::new(engine, Project::default());
+        let track = c.project().tracks.iter().find(|t| t.kind == dstudio_core::TrackKind::Instrument).unwrap().id;
+        c.select_track(track);
+        let id = c.insert_and_open_midi_clip().unwrap();
+        let playing = |c: &Controller| c.project().midi_clip(id).unwrap().composer.as_ref().and_then(|k| k.playing);
+        assert!(!c.composer_key("Down"), "nothing to step through yet");
+        c.composer_create();
+        assert!(c.composer_key("Down") && c.composer_key("Down") && c.composer_key("Up"));
+        assert_eq!(playing(&c), Some(1));
+        c.press_epoch += 1;
+        assert!(!c.composer_key("Down"), "a press elsewhere takes the arrows back");
+        let heard = c.project().midi_clip(id).unwrap().notes.clone();
+        c.composer_keep();
+        let clip = c.project().midi_clip(id).unwrap();
+        assert!(playing(&c).is_none() && clip.notes == heard && !heard.is_empty());
+        assert_eq!(c.doc.undo_label(), Some("Keep Pattern"));
+        c.composer_original();
+        assert_eq!(c.project().midi_clip(id).unwrap().notes, heard, "there is nothing to go back to");
     }
 }

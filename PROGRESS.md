@@ -1234,3 +1234,8 @@ last choices.
 
 `midi_record::land` makes a step pattern of a new clip on a Drum Rack (`on_the_grid`) and puts notes played over a pattern of its
 pads on its steps. `StepPattern::played` does the rounding.
+
+### 2026-12-27: choosing a pattern (spec 066)
+
+`ComposerUi::keys` holds the clip and press count of the last use of the pattern list; `composer_key` takes ↑ and ↓ before the key map
+while they match. `ComposerEdit::Keep` drops the kept notes.

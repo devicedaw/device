@@ -116,7 +116,7 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   name. Swing in the footer plays every second step late without moving the notes you wrote.
 - **Patterns.** Fill a MIDI clip with chords, a bassline, a lead or an arp from the clip's Patterns tab. Pick a type and genre, bend
   the result with eight controls (density, range, offbeat and more), or describe it in a few words. The Shape tab then
-  changes the chosen pattern without touching your notes.
+  changes the chosen pattern without touching your notes. ↑ and ↓ play one after another, and Keep makes one the clip's own.
 - **Warping audio.** Turn Warp on in the audio clip editor and the clip follows the song's tempo; pick its speed,
   original tempo and stretch mode in the toolbar, and its pitch in semitones and cents in the footer. Warp markers sit
   under the clip's handles, one at each end to start with: double-click the marker row to add one (it lands on a transient under the pointer), drag one to stretch

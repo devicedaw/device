@@ -27,6 +27,7 @@ Fixed or Removed. Write it for people who use Device, not for developers.
   the boundaries are made for you.
 - Recording on a Drum Rack makes a step pattern: every hit lands on its step, as loud as you played it, ready for the step
   sequencer.
+- In a clip's Patterns, ↑ and ↓ play the pattern above or below, and **Keep** on a pattern makes it the clip's own notes.
 - Fade curves: drag the diamond on a clip's fade to bend it. Double-click a fade handle to remove the fade.
 - Select several tracks: ⌘-click headers or mixer strips, or ⇧-click for all up to one. Group, duplicate, delete, fold,
   colour, mute, solo, arm and drag them together.
