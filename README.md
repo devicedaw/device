@@ -131,7 +131,7 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   a track of its own. It runs on your computer; download the stem splitter once in Settings › Downloads (84 MB).
 - **Recording.** Arm tracks, pick inputs, monitor, and record takes that land where you played them: latency
   compensation is measured with an acoustic loopback test, not guessed, and an interface that reports its latency
-  wrongly gets a recording offset of its own in Settings › Audio. The chevron beside the record button sets a one- or
+  wrongly gets a recording offset of its own in Settings › Audio, which also sets the sample rate. The chevron beside the record button sets a one- or
   two-bar count-in: the click plays from that far back and the take starts where you pressed record. Record with the
   loop on and every pass becomes a take of one clip: pick one from the clip menu's Takes, or split the clip and pick
   a take for each part to comp.

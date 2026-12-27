@@ -464,7 +464,7 @@ pub struct Controller {
     /// 0 after Stop), kept because the engine may apply it only at the next block.
     play_start: Option<i64>,
     paused: bool,
-    cue: Option<i64>,
+    pub(crate) cue: Option<i64>,
     /// Edit › Undo History… dialog.
     pub undo_history_open: bool,
     /// "Report a bug" / "Share your feedback" form (feedback.rs).
@@ -481,7 +481,7 @@ pub struct Controller {
     /// A clip is being listened to (src/hear.rs).
     pub(crate) listening: bool,
     pub(crate) doc_epoch: u64,
-    published_rev: Option<u64>,
+    pub(crate) published_rev: Option<u64>,
     ui_rev: Option<u64>,
     pub ui_dirty: bool,
     meters: Vec<Meter>,

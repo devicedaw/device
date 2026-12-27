@@ -522,6 +522,10 @@ private:
     std::atomic<uint32_t> xruns_{0};
 };
 
+// The rates to choose from. Every device here plays all of them: ALSA's plug
+// plugin converts what the hardware can't.
+constexpr double kOfferedRates[] = {44100.0, 48000.0, 88200.0, 96000.0};
+
 // Reads the channel count of one direction of a hardware PCM by opening it
 // without configuring it. 2 when it cannot be opened (busy).
 uint32_t probe_channels(const AlsaPcmApi& a, const std::string& pcm, snd_pcm_stream_t stream) {
@@ -552,6 +556,7 @@ void alsa_list(std::vector<DeviceInfo>& out, bool defaults) {
     def.uid = std::string(kAlsaDefaultUid);
     def.name = "ALSA default";
     def.input_channels = def.output_channels = 2;
+    def.sample_rates.assign(std::begin(kOfferedRates), std::end(kOfferedRates));
     def.is_default_input = def.is_default_output = defaults;
     out.push_back(std::move(def));
     Blob card_info(a.snd_ctl_card_info_sizeof());
@@ -584,6 +589,7 @@ void alsa_list(std::vector<DeviceInfo>& out, bool defaults) {
             }
             if (d.input_channels == 0 && d.output_channels == 0) continue;
             d.name = alsa_hw_name(card_name, pcm_name);
+            d.sample_rates.assign(std::begin(kOfferedRates), std::end(kOfferedRates));
             out.push_back(std::move(d));
         }
         a.snd_ctl_close(ctl);

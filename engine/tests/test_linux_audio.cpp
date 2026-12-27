@@ -199,7 +199,11 @@ TEST_CASE(alsa_devices_are_listed) {
     std::vector<se_device_info> devs(n);
     REQUIRE(se_device_list(devs.data(), devs.size(), &n) == SE_OK);
     bool alsa_default = false;
-    for (const se_device_info& d : devs) alsa_default = alsa_default || std::string(d.uid) == "alsa:default";
+    for (const se_device_info& d : devs)
+        if (std::string(d.uid) == "alsa:default") {
+            alsa_default = true;
+            CHECK(d.sample_rate_count >= 2); // a choice for Settings
+        }
     CHECK(alsa_default);
 }
 
