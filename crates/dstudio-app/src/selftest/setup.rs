@@ -1421,7 +1421,7 @@ pub(super) fn steps() -> Vec<Step> {
             "reversed: toolbar On, the engine's reversed copy exists and the editor draws it, one undo step",
             Box::new(|c, a| {
                 let clip = c.ac_clip().ok_or("no audio clip open")?;
-                let rev = c.reversed_assets.get(&clip.asset).copied().ok_or("no reversed copy")?;
+                let rev = c.clip_engine_asset(clip).ok_or("no reversed copy")?;
                 let slot = c.clip_wave(clip).map(|w| w.0.base);
                 (clip.warp.reverse
                     && a.global::<Studio>().get_ac_reversed()

@@ -348,6 +348,55 @@ int32_t Engine::asset_reverse(uint64_t id, se_asset_info* out) {
     return SE_OK;
 }
 
+int32_t Engine::asset_comp(uint64_t id, std::span<const se_comp_part> parts, uint32_t fade_frames, se_asset_info* out) {
+    const AssetRef src = find_asset(id);
+    if (src == nullptr) return SE_ERR_NOT_FOUND;
+    const uint64_t frames = src->frames;
+    // The whole asset as neighbouring parts: the stretches between the given ones play as they are.
+    std::vector<se_comp_part> all;
+    all.reserve(2 * parts.size() + 1);
+    uint64_t at = 0;
+    for (const se_comp_part& p : parts) {
+        if (p.start < at || p.end <= p.start || p.end > frames) return SE_ERR_INVALID_ARG;
+        if (p.start > at) all.push_back({at, p.start, 0});
+        all.push_back(p);
+        at = p.end;
+    }
+    if (at < frames) all.push_back({at, frames, 0});
+
+    auto asset = std::make_shared<Asset>();
+    asset->channels = src->channels;
+    asset->frames = frames;
+    asset->source_sample_rate = src->source_sample_rate;
+    const auto last = static_cast<int64_t>(frames);
+    for (uint32_t c = 0; c < src->channels; ++c) {
+        const std::vector<float>& from = src->planar[c];
+        std::vector<float>& to = asset->planar[c];
+        to.assign(from.size(), 0.0f);
+        for (const se_comp_part& p : all) {
+            // The frames of the part that exist in the original.
+            const int64_t shift = std::clamp(p.shift, -last, last);
+            const int64_t a = std::clamp(static_cast<int64_t>(p.start) + shift, int64_t{0}, last);
+            const int64_t b = std::clamp(static_cast<int64_t>(p.end) + shift, int64_t{0}, last);
+            std::copy(from.begin() + a, from.begin() + b, to.begin() + (a - shift));
+        }
+        const auto sample = [&](int64_t f) { return f >= 0 && f < last ? from[static_cast<std::size_t>(f)] : 0.0f; };
+        for (std::size_t i = 1; i < all.size(); ++i) {
+            const se_comp_part &l = all[i - 1], &r = all[i];
+            const uint64_t shorter = std::min(l.end - l.start, r.end - r.start);
+            const auto half = static_cast<int64_t>(std::min<uint64_t>(fade_frames, shorter) / 2);
+            const auto edge = static_cast<int64_t>(r.start);
+            const int64_t ls = std::clamp(l.shift, -last, last), rs = std::clamp(r.shift, -last, last);
+            for (int64_t f = edge - half; f < edge + half; ++f) {
+                const float t = (static_cast<float>(f - (edge - half)) + 0.5f) / static_cast<float>(2 * half);
+                to[static_cast<std::size_t>(f)] = sample(f + ls) * (1.0f - t) + sample(f + rs) * t;
+            }
+        }
+    }
+    register_asset(std::move(asset), out);
+    return SE_OK;
+}
+
 int32_t Engine::asset_get_info(uint64_t id, se_asset_info* out) const {
     std::lock_guard lock(assets_mutex_);
     auto it = assets_.find(id);

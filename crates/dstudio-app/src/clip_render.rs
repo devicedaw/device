@@ -740,6 +740,7 @@ impl Controller {
                 clip_loop: None,
                 fades: Default::default(),
                 takes: Vec::new(),
+                comp: Vec::new(),
             });
         }
         let Some(clip_id) = clips.first().map(|c| c.id) else { return };
@@ -857,6 +858,7 @@ mod tests {
             clip_loop: None,
             fades: Default::default(),
             takes: Vec::new(),
+            comp: Vec::new(),
         };
         let track = c.project().tracks[0].id;
         assert!(c.execute(Command::AddClip { track, clip }));

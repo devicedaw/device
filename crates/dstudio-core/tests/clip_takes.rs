@@ -1,4 +1,4 @@
-//! Takes from a looped recording: choosing a take, undo, splitting (comping) and saving.
+//! Takes from a looped recording: choosing a take, comping, undo, splitting and saving.
 
 use dstudio_core::*;
 
@@ -29,6 +29,7 @@ fn doc() -> (Document, ClipId) {
         clip_loop: None,
         fades: Default::default(),
         takes: vec![-192_000, -96_000, 0],
+        comp: Vec::new(),
     };
     d.execute(Command::AddClip { track, clip }, Origin::User).unwrap();
     let c = d.project().tracks[0].clips[0].id;
@@ -93,6 +94,35 @@ fn splitting_keeps_the_takes_in_step_for_comping() {
     let right = &d.project().tracks[0].clips[1];
     assert_eq!(right.source_offset, 48_000, "the second half of the first pass");
     assert_eq!(clip(&d).source_offset, 192_000, "the left part still plays take 3");
+}
+
+#[test]
+fn a_comp_plays_a_copy_and_splits_with_the_clip() {
+    let (mut d, c) = doc();
+    let frames = 48_000 * 6;
+    // Take 1 over the second half second, take 2 to the end.
+    for (take, from, to) in [(0, 216_000, 240_000), (1, 240_000, 288_000)] {
+        let takes = clip(&d).with_take_over(take, from, to, frames).unwrap();
+        d.execute(Command::SetClipTakes { clip: c, takes, label: "Comp Takes".into() }, Origin::User).unwrap();
+    }
+    assert_eq!(d.undo_label(), Some("Comp Takes"));
+    // It plays its own copy of the recording, once that is made.
+    let key = clip(&d).copy_key().unwrap();
+    let a = key.asset;
+    let snap = |copies| snapshot::build_full(d.project(), 48_000.0, &[(a, 7)].into(), &copies, &Default::default());
+    assert_eq!(snap(Default::default()).1, [c.0]);
+    let (s, skipped) = snap([(key, 8)].into());
+    let cs = &s.tracks[0].clips[0];
+    assert_eq!((skipped.len(), cs.engine_asset, cs.source_offset, cs.length), (0, 8, 192_000, 96_000));
+    // A split leaves each part its own share; a whole take ends the comp.
+    d.execute(Command::SplitClip { clip: c, at: 6 * PPQ, new_id: ClipId(0) }, Origin::User).unwrap();
+    let takes = |i: usize| d.project().tracks[0].clips[i].take_parts().iter().map(|p| p.2).collect::<Vec<_>>();
+    assert_eq!((takes(0), takes(1)), (vec![2, 0], vec![1]));
+    let before = clip(&d).clone();
+    d.execute(Command::SetClipTake { clip: c, take: 1 }, Origin::User).unwrap();
+    assert!(clip(&d).comp.is_empty());
+    d.undo().unwrap();
+    assert_eq!(clip(&d), &before, "undo brings the comp back");
 }
 
 #[test]

@@ -9,8 +9,9 @@ use crate::clip_editor::pianoroll::{GRID_Y, PrView};
 use crate::controller::{Controller, JobResult, MenuAction};
 use crate::peaks::{L0_FRAMES, Pyramid};
 use dstudio_core::warp::{ClipWarp, SPEED_PRESETS, Transient, WarpMode};
-use dstudio_core::{AssetId, Clip, ClipId, Command};
-use std::collections::HashMap;
+use dstudio_core::{AssetId, Clip, ClipId, Command, CopyKey};
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 const DOUBLE_CLICK: Duration = Duration::from_millis(350);
@@ -185,30 +186,43 @@ impl Controller {
         self.project().asset(asset).map_or(48_000.0, |a| a.sample_rate)
     }
 
-    /// Make the engine's reversed copy (and its peaks) of every asset a
-    /// reversed clip plays. A copy is a few ms per minute of audio.
-    pub fn ensure_reversed_assets(&mut self) {
-        let wanted: Vec<(AssetId, u64)> = self
-            .project()
-            .tracks
-            .iter()
-            .flat_map(|t| &t.clips)
-            .filter(|c| c.warp.reverse && !self.reversed_assets.contains_key(&c.asset))
-            .filter_map(|c| Some((c.asset, *self.asset_map.get(&c.asset)?)))
-            .collect();
-        for (asset, ea) in wanted {
-            if self.reversed_assets.contains_key(&asset) {
+    /// Make the engine's copies that reversed and comped clips play (a few ms per minute of
+    /// audio), and let go of those of comps no clip has any more.
+    pub fn ensure_asset_copies(&mut self) {
+        let mut wanted: HashSet<CopyKey> = HashSet::new();
+        for c in self.project().tracks.iter().flat_map(|t| &t.clips) {
+            let Some(key) = c.copy_key() else { continue };
+            if key.reverse && !key.comp.is_empty() {
+                // Its waveform is drawn from the takes back to front (`peaks::wave_segments`).
+                wanted.insert(CopyKey { comp: Vec::new(), ..key.clone() });
+            }
+            wanted.insert(key);
+        }
+        let engine = self.engine.clone();
+        self.asset_copies.retain(|key, copy| {
+            let keep = key.comp.is_empty() || wanted.contains(key);
+            if !keep {
+                let _ = engine.release_asset(*copy);
+            }
+            keep
+        });
+        for key in wanted {
+            if self.asset_copies.contains_key(&key) {
                 continue;
             }
-            match self.engine.reverse_asset(ea) {
+            let Some(&ea) = self.asset_map.get(&key.asset) else { continue };
+            match self.engine.copy_asset(ea, &key, self.rate / self.asset_rate(key.asset)) {
                 Ok(info) => {
-                    let pairs = (info.frames / L0_FRAMES as u64 + 1) as usize;
-                    if let Ok(l0) = self.engine.peaks(info.asset_id, 0, L0_FRAMES, pairs) {
-                        self.peaks.insert(info.asset_id, Pyramid::from_level0(l0));
+                    if key.comp.is_empty() {
+                        let pairs = (info.frames / L0_FRAMES as u64 + 1) as usize;
+                        if let Ok(l0) = self.engine.peaks(info.asset_id, 0, L0_FRAMES, pairs) {
+                            self.peaks.insert(info.asset_id, Pyramid::from_level0(l0));
+                        }
                     }
-                    self.reversed_assets.insert(asset, info.asset_id);
+                    self.asset_copies.insert(key, info.asset_id);
                 }
-                Err(e) => self.set_status(format!("Reverse failed: {e}"), 6),
+                Err(e) if key.comp.is_empty() => self.set_status(format!("Reverse failed: {e}"), 6),
+                Err(e) => self.set_status(format!("The takes could not be put together: {e}"), 6),
             }
         }
     }
@@ -222,6 +236,11 @@ impl Controller {
     /// Detected transients of a model asset (empty until analysed).
     pub fn detected_transients(&self, asset: AssetId) -> &[Transient] {
         self.asset_map.get(&asset).and_then(|ea| self.onsets.get(ea)).map_or(&[], |v| v.as_slice())
+    }
+
+    /// Detected transients of the audio a clip plays: those of its takes where it has a comp.
+    pub fn clip_transients(&self, clip: &Clip) -> Cow<'_, [Transient]> {
+        clip.comp_transients(self.detected_transients(clip.asset))
     }
 
     /// Detected transients of every analysed asset, for the snapshot.
@@ -546,7 +565,7 @@ impl Controller {
         };
         let tr: Vec<u64> = c
             .warp
-            .transients(self.detected_transients(c.asset), rate)
+            .transients(&self.clip_transients(c), rate)
             .iter()
             .map(|t| if Some(t.source) == from { to } else { t.source })
             .filter(|&s| s >= c.source_offset && s < end)
@@ -560,7 +579,7 @@ impl Controller {
     fn lane_transient_press(&mut self, c: &Clip, view: PrView, x: f32, double: bool) -> bool {
         let rate = self.asset_rate(c.asset);
         let m = Map::new(c, &c.warp, rate);
-        let detected = self.detected_transients(c.asset).to_vec();
+        let detected = self.clip_transients(c).into_owned();
         let dist = |s: u64| (view.x_of(m.clip_beat(s as f64)) - x).abs();
         let hit = c
             .warp
@@ -620,7 +639,7 @@ impl Controller {
         let dist = |s: u64| (view.x_of(m.clip_beat(s as f64)) - x).abs();
         let end = c.source_offset + c.source_length;
         c.warp
-            .transients(self.detected_transients(c.asset), rate)
+            .transients(&self.clip_transients(c), rate)
             .iter()
             .map(|t| t.source)
             .filter(|&s| s >= c.source_offset && s < end && dist(s) <= TRANSIENT_HIT)
@@ -671,7 +690,7 @@ impl Controller {
         self.menu_close();
         let Some(c) = self.ac_clip().filter(|c| c.id == clip).cloned() else { return };
         let rate = self.asset_rate(c.asset);
-        let detected = self.detected_transients(c.asset).to_vec();
+        let detected = self.clip_transients(&c).into_owned();
         let mut w = c.warp.clone();
         let label = match action {
             MenuAction::InsertTransient if w.add_transient(&detected, source, rate) => "Add transient",
@@ -754,7 +773,7 @@ impl Controller {
                     return;
                 }
                 let m = Map::new(&c, &c.warp, rate);
-                let tr: Vec<u64> = c.warp.transients(self.detected_transients(c.asset), rate).iter().map(|t| t.source).collect();
+                let tr: Vec<u64> = c.warp.transients(&self.clip_transients(&c), rate).iter().map(|t| t.source).collect();
                 let dist = |s: u64| (view.x_of(m.clip_beat(s as f64)) - x).abs();
                 let hit = if alt {
                     None
@@ -801,7 +820,7 @@ impl Controller {
                 // A drag from a transient: pin it where it plays now (Cmd: with its neighbours)
                 // and drag that marker on.
                 if let AcDragKind::Pin { source, neighbours } = d.kind {
-                    let tr: Vec<u64> = c.warp.transients(self.detected_transients(c.asset), rate).iter().map(|t| t.source).collect();
+                    let tr: Vec<u64> = c.warp.transients(&self.clip_transients(&c), rate).iter().map(|t| t.source).collect();
                     let Some(i) = tr.iter().position(|&t| t == source) else { return };
                     let mut w = anchored(&c, rate);
                     let inside = |s: u64| s > c.source_offset && s < c.source_offset + c.source_length;
@@ -878,7 +897,7 @@ impl Controller {
                 match self.pr.ac_drag.take() {
                     Some(AcDrag { kind: AcDragKind::Marker { source, .. }, .. }) => self.pr.ac_hover = Some(source),
                     Some(AcDrag { kind: AcDragKind::Transient { from, to }, moved: true, clip, warp, .. }) => {
-                        let detected = self.detected_transients(c.asset).to_vec();
+                        let detected = self.clip_transients(&c).into_owned();
                         let mut w = warp;
                         if w.move_transient(&detected, from, to, rate) {
                             self.set_clip_warp(clip, w, "Move transient");
@@ -932,6 +951,7 @@ mod tests {
             clip_loop: None,
             fades: Default::default(),
             takes: Vec::new(),
+            comp: Vec::new(),
         }
     }
 

@@ -25,6 +25,10 @@ impl Controller {
         let p = self.project();
         let (ti, ci) = p.find_clip(id)?;
         let clip = &p.tracks[ti].clips[ci];
+        if !clip.comp.is_empty() {
+            self.set_status("Send to Sampler: consolidate the clip first, it plays parts of several takes", 4);
+            return None;
+        }
         let Some(asset) = p.asset(clip.asset) else {
             self.set_status("Send to Sampler: the clip's audio is missing", 3);
             return None;
@@ -97,6 +101,7 @@ mod tests {
             clip_loop: None,
             fades: Default::default(),
             takes: Vec::new(),
+            comp: Vec::new(),
         };
         assert!(c.execute(Command::AddClip { track, clip }));
         let id = c.project().tracks[0].clips[0].id;

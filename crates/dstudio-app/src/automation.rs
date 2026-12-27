@@ -665,6 +665,7 @@ impl Controller {
             Vec::new()
         };
         self.view.extra = extra;
+        self.view.takes = self.take_lane_heights(pinned_from);
         let preview = self.track_resize.as_ref().map(|r| (r.track, r.scale));
         self.view.pitches = self
             .project()
@@ -723,7 +724,7 @@ impl Controller {
                     rows.push(Row {
                         key,
                         target,
-                        y0: top + v.pitch(i) + k as f32 * EXTRA_PITCH,
+                        y0: top + v.auto_rows_offset(i) + k as f32 * EXTRA_PITCH,
                         h: EXTRA_H,
                         master: false,
                         extra: true,
@@ -1834,7 +1835,7 @@ impl Controller {
                     extras.push(AutoExtra {
                         track_id: id.0 as i32,
                         index: k as i32,
-                        y: self.view.track_offset(i) + self.view.pitch(i) + k as f32 * EXTRA_PITCH,
+                        y: self.view.track_offset(i) + self.view.auto_rows_offset(i) + k as f32 * EXTRA_PITCH,
                         cat: cat.into(),
                         param: param.into(),
                         state: self.auto_style(Some(id), &t).code(),

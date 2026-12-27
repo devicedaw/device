@@ -26,6 +26,7 @@ pub use plugins::{
 pub use recording::{LiveTake, RecordedTake, RecordingState, RecordingStats};
 pub use synth_params::synth_params_to_ffi;
 
+use dstudio_core::{CompPart, CopyKey};
 use std::collections::HashMap;
 use std::ffi::{CStr, CString};
 use std::path::Path;
@@ -95,6 +96,9 @@ impl Default for Config {
 }
 
 pub type AssetInfo = ffi::se_asset_info;
+
+/// Length of the crossfade at each boundary of a comp, in seconds.
+const COMP_FADE_S: f64 = 0.01;
 
 pub type Stats = ffi::se_stats;
 
@@ -210,6 +214,42 @@ impl Engine {
         let mut info = AssetInfo::default();
         check(unsafe { ffi::se_asset_reverse(self.raw, id, &mut info) })?;
         Ok(info)
+    }
+
+    /// A new asset with `id`'s audio and the parts of a comp in place, with a crossfade of
+    /// [`COMP_FADE_S`] at each change of take. `ratio` is this engine's rate over the file's, whose
+    /// frames the comp counts in. Copies the audio, off the audio thread.
+    pub fn comp_asset(&self, id: u64, comp: &[CompPart], ratio: f64) -> Result<AssetInfo, EngineError> {
+        let frames = self.asset_info(id)?.frames;
+        let mut at = 0;
+        let parts: Vec<ffi::se_comp_part> = comp
+            .iter()
+            .filter_map(|p| {
+                // Rounding must not make neighbours overlap or run past the resampled audio.
+                let start = ((p.start as f64 * ratio).round() as u64).max(at);
+                let end = ((p.end as f64 * ratio).round() as u64).min(frames);
+                at = at.max(end);
+                (end > start).then_some(ffi::se_comp_part { start, end, shift: (p.shift as f64 * ratio).round() as i64 })
+            })
+            .collect();
+        let fade = (COMP_FADE_S * self.sample_rate()).round() as u32;
+        let mut info = AssetInfo::default();
+        check(unsafe { ffi::se_asset_comp(self.raw, id, parts.as_ptr(), parts.len(), fade, &mut info) })?;
+        Ok(info)
+    }
+
+    /// The copy of asset `id` that a clip with `key` plays (`Clip::copy_key`).
+    pub fn copy_asset(&self, id: u64, key: &CopyKey, ratio: f64) -> Result<AssetInfo, EngineError> {
+        if key.comp.is_empty() {
+            return self.reverse_asset(id);
+        }
+        let comp = self.comp_asset(id, &key.comp, ratio)?;
+        if !key.reverse {
+            return Ok(comp);
+        }
+        let reversed = self.reverse_asset(comp.asset_id);
+        self.release_asset(comp.asset_id)?;
+        reversed
     }
 
     pub fn asset_info(&self, id: u64) -> Result<AssetInfo, EngineError> {

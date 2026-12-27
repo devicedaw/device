@@ -75,7 +75,9 @@ export struct MiniBar { x: float, w: float, y: length, h: length, color: color }
 // Devices minimap tile (src/devices_ui/devminimap.rs): strip-local px; frame draws a chain's frame; glyph is a stroke path in a 24 x 14 box.
 export struct DevTile { x: length, y: length, w: length, h: length, frame: bool, art: string, art-accent: string, bg: color, art-fill: color, ink: color, opacity: float, name: string }
 
-export struct ClipLabel { x: length, y: length, w: length, text: string, selected: bool }
+// A title on the timeline: a clip's, or a take lane's (`dim` on the dark part of the lane). `fold` is the
+// chevron of a clip with takes: 0 none, 1 closed, 2 open.
+export struct ClipLabel { x: length, y: length, w: length, h: length, text: string, fold: int, dim: bool }
 
 // Browser tree row (Devices tab; src/devices.rs). icon: 0 folder, 1 instrument (keys), 2 effect.
 // expander: 0 none, 1 closed, 2 open. leaf: a device (double-click / drag adds it).

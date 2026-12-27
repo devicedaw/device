@@ -7,6 +7,7 @@
 //! be deserialised straight into a `Command` and validated before execution).
 
 use crate::automation::{AutomationLane, AutomationTarget};
+use crate::comp::{self, ClipTakes};
 use crate::controllers::{self, Controller, ControllerPoint};
 use crate::device::{Device, DeviceId, DeviceSample, ModLink, PluginKind};
 use crate::instrument::SynthParams;
@@ -69,6 +70,9 @@ pub const MAX_BPM: f64 = 999.0;
 /// Latest clip start and longest clip length, in ticks (100,000 4/4 bars at 960 PPQ): far past
 /// any song, and small enough that a clip's end and its position in frames cannot overflow.
 pub const MAX_TICKS: Ticks = 384_000_000;
+
+/// The undo label of choosing a take.
+const CHOOSE_TAKE: &str = "Choose Take";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
@@ -363,10 +367,18 @@ pub enum Command {
         clip: ClipId,
         fades: crate::model::ClipFades,
     },
-    /// Which take of a looped recording an audio clip plays (index into `Clip::takes`).
+    /// Which take of a looped recording an audio clip plays (index into `Clip::takes`), all of it:
+    /// a comp ends.
     SetClipTake {
         clip: ClipId,
         take: usize,
+    },
+    /// An audio clip's takes and where it plays each of them (`Clip::with_take_over`,
+    /// `Clip::without_take`). `label` names the edit for undo.
+    SetClipTakes {
+        clip: ClipId,
+        takes: ClipTakes,
+        label: String,
     },
     /// The piano roll's scale view of a MIDI clip (root, type, highlight, scale rows).
     SetClipScale {
@@ -604,7 +616,7 @@ impl Command {
             Command::SetClipGain { .. } => "Clip Gain Change".into(),
             Command::SplitClip { .. } => "Split Clip".into(),
             Command::SetClipEnabled { enabled, .. } => (if *enabled { "Enable Clip" } else { "Disable Clip" }).into(),
-            Command::SetClipWarp { label, .. } => label.clone(),
+            Command::SetClipWarp { label, .. } | Command::SetClipTakes { label, .. } => label.clone(),
             Command::SetTempo { .. } => "Tempo Change".into(),
             Command::SetTempoMap { points, .. } => {
                 (if points.is_empty() { "Delete Tempo Automation" } else { "Edit Tempo Automation" }).into()
@@ -627,7 +639,7 @@ impl Command {
             Command::SetClipScale { .. } => "Clip Scale".into(),
             Command::SetClipSwing { .. } => "Swing".into(),
             Command::SetClipFades { .. } => "Clip Fade Change".into(),
-            Command::SetClipTake { .. } => "Choose Take".into(),
+            Command::SetClipTake { .. } => CHOOSE_TAKE.into(),
             Command::SetTrackArm { arm, .. } => (if *arm { "Arm Track" } else { "Disarm Track" }).into(),
             Command::SetTrackMonitor { .. } => "Input Monitoring Change".into(),
             Command::SetTrackInput { .. } => "Input Change".into(),
@@ -731,6 +743,7 @@ impl Command {
             Command::SetClipLoop { clip, clip_loop } => set_clip_loop(p, clip, clip_loop),
             Command::SetClipFades { clip, fades } => set_clip_fades(p, clip, fades),
             Command::SetClipTake { clip, take } => set_clip_take(p, clip, take),
+            Command::SetClipTakes { clip, takes, label } => set_clip_takes(p, clip, takes, label),
             Command::SetClipGain { clip, gain } => set_clip_gain(p, clip, gain),
             Command::SplitClip { clip, at, new_id } => split_clip(p, clip, at, new_id),
             Command::SetClipEnabled { clip, enabled } => set_clip_enabled(p, clip, enabled),
@@ -1307,13 +1320,19 @@ fn set_clip_fades(p: &mut Project, clip: ClipId, fades: crate::model::ClipFades)
 fn set_clip_take(p: &mut Project, clip: ClipId, take: usize) -> Result<Command, EditError> {
     let (ti, ci) = p.find_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
     let c = &p.tracks[ti].clips[ci];
-    let old = c.current_take().ok_or_else(|| invalid("take", format!("clip {} has no takes", clip.0)))?;
     let frames = p.asset(c.asset).map(|a| a.frames).ok_or(EditError::AssetNotFound(c.asset))?;
-    let (offset, takes) = c.with_take(take, frames).map_err(|r| invalid("take", r))?;
-    let c = &mut p.tracks[ti].clips[ci];
-    c.source_offset = offset;
-    c.takes = takes;
-    Ok(Command::SetClipTake { clip, take: old })
+    let (source_offset, takes) = c.with_take(take, frames).map_err(|r| invalid("take", r))?;
+    set_clip_takes(p, clip, ClipTakes { source_offset, takes, comp: Vec::new() }, CHOOSE_TAKE.into())
+}
+
+fn set_clip_takes(p: &mut Project, clip: ClipId, takes: ClipTakes, label: String) -> Result<Command, EditError> {
+    let (ti, ci) = p.find_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
+    let c = &p.tracks[ti].clips[ci];
+    let old = c.take_state();
+    let probe = Clip { source_offset: takes.source_offset, takes: takes.takes, comp: takes.comp, ..c.clone() };
+    validate_clip(p, &probe)?;
+    p.tracks[ti].clips[ci] = probe;
+    Ok(Command::SetClipTakes { clip, takes: old, label })
 }
 
 fn set_clip_gain(p: &mut Project, clip: ClipId, gain: f32) -> Result<Command, EditError> {
@@ -2689,5 +2708,6 @@ fn validate_clip(p: &Project, c: &Clip) -> Result<(), EditError> {
     }
     validate_fades(c.fades)?;
     c.warp.validate(a).map_err(|r| invalid("warp", r))?;
+    comp::validate(&c.comp, a.frames).map_err(|r| invalid("comp", r))?;
     validate_gain("clip_gain", c.gain)
 }

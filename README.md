@@ -134,8 +134,8 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   compensation is measured with an acoustic loopback test, not guessed, and an interface that reports its latency
   wrongly gets a recording offset of its own in Settings › Audio, which also sets the sample rate. The chevron beside the record button sets a one- or
   two-bar count-in: the click plays from that far back and the take starts where you pressed record. Record with the
-  loop on and every pass becomes a take of one clip: pick one from the clip menu's Takes, or split the clip and pick
-  a take for each part to comp.
+  loop on and every pass becomes a take of one clip. The chevron in the clip's title opens a lane per take: drag over a
+  lane to use that take there and build one performance, with crossfades made for you.
 - **MIDI input.** Plug in a MIDI keyboard and select an instrument track to play it, arm (R) or monitor (I) several, and record
   what you play into MIDI clips, looped passes included. Notes played over a clip join it, or replace what was there.
   Core MIDI, Windows MIDI and the ALSA sequencer. An Arpeggiator in front of the instrument turns the chords you hold or

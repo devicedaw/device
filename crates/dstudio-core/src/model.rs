@@ -255,6 +255,9 @@ pub struct Clip {
     /// Empty for clips that are not a looped take.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub takes: Vec<i64>,
+    /// Where the clip plays another of its takes instead ([`crate::comp`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub comp: Vec<crate::comp::CompPart>,
 }
 
 /// An audio clip's fades: lengths on the timeline, in ticks, from the clip's start (fade-in)
@@ -293,7 +296,7 @@ impl ClipFades {
 }
 
 impl Clip {
-    /// The take that plays (the entry at 0), if the clip has takes.
+    /// The clip's own take (the entry at 0), if the clip has takes; its comp may play others.
     pub fn current_take(&self) -> Option<usize> {
         self.takes.iter().position(|&d| d == 0)
     }

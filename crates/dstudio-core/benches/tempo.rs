@@ -61,6 +61,7 @@ fn project(tracks: usize) -> (Document, HashMap<AssetId, u64>) {
                     clip_loop: None,
                     fades: Default::default(),
                     takes: Vec::new(),
+                    comp: Vec::new(),
                 };
                 d.execute(Command::AddClip { track, clip }, Origin::User).unwrap();
             }

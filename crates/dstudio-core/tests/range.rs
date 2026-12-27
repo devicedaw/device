@@ -35,6 +35,7 @@ fn doc() -> (Document, TrackId, TrackId) {
         clip_loop: None,
         fades: Default::default(),
         takes: Vec::new(),
+        comp: Vec::new(),
     };
     d.execute(Command::AddClip { track: audio, clip }, Origin::User).unwrap();
     let mut m = MidiClip::empty(0, 2 * BAR);

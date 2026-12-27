@@ -82,6 +82,7 @@ static_assert(sizeof(se_session_desc_v8) == 64 && offsetof(se_session_desc_v8, l
               offsetof(se_session_desc_v8, loop_count) == 56);
 static_assert(sizeof(se_track_route) == 24 && alignof(se_track_route) == 8 && offsetof(se_track_route, is_return) == 16,
               "se_track_route layout");
+static_assert(sizeof(se_comp_part) == 24 && offsetof(se_comp_part, shift) == 16, "se_comp_part layout");
 static_assert(sizeof(se_send_desc) == 24 && offsetof(se_send_desc, gain) == 16 && offsetof(se_send_desc, pre_fader) == 20,
               "se_send_desc layout");
 static_assert(sizeof(se_session_desc_v9) == 88 && offsetof(se_session_desc_v9, routes) == 64 &&
@@ -263,6 +264,17 @@ int32_t se_asset_reverse(se_engine* engine, uint64_t asset_id, se_asset_info* ou
     SE_REQUIRE_ENGINE(engine);
     return guarded([&] {
         const int32_t rc = engine->impl->asset_reverse(asset_id, out_info);
+        return rc == SE_OK ? SE_OK : fail(rc, "unknown asset id " + std::to_string(asset_id));
+    });
+}
+
+int32_t se_asset_comp(se_engine* engine, uint64_t asset_id, const se_comp_part* parts, size_t part_count,
+                      uint32_t fade_frames, se_asset_info* out_info) {
+    SE_REQUIRE_ENGINE(engine);
+    if (part_count > 0 && parts == nullptr) return fail(SE_ERR_INVALID_ARG, "parts is NULL");
+    return guarded([&] {
+        const int32_t rc = engine->impl->asset_comp(asset_id, {parts, part_count}, fade_frames, out_info);
+        if (rc == SE_ERR_INVALID_ARG) return fail(rc, "comp parts must be in order, inside the asset and not overlap");
         return rc == SE_OK ? SE_OK : fail(rc, "unknown asset id " + std::to_string(asset_id));
     });
 }

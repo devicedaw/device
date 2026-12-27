@@ -134,7 +134,7 @@ impl Controller {
         let p = self.project();
         let n = p.tracks.len().min(self.view.pinned_from);
         let shown: Vec<_> = p.tracks[..n].iter().enumerate().filter(|(_, t)| !self.hidden_by_fold(t)).map(|(i, t)| (i, t.id)).collect();
-        let extra: f32 = shown.iter().map(|&(i, _)| self.view.extra.get(i).copied().unwrap_or(0.0)).sum();
+        let extra: f32 = shown.iter().map(|&(i, _)| self.view.added(i)).sum();
         // Lanes height less the ruler, the master and pinned rows, and the room under the last row.
         let room = self.lanes_size.1 - self.view.tracks_top() - self.view.footer_h() - 1.0;
         let scale = fit_vertical(shown.len(), extra, room);

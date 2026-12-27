@@ -328,6 +328,9 @@ fn repair_audio_clips(clips: &mut [crate::model::Clip], asset_frames: &std::coll
             l.length = l.length.clamp(1, MAX_TICKS);
             c.clip_loop = l.validate().is_ok().then_some(l);
         }
+        if crate::comp::validate(&c.comp, frames.unwrap_or(MAX_ASSET_FRAMES)).is_err() {
+            c.comp.clear();
+        }
         repair_warp(&mut c.warp, frames);
     }
 }
@@ -688,6 +691,7 @@ mod tests {
             clip_loop: Some(AudioLoop { on: true, start: 500, end: 100, length: -10 }),
             fades: ClipFades { fade_in: -20, fade_out: MAX_TICKS + 1 },
             takes: Vec::new(),
+            comp: Vec::new(),
         });
         p.tracks[0].automation.push(AutomationLane {
             target: AutomationTarget::Volume,

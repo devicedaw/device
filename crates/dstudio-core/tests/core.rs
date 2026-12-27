@@ -20,6 +20,7 @@ fn clip(asset: AssetId, start: Ticks, len: u64) -> Clip {
         clip_loop: None,
         fades: Default::default(),
         takes: Vec::new(),
+        comp: Vec::new(),
     }
 }
 

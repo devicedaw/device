@@ -21,6 +21,8 @@ pub(crate) static CLIP_FADES_REVIEW: std::sync::atomic::AtomicBool = std::sync::
 /// review-clip-takes: a 2 s loop recorded three times round (each pass louder) on the Audio
 /// track, playing take 3, with its menu's Takes submenu open.
 pub(crate) static CLIP_TAKES_REVIEW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// With `review-take-lanes`: the clip's take lanes open instead of its menu, two of the takes put together.
+pub(crate) static CLIP_TAKES_LANES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// review-zoom-fit(-before): 2 = clips spread over 16 bars at a close zoom, 1 = then W and H.
 pub(crate) static ZOOM_FIT_REVIEW: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
@@ -1954,6 +1956,14 @@ pub(crate) fn clip_imported(c: &mut Controller) {
             });
             c.select_track(track);
             c.view.px_per_beat = 60.0;
+            if CLIP_TAKES_LANES.load(std::sync::atomic::Ordering::Relaxed) {
+                let clip = c.project().clip(k.id).cloned();
+                if let Some(takes) = clip.and_then(|k| k.with_take_over(0, 216_000, 252_000, 288_000).ok()) {
+                    c.execute(dstudio_core::Command::SetClipTakes { clip: k.id, takes, label: "Comp Takes".into() });
+                }
+                c.toggle_take_lanes(k.id);
+                return;
+            }
             c.open_clip_menu(k.id, 700.0, 215.0, (10_000.0, 10_000.0));
             c.menu.sub_open = true;
             c.menu.sub_for = Some(controller::MenuAction::Takes);

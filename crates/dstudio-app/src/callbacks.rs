@@ -467,7 +467,7 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
             }
             return;
         }
-        if c.smart_pointer(kind, x, y) || c.tool_pointer(kind, x, y) {
+        if c.smart_pointer(kind, x, y) || c.takes_pointer(kind, x, y) || c.tool_pointer(kind, x, y) {
             return;
         }
         // A second press that completes a double-click acts on its own, and so do its moves and
@@ -974,6 +974,7 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
             if let Ok(mut c) = ctl.try_borrow_mut() {
                 c.auto_hover(x, y);
                 c.clip_hover(x, y);
+                c.takes_hover(x, y);
                 c.tool_hover(x, y);
             }
         });

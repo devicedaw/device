@@ -236,6 +236,7 @@ fn add_clip(d: &mut Document, a: AssetId, start: Ticks, warp: ClipWarp) -> ClipI
         clip_loop: None,
         fades: Default::default(),
         takes: Vec::new(),
+        comp: Vec::new(),
     };
     d.execute(Command::AddClip { track, clip }, Origin::User).unwrap();
     d.project().tracks[0].clips.last().unwrap().id
@@ -244,7 +245,7 @@ fn add_clip(d: &mut Document, a: AssetId, start: Ticks, warp: ClipWarp) -> ClipI
 fn snap(d: &Document) -> snapshot::SessionSnapshot {
     let a = d.project().assets.first().map(|a| a.id);
     let assets: HashMap<AssetId, u64> = a.into_iter().map(|a| (a, 7)).collect();
-    let rev: HashMap<AssetId, u64> = a.into_iter().map(|a| (a, 8)).collect();
+    let rev = a.into_iter().map(|asset| (CopyKey { asset, comp: Vec::new(), reverse: true }, 8)).collect();
     let (s, skipped) = snapshot::build_full(d.project(), RATE, &assets, &rev, &HashMap::new());
     assert!(skipped.is_empty());
     s

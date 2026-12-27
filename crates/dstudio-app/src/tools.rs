@@ -90,7 +90,7 @@ impl Controller {
         }
     }
 
-    fn snapped_beat(&self, x: f32) -> f64 {
+    pub(crate) fn snapped_beat(&self, x: f32) -> f64 {
         let beat = self.view.beat_at(x).max(0.0);
         if self.snap_active() { self.ruler_steps().snap(beat).max(0.0) } else { beat }
     }

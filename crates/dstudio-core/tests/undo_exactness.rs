@@ -190,6 +190,7 @@ impl Rng {
                         clip_loop: None,
                         fades: Default::default(),
                         takes: vec![],
+                        comp: vec![],
                     };
                     Command::AddClip { track: self.pick(&tracks)?, clip }
                 }

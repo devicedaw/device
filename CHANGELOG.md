@@ -22,6 +22,9 @@ Fixed or Removed. Write it for people who use Device, not for developers.
   their timing and loudness, on a new instrument track.
 - **Split into stems** in an audio clip's menu puts its drums, bass, vocals and the rest on tracks of their own. It works on
   your computer, with a model you download once in **Settings › Downloads**.
+- Take lanes: the chevron in the title of a clip recorded in a loop opens a lane for each take. Drag over a lane to use
+  that take there, click it to use it between the nearest boundaries, or click its name to use all of it. Crossfades at
+  the boundaries are made for you.
 - Select several tracks: ⌘-click headers or mixer strips, or ⇧-click for all up to one. Group, duplicate, delete, fold,
   colour, mute, solo, arm and drag them together.
 - Groups inside groups: ⌘G on a group, or on a track in one, puts a group around it there. Drag a track's header into a

@@ -410,7 +410,8 @@ pub(crate) fn run_action(ctl: &Ctl, action: &str) -> bool {
         "transport.tap_tempo" => ctl.borrow_mut().tap_tempo(),
         "view.escape" => {
             let mut c = ctl.borrow_mut();
-            if c.cancel_loop_drag()
+            if c.cancel_take_drag()
+                || c.cancel_loop_drag()
                 || c.song_rows_cancel()
                 || c.chord_editor_cancel()
                 || c.devmm_cancel()

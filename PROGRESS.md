@@ -1195,3 +1195,9 @@ all go through it. In the engine, bus order, delay compensation and solo follow 
 
 `Controller::selected_track` is still the one track the panels show; `also_tracks` holds the others, valid only while that one is
 selected. Edits ask `tracks_with(id)` which tracks they change (`track_select.rs`).
+
+### 2026-12-27: take lanes (spec 060)
+
+`Clip::comp` lists where a clip plays another of its takes, in frames of its file (`comp.rs`). A comped clip plays a copy of the
+asset with the parts in place (`se_asset_comp`), as a reversed clip plays a reversed one; `Clip::copy_key` names the copy and
+`ensure_asset_copies` makes and releases them. `takes.rs` in the app draws the lanes under the track and handles them.

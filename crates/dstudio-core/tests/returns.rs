@@ -79,6 +79,7 @@ fn return_tracks_refuse_clips_input_and_sends() {
         clip_loop: None,
         fades: Default::default(),
         takes: Vec::new(),
+        comp: Vec::new(),
     };
     let audio = d.project().tracks[0].id;
     for cmd in [

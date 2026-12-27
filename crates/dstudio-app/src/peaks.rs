@@ -108,7 +108,7 @@ pub struct WaveSeg {
 }
 
 /// A clip's waveform as linear pieces: one for a plain clip, one per stretch
-/// between warp markers for a warped clip.
+/// between warp markers for a warped clip and per part of a comp, which shows its take.
 pub fn wave_segments(p: &Project, clip: &Clip, engine_rate: f64) -> Vec<WaveSeg> {
     let ratio = engine_rate / p.asset(clip.asset).map_or(engine_rate, |a| a.sample_rate);
     let (s0, s1) = (clip.source_offset as f64, (clip.source_offset + clip.source_length) as f64);
@@ -117,10 +117,21 @@ pub fn wave_segments(p: &Project, clip: &Clip, engine_rate: f64) -> Vec<WaveSeg>
         sources.extend(clip.warp.markers.iter().map(|m| m.source as f64).filter(|&s| s > s0 && s < s1));
     }
     sources.push(s1);
+    let parts = if clip.comp.is_empty() { Vec::new() } else { clip.take_parts() };
+    if !parts.is_empty() {
+        sources.extend(parts[1..].iter().map(|p| p.0 as f64));
+        sources.sort_unstable_by(f64::total_cmp);
+        sources.dedup();
+    }
+    // Where in the file the audio of the piece from `s` on is.
+    let shift = |s: f64| {
+        let i = parts.partition_point(|p| p.0 as f64 <= s);
+        i.checked_sub(1).map_or(0.0, |i| clip.takes[parts[i].2] as f64)
+    };
     let beat = |s: f64| p.clip_ticks_at(clip, s) / PPQ as f64;
     let segs: Vec<WaveSeg> = sources
         .windows(2)
-        .map(|w| WaveSeg { beats: (beat(w[0]), beat(w[1])), frames: (w[0] * ratio, w[1] * ratio) })
+        .map(|w| WaveSeg { beats: (beat(w[0]), beat(w[1])), frames: ((w[0] + shift(w[0])) * ratio, (w[1] + shift(w[0])) * ratio) })
         .filter(|s| s.beats.1 > s.beats.0)
         .collect();
     let segs = if clip.warp.reverse {
@@ -250,6 +261,7 @@ mod tests {
             clip_loop: None,
             fades: Default::default(),
             takes: Vec::new(),
+            comp: Vec::new(),
         };
         (p, clip)
     }

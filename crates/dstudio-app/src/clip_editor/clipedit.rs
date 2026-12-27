@@ -77,6 +77,8 @@ impl MenuAction {
             MenuAction::Consolidate => "Consolidate",
             MenuAction::Bounce => "Bounce",
             MenuAction::Takes => "Takes",
+            MenuAction::UseTake => "Use",
+            MenuAction::DeleteTake => "Delete",
             MenuAction::Delete => "Delete",
             MenuAction::Disable => "Disable",
             MenuAction::Enable => "Enable",
@@ -202,8 +204,8 @@ impl MenuAction {
 /// Takes submenu rows: "Take 1", "Take 2", ... with a tick on the take that plays.
 fn take_rows(clip: Option<&dstudio_core::Clip>) -> Vec<(String, String, bool)> {
     let Some(c) = clip else { return Vec::new() };
-    let cur = c.current_take();
-    (0..c.takes.len()).map(|i| (format!("Take {}", i + 1), if cur == Some(i) { "✓".into() } else { String::new() }, true)).collect()
+    let cur = c.current_take().filter(|_| c.comp.is_empty());
+    (0..c.takes.len()).map(|i| (crate::takes::take_name(i), if cur == Some(i) { "✓".into() } else { String::new() }, true)).collect()
 }
 
 /// Bounce submenu: (label, the shortcut whose keys show): Bounce to new track, Bounce track in
@@ -558,13 +560,12 @@ impl Controller {
         let mut p = self.project().clone();
         let (mut commands, mut parts, mut refused) = (Vec::new(), Vec::new(), None);
         for clip in clips {
-            let Some(slot) = self.clip_engine_asset(&clip).and_then(|ea| self.peaks.slot(ea)) else {
+            let Some(peaks) = self.clip_peaks(&clip) else {
                 return self.set_status("The clip's audio is still loading", 3);
             };
             let rate = p.asset(clip.asset).map_or(self.rate, |a| a.sample_rate);
             let step = crate::peaks::L0_FRAMES as f64 * rate / self.rate;
-            let peaks = &self.peaks.data[slot.base as usize..(slot.base + slot.len0) as usize];
-            match silence::remove(&p, &clip, peaks, step) {
+            match silence::remove(&p, &clip, &peaks, step) {
                 Ok((edit, ids)) if edit.clone().apply(&mut p).is_ok() => {
                     commands.push(edit);
                     parts.extend(ids);
@@ -765,6 +766,7 @@ impl Controller {
         if self.section_context(x, y, wx, wy, win)
             || self.song_rows_context(x, y, wx, wy, win)
             || self.tempo_point_context(x, y, wx, wy, win)
+            || self.takes_context(x, y, wx, wy, win)
         {
             return;
         }
@@ -874,6 +876,7 @@ impl Controller {
         self.menu.auto_lane = None;
         self.menu.tempo_point = None;
         self.menu.ac_transient = None;
+        self.menu.take = None;
         self.song_rows.menu = None;
         self.ui_dirty = true;
     }
@@ -884,6 +887,9 @@ impl Controller {
             (MenuAction::AutoLaneDelete, Some((track, i))) => {
                 let name = self.extra_targets(track).get(i).map(|t| t.labels().1.to_string()).unwrap_or_default();
                 format!("Delete {name} automation")
+            }
+            (MenuAction::UseTake | MenuAction::DeleteTake, _) => {
+                format!("{} {}", a.label(), self.menu.take.map(|(_, i)| crate::takes::take_name(i)).unwrap_or_default())
             }
             (MenuAction::TrackAutomation, _) if self.auto.shown => "Hide automation".into(),
             (MenuAction::LaneOpenInstrument, _) => {
@@ -913,6 +919,7 @@ impl Controller {
             self.menu.auto_lane = None;
             self.menu.tempo_point = None;
             self.menu.ac_transient = None;
+            self.menu.take = None;
             self.song_rows.menu = None;
             self.ui_dirty = true;
         }
@@ -947,6 +954,10 @@ impl Controller {
         if self.menu.add_track {
             self.menu_close();
             self.add_track_action(action, None);
+            return;
+        }
+        if let Some(take) = self.menu.take {
+            self.take_menu_activate(take, action);
             return;
         }
         if let Some((clip, source)) = self.menu.ac_transient {
@@ -1070,7 +1081,7 @@ impl Controller {
             if self.project().clip(id).is_some_and(|c| index < c.takes.len()) {
                 self.menu_close();
                 self.selected_clip = Some(id);
-                self.execute(Command::SetClipTake { clip: id, take: index });
+                self.use_take(id, index);
             }
             return;
         }

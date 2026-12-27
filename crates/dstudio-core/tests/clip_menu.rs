@@ -28,6 +28,7 @@ fn audio_doc() -> (Document, TrackId, ClipId) {
         clip_loop: None,
         fades: Default::default(),
         takes: Vec::new(),
+        comp: Vec::new(),
     };
     d.execute(Command::AddClip { track, clip }, Origin::User).unwrap();
     let c = d.project().tracks[0].clips[0].id;
@@ -189,6 +190,7 @@ fn audio_clip(id: u64, asset: AssetId, start: Ticks, secs: u64) -> Clip {
         clip_loop: None,
         fades: Default::default(),
         takes: Vec::new(),
+        comp: Vec::new(),
     }
 }
 
@@ -533,6 +535,7 @@ fn split_refuses_a_one_frame_audio_clip() {
         clip_loop: None,
         fades: Default::default(),
         takes: Vec::new(),
+        comp: Vec::new(),
     };
     d.execute(Command::AddClip { track, clip }, Origin::User).unwrap();
     let c = d.project().tracks[0].clips[0].id;

@@ -153,14 +153,17 @@ impl Session {
                 engine.load_file(Path::new(&a.absolute_path)).map_err(|e| OfflineError::Failed(format!("{}: {e}", a.absolute_path)))?;
             assets.insert(id, info.asset_id);
         }
-        let mut reversed = HashMap::new();
-        for c in p.tracks.iter().flat_map(|t| &t.clips).filter(|c| c.warp.reverse && !c.disabled) {
-            if let (Some(&ea), false) = (assets.get(&c.asset), reversed.contains_key(&c.asset)) {
-                reversed.insert(c.asset, engine.reverse_asset(ea)?.asset_id);
+        let mut copies = HashMap::new();
+        for c in p.tracks.iter().flat_map(|t| &t.clips).filter(|c| !c.disabled) {
+            let Some(key) = c.copy_key().filter(|k| !copies.contains_key(k)) else { continue };
+            if let (Some(&ea), Some(a)) = (assets.get(&c.asset), p.asset(c.asset)) {
+                check()?;
+                let copy = engine.copy_asset(ea, &key, job.rate / a.sample_rate)?.asset_id;
+                copies.insert(key, copy);
             }
         }
 
-        let (snap, _) = snapshot::build_full(p, job.rate, &assets, &reversed, &job.transients);
+        let (snap, _) = snapshot::build_full(p, job.rate, &assets, &copies, &job.transients);
         engine.publish(&snap)?;
         if let Some((_, why)) = engine.plugin_load_errors().first() {
             return Err(OfflineError::Failed(format!("a plugin could not be loaded: {why}")));

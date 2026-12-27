@@ -463,6 +463,37 @@ TEST_CASE(onsets_find_hits_and_classify_them) {
     CHECK(se_asset_detect_onsets(e, 12345, on.data(), on.size(), &n) == SE_ERR_NOT_FOUND);
 }
 
+TEST_CASE(asset_comp_puts_parts_in_place_with_crossfades) {
+    EngineHandle e;
+    // Three takes of 1000 frames: 0.1, 0.2, 0.3; the clip plays the first.
+    std::vector<float> takes;
+    for (float v : {0.1f, 0.2f, 0.3f}) takes.insert(takes.end(), 1000, v);
+    const uint64_t a = load_asset(e, {takes});
+    se_asset_info info{};
+    const std::vector<se_comp_part> parts{{200, 500, 1000}, {500, 700, 2000}, {700, 820, 5000}};
+    REQUIRE(se_asset_comp(e, a, parts.data(), parts.size(), 100, &info) == SE_OK);
+    CHECK(info.frames == 3000);
+    std::vector<float> got(2 * 3000);
+    std::size_t n = 0;
+    REQUIRE(se_asset_compute_peaks(e, info.asset_id, 0, 1, got.data(), 3000, &n) == SE_OK);
+    const auto at = [&](std::size_t f) { return got[2 * f]; };
+    CHECK_NEAR(at(149), 0.1f, 1e-6);
+    CHECK_NEAR(at(200), 0.15f, 1e-3);
+    CHECK_NEAR(at(250), 0.2f, 1e-6);
+    CHECK_NEAR(at(449), 0.2f, 1e-6);
+    CHECK_NEAR(at(600), 0.3f, 1e-6);
+    CHECK_NEAR(at(760), 0.0f, 1e-6); // that part lies past the end of the audio
+    CHECK_NEAR(at(2999), 0.3f, 1e-6);
+    bool even = true;
+    for (std::size_t f = 1; f < 650; ++f) even = even && std::abs(at(f) - at(f - 1)) < 0.0015f;
+    CHECK(even);
+
+    const se_comp_part wrong[] = {{200, 500, 0}, {400, 600, 0}}, past{2000, 3001, 0};
+    CHECK(se_asset_comp(e, a, wrong, 2, 100, nullptr) == SE_ERR_INVALID_ARG);
+    CHECK(se_asset_comp(e, a, &past, 1, 100, nullptr) == SE_ERR_INVALID_ARG);
+    CHECK(se_asset_comp(e, 9999, parts.data(), 1, 100, nullptr) == SE_ERR_NOT_FOUND);
+}
+
 TEST_CASE(asset_reverse_plays_back_to_front) {
     EngineHandle e;
     const std::vector<float> l = ramp(1000, 1e-3f), r = constant(1000, 0.25f);
