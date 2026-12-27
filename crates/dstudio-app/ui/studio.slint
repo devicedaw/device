@@ -388,9 +388,15 @@ export struct SendRow { track: int, row: int, target: int, letter: string, name:
 // kind: 0 user, 1 assistant reply, 2 error, 3 pending
 // kind: 0 user, 1 reply, 2 error, 3 live row, 4 note. tag: 1 Point, 2 Assist. offer: 1 Show me how,
 // 2 Do it for me. rated: 1 good, 2 bad. fresh: added since the last rebuild (entry pop).
-export struct ChatEntry { kind: int, text: string, lines: [string], worked: string, expanded: bool, tag: int, offer: int, rated: int, fresh: bool }
+export struct ChatEntry { kind: int, text: string, lines: [string], steps: [string], worked: string, expanded: bool, tag: int, offer: int, rated: int, fresh: bool }
 // Point ring (x, y, w, h, corner radius r) and its bubble anchor (bx; by is the bubble's top, or its bottom when above).
 export struct HighlightRect { x: length, y: length, w: length, h: length, r: length, bx: length, by: length, above: bool, title: string, note: string }
+// A walkthrough's current step (src/assistant/walkthrough.rs): its place and words, whether there is
+// a control to ring, and what its bubble offers (next: "Next", "Skip" or "Done").
+export struct WalkMark { place: HighlightRect, ringed: bool, counter: string, back: bool, next: string, show: bool, do-it: bool }
+// The lesson being taken (src/assistant/lesson.rs); button is empty while a walkthrough leads.
+export struct LessonCard { shown: bool, title: string, counter: string, progress: float, part: string, button: string }
+export struct BasicLesson { title: string, done: bool }
 
 // ---- clip editor / piano roll / context menu ----
 export struct YLabel { y: length, text: string }
@@ -801,6 +807,15 @@ export global Studio {
     in property <HighlightRect> coach;
     // "continue", "next", "back", "close-coach", "close", "collapse", "restart"
     callback tour-action(string);
+    in property <bool> walk-visible;
+    in property <WalkMark> walk;
+    callback walk-action(string);            // "back", "next", "show", "do", "close"
+    in property <LessonCard> lesson;
+    callback lesson-go-on();
+    callback lesson-close();
+    in property <[BasicLesson]> basics;      // Device's own lessons, while their row shows
+    callback basics-start(int);              // one of them, or -1 for all that are left
+    callback basics-close();
     callback chat-send(string);
     callback chat-stop();
     in property <[string]> chat-queue;       // messages waiting for their turn

@@ -33,6 +33,11 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 - The assistant's chat is saved with the project and is there when you open it again.
 - Ask the assistant to play from a bar, stop, record, save, open the export window ("export the chorus as an MP3") or
   switch between Assist and Point. It knows the song's sections and can add, rename, resize and move them.
+- Point walks you through its answer: it rings one control at a time and moves on when you have used it. It opens the panel or
+  finds the track a control is in, and Back, Show me and Escape are there when you need them.
+- Ask the assistant to teach you something with several parts, such as a beat with a bass line, and it plans a lesson. Each
+  part plays in a loop once it is in place, and a lesson is kept with the project, where you left it.
+- Four short lessons come with Device, after Getting started: use a sound, fill a range, write a MIDI part, open the devices.
 - **Show me how** under an explanation shows the same thing in Point mode, and **Do it for me** under what Point showed
   has it done. In Point mode, "do it for me" does just that one thing.
 - Rate an answer with the thumbs button under it.

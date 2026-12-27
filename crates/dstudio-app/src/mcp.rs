@@ -731,7 +731,7 @@ impl Controller {
                 self.assistant.highlights = plan
                     .highlights
                     .iter()
-                    .map(|(t, n)| crate::assistant::panel::Highlight { target: t.clone(), note: n.clone(), until })
+                    .map(|h| crate::assistant::panel::Highlight { target: self.ui_target(&h.target), note: h.note.clone(), until })
                     .collect();
                 if !plan.summary.is_empty() {
                     self.set_status(plan.summary.join(" "), 4);

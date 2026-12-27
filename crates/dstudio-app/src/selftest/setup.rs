@@ -2245,11 +2245,10 @@ pub(super) fn steps() -> Vec<Step> {
             }),
         ),
         Check(
-            "highlight active on transport.bpm, overlay rect mapped",
+            "the walkthrough's step is transport.bpm, its ring mapped",
             Box::new(|c, a| {
-                let hl = c.assistant.highlights.iter().any(|h| h.target == "transport.bpm");
-                let rects = a.global::<Studio>().get_highlights();
-                let r = slint::Model::row_data(&rects, 0);
+                let s = a.global::<Studio>();
+                let r = s.get_walk_visible().then(|| s.get_walk().place);
                 // Point ring around the tempo box (700, 42, 57 x 20): padded 6 px (CSS), radius 14
                 let mapped = r.as_ref().is_some_and(|r| {
                     (r.x - (transport_x() + 694.9)).abs() < 0.01
@@ -2257,10 +2256,8 @@ pub(super) fn steps() -> Vec<Step> {
                         && (r.r - 11.9).abs() < 0.01
                         && r.title == "Tempo (BPM)"
                 });
-                let note = c.assistant.last().is_some_and(|e| e.lines.iter().any(|l| l.starts_with("Tempo (BPM)")));
-                (hl && mapped && note && slint::Model::row_count(&rects) == 1)
-                    .then_some(())
-                    .ok_or(format!("hl {hl} rect {r:?} note {note}"))
+                let note = c.assistant.last().is_some_and(|e| e.steps.iter().any(|l| l.starts_with("Tempo (BPM)")));
+                (mapped && note).then_some(()).ok_or(format!("ring {r:?} note {note}"))
             }),
         ),
         // ---------------- assistant: listen to audio (src/assistant/listen.rs) ----------------
@@ -2287,6 +2284,7 @@ pub(super) fn steps() -> Vec<Step> {
             Box::new(|_, ctl| {
                 let mut c = ctl.borrow_mut();
                 c.settings.prefs.general.assistant_listen = false;
+                c.walk_close();
             }),
         ),
         // ---------------- assistant: voice input (src/assistant/voice.rs, spec 024) ----------------

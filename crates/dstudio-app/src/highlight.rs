@@ -5,7 +5,7 @@
 //! current layout (hidden panel, scrolled-out track) return `None`, and the
 //! UI falls back to showing only the note text.
 
-use crate::timeline::{MASTER_H, TRACK_H};
+use crate::timeline::{MASTER_H, RULER_H, TRACK_H};
 
 /// Lanes start this far into the Timeline panel, right of the track headers (`Tokens.lane-x`).
 pub const LANE_X: f32 = 191.0;
@@ -21,14 +21,27 @@ pub struct Layout {
     pub chat_w: f32,
     /// The bottom panel shows the inspector and the devices.
     pub devices: bool,
-    pub scroll_y: f32,
     /// Bottom panel height (src/splitters.rs `Controller::bottom_h`).
     pub bottom: f32,
     /// Height of the clip editor stacked over the devices (src/splitters.rs `Controller::stack_h`).
     pub stack: f32,
+    /// The assistant spans the window's height, so the bottom panel ends where it begins.
+    pub full: bool,
 }
 
 pub type Rect = (f32, f32, f32, f32);
+
+/// A track's row, measured from the top of the lanes' area (its ruler).
+#[derive(Debug, Clone, Copy)]
+pub struct TrackRow {
+    pub top: f32,
+    pub h: f32,
+    /// From where to where the row can be seen: the scrolling lanes, or the rows pinned under them.
+    pub seen: (f32, f32),
+}
+
+/// Window y of the top of the lanes' area.
+const LANES_Y: f32 = 105.5;
 
 // Panel geometry (app.slint `AppWindow`).
 pub const MIXER_BOTTOM_H: f32 = 390.0;
@@ -60,6 +73,9 @@ impl Layout {
     pub fn lanes_x(&self) -> f32 {
         self.timeline_x() + LANE_X
     }
+    pub fn bottom_w(&self) -> f32 {
+        self.w - 10.0 - if self.assistant && self.full { self.chat_w + ASSISTANT_GAP } else { 0.0 }
+    }
     pub fn timeline_w(&self) -> f32 {
         let right = if self.assistant { self.chat_w + ASSISTANT_GAP } else { 0.0 };
         self.w - self.timeline_x() - 5.0 - right
@@ -67,8 +83,8 @@ impl Layout {
 }
 
 /// Window rect of a highlight target. `track_row` resolves `track:<id>:…` ids to the track's
-/// content offset and row height.
-pub fn target_rect(l: &Layout, target: &str, track_row: impl Fn(u64) -> Option<(f32, f32)>) -> Option<Rect> {
+/// row.
+pub fn target_rect(l: &Layout, target: &str, track_row: impl Fn(u64) -> Option<TrackRow>) -> Option<Rect> {
     let w = l.w;
     let (tx, tw) = (l.timeline_x(), l.timeline_w());
     let dy = l.devices_y();
@@ -115,7 +131,7 @@ pub fn target_rect(l: &Layout, target: &str, track_row: impl Fn(u64) -> Option<(
         "timeline.add_track" => (tx, 105.5, 184.0, 39.0),
         // Whole areas (the Getting started tour, src/tour.rs).
         "browser.panel" if l.sounds => (5.0, 78.0, 252.45, l.top_h()),
-        "timeline.lanes" => (tx + 191.0, 78.0 + 66.5, tw - 191.0, (l.top_h() - 66.5 - MASTER_H).max(0.0)),
+        "timeline.lanes" => (tx + 191.0, LANES_Y + RULER_H, tw - 191.0, (l.top_h() - 66.5 - MASTER_H).max(0.0)),
         "timeline.ruler" => (tx + 191.0, 105.5, tw - 191.0, 39.0),
         // ---- inspector + devices (bottom panel; hidden while the mixer is open) ----
         "inspector.input" if l.devices => (15.0, dy + 37.0, 149.0, 19.0),
@@ -126,6 +142,15 @@ pub fn target_rect(l: &Layout, target: &str, track_row: impl Fn(u64) -> Option<(
         "inspector.mono" if l.devices => (96.0, dy + 189.0, 54.0, 68.0),
         "inspector.fader" if l.devices => (188.0, dy + 35.0, 63.0, 260.0),
         "devices.add_device" if l.devices => (270.0, dy + 34.5, 182.5, 264.0),
+        // ---- clip editor (right of its sidebar) ----
+        "clip.editor" if !l.devices || l.stack > 0.0 => {
+            let (y, h) = if l.stack > 0.0 { (l.bottom_y(), l.stack) } else { (dy + 27.0, l.bottom_h() - 27.0) };
+            (259.5, y, l.bottom_w() - 254.5, h)
+        }
+        // ---- the bottom panel's header row; walkthroughs only (src/assistant/walkthrough.rs) ----
+        "panel.clip" => (262.0, dy + 4.0, 25.0, 19.0),
+        "panel.devices" => (287.0, dy + 4.0, 44.0, 19.0),
+        "panel.collapse" => (l.bottom_w() - 24.0, dy + 3.0, 21.0, 21.0),
         t if t.starts_with("track:") => return track_rect(l, t, track_row),
         _ => return None,
     };
@@ -162,20 +187,16 @@ pub fn bubble_anchor(ring: (f32, f32, f32, f32, f32), win_h: f32) -> (f32, f32, 
     if win_h - below < 102.0 { (ring.0, ring.1 - gap, true) } else { (ring.0, below, false) }
 }
 
-fn track_rect(l: &Layout, t: &str, track_row: impl Fn(u64) -> Option<(f32, f32)>) -> Option<Rect> {
+/// A part of a track's row, cut to what can be seen of it; `None` when most of it is out of sight.
+fn track_rect(l: &Layout, t: &str, track_row: impl Fn(u64) -> Option<TrackRow>) -> Option<Rect> {
     let mut it = t.split(':');
     let (_, id, part) = (it.next()?, it.next()?.parse::<u64>().ok()?, it.next()?);
-    let (offset, row_h) = track_row(id)?;
+    let TrackRow { top, h: row_h, seen } = track_row(id)?;
     let (tx, tw) = (l.timeline_x(), l.timeline_w());
-    let y = 78.0 + 66.5 + offset - l.scroll_y;
+    let y = LANES_Y + top;
     // Header chrome is centred in the row (track_header.slint); offsets below are for 88 px rows.
     let c = y + (row_h - TRACK_H) / 2.0;
-    // Visible track area: between the top "Add track" row and the master row.
-    let (top, bottom) = (78.0 + 66.5, 78.0 + l.top_h() - MASTER_H);
-    if y + row_h <= top || y >= bottom {
-        return None;
-    }
-    let r = match part {
+    let (x, y, w, h) = match part {
         "header" => (tx, y, 190.5, row_h),
         "mute" => (tx + 28.05, c + 41.65, 10.2, 10.2),
         "solo" => (tx + 41.65, c + 41.65, 10.2, 10.2),
@@ -185,7 +206,9 @@ fn track_rect(l: &Layout, t: &str, track_row: impl Fn(u64) -> Option<(f32, f32)>
         "lane" => (tx + 191.0, y, tw - 191.0, row_h),
         _ => return None,
     };
-    Some(r)
+    let over = (LANES_Y + seen.0 - y).max(0.0);
+    let left = h - over - (y + h - LANES_Y - seen.1).max(0.0);
+    (left >= (h * 0.6).min(TRACK_H / 2.0)).then_some((x, y + over, w, left))
 }
 
 #[cfg(test)]
@@ -201,16 +224,16 @@ mod tests {
             assistant: false,
             chat_w: crate::splitters::CHAT_MIN_W,
             devices: true,
-            scroll_y: 0.0,
             bottom: DEFAULT_BOTTOM_H,
             stack: 0.0,
+            full: false,
         }
     }
 
     #[test]
     fn every_ui_target_maps_in_the_default_layout() {
-        let l = default_layout();
         for t in UI_TARGETS {
+            let l = Layout { devices: *t != "clip.editor", ..default_layout() };
             let r = target_rect(&l, t, |_| None).unwrap_or_else(|| panic!("{t} unmapped"));
             assert!(r.0 >= 0.0 && r.1 >= 0.0 && r.0 + r.2 <= 1440.0 && r.1 + r.3 <= 820.0, "{t} {r:?}");
         }
@@ -225,13 +248,16 @@ mod tests {
         l.assistant = true;
         let ruler = target_rect(&l, "timeline.ruler", |_| None).unwrap();
         assert!((ruler.0 + ruler.2 - (1440.0 - 5.0 - crate::splitters::CHAT_MIN_W - ASSISTANT_GAP)).abs() < 1e-3);
+        let row = |top| TrackRow { top, h: TRACK_H, seen: (RULER_H, 300.0) };
         assert_eq!(
-            target_rect(&l, "track:7:volume", |id| (id == 7).then_some((0.0, TRACK_H))),
+            target_rect(&l, "track:7:volume", |id| (id == 7).then_some(row(RULER_H))),
             Some((262.65 + 115.7, 144.5 + 41.65, 68.0, 11.9))
         );
         assert_eq!(target_rect(&l, "track:7:volume", |_| None), None);
-        l.scroll_y = 1000.0;
-        assert_eq!(target_rect(&l, "track:7:header", |_| Some((0.0, TRACK_H))), None, "scrolled out");
+        assert_eq!(target_rect(&l, "track:7:header", |_| Some(row(-1000.0))), None, "scrolled out");
+        // Half under the master row: the name is in sight, the volume under it is not.
+        assert_eq!(target_rect(&l, "track:7:volume", |_| Some(row(260.0))), None, "covered");
+        assert_eq!(target_rect(&l, "track:7:header", |_| Some(row(260.0))).map(|r| r.3.round()), Some(40.0), "cut to what is seen");
     }
 
     #[test]

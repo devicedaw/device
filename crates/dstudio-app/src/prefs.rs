@@ -179,6 +179,9 @@ pub struct Preferences {
     /// Assistant › Getting started tour: its step, and whether the card was closed.
     #[serde(default, skip_serializing_if = "crate::tour::TourPrefs::is_default")]
     pub assistant_tour: crate::tour::TourPrefs,
+    /// The lessons that come with Device: the ones taken, and whether their row was closed.
+    #[serde(default, skip_serializing_if = "crate::assistant::lesson::LessonPrefs::is_default")]
+    pub lessons: crate::assistant::lesson::LessonPrefs,
 }
 
 fn is_zero_u8(v: &u8) -> bool {
@@ -469,6 +472,7 @@ mod tests {
             shortcut_preset: "Logic Pro".into(),
             crash_reports_off: true,
             assistant_tour: crate::tour::TourPrefs { step: 2, closed: false },
+            lessons: crate::assistant::lesson::LessonPrefs { done: vec!["Use a sound".into()], closed: true },
         };
         save(&path, &p).unwrap();
         assert_eq!(load(&path).unwrap(), Some(p.clone()));

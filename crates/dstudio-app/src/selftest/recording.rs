@@ -79,6 +79,7 @@ pub(super) fn recording_steps() -> Vec<Step> {
                 key(a, Key::Escape, false, false);
             }),
         ),
+        DoC("rec: the lanes back at the top (an added track scrolled into view)", Box::new(|_, ctl| ctl.borrow_mut().view.scroll_y = 0.0)),
         DoC(
             "rec: select audio track 1 (header), Devices tab",
             Box::new(|a, ctl| {

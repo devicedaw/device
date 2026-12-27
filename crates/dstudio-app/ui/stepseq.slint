@@ -127,7 +127,7 @@ export component StepSequencer inherits Rectangle {
         width: lt.preferred-width + 26.7px; height: 21px; border-radius: 10.5px;
         background: Studio.seq-lane == i ? Tokens.ink(#2651f5) : transparent;
         lt := Text {
-            x: 13.35px; text: name; color: Studio.seq-lane == i ? Tokens.ink(#ffffff) : (pta.has-hover ? Tokens.ink(#ffffff) : Tokens.ink(#d0d0d1));
+            x: 13.35px; text: name; color: Studio.seq-lane == i ? Tokens.on-accent : (pta.has-hover ? Tokens.ink(#ffffff) : Tokens.ink(#d0d0d1));
             font-size: 10.2px; font-weight: 600; vertical-alignment: center;
         }
         pta := TouchArea {
@@ -178,8 +178,8 @@ export component StepSequencer inherits Rectangle {
                 x: 20px; y: 0; width: 68px; height: root.cell-h; text: r.name; overflow: elide;
                 color: r.audible ? Tokens.ink(#8e8f93) : Tokens.ink(#4a4b50); font-size: 9.5px; font-weight: 600; horizontal-alignment: right; vertical-alignment: center;
             }
-            RowButton { x: 95px; y: 3.75px; text: "M"; on: r.muted; on-fill: Tokens.ink(#1253ff); on-ink: Tokens.ink(#ffffff); }
-            RowButton { x: 112px; y: 3.75px; text: "S"; on: r.soloed; on-fill: Tokens.ink(#f1f607); on-ink: Tokens.ink(#1a1b1e); }
+            RowButton { x: 95px; y: 3.75px; text: "M"; on: r.muted; on-fill: Tokens.ink(#1253ff); on-ink: Tokens.on-accent; }
+            RowButton { x: 112px; y: 3.75px; text: "S"; on: r.soloed; on-fill: Tokens.ink(#f1f607); on-ink: #1a1b1e; }
         }
         for c in Studio.seq-cells: Rectangle {
             x: c.x; y: c.y - root.row-y0; width: c.w; height: root.cell-h;

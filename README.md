@@ -185,7 +185,8 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   turn as one undo step. It knows each track's devices, sends and lanes and the song's sections, and can add built-in
   effects and instruments, set their parameters, load samples into the Sampler and Drum Rack, and place audio clips. It
   also plays, records, saves and opens the export window when you ask. An answer that explains something has a Show me
-  how button, and one that shows something has Do it for me. Stop it at any time; messages sent while it works wait
+  how button, and one that shows something has Do it for me. Point leads you through its steps one control at a time, and
+  can teach something with several parts as a lesson; four short lessons come with Device. Stop it at any time; messages sent while it works wait
   their turn, and the chat is kept with the project. Ask in a clip's menu (or ⌘K with a
   clip selected) opens it about that clip, and its header button stretches it to the full window height, beside a
   narrower bottom panel. It uses your own Anthropic API key, pasted into the panel once and kept in the system keychain.

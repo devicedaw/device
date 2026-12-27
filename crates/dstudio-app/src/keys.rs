@@ -467,7 +467,7 @@ pub(crate) fn run_action(ctl: &Ctl, action: &str) -> bool {
             c.auto_picker_close();
             c.transport_menus_dismiss();
             c.tool_menu_dismiss();
-            if c.smart_close() {
+            if c.smart_close() || (!popup_open && c.walk_close()) {
                 return true;
             }
             c.range_clear();

@@ -7,6 +7,8 @@
 //! One request runs at a time; messages sent meanwhile wait in `AssistantState::queue`, each with the
 //! mode and selection it was written for (spec 067).
 
+use crate::assistant::chat_file::Chat;
+use crate::assistant::lesson::Course;
 use crate::assistant::provider::Provider;
 use crate::controller::{Controller, JobResult};
 use crate::highlight::{self, Layout};
@@ -63,6 +65,9 @@ pub struct Entry {
     pub text: String,
     /// Action log (plan summary lines, then highlight notes).
     pub lines: Vec<String>,
+    /// The numbered list under an answer: a walkthrough's steps, or a lesson's parts.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<String>,
     pub secs: f32,
     /// Step log open (replies start collapsed).
     #[serde(skip)]
@@ -130,6 +135,9 @@ pub struct AssistantState {
     /// Asked to save a project that has no file yet (`Controller::take_save_as`).
     pub save_as: bool,
     pub highlights: Vec<Highlight>,
+    /// The Point answer being walked through (spec 068).
+    pub walk: Option<crate::assistant::walkthrough::Walk>,
+    pub lesson: Option<crate::assistant::lesson::Course>,
     /// The user removed the selection from the chat context (until it changes).
     pub context_removed: Option<String>,
     /// The key in use came from the keychain (the panel offers to remove it).
@@ -157,6 +165,8 @@ impl Default for AssistantState {
             rating: Default::default(),
             save_as: false,
             highlights: Vec::new(),
+            walk: None,
+            lesson: None,
             context_removed: None,
             key_saved: false,
             focus_epoch: 0,
@@ -184,13 +194,15 @@ impl AssistantState {
     /// Only the newest answer leads on.
     pub fn to_model(&self) -> Vec<ChatEntry> {
         let last = self.entries.len().saturating_sub(1);
+        let rows = |l: &[String]| ModelRc::new(VecModel::from(l.iter().map(|l| SharedString::from(l.as_str())).collect::<Vec<_>>()));
         self.entries
             .iter()
             .enumerate()
             .map(|(i, e)| ChatEntry {
                 kind: e.kind as i32,
                 text: if e.kind == EntryKind::Reply && e.text.is_empty() { e.lines.join("\n\n").into() } else { e.text.clone().into() },
-                lines: ModelRc::new(VecModel::from(e.lines.iter().map(|l| SharedString::from(l.as_str())).collect::<Vec<_>>())),
+                lines: rows(&e.lines),
+                steps: rows(&e.steps),
                 worked: worked_label(e.secs, e.lines.len()).into(),
                 expanded: e.expanded,
                 tag: e.tag as i32,
@@ -202,7 +214,7 @@ impl AssistantState {
     }
 
     /// The chat without its live row: what is kept with the project.
-    pub(crate) fn settled(&self) -> Vec<Entry> {
+    fn settled(&self) -> Vec<Entry> {
         self.entries.iter().filter(|e| e.kind != EntryKind::Pending).cloned().collect()
     }
 
@@ -215,7 +227,7 @@ impl AssistantState {
                 && let Some(next) = it.peek()
                 && next.kind == EntryKind::Reply
             {
-                let mut reply = next.lines.join("\n");
+                let mut reply = next.lines.iter().chain(&next.steps).map(String::as_str).collect::<Vec<_>>().join("\n");
                 if !next.text.is_empty() {
                     reply = format!("{}\n{reply}", next.text);
                 }
@@ -308,14 +320,16 @@ impl Controller {
     }
 
     pub fn assistant_new_chat(&mut self) {
-        self.assistant_set_chat(Vec::new());
+        self.assistant_set_chat(Default::default());
         self.chat_keep();
     }
 
-    /// Shows `entries` as the chat: a new one, or the one kept with a project that was opened. What
+    /// Shows `chat`: a new one, or the one kept with a project that was opened. What
     /// was running or waiting belongs to the old one: a request in flight is not cancelled, its
     /// result is dropped (busy cleared).
-    pub(crate) fn assistant_set_chat(&mut self, entries: Vec<Entry>) {
+    pub(crate) fn assistant_set_chat(&mut self, chat: Chat) {
+        self.lesson_set(chat.lesson);
+        let entries = chat.entries;
         let a = &mut self.assistant;
         a.fresh_from = entries.len();
         a.entries = entries;
@@ -335,9 +349,14 @@ impl Controller {
         }
     }
 
+    /// The chat as it is kept with the project.
+    pub(crate) fn chat_now(&self) -> Chat {
+        Chat { entries: self.assistant.settled(), lesson: self.lesson_kept() }
+    }
+
     /// Writes the chat into the project folder `dir`.
     pub(crate) fn chat_save(&mut self, dir: &std::path::Path) {
-        if let Err(e) = crate::assistant::chat_file::save(&self.assistant.settled(), dir) {
+        if let Err(e) = crate::assistant::chat_file::save(&self.chat_now(), dir) {
             self.set_status(format!("The assistant's chat wasn't saved: {e}"), 6);
         }
     }
@@ -377,12 +396,15 @@ impl Controller {
                 self.assistant_set_mode(true);
                 self.assistant_send(&asked);
             }
-            (Offer::DoItForMe, _) => {
-                self.assistant_set_mode(false);
-                self.assistant_send("Do it for me");
-            }
+            (Offer::DoItForMe, _) => self.assistant_do_for_me(),
             _ => {}
         }
+    }
+
+    /// Do it for me: what the last answer showed, done in Assist mode.
+    pub(crate) fn assistant_do_for_me(&mut self) {
+        self.assistant_set_mode(false);
+        self.assistant_send("Do it for me");
     }
 
     /// Remembers whether the panel is open for the next launch.
@@ -411,6 +433,9 @@ impl Controller {
             _ => return,
         };
         self.tour_show_step_area();
+        if self.tour.coach {
+            self.walk_close(); // one guide at a time
+        }
         if change == crate::tour::Change::Saved {
             self.save_prefs();
         }
@@ -570,6 +595,7 @@ impl Controller {
 
     fn assistant_run(&mut self, ask: Ask) {
         let Ask { prompt, mode, tag, selection } = ask;
+        self.walk_close();
         let mut state = assistant::describe_state(self.project());
         state["next_id_hint"] = serde_json::json!(self.project().next_id);
         let bar = 1.0 + self.playhead_ticks() as f64 / self.project().ticks_per_bar() as f64;
@@ -647,7 +673,14 @@ impl Controller {
             self.after_change();
         }
         let until = Instant::now() + Duration::from_secs_f32(HIGHLIGHT_SECS);
-        self.assistant.highlights = plan.highlights.iter().map(|(t, n)| Highlight { target: t.clone(), note: n.clone(), until }).collect();
+        let walked = mode == Mode::Teach;
+        if walked && !plan.highlights.is_empty() {
+            self.walk_start(plan.highlights.clone(), 0, false);
+        } else {
+            let shown = plan.highlights.iter();
+            self.assistant.highlights =
+                shown.map(|h| Highlight { target: self.ui_target(&h.target), note: h.note.clone(), until }).collect();
+        }
         let mut lines = plan.summary.clone();
         let mut failed = Vec::new();
         for action in &plan.app {
@@ -656,13 +689,18 @@ impl Controller {
                 Err(why) => failed.push(why),
             }
         }
-        lines.extend(
-            plan.highlights
-                .iter()
-                .map(|(t, n)| if n.is_empty() { format!("Look at {}.", target_label(t)) } else { format!("{}: {n}", target_label(t)) }),
-        );
+        let named = plan.highlights.iter().map(|h| match h.note.as_str() {
+            "" => format!("Look at {}.", target_label(&h.target)),
+            note => format!("{}: {note}", target_label(&h.target)),
+        });
+        let mut steps = Vec::new();
+        if walked { &mut steps } else { &mut lines }.extend(named);
+        if let Some(lesson) = plan.lesson {
+            steps = lesson.parts.iter().map(|p| p.title.clone()).collect();
+            self.lesson_set(Some(Course::new(lesson)));
+        }
         let mut text = plan.explanations.join("\n\n");
-        if text.is_empty() && lines.is_empty() && failed.is_empty() {
+        if text.is_empty() && lines.is_empty() && steps.is_empty() && failed.is_empty() {
             text = "No changes were needed.".into();
         }
         let offer = match mode {
@@ -670,8 +708,8 @@ impl Controller {
             Mode::Assist if plan.offer_to_show && plan.batch.is_none() => Offer::ShowMeHow,
             _ => Offer::None,
         };
-        if !(text.is_empty() && lines.is_empty()) {
-            self.assistant.push(Entry { lines, secs, offer, ..Entry::new(EntryKind::Reply, text) });
+        if !(text.is_empty() && lines.is_empty() && steps.is_empty()) {
+            self.assistant.push(Entry { lines, steps, secs, offer, ..Entry::new(EntryKind::Reply, text) });
         }
         if !failed.is_empty() {
             self.assistant.push(Entry::new(EntryKind::Error, format!("{}.", failed.join(". "))));
@@ -775,13 +813,58 @@ impl Controller {
                     self.assistant.rating.card = Some((false, Some(0)));
                 }
             }
+            // review-assistant-walk, -walk-behind: the first of a walkthrough's steps, or one in a
+            // panel that is closed.
+            "walk" | "walk-behind" => {
+                self.assistant.mode = Mode::Teach;
+                let step = |target: &str, note: &str| assistant::PointAt { target: target.into(), note: note.into(), track: None };
+                let mut steps = vec![
+                    step("transport.bpm", "Double-click the tempo and type 84."),
+                    step("transport.metronome", "Turn on the metronome."),
+                    step("inspector.pan", "Move the track a little to the left."),
+                ];
+                if name == "walk-behind" {
+                    steps.rotate_left(2);
+                    self.mixer_open = true;
+                }
+                let ask = "How do I set the tempo, turn on the metronome and move a track to the left?";
+                let mut answer = entry(EntryKind::Reply, "Here is where each of them is.", &[], 3.9, false, true);
+                answer.steps = steps.iter().map(|s| format!("{}: {}", target_label(&s.target), s.note)).collect();
+                e = vec![entry(EntryKind::User, ask, &[], 0.0, false, true), answer];
+                self.walk_start(steps, 0, false);
+            }
+            // review-assistant-lesson, -lesson-next: a lesson's card before it starts, and with its
+            // first part in place.
+            "lesson" | "lesson-next" => {
+                self.assistant.mode = Mode::Teach;
+                let part = |title: &str| assistant::LessonPart {
+                    title: title.into(),
+                    steps: vec![assistant::PointAt { target: "transport.bpm".into(), note: "Type 84.".into(), track: None }],
+                    bars: None,
+                };
+                let parts: Vec<_> = ["Set the tempo", "Drums", "Bass", "Chords"].map(part).into();
+                let mut answer = entry(EntryKind::Reply, "A slow beat in four parts. Start when you are ready.", &[], 6.4, false, false);
+                answer.steps = parts.iter().map(|p| p.title.clone()).collect();
+                e = vec![entry(EntryKind::User, "Teach me to make a slow beat with a bass line", &[], 0.0, false, true), answer];
+                self.lesson_set(Some(Course::new(assistant::Lesson { title: "A slow beat".into(), parts })));
+                if name == "lesson-next" {
+                    self.lesson_go_on();
+                    self.walk_action("next");
+                }
+            }
+            // review-assistant-basics: Device's own lessons, one of them taken.
+            "basics" => {
+                e.clear();
+                self.settings.prefs.assistant_tour.closed = true;
+                self.settings.prefs.lessons.done = vec!["Use a sound".into()];
+            }
             "highlight" => {
                 e.push(entry(EntryKind::Reply, reply, &[], 2.1, false, true));
                 let until = Instant::now() + Duration::from_secs(3600);
                 self.assistant.highlights =
                     vec![Highlight { target: "transport.bpm".into(), note: "Double-click the tempo and type a new value.".into(), until }];
             }
-            _ => return Err(format!("unknown assistant demo {name} (empty, turn, point, draft, steps, error, busy, highlight)")),
+            _ => return Err(format!("unknown assistant demo {name}")),
         }
         self.assistant.entries = e;
         self.assistant.fresh_from = self.assistant.entries.len();
@@ -798,14 +881,11 @@ impl Controller {
         if self.assistant.highlights.len() != before {
             self.ui_dirty = true;
         }
-        let p = self.project();
         self.assistant
             .highlights
             .iter()
             .filter_map(|h| {
-                let t = highlight::target_rect(layout, &h.target, |id| {
-                    p.track_index(dstudio_core::TrackId(id)).map(|i| (self.view.track_offset(i), self.view.pitch(i) - 0.5))
-                })?;
+                let t = self.rect_of(layout, &h.target)?;
                 let r = highlight::ring(t, layout.w, layout.h);
                 let (bx, by, above) = highlight::bubble_anchor(r, layout.h);
                 Some(HighlightRect {

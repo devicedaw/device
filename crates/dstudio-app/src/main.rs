@@ -760,6 +760,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                 || c.engine.transport().playing
                                 || c.files.audition.animating
                                 || !c.assistant.highlights.is_empty()
+                                || c.assistant.walk.is_some()
                                 || c.rec.recording
                                 || c.devmm_animating(),
                             c.pending_jobs == 0 && want_menu.is_none_or(|m| c.pr.menu == m),

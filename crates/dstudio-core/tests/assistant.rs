@@ -225,12 +225,30 @@ fn every_documented_action_and_command_is_accepted() {
             None => p["const"].clone(),
             Some("string") => "x".into(),
             Some("object") => serde_json::json!({}),
+            Some("array") => serde_json::json!([]),
             Some(_) => 1.into(),
         };
         let action: serde_json::Map<_, _> = props.iter().map(|(k, p)| (k.clone(), value(p))).collect();
         parse_turn(&serde_json::json!({"actions": [action]}).to_string()).unwrap_or_else(|e| panic!("{e}: {action:?}"));
     }
     assert!(examples > 35, "only {examples} examples found in the schema");
+}
+
+#[test]
+fn a_lesson_is_for_point_mode_and_points_at_real_controls() {
+    let d = doc();
+    let run = |mode, steps: &str| {
+        let turn =
+            parse_turn(&format!(r#"{{"actions":[{{"type":"lesson","title":"Beat","parts":[{{"title":"Tempo","steps":[{steps}]}}]}}]}}"#));
+        plan(&d, mode, &turn.unwrap()).map(|p| p.lesson.map(|l| l.parts.len()))
+    };
+    let tempo = r#"{"target":"transport.bpm","note":"Type 84."}"#;
+    assert_eq!(run(Mode::Teach, tempo), Ok(Some(1)));
+    assert_eq!(run(Mode::Teach, r#"{"target":"track:selected:lane","note":"Draw a clip."}"#), Ok(Some(1)));
+    assert_eq!(run(Mode::Assist, tempo), Ok(None));
+    assert_eq!(run(Mode::Teach, ""), Err(AssistantError::EmptyLesson));
+    let wrong = |s| matches!(run(Mode::Teach, s), Err(AssistantError::UnknownTarget(_)));
+    assert!(wrong(r#"{"target":"transport.magic","note":""}"#) && wrong(r#"{"target":"inspector.pan","note":"","track":99}"#));
 }
 
 #[test]

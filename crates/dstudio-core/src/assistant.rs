@@ -50,15 +50,44 @@ pub enum AssistantAction {
     /// Put one of the project's audio files (`assets[].id`) into a sample slot of a built-in
     /// device: slot 0 of the Sampler, or a pad of the Drum Rack (slot = pad index).
     LoadSample { device: crate::device::DeviceId, slot: u32, asset: AssetId },
-    /// Point at a UI element (stable target id from [`UI_TARGETS`], or a
-    /// per-track target like `track:<id>:volume`).
-    Highlight { target: String, note: String },
+    /// Point at a UI element. In Point mode a turn's highlights are the steps of a walkthrough.
+    Highlight(PointAt),
+    /// Point mode: something with several parts, taught one after the other.
+    Lesson(Lesson),
     /// Plain-language explanation shown in the chat.
     Explain { text: String },
     /// Something done to the app rather than to the project.
     App { action: AppAction },
     /// The answer explains how to do something with Device's controls: the chat offers to show it.
     OfferToShow,
+}
+
+/// One control to use, and what to do with it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PointAt {
+    /// A stable target id from [`UI_TARGETS`], or a per-track one like `track:<id>:volume`
+    /// (`track:selected:volume` for the track that is selected by then).
+    pub target: String,
+    pub note: String,
+    /// The track that has to be selected for the control to be about it (inspector and devices).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub track: Option<TrackId>,
+}
+
+/// A lesson: parts that are each walked through, then heard.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Lesson {
+    pub title: String,
+    pub parts: Vec<LessonPart>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct LessonPart {
+    pub title: String,
+    pub steps: Vec<PointAt>,
+    /// First and last bar to play in a loop once the part is in place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bars: Option<(i64, i64)>,
 }
 
 /// What the assistant can ask of the app itself. [`plan`] checks it like an edit; the app runs it
@@ -120,6 +149,15 @@ impl From<ModeName> for Mode {
     }
 }
 
+fn check_bars(bars: Option<(i64, i64)>) -> Result<(), EditError> {
+    match bars {
+        Some((a, b)) if !(1..=9_999).contains(&a) || !(a..=9_999).contains(&b) => {
+            Err(EditError::InvalidValue { field: "bars", reason: "must be the first and the last bar, from 1".into() })
+        }
+        _ => Ok(()),
+    }
+}
+
 impl AppAction {
     /// Point answers may start and stop playback and switch the mode; the rest is the user's to do.
     fn allowed_in_point(&self) -> bool {
@@ -149,12 +187,7 @@ impl AppAction {
                 {
                     return Err(EditError::SectionNotFound(*id));
                 }
-                match bars {
-                    Some((a, b)) if !(1..=9_999).contains(a) || !(*a..=9_999).contains(b) => {
-                        Err(EditError::InvalidValue { field: "bars", reason: "must be the first and the last bar, from 1".into() })
-                    }
-                    _ => Ok(()),
-                }
+                check_bars(*bars)
             }
             AppAction::Stop | AppAction::Save | AppAction::SetMode { .. } => Ok(()),
         }
@@ -172,6 +205,8 @@ pub enum AssistantError {
     EditInTeachMode { index: usize },
     #[error("unknown UI target {0:?}")]
     UnknownTarget(String),
+    #[error("a lesson needs parts, each with steps")]
+    EmptyLesson,
     #[error("action {index} is invalid: {error}")]
     InvalidEdit { index: usize, error: EditError },
     #[error("malformed assistant output: {0}")]
@@ -183,7 +218,8 @@ pub enum AssistantError {
 pub struct Plan {
     /// All edits as one atomic batch (None when the turn has no edits).
     pub batch: Option<Command>,
-    pub highlights: Vec<(String, String)>,
+    pub highlights: Vec<PointAt>,
+    pub lesson: Option<Lesson>,
     pub explanations: Vec<String>,
     /// Plain sentences describing each edit, as in the action log
     /// ("Added an audio track, Drums.").
@@ -231,6 +267,8 @@ pub const UI_TARGETS: &[&str] = &[
     "timeline.snap",
     "timeline.add_track",
     "timeline.ruler",
+    "timeline.lanes",
+    "browser.panel",
     "inspector.input",
     "inspector.output",
     "inspector.trim",
@@ -239,6 +277,7 @@ pub const UI_TARGETS: &[&str] = &[
     "inspector.mono",
     "inspector.fader",
     "devices.add_device",
+    "clip.editor",
 ];
 
 const TRACK_TARGET_PARTS: &[&str] = &["header", "mute", "solo", "arm", "pan", "volume", "lane"];
@@ -249,10 +288,31 @@ fn valid_target(p: &Project, t: &str) -> bool {
     }
     // track:<id>:<part>
     let mut it = t.split(':');
-    match (it.next(), it.next().and_then(|s| s.parse::<u64>().ok()), it.next(), it.next()) {
-        (Some("track"), Some(id), Some(part), None) => p.track(TrackId(id)).is_some() && TRACK_TARGET_PARTS.contains(&part),
+    match (it.next(), it.next(), it.next(), it.next()) {
+        (Some("track"), Some(id), Some(part), None) => {
+            let known = id == "selected" || id.parse::<u64>().is_ok_and(|id| p.track(TrackId(id)).is_some());
+            known && TRACK_TARGET_PARTS.contains(&part)
+        }
         _ => false,
     }
+}
+
+fn check_lesson(p: &Project, l: &Lesson) -> Result<(), AssistantError> {
+    if l.parts.is_empty() || l.parts.iter().any(|part| part.steps.is_empty()) {
+        return Err(AssistantError::EmptyLesson);
+    }
+    for (index, part) in l.parts.iter().enumerate() {
+        part.steps.iter().try_for_each(|at| check_point(p, at))?;
+        check_bars(part.bars).map_err(|error| AssistantError::InvalidEdit { index, error })?;
+    }
+    Ok(())
+}
+
+fn check_point(p: &Project, at: &PointAt) -> Result<(), AssistantError> {
+    if !valid_target(p, &at.target) || at.track.is_some_and(|t| p.track(t).is_none()) {
+        return Err(AssistantError::UnknownTarget(at.target.clone()));
+    }
+    Ok(())
 }
 
 /// Parse raw model output (JSON) into a turn.
@@ -317,6 +377,7 @@ fn number_new_notes(v: &mut Value) {
 /// Validate a turn for `mode` against the document without changing it.
 pub fn plan(doc: &Document, mode: Mode, turn: &AssistantTurn) -> Result<Plan, AssistantError> {
     let mut highlights = Vec::new();
+    let mut lesson = None;
     let mut explanations = Vec::new();
     let mut edits = Vec::new();
     let mut app = Vec::new();
@@ -330,7 +391,8 @@ pub fn plan(doc: &Document, mode: Mode, turn: &AssistantTurn) -> Result<Plan, As
             AssistantAction::App { action } => app.push((index, action.clone())),
             AssistantAction::OfferToShow => offer_to_show = mode == Mode::Assist,
             // Checked after the dry run: a turn may point at a track it creates.
-            AssistantAction::Highlight { target, note } => highlights.push((target.clone(), note.clone())),
+            AssistantAction::Highlight(at) => highlights.push(at.clone()),
+            AssistantAction::Lesson(l) => lesson = (mode == Mode::Teach).then(|| l.clone()),
             AssistantAction::Explain { text } => explanations.push(text.clone()),
             AssistantAction::Edit { .. }
             | AssistantAction::SetTrackVolumeDb { .. }
@@ -372,15 +434,18 @@ pub fn plan(doc: &Document, mode: Mode, turn: &AssistantTurn) -> Result<Plan, As
         summary.push(describe(&cmd, &before, &scratch));
         commands.push(cmd);
     }
-    if let Some((target, _)) = highlights.iter().find(|(target, _)| !valid_target(&scratch, target)) {
-        return Err(AssistantError::UnknownTarget(target.clone()));
+    for at in &highlights {
+        check_point(&scratch, at)?;
+    }
+    if let Some(l) = &lesson {
+        check_lesson(&scratch, l)?;
     }
     for (index, action) in &app {
         action.check(&scratch).map_err(|error| AssistantError::InvalidEdit { index: *index, error })?;
     }
     let batch = (!commands.is_empty()).then(|| Command::Batch { label: "Assistant Edit".into(), commands });
     let app = app.into_iter().map(|(_, action)| action).collect();
-    Ok(Plan { batch, highlights, explanations, summary, app, offer_to_show })
+    Ok(Plan { batch, highlights, lesson, explanations, summary, app, offer_to_show })
 }
 
 /// The edit behind [`AssistantAction::AddBuiltinDevice`].
@@ -637,11 +702,35 @@ pub fn tool_schema() -> Value {
             "action": {"type": "object", "required": ["do"], "description": examples_help(
                 "Something done to the app, after the turn's edits. One of these; the ids and values are examples.", APP_EXAMPLES)}
         }}));
+        kinds.push(json!({"type": "object", "required": ["type", "title", "parts"], "description":
+            "Point mode, for something with several parts (a beat with a bass line): instead of highlights, a lesson of 2 to 6 parts, \
+             starting with the tempo and the key if they matter. Each part is walked through, then plays in a loop over its bars.",
+            "properties": {
+                "type": {"const": "lesson"}, "title": {"type": "string"},
+                "parts": {"type": "array", "items": {"type": "object", "required": ["title", "steps"], "properties": {
+                    "title": {"type": "string"},
+                    "steps": {"type": "array", "items": {"type": "object", "required": ["target", "note"], "properties": point_schema(None)}},
+                    "bars": {"type": "array", "items": {"type": "integer", "minimum": 1}, "description": "[first, last]"}}}}}}));
         kinds.push(json!({"type": "object", "required": ["type"], "description":
             "Add this when your `explain` answers a how-to question by walking through Device's controls: the chat then offers to show it.",
             "properties": {"type": {"const": "offer_to_show"}}}));
     }
     schema
+}
+
+/// The fields of a [`PointAt`], with the action's `type` where it is one.
+fn point_schema(kind: Option<&str>) -> Value {
+    let mut fields = json!({
+        "target": {"type": "string", "description":
+            "One of UI_TARGETS or track:<id>:<header|mute|solo|arm|pan|volume|lane>; track:selected:... is the track selected by then",
+            "examples": UI_TARGETS},
+        "note": {"type": "string", "description": "What to do with this control, one short sentence"},
+        "track": {"type": "integer", "minimum": 1, "description": "For inspector and device controls: the track that has to be selected first"},
+    });
+    if let Some(kind) = kind {
+        fields["type"] = json!({"const": kind});
+    }
+    fields
 }
 
 /// [`tool_schema`] without what acts on the app itself: for other apps that control Device.
@@ -668,11 +757,7 @@ pub fn project_tool_schema() -> Value {
             {"type": "object", "required": ["type", "device", "slot", "asset"], "description":
                 "Load a project audio file (assets[].id) into a sample slot: the Sampler's slot 0, or a Drum Rack pad (slot = pad).",
              "properties": {"type": {"const": "load_sample"}, "device": id, "slot": {"type": "integer", "minimum": 0}, "asset": id}},
-            {"type": "object", "required": ["type", "target", "note"], "properties": {
-                "type": {"const": "highlight"},
-                "target": {"type": "string", "description": "One of UI_TARGETS or track:<id>:<header|mute|solo|arm|pan|volume|lane>",
-                           "examples": UI_TARGETS},
-                "note": {"type": "string"}}},
+            {"type": "object", "required": ["type", "target", "note"], "properties": point_schema(Some("highlight"))},
             {"type": "object", "required": ["type", "text"], "properties": {
                 "type": {"const": "explain"}, "text": {"type": "string"}}}
         ]}}}

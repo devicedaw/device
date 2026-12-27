@@ -437,6 +437,11 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
         c.rename_project(name.as_str());
     });
     on!(on_chat_dismiss_notice, |c| c.assistant_dismiss_notice());
+    on!(on_walk_action, |c, a: slint::SharedString| c.walk_action(a.as_str()));
+    on!(on_lesson_go_on, |c| c.lesson_go_on());
+    on!(on_lesson_close, |c| c.lesson_close());
+    on!(on_basics_start, |c, i: i32| c.basics_start(usize::try_from(i).ok()));
+    on!(on_basics_close, |c| c.basics_close());
     on!(on_tour_action, |c, a: slint::SharedString| c.tour_action(a.as_str()));
     on!(on_chat_toggle_entry, |c, i: i32| c.assistant_toggle_entry(i.max(0) as usize));
     on!(on_chat_remove_context, |c| c.assistant_remove_context());

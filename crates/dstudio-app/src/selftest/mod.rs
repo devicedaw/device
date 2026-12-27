@@ -33,7 +33,7 @@ mod window;
 
 use crate::AppWindow;
 use asks::ask_steps;
-use assistant::{api_key_steps, ask_clip_steps, assistant_chat_steps, assistant_full_steps, smart_fill_steps};
+use assistant::{api_key_steps, ask_clip_steps, assistant_chat_steps, assistant_full_steps, smart_fill_steps, walkthrough_steps};
 use automation::{automation_lane_steps, automation_steps, tempo_steps};
 use builtin_devices::{
     analyzer_device_steps, builtin_device_steps, builtin_each_steps, custom_view_steps, dynamics_device_steps, field_device_steps,
@@ -205,6 +205,7 @@ const SECTIONS: &[(usize, &str, fn() -> Vec<Step>)] = &[
     (3, "ask_clip_steps", ask_clip_steps),
     (3, "assistant_full_steps", assistant_full_steps),
     (3, "assistant_chat_steps", assistant_chat_steps),
+    (3, "walkthrough_steps", walkthrough_steps),
     (3, "rename_project_steps", rename_project_steps),
     (3, "effect_select_steps", effect_select_steps),
 ];

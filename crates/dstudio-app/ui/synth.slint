@@ -590,8 +590,8 @@ export component SynthMenuList inherits Rectangle {
             x: 4px; y: it.y; width: root.width - 8px; height: 20.5px;
             if it.separator: Rectangle { x: 6px; y: -2px; width: parent.width - 12px; height: max(0.5px, 1phx); background: Tokens.ink(#3a3b40); }
             Rectangle { border-radius: 4px; background: ta.has-hover && it.enabled ? Tokens.accent : transparent; }
-            Text { x: it.submenu ? 18px : 10px; text: it.label; color: it.enabled ? Tokens.ink(#f0f0f2) : Tokens.ink(#7f8085); font-size: it.enabled ? 9.5px : 8.5px; font-weight: 600; vertical-alignment: center; }
-            Text { x: parent.width - 10px - self.preferred-width; text: it.shortcut; color: Tokens.ink(#c9c9cc); font-size: 9px; vertical-alignment: center; }
+            Text { x: it.submenu ? 18px : 10px; text: it.label; color: !it.enabled ? Tokens.ink(#7f8085) : ta.has-hover ? Tokens.on-accent : Tokens.ink(#f0f0f2); font-size: it.enabled ? 9.5px : 8.5px; font-weight: 600; vertical-alignment: center; }
+            Text { x: parent.width - 10px - self.preferred-width; text: it.shortcut; color: ta.has-hover && it.enabled ? Tokens.on-accent : Tokens.ink(#c9c9cc); font-size: 9px; vertical-alignment: center; }
             ta := TouchArea { enabled: it.enabled; clicked => { root.picked(i); } }
         }
     }

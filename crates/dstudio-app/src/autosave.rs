@@ -404,7 +404,7 @@ fn adopt(dir: &Path, from: &str, to: &str) -> std::io::Result<()> {
 /// Writes the backup, the chat in it and the note beside it (on the autosave thread).
 fn write_backup(
     project: &dstudio_core::Project,
-    chat: &[crate::assistant::panel::Entry],
+    chat: &crate::assistant::chat_file::Chat,
     project_dir: Option<String>,
     dir: &Path,
     session: &str,
@@ -480,7 +480,7 @@ impl Controller {
         self.prepare_for_save();
         let project = self.project().clone();
         let project_dir = self.project_dir.as_ref().map(|p| p.to_string_lossy().into_owned());
-        let chat = self.assistant.settled();
+        let chat = self.chat_now();
         let write =
             std::thread::Builder::new().name("autosave".into()).spawn(move || write_backup(&project, &chat, project_dir, &dir, &session));
         match write {

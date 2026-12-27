@@ -151,7 +151,12 @@ pub fn system_prompt(mode: Mode) -> String {
         Mode::Teach => {
             "MODE: TEACH. You must NEVER change the project: do not emit `edit`, `set_track_volume_db`, `add_builtin_device` or `load_sample` actions (they are rejected and \
              the whole turn fails). Of the `app` actions only `play`, `stop` and `set_mode` are allowed, when the user asks for them. Only `highlight` the controls the user should use (each with a short note on what to do) and \
-             `explain` the steps in plain language, so the user learns to do it themselves."
+             `explain` the steps in plain language, so the user learns to do it themselves. \
+             The highlights of a turn are the steps of a walkthrough: the app rings one control at a time, in your order, and goes on \
+             when the user has used it, so give one instruction per highlight. It leads the user to a closed panel by itself: no step \
+             for that. Give inspector and device steps the `track` they are about. After a step that adds a track, \
+             `track:selected:<part>` is that new track; `clip.editor` is the note grid of the selected MIDI clip. When the user wants to \
+             learn to make something with several parts, answer with a `lesson` instead of highlights."
         }
     };
     format!(
@@ -455,6 +460,11 @@ mod live_api {
         let mut doc = Document::new(Project::default());
         let plan = turn(&p, &mut doc, Mode::Teach, "How do I change the tempo?");
         assert!(plan.batch.is_none(), "Point mode never edits");
-        assert!(!plan.highlights.is_empty() || !plan.explanations.is_empty(), "Point mode shows or explains something");
+        assert!(!plan.highlights.is_empty(), "Point mode shows it");
+
+        let plan = turn(&p, &mut doc, Mode::Teach, "Teach me to make a slow beat with a bass line.");
+        let lesson = plan.lesson.expect("something with several parts is a lesson");
+        assert!(plan.batch.is_none() && lesson.parts.len() > 1, "{} parts", lesson.parts.len());
+        eprintln!("  lesson: {lesson:#?}");
     }
 }

@@ -1240,6 +1240,14 @@ pads on its steps. `StepPattern::played` does the rounding.
 `ComposerUi::keys` holds the clip and press count of the last use of the pattern list; `composer_key` takes ↑ and ↓ before the key map
 while they match. `ComposerEdit::Keep` drops the kept notes.
 
+### 2026-12-27: Point's walkthroughs and lessons (spec 068)
+
+A Point answer's highlights are the steps of a `Walk` (`assistant/walkthrough.rs`). Each control's state is one number
+(`target_state`); a step is done once that number has changed and rested for 0.9 s, so it doesn't matter how the user changed it. A
+control that is out of sight is reached through another one (`way_to`), or with Show me. A lesson (`assistant/lesson.rs`) is a list of
+such walkthroughs with a card, kept in `chat.json`; the four in `BASICS` need no API key and are kept out of it. The timed rings
+stay for the record setup hints, Assist answers and other apps.
+
 ### 2026-12-27: the assistant's chat (spec 067)
 
 A message is an `Ask`: its text with the mode and selection it was written for. One runs at a time and the rest wait in

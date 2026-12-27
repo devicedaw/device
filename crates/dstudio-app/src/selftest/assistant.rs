@@ -372,6 +372,128 @@ pub(super) fn assistant_chat_steps() -> Vec<Step> {
     ]
 }
 
+/// A Point answer walked through (spec 068): the metronome pressed where the ring is, then a control
+/// behind the mixer, reached with Show me; Escape closes it. Then one of Device's own lessons.
+pub(super) fn walkthrough_steps() -> Vec<Step> {
+    use crate::assistant::provider::Provider;
+    use Step::*;
+    thread_local! {
+        static BEFORE: std::cell::RefCell<Option<std::sync::Arc<Provider>>> = const { std::cell::RefCell::new(None) };
+        static METRONOME: Cell<bool> = const { Cell::new(false) };
+    }
+    /// The bubble: its title, counter and button.
+    fn bubble(a: &AppWindow) -> Option<(String, String, String)> {
+        let s = a.global::<Studio>();
+        let w = s.get_walk();
+        s.get_walk_visible().then(|| (w.place.title.into(), w.counter.into(), w.next.into()))
+    }
+    fn is(a: &AppWindow, title: &str, counter: &str, next: &str) -> Result<(), String> {
+        let shown = bubble(a);
+        (shown == Some((title.into(), counter.into(), next.into()))).then_some(()).ok_or(format!("{shown:?}"))
+    }
+    // The ring's control.
+    fn press_ringed(a: &AppWindow) {
+        let p = a.global::<Studio>().get_walk().place;
+        click(a, p.x + p.w / 2.0, p.y + p.h / 2.0);
+    }
+    let rest =
+        || Box::new(|_: &AppWindow, _: &Rc<std::cell::RefCell<Controller>>| std::thread::sleep(std::time::Duration::from_millis(950)));
+    vec![
+        DoC(
+            "walkthrough: with the mixer open, ask in Point mode for something with two steps",
+            Box::new(|_, ctl| {
+                let mut c = ctl.borrow_mut();
+                METRONOME.set(c.metronome_on);
+                let answer = r#"{"actions":[{"type":"highlight","target":"transport.metronome","note":"Turn on the metronome."},
+                    {"type":"highlight","target":"inspector.pan","note":"Move the track to one side."}]}"#;
+                let turns = Provider::fixture_from_json(answer, "walkthrough").expect("turns");
+                BEFORE.replace(Some(std::mem::replace(&mut c.provider, std::sync::Arc::new(turns))));
+                c.assistant_open = true;
+                c.assistant_new_chat();
+                c.assistant_set_mode(true);
+                if !c.mixer_open {
+                    c.toggle_mixer();
+                }
+                c.assistant_send("how do I practise with a click?");
+            }),
+        ),
+        Check("walkthrough: a moment for the answer", Box::new(|_, _| Ok(()))),
+        Check("walkthrough: only the first step shows", Box::new(|_, a| is(a, "Metronome", "1 of 2", "Next"))),
+        DoC("walkthrough: press the ringed metronome", Box::new(|a, _| press_ringed(a))),
+        Check(
+            "walkthrough: the metronome is on",
+            Box::new(|c, _| (c.metronome_on != METRONOME.get()).then_some(()).ok_or("unchanged".into())),
+        ),
+        DoC("walkthrough: a second later", rest()),
+        Check(
+            "walkthrough: the second step starts with the mixer it is behind",
+            Box::new(|_, a| is(a, "Close the mixer", "2 of 2", "Done")),
+        ),
+        DoC("walkthrough: Show me", Box::new(|_, ctl| ctl.borrow_mut().walk_action("show"))),
+        Check(
+            "walkthrough: the mixer is closed and the pan knob ringed",
+            Box::new(|c, a| (!c.mixer_open).then_some(()).ok_or("mixer open".to_string()).and_then(|()| is(a, "Pan", "2 of 2", "Done"))),
+        ),
+        DoC("walkthrough: Escape", Box::new(|a, _| key(a, Key::Escape, false, false))),
+        Check(
+            "walkthrough: it is closed, and the chat has its steps",
+            Box::new(|c, a| {
+                let steps = c.assistant.last().map(|e| e.steps.len());
+                (bubble(a).is_none() && steps == Some(2)).then_some(()).ok_or(format!("{:?} {steps:?}", bubble(a)))
+            }),
+        ),
+        DoC(
+            "walkthrough: start Device's lesson about the devices",
+            Box::new(|_, ctl| {
+                let mut c = ctl.borrow_mut();
+                c.assistant_new_chat();
+                c.basics_start(Some(3));
+            }),
+        ),
+        Check(
+            "walkthrough: its card and first step show",
+            Box::new(|c, a| {
+                let card = a.global::<Studio>().get_lesson();
+                (card.shown && card.part == "Open the devices" && bubble(a).is_some())
+                    .then_some(())
+                    .ok_or(format!("{card:?} {:?}", c.lesson_card()))
+            }),
+        ),
+        DoC(
+            "walkthrough: through its steps with Next",
+            Box::new(|_, ctl| {
+                let mut c = ctl.borrow_mut();
+                (0..3).for_each(|_| c.walk_action("next"));
+            }),
+        ),
+        Check(
+            "walkthrough: the lesson is ticked off and its card offers Done",
+            Box::new(|c, a| {
+                let button = a.global::<Studio>().get_lesson().button;
+                let taken = c.settings.prefs.lessons.done.iter().any(|t| t == "Open the devices");
+                (button == "Done" && taken && bubble(a).is_none()).then_some(()).ok_or(format!("{button:?} taken {taken}"))
+            }),
+        ),
+        DoC(
+            "walkthrough: put everything back",
+            Box::new(|_, ctl| {
+                let mut c = ctl.borrow_mut();
+                c.lesson_close();
+                c.settings.prefs.lessons = Default::default();
+                if c.metronome_on != METRONOME.get() {
+                    c.toggle_metronome();
+                }
+                if let Some(p) = BEFORE.take() {
+                    c.provider = p;
+                }
+                c.assistant_set_mode(false);
+                c.assistant_new_chat();
+                c.assistant_open = false;
+            }),
+        ),
+    ]
+}
+
 /// Smart Fill (spec 021): the mode on, a range dragged on the instrument track, the box, a Type and
 /// a Genre picked from their menus, a Create from the library as one undo step, undo, Escape.
 pub(super) fn smart_fill_steps() -> Vec<Step> {

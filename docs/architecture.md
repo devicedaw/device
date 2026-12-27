@@ -105,6 +105,8 @@ the AI assistant:
   `Document::execute(cmd, Origin::Assistant)` → one undo step per assistant turn (a `Batch`).
 - **Teach mode** ("Point" in the UI): the model may only return *highlight* directives
   (stable UI element ids) and explanations. Any `Command` it returns is rejected.
+- **Highlights** in Point mode are the steps of a walkthrough, and a **lesson** is several of those with bars to loop. Both name
+  controls by the ids in `UI_TARGETS` or `track:<id>:<part>`, checked with the turn.
 - **App actions** (play, stop, record, save, open the export window, switch mode) are checked with the turn's edits and run after
   them. Only Device's own assistant has them.
 - Runs out of process or async. The DAW works fully offline. AI never touches engine memory.

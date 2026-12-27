@@ -624,6 +624,7 @@ pub struct Controller {
     track_levels_model: Rc<VecModel<TrackLevel>>,
     chat_model: Rc<VecModel<ChatEntry>>,
     chat_queue_model: Rc<VecModel<SharedString>>,
+    basics_model: Rc<VecModel<crate::BasicLesson>>,
     chat_rev: Option<u64>,
     highlights_model: Rc<VecModel<HighlightRect>>,
     // ---- synth device (src/devices_ui/synth/) ----
@@ -823,6 +824,7 @@ impl Controller {
             track_levels_model: Rc::new(VecModel::default()),
             chat_model: Rc::new(VecModel::default()),
             chat_queue_model: Rc::new(VecModel::default()),
+            basics_model: Rc::new(VecModel::default()),
             chat_rev: None,
             highlights_model: Rc::new(VecModel::default()),
             synth: SynthUi::default(),
@@ -883,6 +885,7 @@ impl Controller {
         s.set_track_levels(ModelRc::from(self.track_levels_model.clone()));
         s.set_chat(ModelRc::from(self.chat_model.clone()));
         s.set_chat_queue(ModelRc::from(self.chat_queue_model.clone()));
+        s.set_basics(ModelRc::from(self.basics_model.clone()));
         s.set_highlights(ModelRc::from(self.highlights_model.clone()));
         s.set_pr_bar_labels(ModelRc::from(self.pr_bar_model.clone()));
         s.set_pr_key_labels(ModelRc::from(self.pr_key_model.clone()));
@@ -1484,7 +1487,7 @@ impl Controller {
 
     /// Scroll the timeline vertically so track `id`'s row (or, for a row taller than the lanes,
     /// its middle) is in view.
-    fn reveal_track(&mut self, id: TrackId) {
+    pub(crate) fn reveal_track(&mut self, id: TrackId) {
         let Some(i) = self.project().track_index(id) else { return };
         if self.view.is_pinned(i) {
             return; // A pinned return row is always in view.
@@ -1944,7 +1947,7 @@ impl Controller {
         self.rename_draft = None;
         self.bottom_restore.clear();
         self.doc = Document::new(project);
-        self.assistant_set_chat(Vec::new());
+        self.assistant_set_chat(Default::default());
         self.devices.modu.bases_pending = true;
         self.selected_track = self.project().tracks.first().map(|t| t.id);
         self.selected_clip = None;
@@ -2994,6 +2997,16 @@ impl Controller {
             s.set_coach(c);
         }
 
+        // A Point walkthrough's step, moving on when it is done.
+        if self.assistant.walk.is_some() || s.get_walk_visible() {
+            let (w, h) = content_size(app);
+            let mark = self.walk_mark(&self.layout_at(w, h, s.get_sounds_visible()));
+            s.set_walk_visible(mark.is_some());
+            if let Some(m) = mark.filter(|m| s.get_walk() != *m) {
+                s.set_walk(m);
+            }
+        }
+
         // Assistant highlights (pulse for HIGHLIGHT_SECS, then expire).
         let highlighting = !self.assistant.highlights.is_empty();
         if highlighting || self.highlights_model.row_count() > 0 {
@@ -3208,6 +3221,9 @@ impl Controller {
         s.set_tour_title(crate::tour::STEPS[crate::tour::Tour::step_index(tp)].title.into());
         s.set_tour_first(crate::tour::Tour::step_index(tp) == 0);
         s.set_tour_last(crate::tour::Tour::step_index(tp) + 1 == crate::tour::STEPS.len());
+        s.set_lesson(self.lesson_card());
+        let basics = self.basics_rows().into_iter().map(|(title, done)| crate::BasicLesson { title: title.into(), done }).collect();
+        sync_model(&self.basics_model, basics);
         // Ask focuses the composer once the panel exists (an update after it opened).
         if self.assistant.focus_pending && self.assistant.shown && self.assistant_open {
             self.assistant.focus_pending = false;

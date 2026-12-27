@@ -144,7 +144,7 @@ pub fn coach_rect(l: &Layout, p: &TourPrefs) -> Option<HighlightRect> {
     let step = &STEPS[Tour::step_index(p)];
     let t = highlight::target_rect(l, step.target, |_| None)?;
     let r = highlight::ring(t, l.w, l.h);
-    let (bx, by, above) = coach_anchor(r, l.w, l.h);
+    let (bx, by, above) = coach_anchor(r, l.w, l.h, POPOVER_H);
     Some(HighlightRect { x: r.0, y: r.1, w: r.2, h: r.3, r: r.4, bx, by, above, title: step.title.into(), note: step.body.into() })
 }
 
@@ -153,10 +153,16 @@ pub const POPOVER_W: f32 = 238.0;
 /// Popover height (title, one or two lines of help, the button row).
 pub const POPOVER_H: f32 = 108.8;
 
+/// Height of a popover with `note` in it, close enough to find room for it: a line holds about 42
+/// characters, and two of them fit in [`POPOVER_H`].
+pub fn popover_h(note: &str) -> f32 {
+    POPOVER_H + note.chars().count().div_ceil(42).saturating_sub(2) as f32 * 13.6
+}
+
 /// Where the popover sits beside a ring: to the right of tall areas that leave room (the
 /// browser), else below, else above. Returns (x, y, above); y is the popover's bottom when
 /// above, as for Point bubbles.
-pub fn coach_anchor(ring: (f32, f32, f32, f32, f32), win_w: f32, win_h: f32) -> (f32, f32, bool) {
+pub fn coach_anchor(ring: (f32, f32, f32, f32, f32), win_w: f32, win_h: f32, popover_h: f32) -> (f32, f32, bool) {
     let gap = 6.8;
     let (x, y, w, h, _) = ring;
     let right = x + w + gap;
@@ -164,7 +170,7 @@ pub fn coach_anchor(ring: (f32, f32, f32, f32, f32), win_w: f32, win_h: f32) -> 
         return (right, y + 13.6, false);
     }
     let below = y + h + gap;
-    if below + POPOVER_H <= win_h - gap {
+    if below + popover_h <= win_h - gap {
         (x, below, false)
     } else if h > win_h * 0.4 {
         // Tall area with no room around it (the lanes): inside its top-left corner.
@@ -224,9 +230,9 @@ mod tests {
             assistant: true,
             chat_w: crate::splitters::CHAT_MIN_W,
             devices: true,
-            scroll_y: 0.0,
             bottom: highlight::DEFAULT_BOTTOM_H,
             stack: 0.0,
+            full: false,
         };
         for i in 0..STEPS.len() {
             let p = TourPrefs { step: i as u8, closed: false };
