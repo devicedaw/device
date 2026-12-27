@@ -232,8 +232,8 @@ pub enum Command {
     /// two. A looping clip is cut as it plays: a looping MIDI clip's repeats become notes of
     /// the parts; an audio clip cut inside its looped range gets a third part (the next free
     /// id) so that the right part can finish the loop pass and the third loop from the range's
-    /// start. Refused for warped or reversed audio clips, for pattern clips and where a part
-    /// would hold no audio.
+    /// start. A pattern clip's right part stays a pattern where its grid plays the same from the
+    /// cut on, else it becomes notes. Refused where a part would hold no audio.
     SplitClip {
         clip: ClipId,
         at: Ticks,
@@ -2381,13 +2381,18 @@ fn split_clip(p: &mut Project, clip: ClipId, at: Ticks, new_id: ClipId) -> Resul
     }
     let (ti, ci) = p.find_midi_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
     let uncut = p.tracks[ti].midi_clips[ci].clone();
-    if uncut.pattern.is_some() {
-        return Err(invalid("clip", "pattern clips cannot be split"));
-    }
     if at <= uncut.start || at >= uncut.end() {
         return Err(invalid("at", "must fall inside the clip"));
     }
     let rel = at - uncut.start;
+    if let Some(pattern) = &uncut.pattern {
+        let new_id = if new_id.0 == 0 { ClipId(p.alloc_id()) } else { new_id };
+        p.next_id = p.next_id.max(new_id.0 + 1);
+        let (left_lanes, right_lanes) = controllers::split_lanes(&uncut.controllers, rel);
+        let right = MidiClip { id: new_id, controllers: right_lanes, ..pattern_clip_from(&uncut, pattern, rel) };
+        let left = MidiClip { length: rel, controllers: left_lanes, ..uncut.clone() };
+        return Ok(replace_midi_clip(p, ti, ci, left, right));
+    }
     // Where the parts would swing differently from the whole, they keep the notes as they play.
     let looped = uncut.clip_loop.is_some_and(|l| l.on);
     let written = uncut.active_swing().is_some() && (looped || !uncut.swing_survives_shift(rel));
@@ -2451,69 +2456,109 @@ fn split_clip(p: &mut Project, clip: ClipId, at: Ticks, new_id: ClipId) -> Resul
         controllers: right_lanes,
         ..c.clone()
     };
-    let track = p.tracks[ti].id;
+    let left = MidiClip { length: rel, notes: left_notes, controllers: left_lanes, clip_loop: part_loop(rel), ..c.clone() };
+    Ok(replace_midi_clip(p, ti, ci, left, right))
+}
+
+/// The end of [split_clip]: `left` takes the place of the MIDI clip at (ti, ci), `right` joins it.
+fn replace_midi_clip(p: &mut Project, ti: usize, ci: usize, left: MidiClip, right: MidiClip) -> Command {
     let t = &mut p.tracks[ti];
-    t.midi_clips[ci].length = rel;
-    t.midi_clips[ci].notes = left_notes;
-    t.midi_clips[ci].swing = c.swing;
-    t.midi_clips[ci].controllers = left_lanes;
-    t.midi_clips[ci].clip_loop = part_loop(rel);
+    let (track, clip, new_id) = (t.id, left.id, right.id);
+    let uncut = std::mem::replace(&mut t.midi_clips[ci], left);
     t.midi_clips.push(right);
     t.midi_clips.sort_by_key(|c| (c.start, c.id));
-    Ok(Command::Batch {
+    Command::Batch {
         label: "Split Clip".into(),
         commands: vec![
             Command::RemoveMidiClip { clip: new_id },
             Command::RemoveMidiClip { clip },
             Command::AddMidiClip { track, clip: uncut },
         ],
-    })
+    }
+}
+
+/// The part of a pattern clip from `rel` ticks in. It stays a pattern where the grid, started at
+/// the cut, plays the same; elsewhere (a cut between steps, or through a held step) it becomes
+/// the notes that play there.
+fn pattern_clip_from(c: &MidiClip, pattern: &StepPattern, rel: Ticks) -> MidiClip {
+    let step = pattern.rate.ticks();
+    let length = c.length - rel;
+    let mut notes = Vec::new();
+    for n in c.tiled_notes() {
+        let end = n.start + n.length;
+        if n.start >= rel {
+            notes.push(Note { start: n.start - rel, ..n });
+        } else if end - rel >= step {
+            notes.push(Note { start: 0, length: end - rel, ..n });
+        }
+        // The rest of a hit that began before the cut would only sound as a second hit.
+    }
+    midi::sort_notes(&mut notes);
+    let part = MidiClip { start: c.start + rel, length, ..c.clone() };
+    if rel % step == 0 {
+        let started = pattern.started_at((rel / step % pattern.steps as Ticks) as u16);
+        let period = pattern.length();
+        let others = c.notes.iter().filter(|n| n.start < period).map(|n| Note { start: (n.start - rel).rem_euclid(period), ..*n });
+        let grid = MidiClip { notes: steps::bake_into(&started, &others.collect::<Vec<_>>()), pattern: Some(started), ..part.clone() };
+        let mut played = grid.tiled_notes();
+        midi::sort_notes(&mut played);
+        let same =
+            |a: &Note, b: &Note| (a.pitch, a.start, a.length, a.velocity, a.muted) == (b.pitch, b.start, b.length, b.velocity, b.muted);
+        if played.len() == notes.len() && played.iter().zip(&notes).all(|(a, b)| same(a, b)) {
+            return grid;
+        }
+    }
+    for (n, id) in notes.iter_mut().zip(1..) {
+        n.id = id;
+        n.muted |= !pattern.audible(n.pitch);
+    }
+    MidiClip { notes, pattern: None, ..part }
 }
 
 /// [split_clip] for the audio clip at (ti, ci). A looping clip is cut as it plays: the left
 /// part plays up to the cut, and the rest of the loop pass the cut falls in (when it falls
 /// inside the looped range) becomes a part of its own, followed by a part that loops the range
-/// from its start. That part gets the next free id.
+/// from its start. That part gets the next free id. Every part keeps the clip's warp and
+/// direction: a reversed clip's left part plays the end of the source.
 fn split_audio_clip(p: &mut Project, ti: usize, ci: usize, at: Ticks, new_id: ClipId) -> Result<Command, EditError> {
     let c = p.tracks[ti].clips[ci].clone();
-    if c.warp.enabled || c.warp.reverse {
-        return Err(invalid("clip", "warped or reversed clips cannot be split"));
-    }
     let len = p.clip_length_ticks(&c);
     if at <= c.start || at >= c.start + len {
         return Err(invalid("at", "must fall inside the clip"));
     }
     let src_end = c.source_offset + c.source_length;
-    let frame = |ticks: Ticks| (p.clip_source_at(&c, ticks as f64).round() as u64).clamp(c.source_offset, src_end);
-    let too_short = || invalid("at", "the clip is too short to split there");
+    let content = p.content_length_ticks(&c);
+    let frame = |ticks: Ticks| (p.played_source_at(&c, ticks as f64).round() as u64).clamp(c.source_offset, src_end);
+    // The source (first frame, length) that plays from content tick `from` up to `to`; None is
+    // the content's end.
+    let window = |from: Ticks, to: Option<Ticks>| {
+        let (a, b) = (frame(from), to.filter(|&t| t < content).map(frame));
+        if c.warp.reverse {
+            let first = b.unwrap_or(c.source_offset);
+            (first, a.saturating_sub(first))
+        } else {
+            (a, b.unwrap_or(src_end).saturating_sub(a))
+        }
+    };
     let rel = at - c.start;
-    // (timeline start, first content tick, source end, loop) of each part after the cut.
-    let mut parts: Vec<(Ticks, u64, u64, Option<AudioLoop>)> = Vec::new();
-    let mut left = c.clone();
+    // (timeline start, source, loop) of the left part and of each part after the cut.
+    let mut parts: Vec<(Ticks, (u64, u64), Option<AudioLoop>)> = Vec::new();
     match c.clip_loop.filter(|l| l.on) {
         None => {
-            if c.source_length < 2 {
-                return Err(too_short());
-            }
-            let cut = frame(rel).clamp(c.source_offset + 1, src_end - 1);
-            left.source_length = cut - c.source_offset;
-            parts.push((at, cut, src_end, c.clip_loop));
+            parts.push((c.start, window(0, Some(rel)), c.clip_loop));
+            parts.push((at, window(rel, None), c.clip_loop));
         }
         Some(l) => {
             // The loop as it plays: its end is cut at the end of the audio.
-            let le = l.end.min(p.content_length_ticks(&c));
+            let le = l.end.min(content);
             if le - l.start <= 0 {
                 return Err(invalid("clip", "the loop lies past the end of the clip's audio"));
             }
-            left.clip_loop = Some(AudioLoop { length: rel, ..l });
+            parts.push((c.start, (c.source_offset, c.source_length), Some(AudioLoop { length: rel, ..l })));
             // A part that plays the content from `from`, then loops the range, until the end.
             let looping = |start: Ticks, from: Ticks| {
-                (
-                    start,
-                    frame(from),
-                    src_end,
-                    Some(AudioLoop { on: true, start: l.start - from, end: l.end - from, length: c.start + len - start }),
-                )
+                let l = AudioLoop { on: true, start: l.start - from, end: l.end - from, length: c.start + len - start };
+                (start, window(from, None), Some(l))
             };
             let pos = if rel < le { rel } else { l.start + (rel - le) % (le - l.start) };
             if pos <= l.start {
@@ -2521,34 +2566,39 @@ fn split_audio_clip(p: &mut Project, ti: usize, ci: usize, at: Ticks, new_id: Cl
             } else {
                 // The rest of this pass, then the loop from its start.
                 let rest = (le - pos).min(len - rel);
-                parts.push((at, frame(pos), frame(pos + rest), None));
+                parts.push((at, window(pos, Some(pos + rest)), None));
                 if rel + rest < len {
                     parts.push(looping(at + rest, l.start));
                 }
             }
         }
     }
-    if parts.iter().any(|&(_, from, to, _)| to <= from) {
-        return Err(too_short());
+    if parts.iter().any(|&(_, (_, frames), _)| frames == 0) {
+        return Err(invalid("at", "the clip is too short to split there"));
     }
     let fades = c.fades.clamped(len);
-    left.fades = ClipFades { fade_in: fades.fade_in, fade_out: 0 };
-    let n = parts.len();
-    let mut ids = Vec::with_capacity(n);
+    let last = parts.len() - 1;
+    let mut ids = Vec::with_capacity(last);
     let parts: Vec<Clip> = parts
         .into_iter()
         .enumerate()
-        .map(|(i, (start, from, to, clip_loop))| {
-            let id = if i == 0 && new_id.0 != 0 { new_id } else { ClipId(p.alloc_id()) };
-            p.next_id = p.next_id.max(id.0.saturating_add(1));
-            ids.push(id);
-            let fades = ClipFades { fade_in: 0, fade_out: if i + 1 == n { fades.fade_out } else { 0 } };
-            Clip { id, start, source_offset: from, source_length: to - from, clip_loop, fades, ..c.clone() }
+        .map(|(i, (start, (source_offset, source_length), clip_loop))| {
+            let id = match i {
+                0 => c.id,
+                1 if new_id.0 != 0 => new_id,
+                _ => ClipId(p.alloc_id()),
+            };
+            if i > 0 {
+                p.next_id = p.next_id.max(id.0.saturating_add(1));
+                ids.push(id);
+            }
+            let fades = ClipFades { fade_in: if i == 0 { fades.fade_in } else { 0 }, fade_out: if i == last { fades.fade_out } else { 0 } };
+            Clip { id, start, source_offset, source_length, clip_loop, fades, ..c.clone() }
         })
         .collect();
     let track = p.tracks[ti].id;
     let t = &mut p.tracks[ti];
-    t.clips[ci] = left;
+    t.clips.remove(ci);
     t.clips.extend(parts);
     t.clips.sort_by_key(|c| (c.start, c.id));
     let mut commands: Vec<Command> = ids.into_iter().rev().map(|clip| Command::RemoveClip { clip }).collect();

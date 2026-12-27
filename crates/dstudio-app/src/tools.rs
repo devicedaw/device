@@ -174,7 +174,7 @@ impl Controller {
         if self.execute(Command::SplitClip { clip: id, at, new_id }) {
             self.select_clip(Some(new_id));
         } else {
-            self.set_status("This clip can't be split here (warped, reversed and pattern clips can't be split)", 3);
+            self.set_status("The clip is too short to split there", 3);
         }
     }
 

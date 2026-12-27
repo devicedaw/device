@@ -109,6 +109,11 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 
 ### Fixed
 
+- Warped, reversed and step pattern clips can be split, and cut by a selected range. Before, only plain clips could, though
+  imported audio is warped.
+- ⌘E, ⌘R, ⌘L and the clip menu's Remove silence, Transpose, Quantize and Humanize work on every selected clip, and
+  Consolidate joins the selected clips.
+- Remove silence keeps a looped recording's takes.
 - Settings › Audio › Sample rate changes the rate Device works at. Before, it stayed at 48 kHz, and an interface set to
   another rate could not be recorded from.
 - Menus and tooltips show the keys you use, also with another shortcut preset or keys of your own.

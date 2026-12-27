@@ -188,7 +188,7 @@ impl Condition {
             Condition::Always => true,
             Condition::TrackSelected => c.track_selected,
             Condition::TrackHeaderSelected => c.track_header_selected,
-            Condition::ClipSelected => c.clips_selected == 1,
+            Condition::ClipSelected => c.clips_selected >= 1,
             Condition::ClipsSelected => c.clips_selected >= 1,
             Condition::ClipOrSectionSelected => c.clips_selected >= 1 || c.section_selected,
             Condition::RangeSelected => c.range_selected,

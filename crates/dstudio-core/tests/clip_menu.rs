@@ -66,14 +66,11 @@ fn split_audio_clip_divides_the_source_and_undoes() {
 }
 
 #[test]
-fn split_audio_clip_refuses_the_edges_and_warped_clips() {
+fn split_audio_clip_refuses_the_edges() {
     let (mut d, _, c) = audio_doc();
     for at in [4 * PPQ, 5 * PPQ + 4 * 2 * PPQ, 0] {
         assert!(d.execute(Command::SplitClip { clip: c, at, new_id: ClipId(0) }, Origin::User).is_err(), "at {at}");
     }
-    let warp = ClipWarp { reverse: true, ..ClipWarp::default() };
-    d.execute(Command::SetClipWarp { clip: c, warp, label: "Reverse".into() }, Origin::User).unwrap();
-    assert!(d.execute(Command::SplitClip { clip: c, at: 6 * PPQ, new_id: ClipId(0) }, Origin::User).is_err());
     assert_eq!(d.project().tracks[0].clips.len(), 1);
 }
 
@@ -94,17 +91,48 @@ fn split_midi_clip_cuts_crossing_notes_and_undoes() {
 }
 
 #[test]
-fn split_refuses_pattern_clips_and_taken_ids() {
+fn split_refuses_taken_and_unknown_ids() {
     let (mut d, c) = midi_doc();
     assert!(d.execute(Command::SplitClip { clip: c, at: 2 * PPQ, new_id: c }, Origin::User).is_err());
     assert!(d.execute(Command::SplitClip { clip: ClipId(9999), at: 2 * PPQ, new_id: ClipId(0) }, Origin::User).is_err());
-    let mut p = Project::default();
-    let inst = p.tracks[1].id;
-    let pat = MidiClip::empty_pattern(0, StepRows::default());
-    let mut d = Document::new(std::mem::take(&mut p));
-    d.execute(Command::AddMidiClip { track: inst, clip: pat }, Origin::User).unwrap();
-    let id = d.project().tracks[1].midi_clips[0].id;
-    assert!(d.execute(Command::SplitClip { clip: id, at: PPQ, new_id: ClipId(0) }, Origin::User).is_err());
+}
+
+#[test]
+fn split_pattern_clip_plays_on_and_stays_a_pattern_where_it_can() {
+    // A one-bar pattern over two bars: a kick on every beat, swung hats between, a held tom.
+    let mut pattern = StepPattern { swing: 0.5, ..StepPattern::new(StepRows::Pads) };
+    for step in [0, 4, 8, 12] {
+        pattern = pattern.toggled(36, step).toggled(42, step + 1);
+    }
+    pattern = pattern.toggled(45, 5).with_lane(45, 5, StepLane::Tie, 4).with_row_flag(42, false);
+    let step = PPQ / 4;
+    let hits = |c: &MidiClip| -> Vec<(u8, Ticks)> { c.playing_notes().iter().map(|n| (n.pitch, c.start + n.start)).collect() };
+    // (cut, the right part is still a pattern): a repeat, a beat, a step in the held tom, between steps.
+    for (cut, is_pattern) in [(16 * step, true), (20 * step, true), (4 * step, true), (7 * step, false), (4 * step + 10, false)] {
+        let mut d = Document::new(Project::default());
+        let track = d.project().tracks[1].id;
+        let clip = MidiClip { length: 32 * step, ..MidiClip::empty_pattern(PPQ, StepRows::Pads) };
+        d.execute(Command::AddMidiClip { track, clip }, Origin::User).unwrap();
+        let clip = d.project().tracks[1].midi_clips[0].id;
+        d.execute(Command::SetStepPattern { clip, pattern: Some(pattern.clone()) }, Origin::User).unwrap();
+        let before = d.project().tracks.clone();
+        let whole = before[1].midi_clips[0].clone();
+        d.execute(Command::SplitClip { clip, at: PPQ + cut, new_id: ClipId(0) }, Origin::User).unwrap();
+        let parts = d.project().tracks[1].midi_clips.clone();
+        assert_eq!((parts[0].length, parts[1].start, parts[1].end()), (cut, PPQ + cut, whole.end()));
+        assert_eq!(parts[0].pattern, whole.pattern);
+        assert_eq!(parts[1].pattern.is_some(), is_pattern, "cut {cut}");
+        let mut want = hits(&whole);
+        if cut == 7 * step {
+            want.push((45, PPQ + cut)); // the held tom plays on after the cut
+        }
+        let mut got = [hits(&parts[0]), hits(&parts[1])].concat();
+        want.sort();
+        got.sort();
+        assert_eq!(got, want, "cut {cut}");
+        d.undo().unwrap();
+        assert_eq!(d.project().tracks, before);
+    }
 }
 
 #[test]
@@ -194,11 +222,13 @@ fn overlap_doc() -> (Document, TrackId) {
 fn consolidate_joins_overlapping_clips_transitively_and_leaves_the_rest() {
     let (d, track) = overlap_doc();
     let p = d.project();
-    let s = render_plan::consolidate_group(p, ClipId(101)).unwrap();
+    let s = render_plan::consolidate_group(p, &[ClipId(101)]).unwrap();
     assert_eq!((s.track, s.kind, s.start, s.end), (track, TrackKind::Audio, 4 * PPQ, 10 * PPQ));
     assert_eq!(s.clips, vec![ClipId(101), ClipId(102)], "touching and distant clips are not joined");
-    assert_eq!(render_plan::consolidate_group(p, ClipId(102)).unwrap(), s, "same group from either clip");
-    let lone = render_plan::consolidate_group(p, ClipId(104)).unwrap();
+    assert_eq!(render_plan::consolidate_group(p, &[ClipId(102)]).unwrap(), s, "same group from either clip");
+    let picked = render_plan::consolidate_group(p, &[ClipId(104), ClipId(103)]).unwrap();
+    assert_eq!((picked.clips, picked.start, picked.end), (vec![ClipId(103), ClipId(104)], 10 * PPQ, 24 * PPQ), "both selected clips");
+    let lone = render_plan::consolidate_group(p, &[ClipId(104)]).unwrap();
     assert_eq!((lone.clips.len(), lone.start, lone.end), (1, 20 * PPQ, 24 * PPQ), "one clip consolidates alone (bakes its edits)");
 }
 
@@ -206,10 +236,10 @@ fn consolidate_joins_overlapping_clips_transitively_and_leaves_the_rest() {
 fn consolidate_skips_disabled_clips() {
     let (mut d, _) = overlap_doc();
     d.execute(Command::SetClipEnabled { clip: ClipId(102), enabled: false }, Origin::User).unwrap();
-    let s = render_plan::consolidate_group(d.project(), ClipId(101)).unwrap();
+    let s = render_plan::consolidate_group(d.project(), &[ClipId(101)]).unwrap();
     assert_eq!((s.clips, s.end), (vec![ClipId(101)], 8 * PPQ));
-    assert!(render_plan::consolidate_group(d.project(), ClipId(102)).is_none(), "a disabled clip cannot be consolidated");
-    assert!(render_plan::consolidate_group(d.project(), ClipId(999)).is_none());
+    assert!(render_plan::consolidate_group(d.project(), &[ClipId(102)]).is_none(), "a disabled clip cannot be consolidated");
+    assert!(render_plan::consolidate_group(d.project(), &[ClipId(999)]).is_none());
 }
 
 #[test]
@@ -218,7 +248,7 @@ fn consolidate_group_extends_across_a_chain_of_overlaps() {
     // A clip from beat 9 to 11 overlaps 102 (6-10) and 103 (10-12 touches only through it).
     let a = d.project().assets[0].id;
     d.execute(Command::AddClip { track, clip: audio_clip(105, a, 9 * PPQ, 1) }, Origin::User).unwrap();
-    let s = render_plan::consolidate_group(d.project(), ClipId(101)).unwrap();
+    let s = render_plan::consolidate_group(d.project(), &[ClipId(101)]).unwrap();
     assert_eq!(s.clips, vec![ClipId(101), ClipId(102), ClipId(105), ClipId(103)]);
     assert_eq!((s.start, s.end), (4 * PPQ, 12 * PPQ));
 }
@@ -230,7 +260,7 @@ fn render_project_keeps_one_track_and_the_chosen_clips() {
     d.execute(Command::SetTrackPan { track, pan: -0.5 }, Origin::User).unwrap();
     d.execute(Command::SetMasterGain { gain: 0.25 }, Origin::User).unwrap();
     let p = d.project();
-    let s = render_plan::consolidate_group(p, ClipId(101)).unwrap();
+    let s = render_plan::consolidate_group(p, &[ClipId(101)]).unwrap();
     let r = render_plan::render_project(p, &s, render_plan::RenderMode::Material);
     let t = r.track(track).unwrap();
     assert_eq!(t.clips.iter().map(|c| c.id).collect::<Vec<_>>(), vec![ClipId(101), ClipId(102)]);
@@ -252,7 +282,7 @@ fn render_project_takes_consolidate_and_bounce_before_a_muted_master() {
     let (mut d, track) = overlap_doc();
     d.execute(Command::SetMasterMute { mute: true }, Origin::User).unwrap();
     let p = d.project();
-    let s = render_plan::consolidate_group(p, ClipId(101)).unwrap();
+    let s = render_plan::consolidate_group(p, &[ClipId(101)]).unwrap();
     for mode in [render_plan::RenderMode::Material, render_plan::RenderMode::Bounce] {
         let r = render_plan::render_project(p, &s, mode);
         let (snap, _) = snapshot::build(&r, 48_000.0, &HashMap::new());
@@ -279,7 +309,7 @@ fn render_project_keeps_no_clips_samples_or_lanes_on_the_other_tracks() {
     let asset = d.project().assets[0].id;
     let sample = DeviceSample { slot: 0, asset, name: "kick".into(), slices: vec![] };
     d.execute(Command::SetDeviceSample { device: dev, slot: 0, sample: Some(sample) }, Origin::User).unwrap();
-    let s = render_plan::consolidate_group(d.project(), ClipId(101)).unwrap();
+    let s = render_plan::consolidate_group(d.project(), &[ClipId(101)]).unwrap();
     for mode in [render_plan::RenderMode::Material, render_plan::RenderMode::Bounce, render_plan::RenderMode::Stem] {
         let r = render_plan::render_project(d.project(), &s, mode);
         let o = r.track(inst).unwrap();
@@ -324,7 +354,7 @@ fn merge_midi_moves_notes_to_the_span_start_and_cuts_at_each_clip_end() {
     d.execute(Command::AddMidiClip { track: inst, clip: a }, Origin::User).unwrap();
     d.execute(Command::AddMidiClip { track: inst, clip: b }, Origin::User).unwrap();
     let ids: Vec<ClipId> = d.project().tracks[1].midi_clips.iter().map(|c| c.id).collect();
-    let span = render_plan::consolidate_group(d.project(), ids[0]).unwrap();
+    let span = render_plan::consolidate_group(d.project(), &[ids[0]]).unwrap();
     assert_eq!((span.kind, span.start, span.end, span.clips.len()), (TrackKind::Instrument, 4 * PPQ, 10 * PPQ, 2));
     let m = render_plan::merge_midi(d.project(), &span).unwrap();
     assert_eq!((m.name.as_str(), m.start, m.length), ("riff merged", 4 * PPQ, 6 * PPQ));
@@ -351,7 +381,7 @@ fn render_project_leaves_plugin_devices_off_the_other_tracks() {
     };
     let inst = d.project().tracks[1].id;
     d.execute(Command::AddDevice { track: inst, index: None, device: Device::new(clap) }, Origin::User).unwrap();
-    let span = render_plan::consolidate_group(d.project(), ClipId(101)).unwrap();
+    let span = render_plan::consolidate_group(d.project(), &[ClipId(101)]).unwrap();
     assert_eq!(span.track, track);
     let r = render_plan::render_project(d.project(), &span, render_plan::RenderMode::Bounce);
     assert!(r.track(inst).unwrap().devices.is_empty() && r.track(inst).unwrap().mute, "the muted instrument track keeps no plugin");
@@ -373,7 +403,7 @@ fn merge_midi_plays_pattern_clips_repeated_and_without_muted_rows() {
     assert!(clip.notes.iter().any(|n| n.pitch == 38), "the baked pass keeps the muted row's notes");
     d.execute(Command::AddMidiClip { track: inst, clip }, Origin::User).unwrap();
     let id = d.project().tracks[1].midi_clips[0].id;
-    let span = render_plan::consolidate_group(d.project(), id).unwrap();
+    let span = render_plan::consolidate_group(d.project(), &[id]).unwrap();
     let m = render_plan::merge_midi(d.project(), &span).unwrap();
     let got: Vec<(u8, Ticks)> = m.notes.iter().map(|n| (n.pitch, n.start)).collect();
     assert_eq!(got.len(), 2, "{got:?}");
@@ -411,7 +441,7 @@ fn a_bounce_track_sends_and_is_routed_where_its_source_is() {
 fn consolidate_and_bounce_batches_are_one_undo_step() {
     let (mut d, track) = overlap_doc();
     let before = d.project().clone();
-    let s = render_plan::consolidate_group(d.project(), ClipId(101)).unwrap();
+    let s = render_plan::consolidate_group(d.project(), &[ClipId(101)]).unwrap();
     let p = d.project();
     let asset = Asset {
         id: AssetId(500),
@@ -524,15 +554,46 @@ fn frame_at(p: &Project, c: &Clip, at: Ticks) -> Option<i64> {
         }
         None => rel,
     };
-    Some(p.clip_source_at(c, pos as f64).round() as i64)
+    Some(p.played_source_at(c, pos as f64).round() as i64)
+}
+
+#[test]
+fn split_warped_and_reversed_clips_plays_the_same() {
+    let marker = |source, beat| WarpMarker { source, beat };
+    let markers = vec![marker(0, 0.0), marker(48_000, 1.0), marker(144_000, 5.0)];
+    for (enabled, reverse) in [(true, false), (true, true), (false, true)] {
+        let (mut d, _, c) = audio_doc();
+        let warp = ClipWarp { enabled, reverse, speed: 1.5, markers: markers.clone(), ..ClipWarp::default() };
+        d.execute(Command::SetClipWarp { clip: c, warp, label: "Warp".into() }, Origin::User).unwrap();
+        let before = d.project().clone();
+        let orig = before.tracks[0].clips[0].clone();
+        let end = orig.start + before.clip_length_ticks(&orig);
+        let at = orig.start + PPQ + PPQ / 3;
+        d.execute(Command::SplitClip { clip: c, at, new_id: ClipId(0) }, Origin::User).unwrap();
+        let p = d.project();
+        let parts = &p.tracks[0].clips;
+        assert_eq!((parts.len(), parts[1].start), (2, at));
+        assert!((p.clip_length_ticks(&parts[1]) + at - end).abs() <= 1, "ends where the clip ended");
+        assert_eq!(parts[0].source_length + parts[1].source_length, orig.source_length);
+        for t in (orig.start..end - 1).step_by(PPQ as usize / 8) {
+            let want = frame_at(&before, &orig, t).unwrap();
+            let got = parts.iter().find_map(|cl| frame_at(p, cl, t)).unwrap();
+            assert!((want - got).abs() <= 2, "warp {enabled} reverse {reverse}: at tick {t} plays frame {got}, was {want}");
+        }
+        d.undo().unwrap();
+        assert_eq!(d.project().tracks, before.tracks);
+    }
 }
 
 #[test]
 fn split_looped_audio_clip_keeps_what_plays() {
     // 4 beats of audio looping beats 1..3, 16 beats on the timeline: the cuts fall before the
     // loop, in its first pass, in a later repeat and on a repeat boundary.
-    for cut in [PPQ / 2, 2 * PPQ, 9 * PPQ + PPQ / 3, 7 * PPQ] {
+    let cuts = [PPQ / 2, 2 * PPQ, 9 * PPQ + PPQ / 3, 7 * PPQ];
+    for (cut, reverse) in cuts.into_iter().flat_map(|c| [(c, false), (c, true)]) {
         let (mut d, _, c) = audio_doc();
+        let warp = ClipWarp { reverse, ..ClipWarp::default() };
+        d.execute(Command::SetClipWarp { clip: c, warp, label: "Reverse".into() }, Origin::User).unwrap();
         let l = AudioLoop { on: true, start: PPQ, end: 3 * PPQ, length: 16 * PPQ };
         d.execute(Command::SetClipLoop { clip: c, clip_loop: Some(l) }, Origin::User).unwrap();
         let fades = ClipFades { fade_in: PPQ / 4, fade_out: PPQ / 4 };

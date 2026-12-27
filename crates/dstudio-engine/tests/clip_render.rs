@@ -124,7 +124,7 @@ fn consolidate_render_is_unity_level_and_plays_only_the_group() {
     for (id, beat) in [(101, 2), (102, 12)] {
         r.doc.execute(Command::AddClip { track: a, clip: audio_clip(asset, id, beat, 2.0) }, Origin::User).unwrap();
     }
-    let span = render_plan::consolidate_group(r.doc.project(), ClipId(101)).unwrap();
+    let span = render_plan::consolidate_group(r.doc.project(), &[ClipId(101)]).unwrap();
     assert_eq!(span.clips, vec![ClipId(101)], "the clip at beat 12 is apart");
     let out = r.render(&span, RenderMode::Material, 0.0);
     assert_eq!(out.len() / 2, 96_000);
@@ -172,7 +172,7 @@ fn tempo_synced_devices_follow_the_song_tempo_in_quarters_in_compound_meter() {
     }
     r.doc.execute(Command::AddDevice { track: a, index: None, device: gate }, Origin::User).unwrap();
     r.doc.execute(Command::AddClip { track: a, clip: audio_clip(asset, 101, 0, 2.0) }, Origin::User).unwrap();
-    let span = render_plan::consolidate_group(r.doc.project(), ClipId(101)).unwrap();
+    let span = render_plan::consolidate_group(r.doc.project(), &[ClipId(101)]).unwrap();
     let out = r.render(&span, RenderMode::Bounce, 0.0);
     let l: Vec<f32> = out.iter().step_by(2).copied().collect();
     let step = 8000;

@@ -392,6 +392,20 @@ impl Project {
         w.source_at(w.beat_at(clip.source_offset as f64, rate) + ticks / PPQ as f64 * w.speed, rate)
     }
 
+    /// Source frame that plays `ticks` into the clip's content, reversed or not
+    /// ([Project::clip_source_at] counts a reversed clip from the other end).
+    pub fn played_source_at(&self, clip: &Clip, ticks: f64) -> f64 {
+        if !clip.warp.reverse {
+            return self.clip_source_at(clip, ticks);
+        }
+        let end = (clip.source_offset + clip.source_length) as f64;
+        if clip.warp.enabled {
+            return self.clip_source_at(clip, self.clip_ticks_at(clip, end) - ticks);
+        }
+        // Real time runs forward over the tempo changes under the clip either way.
+        end - (self.clip_source_at(clip, ticks) - clip.source_offset as f64)
+    }
+
     /// Ticks after the clip start at which `source` (asset frame) plays.
     pub fn clip_ticks_at(&self, clip: &Clip, source: f64) -> f64 {
         let rate = self.asset(clip.asset).map_or(48_000.0, |a| a.sample_rate);

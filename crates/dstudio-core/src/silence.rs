@@ -89,7 +89,6 @@ pub fn remove(p: &Project, clip: &Clip, peaks: &[[f32; 2]], step: f64) -> Result
     let mut ids = Vec::with_capacity(n);
     for (i, part) in parts.iter().enumerate() {
         let start = starts(part);
-        let by = part.0 as i64 - from as i64;
         let piece = Clip {
             id: if i == 0 { clip.id } else { ClipId(p.next_id + i as u64 - 1) },
             start,
@@ -99,7 +98,6 @@ pub fn remove(p: &Project, clip: &Clip, peaks: &[[f32; 2]], step: f64) -> Result
                 fade_in: if i == 0 && start == clip.start { fades.fade_in } else { 0 },
                 fade_out: if i + 1 == n { fades.fade_out } else { 0 },
             },
-            takes: clip.takes.iter().map(|t| t - by).collect(),
             ..clip.clone()
         };
         ids.push(piece.id);

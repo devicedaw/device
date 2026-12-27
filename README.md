@@ -87,8 +87,8 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   then delete, cut, copy, paste, duplicate, split or loop it with the usual keys) or Scissors (T toggles them; click a
   clip to cut it at the pointer).
   Waveforms, clips and the playhead are drawn on the GPU, so the timeline stays at 60 fps with thousands of clips.
-  Shortcuts cover the common moves: ⇧⌘T adds an instrument track, ⌘R reverses the selected clip, ⌘L loops the selected
-  clip or marker, ⌘D duplicates the selected clip or marker. Click an effect's header to select it (⇧ or ⌘ for more);
+  Shortcuts cover the common moves: ⇧⌘T adds an instrument track, ⌘R reverses the selected clips, ⌘L loops the selected
+  clips or marker, ⌘D duplicates the selected clips or marker. Click an effect's header to select it (⇧ or ⌘ for more);
   ⌘D duplicates the selected effects, ⌘G puts them in a new chain and ⌘⇧G unpacks a selected chain. Settings › Shortcuts lists them all by section; click
   one's keys to record new ones, search by name or key, and reset to the defaults at any time. Its Preset menu swaps in
   the keys of Ableton Live, Logic Pro, GarageBand, FL Studio, Fender Studio Pro, Bitwig, Pro Tools or BandLab. ↑/↓ select the track above

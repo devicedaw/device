@@ -54,19 +54,25 @@ pub fn clip_span(p: &Project, id: ClipId) -> Option<ClipSpan> {
     Some(ClipSpan { track, kind, clips: vec![id], start, end })
 }
 
-/// Consolidate's clips: the clip and every enabled clip of its track that overlaps the range
-/// the group covers so far, repeatedly, so nothing left behind overlaps the new clip. Clips
-/// that only touch are not joined. Disabled clips stay where they are.
-pub fn consolidate_group(p: &Project, id: ClipId) -> Option<ClipSpan> {
-    let mut span = clip_span(p, id)?;
+/// Consolidate's clips: the first of `ids`, the others that lie on its track, and every enabled
+/// clip of the track that overlaps the range the group covers so far, repeatedly, so nothing
+/// left behind overlaps the new clip. Clips that only touch are not joined unless they are in
+/// `ids`. Disabled clips stay where they are.
+pub fn consolidate_group(p: &Project, ids: &[ClipId]) -> Option<ClipSpan> {
+    let mut span = clip_span(p, *ids.first()?)?;
     let t = p.track(span.track)?;
-    let ids: Vec<ClipId> = match span.kind {
+    let on_track: Vec<ClipId> = match span.kind {
         TrackKind::Audio => t.clips.iter().map(|c| c.id).collect(),
         TrackKind::Instrument => t.midi_clips.iter().map(|c| c.id).collect(),
         TrackKind::Return | TrackKind::Group | TrackKind::Master => Vec::new(),
     };
-    let all: Vec<(ClipId, Ticks, Ticks)> = ids.into_iter().filter_map(|c| one(p, c).map(|(_, _, s, e)| (c, s, e))).collect();
-    let mut joined = vec![id];
+    let all: Vec<(ClipId, Ticks, Ticks)> = on_track.into_iter().filter_map(|c| one(p, c).map(|(_, _, s, e)| (c, s, e))).collect();
+    let mut joined = Vec::new();
+    for &(c, s, e) in all.iter().filter(|(c, ..)| ids.contains(c)) {
+        joined.push(c);
+        span.start = span.start.min(s);
+        span.end = span.end.max(e);
+    }
     loop {
         let more: Vec<_> = all.iter().filter(|(c, s, e)| !joined.contains(c) && *s < span.end && *e > span.start).copied().collect();
         if more.is_empty() {

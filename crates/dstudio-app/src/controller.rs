@@ -1370,16 +1370,17 @@ impl Controller {
         None
     }
 
-    /// ⌘L with a clip or a section selected: loop exactly that span and turn the loop on.
+    /// ⌘L with clips or a section selected: loop exactly that span and turn the loop on.
     pub fn loop_selection(&mut self) {
         let p = self.project();
         let span = if let Some(i) = self.selected_section.and_then(|s| p.section_index(s)) {
             let start = p.section_start(i);
             Some((start, start + p.sections[i].length))
-        } else if let Some(id) = self.selected_clip {
-            p.midi_clip(id).map(|m| (m.start, m.end())).or_else(|| p.clip(id).map(|c| (c.start, c.start + p.clip_length_ticks(c))))
         } else {
-            None
+            let spans = self.selected_clips().into_iter().filter_map(|id| {
+                p.midi_clip(id).map(|m| (m.start, m.end())).or_else(|| p.clip(id).map(|c| (c.start, c.start + p.clip_length_ticks(c))))
+            });
+            spans.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
         };
         let Some((start, end)) = span.filter(|(s, e)| e > s) else {
             self.toggle_loop();

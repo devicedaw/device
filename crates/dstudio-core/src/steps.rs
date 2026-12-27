@@ -407,6 +407,32 @@ impl StepPattern {
         Some(p)
     }
 
+    /// The same repeating pattern, started `by` steps later.
+    pub fn started_at(&self, by: u16) -> StepPattern {
+        let by = by % self.steps;
+        let mut p = self.clone();
+        for c in &mut p.cells {
+            c.step = (c.step + self.steps - by) % self.steps;
+        }
+        p.sort();
+        p
+    }
+
+    /// The pattern played backwards: a held step starts where it ended.
+    pub fn reversed(&self) -> StepPattern {
+        let mut p = self.clone();
+        p.cells.clear();
+        for key in self.keys() {
+            p.cells.extend(self.sounding(key).into_iter().map(|(c, tie)| StepCell {
+                step: self.steps - 1 - c.step - tie,
+                tie: tie as u8,
+                ..c
+            }));
+        }
+        p.sort();
+        p
+    }
+
     /// "Clear": every cell off; length, rate and swing stay.
     pub fn cleared(&self) -> StepPattern {
         StepPattern { cells: Vec::new(), ..self.clone() }
