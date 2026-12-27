@@ -4,8 +4,8 @@ use crate::controller::{BottomTab, content_size, gain_from_slider};
 use crate::keys::{app_text_focused, pick_project_dir};
 use crate::track_select::Switch;
 use crate::{
-    AppWindow, Ctl, Studio, clip_editor, controller, devices, feedback, keys, midi_export, settings_search, tools, transport_fields,
-    window_buttons, zoom,
+    AppWindow, Ctl, Studio, clip_editor, controller, devices, dialogs, feedback, keys, midi_export, settings_search, tools,
+    transport_fields, window_buttons, zoom,
 };
 use dstudio_core::{TrackId, db_to_gain};
 use slint::ComponentHandle;
@@ -102,12 +102,12 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
     on!(on_export_bits, |c, b: bool| c.export_set_bits(b));
     on!(on_export_rate, |c, b: bool| c.export_set_rate(b));
     on!(on_export_format, |c, b: bool| c.export_set_mp3(b));
-    on!(on_export_kbps, |c, b: bool| c.export_set_kbps(b));
     on!(on_export_pick_recipe, |c, i: i32| c.export_pick_recipe(i));
-    on!(on_export_toggle_tracks, |c| c.export_toggle_tracks_menu());
-    on!(on_export_toggle_range, |c| c.export_toggle_range_menu());
-    on!(on_export_toggle_fx, |c| c.export_toggle_fx_menu());
-    on!(on_export_pick_fx, |c, row: i32| c.export_pick_fx(row));
+    on!(on_export_toggle_menu, |c, menu: i32| if let Some(menu) = dialogs::ExportMenu::from_index(menu) {
+        c.export_toggle_menu(menu)
+    });
+    on!(on_export_set_bar, |c, last: bool, t: slint::SharedString| c.export_set_bar(last, t.as_str()));
+    on!(on_export_replace_answer, |c, answer: i32| c.export_replace_answer(answer));
     on!(on_smart_toggle, |c| c.smart_fill_toggle());
     on!(on_smart_close, |c| {
         c.smart_close();
@@ -122,8 +122,7 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
     on!(on_smart_switch, |c, which: i32| c.smart_switch(which as u8));
     on!(on_smart_create, |c| c.smart_create());
     on!(on_smart_record, |c| c.smart_record());
-    on!(on_export_pick_range, |c, row: i32| c.export_pick_range(row));
-    on!(on_export_pick_tracks, |c, i: i32| c.export_pick_tracks(i));
+    on!(on_export_pick, |c, row: i32| c.export_pick(row));
     on!(on_export_name_edited, |c, t: slint::SharedString| c.export_set_name(t.as_str()));
     on!(on_unsaved_cancel, |c| c.dialogs_close());
     {

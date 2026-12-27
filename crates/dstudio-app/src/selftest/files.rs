@@ -881,8 +881,8 @@ pub(super) fn live_convert_steps() -> Vec<Step> {
                 }
                 c.export_open();
                 c.export_pick_recipe(2);
-                c.export_toggle_fx_menu();
-                c.export_pick_fx(1);
+                c.export_toggle_menu(crate::dialogs::ExportMenu::Effects);
+                c.export_pick(1);
                 c.export.dir = run_dir().join("convert");
                 c.export.name = "conv".into();
                 c.export_run();

@@ -34,6 +34,8 @@ Fixed or Removed. Write it for people who use Device, not for developers.
   instrument.
 - Right-click a device to replace, cut, copy, paste, duplicate or remove it. ⌘C, ⌘X, ⌘V and Delete work on the selected
   effects, on any track, and dragging a device onto another track copies it there.
+- Export a marker's section or the bars you type, MP3 at 128 to 320 kbps, and stems of all selected tracks, a group or a
+  return. Export asks before it replaces a file, and remembers your format and folder.
 - Groups inside groups: ⌘G on a group, or on a track in one, puts a group around it there. Drag a track's header into a
   group or out of it; the line shows which group it lands in.
 - **File › Collect All and Save** copies every audio file a project uses into the project folder, so you can move the

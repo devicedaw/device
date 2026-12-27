@@ -174,10 +174,11 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   touch-write. Lanes read in the parameter's own units (Hz, dB, ms, choice names, On/Off), and mute, mono and device
   on/off lanes switch exactly on their points. Expand a track to show more lanes under it: + adds one for the next
   parameter, × closes one (its automation stays), and right-clicking a lane deletes its automation.
-- **Export.** Mix down the arrangement, or export each track as its own stem, as 16- or 24-bit WAV or 192 or 320 kbps
-  MP3 at 44.1 or 48 kHz (converted from the engine's rate), over the whole project or just the loop region (an exact-length file that loops
-  seamlessly), or export the project as an Ableton Live set that keeps its return tracks and sends. With Effects set to Convert to Live
-  devices, a track's Compressor, Utility and Channel EQ become Live devices with the same settings.
+- **Export.** Mix down the arrangement, or export stems of each track, the selected ones, a group or a return, as 16- or 24-bit
+  WAV or as MP3 from 128 to 320 kbps, at 44.1 or 48 kHz. Pick the whole project, a marker's section, some bars or the loop region
+  (an exact-length file that loops seamlessly). Or export the project as an Ableton Live set that keeps its return tracks and
+  sends. With Effects set to Convert to Live devices, a track's Compressor, Utility and Channel EQ become Live devices with the
+  same settings.
 - **Undo for everything.** Every edit is a validated, invertible command, so undo and redo cover the whole project.
 - **Assistant.** An optional side panel that can explain the app (Teach) or make edits for you (Assist), each turn as
   one undo step. It knows each track's devices, sends and lanes, and can add built-in effects and instruments, set their

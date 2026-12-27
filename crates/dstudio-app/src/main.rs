@@ -340,7 +340,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         c.settings.prefs = saved_prefs;
         if args.self_test {
             c.settings.prefs.general = prefs::GeneralPrefs::self_test();
+            c.settings.prefs.export = Default::default();
         }
+        let last_export = c.settings.prefs.export.clone();
+        c.export.restore(&last_export);
         c.settings.theme_override = args.theme_light;
         if let Some(dir) = prefs_path.as_ref().and_then(|p| p.parent()) {
             c.devices.chains.open(dir.join("Chains"));

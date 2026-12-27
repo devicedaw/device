@@ -133,6 +133,9 @@ pub struct Preferences {
     /// so de-duplication never touches the disk. Empty for entries saved before this field.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recent_resolved: Vec<String>,
+    /// The Export dialog's choices of the last export.
+    #[serde(default, skip_serializing_if = "crate::dialogs::ExportPrefs::is_default")]
+    pub export: crate::dialogs::ExportPrefs,
     #[serde(default)]
     pub general: GeneralPrefs,
     /// Settings › General › Voice (spec 024).
@@ -428,6 +431,7 @@ mod tests {
             ai_apps_allowed: vec!["Claude Desktop".into()],
             recent_projects: vec!["/tmp/Song.dsproj".into()],
             recent_resolved: vec!["/private/tmp/Song.dsproj".into()],
+            export: crate::dialogs::ExportPrefs { mp3: true, kbps: 256, rate: 48_000, dir: Some("/tmp/Mixes".into()), bits16: true },
             general: GeneralPrefs {
                 load_last_session: true,
                 stop_in_place: true,

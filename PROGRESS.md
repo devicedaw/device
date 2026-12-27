@@ -1222,3 +1222,10 @@ them to the engine, which evaluates a curve every 16 frames (`FadeCurve`). In th
 `effect_edit::paste` is the one way copies of devices get onto a track: ⌘V, Paste effects in the track menu and a card dropped on
 another track. `effects_paste_next` says that effects were copied last. `Condition::ClipsOrEffectsSelected` lets the clip keys
 reach the selected effects, and `clip.delete` looks at those first.
+
+### 2026-12-27: what an export covers (spec 064)
+
+`range_ticks` turns an `ExportRange` into its start and end. The dialog's four menus share one model (`ExportMenu`,
+`export_menu_rows`, `export_pick`). `stem_snapshot` drops the master bus, so a stem never goes through the master's effects.
+`Existing` says what happens to a file that is there; a replaced one is renamed over after the render. `ExportPrefs` keeps the
+last choices.

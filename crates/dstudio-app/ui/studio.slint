@@ -1131,7 +1131,7 @@ export global Studio {
     in property <bool> export-bits24: true;
     in property <bool> export-rate48: true;      // the file's rate: 48 kHz (true) or 44.1 kHz
     in property <bool> export-mp3;               // Format: MP3 (true) or WAV
-    in property <bool> export-kbps-high: true;   // MP3 bitrate: 320 kbps (true) or 192 kbps
+    in property <string> export-kbps-label: "320 kbps";  // MP3 bitrate
     in property <string> export-recipe-text: "WAV 24-bit";
     in property <string> export-bars-text: "Bars 1–1";
     in property <string> export-name: "Untitled.wav";
@@ -1142,17 +1142,15 @@ export global Studio {
     in property <string> export-files-text: "0 files";   // footer label on Stems
     in property <string> export-name-label: "Name"; // "Folder" when stems go into a folder
     in property <string> export-tracks-label: "All individual tracks";
-    in property <bool> export-tracks-menu-open;
-    in property <length> export-tracks-menu-h;
-    in property <[ChoiceItem]> export-tracks-items;
     in property <string> export-range-label: "Full project";
-    in property <bool> export-range-menu-open;
-    in property <length> export-range-menu-h;
-    in property <[ChoiceItem]> export-range-items;
     in property <string> export-fx-label: "Render";
-    in property <bool> export-fx-menu-open;
-    in property <length> export-fx-menu-h;
-    in property <[ChoiceItem]> export-fx-items;
+    in property <int> export-first-bar;         // "Custom bars": the two fields; 0 = another range
+    in property <int> export-last-bar;
+    in property <int> export-menu;              // the open menu: 1 Tracks, 2 Range, 3 Effects, 4 Bitrate; 0 = none
+    in property <length> export-menu-h;
+    in property <[ChoiceItem]> export-menu-items;
+    in property <bool> export-replace-open;     // asks what to do with a file that is there already
+    in property <string> export-replace-text;
     // Smart Fill (src/smart_fill.rs): the mode, and the box under the marked range (lane coordinates:
     // the range's centre x and its track's bottom y).
     in property <bool> smart-on;
@@ -1182,19 +1180,16 @@ export global Studio {
     callback smart-create();
     callback smart-record();
     callback export-pick-recipe(int);
-    callback export-toggle-tracks();
-    callback export-pick-tracks(int);
-    callback export-toggle-range();
-    callback export-toggle-fx();
-    callback export-pick-fx(int);                // 0 render, 1 convert to Live devices (Project)
-    callback export-pick-range(int);             // 0 full project, 1 loop region
+    callback export-toggle-menu(int);           // numbered like export-menu
+    callback export-pick(int);                  // a row of the open menu
+    callback export-set-bar(bool, string);      // "Custom bars": true = the last one
+    callback export-replace-answer(int);        // 0 Cancel, 1 Keep both, 2 Replace
     callback export-close();
     callback export-run();
     callback export-choose-dir();
     callback export-bits(bool);                 // true = 24-bit
     callback export-rate(bool);                 // true = 48 kHz, false = 44.1 kHz
     callback export-format(bool);               // true = MP3, false = WAV
-    callback export-kbps(bool);                 // true = 320 kbps, false = 192 kbps
     callback export-name-edited(string);
     in property <bool> unsaved-open;
     // Settings › General (src/settings.rs general_toggle): Always load last session, Auto-show

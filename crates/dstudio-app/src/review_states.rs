@@ -2,6 +2,7 @@
 
 use crate::cli::Args;
 use crate::controller::{self, BottomTab, Controller, ImportTarget};
+use crate::dialogs::{ExportMenu, ExportRange};
 use crate::downloads::Download;
 use crate::{
     AppWindow, Ctl, Studio, clip_editor, devices, devices_ui, files, midi_in, prefs, recording, relink, shortcuts, smart_fill, tools,
@@ -1772,11 +1773,11 @@ pub(crate) fn dialog(args: &Args, ctl: &Ctl) -> Result<slint::Timer, Box<dyn std
                         c.export_pick_recipe(if state == 4 || state == 3 { 1 } else { 2 });
                     }
                     if state == 11 {
-                        c.export_pick_fx(1);
-                        c.export_toggle_fx_menu();
+                        c.export.convert_fx = true;
+                        c.export_toggle_menu(ExportMenu::Effects);
                     }
                     if state == 4 {
-                        c.export_toggle_tracks_menu();
+                        c.export_toggle_menu(ExportMenu::Tracks);
                     }
                     if state == 8 {
                         c.export_set_rate(false);
@@ -1791,8 +1792,8 @@ pub(crate) fn dialog(args: &Args, ctl: &Ctl) -> Result<slint::Timer, Box<dyn std
                             dstudio_core::Origin::User,
                         );
                         c.after_change();
-                        c.export_pick_range(1);
-                        c.export_toggle_range_menu();
+                        c.export.range = ExportRange::Loop;
+                        c.export_toggle_menu(ExportMenu::Range);
                     }
                 } else {
                     c.new_project_request();

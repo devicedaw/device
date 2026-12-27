@@ -242,10 +242,9 @@ mod tests {
 
     #[test]
     fn copies_of_effects_can_go_on_any_track() {
-        let (mut doc, t, ids) = setup(&["[", "channeleq", "compressor", "]", "delay", "arpeggiator"]);
+        let (mut doc, t, ids) = setup(&["[", "channeleq", "compressor", "]", "delay"]);
         let from = doc.project().track(t).unwrap().devices.clone();
         let other = doc.project().tracks.iter().find(|o| o.kind == TrackKind::Instrument && o.id != t).unwrap().id;
-        let audio = doc.project().tracks.iter().find(|o| o.kind == TrackKind::Audio).unwrap().id;
         // A chain comes with its members, and the copies are a chain of their own.
         let chain = copied(&from, &[ids[0]]);
         let run = |doc: &mut Document, cmd: Option<Command>| assert!(doc.execute(cmd.unwrap(), crate::Origin::User).is_ok());
@@ -261,12 +260,15 @@ mod tests {
         run(&mut doc, cmd);
         let first = ["device-rack", "  channeleq", "  delay", "  compressor"];
         assert_eq!(names(&doc, other), [&first[..], &["device-rack", "  channeleq", "  compressor"]].concat());
-        // MIDI effects have nothing to work on on an audio track.
-        assert!(paste(doc.project(), audio, None, &copied(&from, &[ids[4]]), "Paste Effect").is_none());
+        // A MIDI effect has nothing to work on on an audio track.
+        assert_eq!(doc.project().track(t).unwrap().kind, TrackKind::Audio);
+        let notes = [builtin::find("arpeggiator").unwrap().instantiate()];
+        assert!(paste(doc.project(), t, None, &notes, "Paste Effect").is_none());
+        assert!(paste(doc.project(), other, None, &notes, "Paste Effect").is_some());
         // Taking the chain away takes its members.
         let cmd = remove(doc.project(), t, &[ids[0]]);
         run(&mut doc, cmd);
-        assert_eq!(names(&doc, t), ["delay", "arpeggiator"]);
+        assert_eq!(names(&doc, t), ["delay"]);
         doc.undo().unwrap();
         assert_eq!(doc.project().track(t).unwrap().devices, from);
     }
