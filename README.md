@@ -181,9 +181,12 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   sends. With Effects set to Convert to Live devices, a track's Compressor, Utility and Channel EQ become Live devices with the
   same settings.
 - **Undo for everything.** Every edit is a validated, invertible command, so undo and redo cover the whole project.
-- **Assistant.** An optional side panel that can explain the app (Teach) or make edits for you (Assist), each turn as
-  one undo step. It knows each track's devices, sends and lanes, and can add built-in effects and instruments, set their
-  parameters, load samples into the Sampler and Drum Rack, and place audio clips. Ask in a clip's menu (or ⌘K with a
+- **Assistant.** An optional side panel that can show you how things are done (Point) or make edits for you (Assist), each
+  turn as one undo step. It knows each track's devices, sends and lanes and the song's sections, and can add built-in
+  effects and instruments, set their parameters, load samples into the Sampler and Drum Rack, and place audio clips. It
+  also plays, records, saves and opens the export window when you ask. An answer that explains something has a Show me
+  how button, and one that shows something has Do it for me. Stop it at any time; messages sent while it works wait
+  their turn, and the chat is kept with the project. Ask in a clip's menu (or ⌘K with a
   clip selected) opens it about that clip, and its header button stretches it to the full window height, beside a
   narrower bottom panel. It uses your own Anthropic API key, pasted into the panel once and kept in the system keychain.
   A Getting started card at the top of the panel walks a new user through four steps (find a sound, drag it in, draw

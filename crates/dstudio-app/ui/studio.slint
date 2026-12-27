@@ -386,8 +386,9 @@ export struct SendRow { track: int, row: int, target: int, letter: string, name:
 
 // ---- assistant panel ----
 // kind: 0 user, 1 assistant reply, 2 error, 3 pending
-// kind: 0 user, 1 reply, 2 error, 3 live row. point: sent in Point mode. fresh: added since the last rebuild (entry pop).
-export struct ChatEntry { kind: int, text: string, lines: [string], worked: string, expanded: bool, point: bool, fresh: bool }
+// kind: 0 user, 1 reply, 2 error, 3 live row, 4 note. tag: 1 Point, 2 Assist. offer: 1 Show me how,
+// 2 Do it for me. rated: 1 good, 2 bad. fresh: added since the last rebuild (entry pop).
+export struct ChatEntry { kind: int, text: string, lines: [string], worked: string, expanded: bool, tag: int, offer: int, rated: int, fresh: bool }
 // Point ring (x, y, w, h, corner radius r) and its bubble anchor (bx; by is the bubble's top, or its bottom when above).
 export struct HighlightRect { x: length, y: length, w: length, h: length, r: length, bx: length, by: length, above: bool, title: string, note: string }
 
@@ -801,6 +802,22 @@ export global Studio {
     // "continue", "next", "back", "close-coach", "close", "collapse", "restart"
     callback tour-action(string);
     callback chat-send(string);
+    callback chat-stop();
+    in property <[string]> chat-queue;       // messages waiting for their turn
+    callback chat-unqueue(int);
+    callback chat-offer();                   // the newest answer's Show me how / Do it for me
+    // Good or Bad response (src/assistant/rating.rs): the answer whose choices show (-1 none), and the card.
+    in property <int> chat-rate-entry: -1;
+    in property <bool> chat-rate-card;
+    in property <bool> chat-rate-good;
+    in property <[string]> chat-rate-reasons;
+    in-out property <int> chat-rate-shown: -1;   // whose reasons are in the list: 1 good, 0 bad
+    in property <int> chat-rate-reason: -1;
+    callback chat-rate-open(int);
+    callback chat-rate-pick(bool);
+    callback chat-rate-pick-reason(int);
+    callback chat-rate-submit(string);
+    callback chat-rate-close();
     callback chat-new();
     callback chat-set-mode(bool);          // true = Point (Mode::Teach)
     callback chat-dismiss-notice();

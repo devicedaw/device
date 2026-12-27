@@ -223,7 +223,7 @@ impl Controller {
         self.commit_composer(&c, ComposerEdit::Create, comp, first);
     }
 
-    /// The Assistant writes the part (Assist mode): told the clip, Type, Genre and Controls.
+    /// The Assistant writes the part (in Assist mode, whatever the panel's): told the clip, Type, Genre and Controls.
     fn composer_ask(&mut self, c: &MidiClip) {
         let text = self.composer_ui.text.trim().to_string();
         if text.is_empty() {
@@ -241,8 +241,7 @@ impl Controller {
             .collect();
         let controls = if set.is_empty() { String::new() } else { format!(" ({}, each from -100 to +100)", set.join(", ")) };
         self.ask_about_clip(c.id);
-        self.assistant.mode = dstudio_core::assistant::Mode::Assist;
-        if self.assistant_send(&format!("Write a {kind}{genre}{controls} in this clip, in place of its notes: {text}")) {
+        if self.assistant_do(&format!("Write a {kind}{genre}{controls} in this clip, in place of its notes: {text}")) {
             self.composer_ui.text.clear();
         }
         self.ui_dirty = true;

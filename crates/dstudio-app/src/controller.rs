@@ -61,6 +61,8 @@ pub enum ImportTarget {
 
 pub enum JobResult {
     /// A call from an AI app over MCP (src/mcp.rs), answered on the UI thread.
+    /// A rating of an answer reached the feedback service, or didn't.
+    Rated(Result<(), String>),
     Mcp(crate::mcp::McpCall),
     /// A file import finished. `doc_epoch` is the project it was started in: a
     /// result from a project that has since been closed is dropped.
@@ -621,6 +623,7 @@ pub struct Controller {
     strip_meters_model: Rc<VecModel<StripMeter>>,
     track_levels_model: Rc<VecModel<TrackLevel>>,
     chat_model: Rc<VecModel<ChatEntry>>,
+    chat_queue_model: Rc<VecModel<SharedString>>,
     chat_rev: Option<u64>,
     highlights_model: Rc<VecModel<HighlightRect>>,
     // ---- synth device (src/devices_ui/synth/) ----
@@ -819,6 +822,7 @@ impl Controller {
             strip_meters_model: Rc::new(VecModel::default()),
             track_levels_model: Rc::new(VecModel::default()),
             chat_model: Rc::new(VecModel::default()),
+            chat_queue_model: Rc::new(VecModel::default()),
             chat_rev: None,
             highlights_model: Rc::new(VecModel::default()),
             synth: SynthUi::default(),
@@ -878,6 +882,7 @@ impl Controller {
         s.set_strip_meters(ModelRc::from(self.strip_meters_model.clone()));
         s.set_track_levels(ModelRc::from(self.track_levels_model.clone()));
         s.set_chat(ModelRc::from(self.chat_model.clone()));
+        s.set_chat_queue(ModelRc::from(self.chat_queue_model.clone()));
         s.set_highlights(ModelRc::from(self.highlights_model.clone()));
         s.set_pr_bar_labels(ModelRc::from(self.pr_bar_model.clone()));
         s.set_pr_key_labels(ModelRc::from(self.pr_key_model.clone()));
@@ -1750,6 +1755,7 @@ impl Controller {
                     }
                 }
                 JobResult::Assistant { started, mode, result } => self.finish_assistant(started, mode, result),
+                JobResult::Rated(result) => self.finish_rating(result),
                 JobResult::Mcp(call) => self.mcp_call(call),
                 JobResult::Feedback(result) => self.finish_feedback(result),
                 JobResult::UpdateChecked(result) => self.finish_update_check(result),
@@ -1938,6 +1944,7 @@ impl Controller {
         self.rename_draft = None;
         self.bottom_restore.clear();
         self.doc = Document::new(project);
+        self.assistant_set_chat(Vec::new());
         self.devices.modu.bases_pending = true;
         self.selected_track = self.project().tracks.first().map(|t| t.id);
         self.selected_clip = None;
@@ -1988,6 +1995,7 @@ impl Controller {
                 self.autosave_saved();
                 self.project_dir = Some(dir.to_path_buf());
                 self.remember_recent(dir);
+                self.chat_save(dir);
                 match (moved.len(), failed.first()) {
                     (_, Some(why)) => {
                         self.set_status(format!("Saved {}, but a recording stayed in the temp folder: {why}", dir.display()), 8)
@@ -2079,6 +2087,7 @@ impl Controller {
         self.rename_draft = None;
         self.bottom_restore.clear();
         self.doc = Document::new(loaded.project);
+        self.assistant_set_chat(crate::assistant::chat_file::load(dir));
         self.devices.modu.bases_pending = true;
         if crate::collect::is_template(self.templates.dir.as_deref(), dir) {
             self.detach_template();
@@ -3176,6 +3185,9 @@ impl Controller {
         s.set_chat_available(self.provider.available());
         s.set_chat_key_saved(self.assistant.key_saved);
         s.set_chat_busy(self.assistant.busy.is_some());
+        let waiting: Vec<SharedString> = self.assistant.queue.iter().map(|a| a.prompt.as_str().into()).collect();
+        sync_model(&self.chat_queue_model, waiting);
+        self.push_rating(&s);
         // Voice input (spec 024): the mic's look, and recognised text into the composer.
         s.set_voice_state(self.voice.ui_state());
         s.set_voice_level(self.voice.level);
@@ -3204,6 +3216,7 @@ impl Controller {
             self.ui_dirty = true;
         }
         self.assistant.shown = self.assistant_open;
+        self.assistant_remember_open();
         s.set_chat_focus_epoch(self.assistant.focus_epoch);
         s.set_assistant_full(self.settings.prefs.assistant_full);
         s.set_teach_mode(self.assistant.mode == dstudio_core::assistant::Mode::Teach);
@@ -3213,12 +3226,12 @@ impl Controller {
             self.assistant.fresh_from = self.assistant.entries.len();
         }
         match self.assistant_context() {
-            Some((name, scope, color, instrument)) => {
+            Some(sel) => {
                 s.set_chat_context_visible(true);
-                s.set_chat_context_name(name.into());
-                s.set_chat_context_scope(scope.into());
-                s.set_chat_context_color(slint_color(track_color(color)));
-                s.set_chat_context_instrument(instrument);
+                s.set_chat_context_name(sel.name.into());
+                s.set_chat_context_scope(sel.scope.into());
+                s.set_chat_context_color(slint_color(track_color(sel.color)));
+                s.set_chat_context_instrument(sel.instrument);
             }
             None => s.set_chat_context_visible(false),
         }

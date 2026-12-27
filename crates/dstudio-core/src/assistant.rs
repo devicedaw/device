@@ -55,6 +55,110 @@ pub enum AssistantAction {
     Highlight { target: String, note: String },
     /// Plain-language explanation shown in the chat.
     Explain { text: String },
+    /// Something done to the app rather than to the project.
+    App { action: AppAction },
+    /// The answer explains how to do something with Device's controls: the chat offers to show it.
+    OfferToShow,
+}
+
+/// What the assistant can ask of the app itself. [`plan`] checks it like an edit; the app runs it
+/// once the turn's edits are in the project. Not for other apps ([`project_tool_schema`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "do", rename_all = "snake_case")]
+pub enum AppAction {
+    /// Play, from the start of `bar` (1-based; 2.5 is halfway through bar 2) or from the playhead.
+    Play {
+        #[serde(default)]
+        bar: Option<f64>,
+    },
+    /// Stop playing or recording.
+    Stop,
+    /// Record onto `track` (the armed or selected tracks when absent), from `bar` or the playhead.
+    Record {
+        #[serde(default)]
+        track: Option<TrackId>,
+        #[serde(default)]
+        bar: Option<f64>,
+    },
+    Save,
+    /// Open the export window with these picked; the user presses Export.
+    Export {
+        #[serde(default)]
+        format: Option<ExportFormat>,
+        #[serde(default)]
+        section: Option<SectionId>,
+        /// First and last bar.
+        #[serde(default)]
+        bars: Option<(i64, i64)>,
+    },
+    SetMode {
+        mode: ModeName,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExportFormat {
+    Wav,
+    Mp3,
+}
+
+/// The modes as the user knows them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModeName {
+    Assist,
+    Point,
+}
+
+impl From<ModeName> for Mode {
+    fn from(m: ModeName) -> Mode {
+        match m {
+            ModeName::Assist => Mode::Assist,
+            ModeName::Point => Mode::Teach,
+        }
+    }
+}
+
+impl AppAction {
+    /// Point answers may start and stop playback and switch the mode; the rest is the user's to do.
+    fn allowed_in_point(&self) -> bool {
+        matches!(self, AppAction::Play { .. } | AppAction::Stop | AppAction::SetMode { .. })
+    }
+
+    /// Checks what it names against the project as the turn's edits leave it.
+    fn check(&self, p: &Project) -> Result<(), EditError> {
+        let bar_ok = |bar: &Option<f64>| match bar {
+            Some(b) if !(1.0..=9_999.0).contains(b) => Err(EditError::InvalidValue { field: "bar", reason: "must be in 1..=9999".into() }),
+            _ => Ok(()),
+        };
+        match self {
+            AppAction::Play { bar } => bar_ok(bar),
+            AppAction::Record { track, bar } => {
+                if let Some(id) = track {
+                    let t = p.track(*id).ok_or(EditError::TrackNotFound(*id))?;
+                    if !matches!(t.kind, TrackKind::Audio | TrackKind::Instrument) {
+                        return Err(EditError::InvalidValue { field: "track", reason: format!("{} can't record", t.name) });
+                    }
+                }
+                bar_ok(bar)
+            }
+            AppAction::Export { section, bars, .. } => {
+                if let Some(id) = section
+                    && p.section_index(*id).is_none()
+                {
+                    return Err(EditError::SectionNotFound(*id));
+                }
+                match bars {
+                    Some((a, b)) if !(1..=9_999).contains(a) || !(*a..=9_999).contains(b) => {
+                        Err(EditError::InvalidValue { field: "bars", reason: "must be the first and the last bar, from 1".into() })
+                    }
+                    _ => Ok(()),
+                }
+            }
+            AppAction::Stop | AppAction::Save | AppAction::SetMode { .. } => Ok(()),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -84,6 +188,10 @@ pub struct Plan {
     /// Plain sentences describing each edit, as in the action log
     /// ("Added an audio track, Drums.").
     pub summary: Vec<String>,
+    /// What to do to the app once the edits are in, in order.
+    pub app: Vec<AppAction>,
+    /// The answer comes with an offer to show it in Point mode.
+    pub offer_to_show: bool,
 }
 
 /// Stable ids for highlightable UI elements.
@@ -211,8 +319,16 @@ pub fn plan(doc: &Document, mode: Mode, turn: &AssistantTurn) -> Result<Plan, As
     let mut highlights = Vec::new();
     let mut explanations = Vec::new();
     let mut edits = Vec::new();
+    let mut app = Vec::new();
+    let mut offer_to_show = false;
     for (index, action) in turn.actions.iter().enumerate() {
         match action {
+            AssistantAction::App { action } if mode == Mode::Teach && !action.allowed_in_point() => {
+                return Err(AssistantError::EditInTeachMode { index });
+            }
+            // Checked after the dry run, as highlights are.
+            AssistantAction::App { action } => app.push((index, action.clone())),
+            AssistantAction::OfferToShow => offer_to_show = mode == Mode::Assist,
             // Checked after the dry run: a turn may point at a track it creates.
             AssistantAction::Highlight { target, note } => highlights.push((target.clone(), note.clone())),
             AssistantAction::Explain { text } => explanations.push(text.clone()),
@@ -259,8 +375,12 @@ pub fn plan(doc: &Document, mode: Mode, turn: &AssistantTurn) -> Result<Plan, As
     if let Some((target, _)) = highlights.iter().find(|(target, _)| !valid_target(&scratch, target)) {
         return Err(AssistantError::UnknownTarget(target.clone()));
     }
+    for (index, action) in &app {
+        action.check(&scratch).map_err(|error| AssistantError::InvalidEdit { index: *index, error })?;
+    }
     let batch = (!commands.is_empty()).then(|| Command::Batch { label: "Assistant Edit".into(), commands });
-    Ok(Plan { batch, highlights, explanations, summary })
+    let app = app.into_iter().map(|(_, action)| action).collect();
+    Ok(Plan { batch, highlights, explanations, summary, app, offer_to_show })
 }
 
 /// The edit behind [`AssistantAction::AddBuiltinDevice`].
@@ -339,6 +459,16 @@ pub fn describe_state(p: &Project) -> Value {
         "tempo_bpm": p.transport.bpm,
         "time_signature": format!("{}/{}", p.transport.time_signature.numerator, p.transport.time_signature.denominator),
         "ppq": PPQ,
+        "ticks_per_bar": p.ticks_per_bar(),
+        "key": p.transport.key,
+        "loop": {"enabled": p.transport.loop_enabled, "start_ticks": p.transport.loop_start, "end_ticks": p.transport.loop_end},
+        // Sections follow each other from bar 1.
+        "sections": p.sections.iter().enumerate().map(|(i, s)| json!({
+            "id": s.id.0,
+            "name": s.name,
+            "start_bar": 1.0 + p.section_start(i) as f64 / p.ticks_per_bar() as f64,
+            "bars": s.length as f64 / p.ticks_per_bar() as f64,
+        })).collect::<Vec<_>>(),
         "note_format": "midi_clips[].notes entries are [id, pitch, start_ticks, length_ticks, velocity]",
         "master": {
             "id": p.master.id.0,
@@ -393,7 +523,7 @@ fn round1(v: f32) -> Value {
 
 /// The edit commands the model is told about: an example of each, and what to know about it. The
 /// examples are real commands on a project with an audio track (1), an instrument track (2), a
-/// return (4), an audio file (5), an audio clip (6), a MIDI clip (7) and a compressor (8);
+/// return (4), an audio file (5), an audio clip (6), a MIDI clip (7), a compressor (8) and a section (9);
 /// `tests/assistant.rs` runs every one, so what is documented here is what is accepted.
 const EDIT_EXAMPLES: &[(&str, &str)] = &[
     (
@@ -411,6 +541,18 @@ const EDIT_EXAMPLES: &[(&str, &str)] = &[
     (r#"{"op":"set_tempo","bpm":128}"#, "20..999"),
     (r#"{"op":"set_time_signature","numerator":3,"denominator":4}"#, ""),
     (r#"{"op":"set_loop","enabled":true,"start":0,"end":15360}"#, ""),
+    (r#"{"op":"set_project_key","key":{"root":9,"minor":true}}"#, "root 0 = C .. 11 = B; key null = none"),
+    (
+        r#"{"op":"insert_section","index":1,"section":{"id":0,"name":"Chorus","color":3831765,"length":30720}}"#,
+        "sections follow each other from bar 1, so a section starts where the one before it ends; index null = last; color is \
+         red*65536 + green*256 + blue; they only name parts of the song: clips stay where they are",
+    ),
+    (r#"{"op":"rename_section","section":9,"name":"Verse"}"#, ""),
+    (r#"{"op":"set_section_length","section":9,"length":15360}"#, ""),
+    (r#"{"op":"move_section","section":9,"index":0}"#, ""),
+    (r#"{"op":"remove_section","section":9}"#, ""),
+    (r#"{"op":"set_clip_enabled","clip":7,"enabled":false}"#, "audio or MIDI clip; a disabled clip is silent"),
+    (r#"{"op":"split_clip","clip":7,"at":1920,"new_id":0}"#, "audio or MIDI clip; at is a timeline position inside it"),
     (
         r#"{"op":"add_clip","track":1,"clip":{"id":0,"asset":5,"name":"Take","start":0,"source_offset":0,"source_length":48000,"gain":1}}"#,
         "audio track; asset is an assets[].id; source_offset and source_length are frames of that file",
@@ -418,6 +560,7 @@ const EDIT_EXAMPLES: &[(&str, &str)] = &[
     (r#"{"op":"move_clip","clip":6,"track":1,"start":3840}"#, "audio clips"),
     (r#"{"op":"trim_clip","clip":6,"start":0,"source_offset":0,"source_length":24000}"#, "audio clips; frames as in add_clip"),
     (r#"{"op":"set_clip_gain","clip":6,"gain":0.5}"#, "audio clips; linear 0..3.98"),
+    (r#"{"op":"set_clip_fades","clip":6,"fades":{"in":480,"out":960}}"#, "audio clips; ticks from each end"),
     (r#"{"op":"remove_clip","clip":6}"#, "audio clips"),
     (
         r#"{"op":"add_midi_clip","track":2,"clip":{"id":0,"name":"Bass","start":0,"length":3840,"notes":[{"id":0,"pitch":36,"start":0,"length":480,"velocity":100}]}}"#,
@@ -456,12 +599,25 @@ const EDIT_EXAMPLES: &[(&str, &str)] = &[
     (r#"{"op":"set_automation_lane","track":1,"target":{"kind":"pan"},"lane":null}"#, "lane null deletes it; pan is -1..1"),
 ];
 
-/// The `command` description in [`tool_schema`]: one example a line, each followed by its note.
-fn edit_help() -> String {
-    let mut s = String::from(
-        "Edit command, one of these ops. The ids and values are examples: use ids from the project state. Positions and lengths are ticks (960 per quarter note).",
-    );
-    for (example, note) in EDIT_EXAMPLES {
+/// What the model is told about [`AppAction`]: an example of each and what to know about it, on the
+/// project of [`EDIT_EXAMPLES`].
+const APP_EXAMPLES: &[(&str, &str)] = &[
+    (r#"{"do":"play","bar":17}"#, "from a bar (a section's start_bar, say); without bar from the playhead"),
+    (r#"{"do":"stop"}"#, "stops playback or recording"),
+    (r#"{"do":"record","track":1,"bar":9}"#, "without track, the tracks that are armed or selected; it goes on until it is stopped"),
+    (r#"{"do":"save"}"#, "only when the user asks for it"),
+    (
+        r#"{"do":"export","format":"mp3","section":9}"#,
+        "opens the export window with these picked, and the user presses Export; format wav|mp3; instead of section, \"bars\":[first,last]; \
+         neither = the whole song",
+    ),
+    (r#"{"do":"set_mode","mode":"point"}"#, "assist|point, when the user asks to switch"),
+];
+
+/// "`intro`", then one example a line, each followed by its note.
+fn examples_help(intro: &str, examples: &[(&str, &str)]) -> String {
+    let mut s = String::from(intro);
+    for (example, note) in examples {
         s.push('\n');
         s.push_str(example);
         if !note.is_empty() {
@@ -474,6 +630,22 @@ fn edit_help() -> String {
 
 /// JSON Schema for one assistant turn, given to the model as its tool/output schema.
 pub fn tool_schema() -> Value {
+    let mut schema = project_tool_schema();
+    if let Some(kinds) = schema.pointer_mut("/properties/actions/items/oneOf").and_then(Value::as_array_mut) {
+        kinds.push(json!({"type": "object", "required": ["type", "action"], "properties": {
+            "type": {"const": "app"},
+            "action": {"type": "object", "required": ["do"], "description": examples_help(
+                "Something done to the app, after the turn's edits. One of these; the ids and values are examples.", APP_EXAMPLES)}
+        }}));
+        kinds.push(json!({"type": "object", "required": ["type"], "description":
+            "Add this when your `explain` answers a how-to question by walking through Device's controls: the chat then offers to show it.",
+            "properties": {"type": {"const": "offer_to_show"}}}));
+    }
+    schema
+}
+
+/// [`tool_schema`] without what acts on the app itself: for other apps that control Device.
+pub fn project_tool_schema() -> Value {
     let id = json!({"type": "integer", "minimum": 1});
     json!({
         "type": "object",
@@ -481,7 +653,9 @@ pub fn tool_schema() -> Value {
         "properties": { "actions": { "type": "array", "items": { "oneOf": [
             {"type": "object", "required": ["type", "command"], "properties": {
                 "type": {"const": "edit"},
-                "command": {"type": "object", "required": ["op"], "description": edit_help()}
+                "command": {"type": "object", "required": ["op"], "description": examples_help(
+                    "Edit command, one of these ops. The ids and values are examples: use ids from the project state. Positions and lengths are ticks (960 per quarter note).",
+                    EDIT_EXAMPLES)}
             }},
             {"type": "object", "required": ["type", "track", "db"], "properties": {
                 "type": {"const": "set_track_volume_db"}, "track": id, "db": {"type": "number", "maximum": 12}}},

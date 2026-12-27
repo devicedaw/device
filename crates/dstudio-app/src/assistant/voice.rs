@@ -232,7 +232,7 @@ impl Controller {
         match result {
             Ok(text) if text.is_empty() => self.set_status("Didn't catch that", 3),
             Ok(text) => {
-                if self.settings.prefs.voice.auto_send && self.assistant.busy.is_none() {
+                if self.settings.prefs.voice.auto_send {
                     self.assistant_send(&text);
                 } else {
                     self.voice.draft = Some(text);

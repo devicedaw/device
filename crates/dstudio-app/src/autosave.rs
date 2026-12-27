@@ -401,11 +401,18 @@ fn adopt(dir: &Path, from: &str, to: &str) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Writes the backup and the note beside it (on the autosave thread).
-fn write_backup(project: &dstudio_core::Project, project_dir: Option<String>, dir: &Path, session: &str) -> Result<(), String> {
+/// Writes the backup, the chat in it and the note beside it (on the autosave thread).
+fn write_backup(
+    project: &dstudio_core::Project,
+    chat: &[crate::assistant::panel::Entry],
+    project_dir: Option<String>,
+    dir: &Path,
+    session: &str,
+) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let (backup, meta) = paths(dir, session);
     persist::save(project, &backup).map_err(|e| e.to_string())?;
+    crate::assistant::chat_file::save(chat, &backup).map_err(|e| e.to_string())?;
     let m = Meta { project_dir, written: now_secs() };
     let tmp = meta.with_extension("json.tmp");
     std::fs::write(&tmp, serde_json::to_vec(&m).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
@@ -473,7 +480,9 @@ impl Controller {
         self.prepare_for_save();
         let project = self.project().clone();
         let project_dir = self.project_dir.as_ref().map(|p| p.to_string_lossy().into_owned());
-        let write = std::thread::Builder::new().name("autosave".into()).spawn(move || write_backup(&project, project_dir, &dir, &session));
+        let chat = self.assistant.settled();
+        let write =
+            std::thread::Builder::new().name("autosave".into()).spawn(move || write_backup(&project, &chat, project_dir, &dir, &session));
         match write {
             Ok(w) => self.autosave.pending = Some((rev, w)),
             Err(e) => eprintln!("autosave: {e}"),

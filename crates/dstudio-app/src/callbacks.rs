@@ -418,6 +418,14 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
     on!(on_chat_send, |c, text: slint::SharedString| {
         c.assistant_send(text.as_str());
     });
+    on!(on_chat_stop, |c| c.assistant_stop());
+    on!(on_chat_unqueue, |c, i: i32| c.assistant_unqueue(i.max(0) as usize));
+    on!(on_chat_offer, |c| c.assistant_offer());
+    on!(on_chat_rate_open, |c, i: i32| c.rate_open(i.max(0) as usize));
+    on!(on_chat_rate_pick, |c, good: bool| c.rate_pick(good));
+    on!(on_chat_rate_pick_reason, |c, i: i32| c.rate_reason(i.max(0) as usize));
+    on!(on_chat_rate_submit, |c, details: slint::SharedString| c.rate_submit(details.as_str()));
+    on!(on_chat_rate_close, |c| c.rate_close());
     on!(on_chat_new, |c| c.assistant_new_chat());
     on!(on_chat_set_mode, |c, teach: bool| c.assistant_set_mode(teach));
     on!(on_chat_save_key, |c, key: slint::SharedString| {

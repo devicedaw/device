@@ -77,7 +77,7 @@ the AI assistant:
 
 ## Persistence
 
-- Project = directory `Name.dsproj/` containing `project.json`
+- Project = directory `Name.dsproj/` containing `project.json` (and the assistant's chat in `chat.json`)
   `{format, schema_version, saved_with, project}`. Atomic save (temp + fsync + rename).
 - Media referenced externally by project-relative *and* absolute path. On load the relative path wins
   (project moved with its media), then the absolute path, and anything missing is reported.
@@ -105,6 +105,8 @@ the AI assistant:
   `Document::execute(cmd, Origin::Assistant)` → one undo step per assistant turn (a `Batch`).
 - **Teach mode** ("Point" in the UI): the model may only return *highlight* directives
   (stable UI element ids) and explanations. Any `Command` it returns is rejected.
+- **App actions** (play, stop, record, save, open the export window, switch mode) are checked with the turn's edits and run after
+  them. Only Device's own assistant has them.
 - Runs out of process or async. The DAW works fully offline. AI never touches engine memory.
 
 ## Cross-platform strategy

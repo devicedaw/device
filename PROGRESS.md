@@ -1239,3 +1239,11 @@ pads on its steps. `StepPattern::played` does the rounding.
 
 `ComposerUi::keys` holds the clip and press count of the last use of the pattern list; `composer_key` takes ↑ and ↓ before the key map
 while they match. `ComposerEdit::Keep` drops the kept notes.
+
+### 2026-12-27: the assistant's chat (spec 067)
+
+A message is an `Ask`: its text with the mode and selection it was written for. One runs at a time and the rest wait in
+`AssistantState::queue`; stopping clears `busy`, so the late answer is dropped by the check that already guarded New chat. The chat is
+`chat.json` in the project folder (`assistant/chat_file.rs`), apart from the document, so undo leaves it alone. What the assistant
+does to the app is an `AppAction`: checked by `assistant::plan`, run by `assistant/app_actions.rs` after the turn's edits, and left out
+of the schema other apps get (`project_tool_schema`).

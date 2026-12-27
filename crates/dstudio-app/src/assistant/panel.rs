@@ -3,27 +3,60 @@
 //! job channel and goes `parse_turn` → `plan(doc, mode, turn)` → (Assist)
 //! `commit` (one undo step, `Origin::Assistant`) → `after_change()`.
 //! Plan errors are shown as an error entry and nothing is executed.
+//!
+//! One request runs at a time; messages sent meanwhile wait in `AssistantState::queue`, each with the
+//! mode and selection it was written for (spec 067).
 
 use crate::assistant::provider::Provider;
 use crate::controller::{Controller, JobResult};
 use crate::highlight::{self, Layout};
 use crate::{ChatEntry, HighlightRect};
 use dstudio_core::assistant::{self, Mode};
+use serde::{Deserialize, Serialize};
 use slint::{ModelRc, SharedString, VecModel};
 use std::time::{Duration, Instant};
 
 /// How long a highlight pulses.
 pub const HIGHLIGHT_SECS: f32 = 3.0;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum EntryKind {
+    #[default]
     User = 0,
     Reply = 1,
     Error = 2,
     Pending = 3,
+    /// Something the panel says about the chat ("Stopped.").
+    Note = 4,
 }
 
-#[derive(Debug, Clone)]
+/// The mode tag under a user's message.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Tag {
+    #[default]
+    None = 0,
+    /// Sent in Point mode.
+    Point = 1,
+    /// Done for the user while Point stays on.
+    Assist = 2,
+}
+
+/// The button under an answer that leads on from it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Offer {
+    #[default]
+    None = 0,
+    /// A how-to in words: show it in Point mode.
+    ShowMeHow = 1,
+    /// A Point answer: do it in Assist mode.
+    DoItForMe = 2,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Entry {
     pub kind: EntryKind,
     /// User prompt, assistant explanation, or error message.
@@ -32,9 +65,50 @@ pub struct Entry {
     pub lines: Vec<String>,
     pub secs: f32,
     /// Step log open (replies start collapsed).
+    #[serde(skip)]
     pub expanded: bool,
-    /// User prompt sent in Point mode (shows the mode tag).
-    pub point: bool,
+    pub tag: Tag,
+    pub offer: Offer,
+    /// Good (true) or Bad response, once picked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rated: Option<bool>,
+}
+
+impl Entry {
+    pub fn new(kind: EntryKind, text: impl Into<String>) -> Entry {
+        Entry { kind, text: text.into(), ..Default::default() }
+    }
+
+    pub fn user(text: impl Into<String>, tag: Tag) -> Entry {
+        Entry { tag, ..Entry::new(EntryKind::User, text) }
+    }
+}
+
+/// A message on its way: what was asked, in which mode, about what.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Ask {
+    pub prompt: String,
+    pub mode: Mode,
+    pub tag: Tag,
+    /// What was selected when it was written.
+    pub selection: Option<String>,
+}
+
+/// A message that stops the running answer rather than joining the queue.
+fn is_stop(text: &str) -> bool {
+    let said = text.trim().trim_end_matches(['.', '!']).to_lowercase();
+    matches!(said.as_str(), "stop" | "stop it" | "cancel" | "cancel that" | "never mind" | "nevermind")
+}
+
+/// The selection as the chat names it.
+pub struct Selected {
+    pub name: String,
+    /// "Clip", "Effect", "Section", "Track", or their plurals.
+    pub scope: &'static str,
+    pub color: dstudio_core::ColorIndex,
+    pub instrument: bool,
+    /// For the model, with ids.
+    pub description: String,
 }
 
 #[derive(Debug, Clone)]
@@ -50,9 +124,14 @@ pub struct AssistantState {
     pub notice_visible: bool,
     /// Request in flight (start time). One at a time.
     pub busy: Option<Instant>,
+    /// Messages waiting for their turn, oldest first.
+    pub queue: Vec<Ask>,
+    pub rating: crate::assistant::rating::Rating,
+    /// Asked to save a project that has no file yet (`Controller::take_save_as`).
+    pub save_as: bool,
     pub highlights: Vec<Highlight>,
     /// The user removed the selection from the chat context (until it changes).
-    pub context_removed: Option<(Option<u64>, Option<u64>)>,
+    pub context_removed: Option<String>,
     /// The key in use came from the keychain (the panel offers to remove it).
     pub key_saved: bool,
     /// Bumped to put the cursor in the composer (Ask, ⌘K).
@@ -74,6 +153,9 @@ impl Default for AssistantState {
             entries: Vec::new(),
             notice_visible: true,
             busy: None,
+            queue: Vec::new(),
+            rating: Default::default(),
+            save_as: false,
             highlights: Vec::new(),
             context_removed: None,
             key_saved: false,
@@ -99,7 +181,9 @@ impl AssistantState {
     }
 
     /// Slint rows. A reply shows its explanation; without one, its action lines stand in.
+    /// Only the newest answer leads on.
     pub fn to_model(&self) -> Vec<ChatEntry> {
+        let last = self.entries.len().saturating_sub(1);
         self.entries
             .iter()
             .enumerate()
@@ -109,10 +193,17 @@ impl AssistantState {
                 lines: ModelRc::new(VecModel::from(e.lines.iter().map(|l| SharedString::from(l.as_str())).collect::<Vec<_>>())),
                 worked: worked_label(e.secs, e.lines.len()).into(),
                 expanded: e.expanded,
-                point: e.point,
+                tag: e.tag as i32,
+                offer: if i == last { e.offer as i32 } else { Offer::None as i32 },
+                rated: e.rated.map_or(0, |good| if good { 1 } else { 2 }),
                 fresh: i >= self.fresh_from,
             })
             .collect()
+    }
+
+    /// The chat without its live row: what is kept with the project.
+    pub(crate) fn settled(&self) -> Vec<Entry> {
+        self.entries.iter().filter(|e| e.kind != EntryKind::Pending).cloned().collect()
     }
 
     /// (user prompt, reply text) pairs for the model's conversation history.
@@ -204,6 +295,10 @@ impl Controller {
 
     pub fn assistant_set_mode(&mut self, teach: bool) {
         self.assistant.mode = if teach { Mode::Teach } else { Mode::Assist };
+        if self.settings.prefs.assistant_point != teach {
+            self.settings.prefs.assistant_point = teach;
+            self.save_prefs();
+        }
         self.ui_dirty = true;
     }
 
@@ -213,13 +308,89 @@ impl Controller {
     }
 
     pub fn assistant_new_chat(&mut self) {
-        // A request in flight is not cancelled; its result is dropped (busy cleared).
-        self.assistant.entries.clear();
-        self.assistant.busy = None;
-        self.assistant.highlights.clear();
-        self.assistant.fresh_from = 0;
-        self.assistant.rev += 1;
+        self.assistant_set_chat(Vec::new());
+        self.chat_keep();
+    }
+
+    /// Shows `entries` as the chat: a new one, or the one kept with a project that was opened. What
+    /// was running or waiting belongs to the old one: a request in flight is not cancelled, its
+    /// result is dropped (busy cleared).
+    pub(crate) fn assistant_set_chat(&mut self, entries: Vec<Entry>) {
+        let a = &mut self.assistant;
+        a.fresh_from = entries.len();
+        a.entries = entries;
+        a.busy = None;
+        a.queue.clear();
+        a.rating = Default::default();
+        a.highlights.clear();
+        a.rev += 1;
         self.ui_dirty = true;
+    }
+
+    /// Keeps the chat with a project that has nothing else to save; one with unsaved changes keeps
+    /// it when they are saved.
+    pub(crate) fn chat_keep(&mut self) {
+        if let Some(dir) = self.project_dir.clone().filter(|_| !self.doc.is_dirty()) {
+            self.chat_save(&dir);
+        }
+    }
+
+    /// Writes the chat into the project folder `dir`.
+    pub(crate) fn chat_save(&mut self, dir: &std::path::Path) {
+        if let Err(e) = crate::assistant::chat_file::save(&self.assistant.settled(), dir) {
+            self.set_status(format!("The assistant's chat wasn't saved: {e}"), 6);
+        }
+    }
+
+    /// Stop: the answer being worked on is dropped when it arrives, and what waits goes on.
+    pub fn assistant_stop(&mut self) {
+        if self.assistant.busy.take().is_some() {
+            self.assistant.push(Entry::new(EntryKind::Note, "Stopped."));
+            self.ui_dirty = true;
+            self.assistant_next();
+        }
+    }
+
+    /// × on a waiting message.
+    pub fn assistant_unqueue(&mut self, i: usize) {
+        if i < self.assistant.queue.len() {
+            self.assistant.queue.remove(i);
+            self.ui_dirty = true;
+        }
+    }
+
+    /// The oldest waiting message gets its turn.
+    fn assistant_next(&mut self) {
+        if self.assistant.busy.is_none() && !self.assistant.queue.is_empty() {
+            let ask = self.assistant.queue.remove(0);
+            self.assistant_run(ask);
+        }
+    }
+
+    /// The button under the newest answer: Show me how asks the same question in Point mode, Do it
+    /// for me has what was shown done in Assist mode.
+    pub fn assistant_offer(&mut self) {
+        let Some(offer) = self.assistant.entries.last().map(|e| e.offer) else { return };
+        let asked = self.assistant.entries.iter().rev().find(|e| e.kind == EntryKind::User).map(|e| e.text.clone());
+        match (offer, asked) {
+            (Offer::ShowMeHow, Some(asked)) => {
+                self.assistant_set_mode(true);
+                self.assistant_send(&asked);
+            }
+            (Offer::DoItForMe, _) => {
+                self.assistant_set_mode(false);
+                self.assistant_send("Do it for me");
+            }
+            _ => {}
+        }
+    }
+
+    /// Remembers whether the panel is open for the next launch.
+    pub(crate) fn assistant_remember_open(&mut self) {
+        if self.settings.prefs.assistant_open != self.assistant_open && !self.settings.headless {
+            self.settings.prefs.assistant_open = self.assistant_open;
+            self.save_prefs();
+        }
     }
 
     /// Getting started tour actions: "continue", "next", "back", "close-coach", "close",
@@ -270,100 +441,159 @@ impl Controller {
     }
 
     pub fn assistant_remove_context(&mut self) {
-        self.assistant.context_removed = Some(self.selection_key());
+        self.assistant.context_removed = self.selection().map(|s| s.description);
         self.ui_dirty = true;
     }
 
-    fn selection_key(&self) -> (Option<u64>, Option<u64>) {
-        (self.selected_track.map(|t| t.0), self.selected_clip.map(|c| c.0))
+    /// Chat context chip: the selection, unless the user took it out of the chat.
+    pub fn assistant_context(&self) -> Option<Selected> {
+        self.selection().filter(|s| self.assistant.context_removed.as_ref() != Some(&s.description))
     }
 
-    /// Chat context chip: (name, scope label, track colour index, instrument), if any.
-    pub fn assistant_context(&self) -> Option<(String, &'static str, dstudio_core::ColorIndex, bool)> {
-        if self.assistant.context_removed == Some(self.selection_key()) {
-            return None;
-        }
+    /// What is selected: clips, then effects, a section, several tracks, one track.
+    fn selection(&self) -> Option<Selected> {
         let p = self.project();
-        if let Some(c) = self.selected_clip
-            && let Some((ti, ci)) = p.find_clip(c)
-        {
-            let t = &p.tracks[ti];
-            return Some((t.clips[ci].name.clone(), "Clip", t.color, t.kind == dstudio_core::TrackKind::Instrument));
+        let several = |n: usize, scope, color, instrument, description: Vec<String>| Selected {
+            name: format!("{n} selected"),
+            scope,
+            color,
+            instrument,
+            description: description.join(", "),
+        };
+        let clips: Vec<Selected> = self.selected_clips().into_iter().filter_map(|c| self.selected_clip_info(c)).collect();
+        if let [first, _, ..] = clips.as_slice() {
+            let (color, instrument) = (first.color, first.instrument);
+            return Some(several(clips.len(), "Clips", color, instrument, clips.into_iter().map(|c| c.description).collect()));
         }
-        if let Some(c) = self.selected_clip
-            && let Some((ti, ci)) = p.find_midi_clip(c)
-        {
-            let t = &p.tracks[ti];
-            return Some((t.midi_clips[ci].name.clone(), "Clip", t.color, true));
+        if let Some(clip) = clips.into_iter().next() {
+            return Some(clip);
         }
-        let t = p.track(self.selected_track?)?;
-        Some((t.name.clone(), "Track", t.color, t.kind == dstudio_core::TrackKind::Instrument))
+        let track = self.selected_track.and_then(|id| p.track(id));
+        if let Some(t) = track {
+            let color = t.color;
+            let on = format!("on track \"{}\" (id {})", t.name, t.id.0);
+            let effects: Vec<_> = t.devices.iter().filter(|d| self.devices.fx_sel.contains(&d.id)).collect();
+            let about = |d: &&dstudio_core::Device| format!("effect \"{}\" (id {}) {on}", d.display_name(), d.id.0);
+            match effects.as_slice() {
+                [] => {}
+                [d] => {
+                    return Some(Selected {
+                        name: d.display_name().to_string(),
+                        scope: "Effect",
+                        color,
+                        instrument: false,
+                        description: about(d),
+                    });
+                }
+                many => return Some(several(many.len(), "Effects", color, false, many.iter().map(about).collect())),
+            }
+        }
+        if let Some(i) = self.selected_section.and_then(|s| p.section_index(s)) {
+            let s = &p.sections[i];
+            let bar = 1.0 + p.section_start(i) as f64 / p.ticks_per_bar() as f64;
+            return Some(Selected {
+                name: s.name.clone(),
+                scope: "Section",
+                color: dstudio_core::ColorIndex::FIRST,
+                instrument: false,
+                description: format!("section \"{}\" (id {}) from bar {bar}", s.name, s.id.0),
+            });
+        }
+        let t = track?;
+        let instrument = t.kind == dstudio_core::TrackKind::Instrument;
+        let about = |id: dstudio_core::TrackId| match (p.track_index(id), p.track(id)) {
+            (Some(i), Some(t)) => format!("track {} \"{}\" (id {})", i + 1, t.name, id.0),
+            _ => "the master".to_string(),
+        };
+        let tracks = self.selected_tracks();
+        if tracks.len() > 1 {
+            return Some(several(tracks.len(), "Tracks", t.color, instrument, tracks.into_iter().map(about).collect()));
+        }
+        Some(Selected { name: t.name.clone(), scope: "Track", color: t.color, instrument, description: about(t.id) })
     }
 
-    fn selection_description(&self) -> Option<String> {
-        self.assistant_context()?;
+    fn selected_clip_info(&self, c: dstudio_core::ClipId) -> Option<Selected> {
         let p = self.project();
-        if let Some(c) = self.selected_clip
-            && let Some((ti, ci)) = p.find_clip(c)
-        {
-            let t = &p.tracks[ti];
-            return Some(format!("clip \"{}\" (id {}) on track {} \"{}\" (id {})", t.clips[ci].name, c.0, ti + 1, t.name, t.id.0));
-        }
-        if let Some(c) = self.selected_clip
-            && let Some((ti, ci)) = p.find_midi_clip(c)
-        {
-            let t = &p.tracks[ti];
-            return Some(format!(
-                "MIDI clip \"{}\" (id {}) on track {} \"{}\" (id {})",
-                t.midi_clips[ci].name,
-                c.0,
-                ti + 1,
-                t.name,
-                t.id.0
-            ));
-        }
-        let id = self.selected_track?;
-        let Some(i) = p.track_index(id) else { return p.track(id).map(|_| "the master".to_string()) };
-        Some(format!("track {} \"{}\" (id {})", i + 1, p.tracks[i].name, id.0))
+        let (ti, name, midi) = match (p.find_clip(c), p.find_midi_clip(c)) {
+            (Some((ti, ci)), _) => (ti, p.tracks[ti].clips[ci].name.clone(), false),
+            (_, Some((ti, ci))) => (ti, p.tracks[ti].midi_clips[ci].name.clone(), true),
+            _ => return None,
+        };
+        let t = &p.tracks[ti];
+        let kind = if midi { "MIDI clip" } else { "clip" };
+        let description = format!("{kind} \"{name}\" (id {}) on track {} \"{}\" (id {})", c.0, ti + 1, t.name, t.id.0);
+        let instrument = t.kind == dstudio_core::TrackKind::Instrument;
+        Some(Selected { name, scope: "Clip", color: t.color, instrument, description })
     }
 
-    /// Send a prompt. Never blocks: the provider runs on a worker thread.
+    /// Send a prompt, or have it wait while another one is answered. Never blocks: the provider
+    /// runs on a worker thread. "Do it for me" in Point mode is done, and Point stays on.
     pub fn assistant_send(&mut self, text: &str) -> bool {
+        let point = self.assistant.mode == Mode::Teach;
+        let for_me = point && text.to_lowercase().contains("do it for me");
+        self.assistant_ask(text, if point && !for_me { Mode::Teach } else { Mode::Assist })
+    }
+
+    /// Have the assistant do something for another part of the app: an Assist request, whatever the
+    /// panel's mode.
+    pub(crate) fn assistant_do(&mut self, text: &str) -> bool {
+        self.assistant_ask(text, Mode::Assist)
+    }
+
+    fn assistant_ask(&mut self, text: &str, mode: Mode) -> bool {
         let prompt = text.trim().to_string();
-        if prompt.is_empty() || self.assistant.busy.is_some() {
+        if prompt.is_empty() {
             return false;
+        }
+        if self.assistant.busy.is_some() && is_stop(&prompt) {
+            self.assistant_stop();
+            return true;
         }
         if !self.provider.available() {
             self.set_status("Add your Anthropic API key to use the assistant", 4);
             return false;
         }
+        let tag = match mode {
+            Mode::Teach => Tag::Point,
+            Mode::Assist if self.assistant.mode == Mode::Teach => Tag::Assist,
+            Mode::Assist => Tag::None,
+        };
+        let ask = Ask { prompt, mode, tag, selection: self.assistant_context().map(|s| s.description) };
+        if self.assistant.busy.is_some() {
+            self.assistant.queue.push(ask);
+        } else {
+            self.assistant_run(ask);
+        }
+        self.ui_dirty = true;
+        true
+    }
+
+    fn assistant_run(&mut self, ask: Ask) {
+        let Ask { prompt, mode, tag, selection } = ask;
         let mut state = assistant::describe_state(self.project());
         state["next_id_hint"] = serde_json::json!(self.project().next_id);
+        let bar = 1.0 + self.playhead_ticks() as f64 / self.project().ticks_per_bar() as f64;
+        state["playhead_bar"] = serde_json::json!((bar * 100.0).round() / 100.0);
+        state["playing"] = serde_json::json!(self.engine.transport().playing);
+        state["recording"] = serde_json::json!(self.rec.recording);
+        // A message that waited is about what was selected then, which is not what would be heard now.
+        let heard_is_meant = selection == self.assistant_context().map(|s| s.description);
         let mut req = crate::assistant::provider::Request {
-            mode: self.assistant.mode,
+            mode,
             prompt: prompt.clone(),
             state,
-            selection: self.selection_description(),
+            selection,
             history: self.assistant.history(),
             audio: None,
         };
-        let listen = if self.settings.prefs.general.assistant_listen { self.listen_job() } else { None };
-        let point = self.assistant.mode == Mode::Teach;
-        self.assistant.push(Entry { kind: EntryKind::User, text: prompt, lines: Vec::new(), secs: 0.0, expanded: false, point });
-        self.assistant.entries.push(Entry {
-            kind: EntryKind::Pending,
-            text: if listen.is_some() { "Listening".into() } else { "Reasoning".into() },
-            lines: Vec::new(),
-            secs: 0.0,
-            expanded: false,
-            point: false,
-        });
+        let listen = if self.settings.prefs.general.assistant_listen && heard_is_meant { self.listen_job() } else { None };
+        self.assistant.push(Entry::user(prompt, tag));
+        self.assistant.entries.push(Entry::new(EntryKind::Pending, if listen.is_some() { "Listening" } else { "Reasoning" }));
         self.assistant.rev += 1;
         let started = Instant::now();
         self.assistant.busy = Some(started);
         let provider = self.provider.clone();
         let tx = self.jobs_tx.clone();
-        let mode = self.assistant.mode;
         self.pending_jobs += 1;
         let spawned = std::thread::Builder::new().name("assistant".into()).spawn(move || {
             // Listening first (render + measure); a failed render only leaves the measurement out.
@@ -377,29 +607,26 @@ impl Controller {
         if let Err(e) = spawned {
             self.pending_jobs -= 1;
             self.assistant.busy = None;
-            self.assistant.push(Entry {
-                kind: EntryKind::Error,
-                text: format!("Could not start the request: {e}"),
-                lines: Vec::new(),
-                secs: 0.0,
-                expanded: false,
-                point: false,
-            });
+            self.assistant.push(Entry::new(EntryKind::Error, format!("Could not start the request: {e}")));
         }
         self.ui_dirty = true;
-        true
     }
 
     /// Called from `poll_jobs` on the main thread.
     pub fn finish_assistant(&mut self, started: Instant, mode: Mode, result: Result<String, String>) {
         if self.assistant.busy != Some(started) {
-            return; // superseded by "New chat"
+            return; // stopped, or another chat
         }
         self.assistant.busy = None;
-        let secs = started.elapsed().as_secs_f32();
+        self.assistant_answer(started.elapsed().as_secs_f32(), mode, result);
+        self.chat_keep();
+        self.assistant_next();
+    }
+
+    fn assistant_answer(&mut self, secs: f32, mode: Mode, result: Result<String, String>) {
         self.ui_dirty = true;
         let error = |s: &mut Self, msg: String| {
-            s.assistant.push(Entry { kind: EntryKind::Error, text: msg, lines: Vec::new(), secs, expanded: false, point: false });
+            s.assistant.push(Entry { secs, ..Entry::new(EntryKind::Error, msg) });
         };
         let raw = match result {
             Ok(r) => r,
@@ -422,16 +649,33 @@ impl Controller {
         let until = Instant::now() + Duration::from_secs_f32(HIGHLIGHT_SECS);
         self.assistant.highlights = plan.highlights.iter().map(|(t, n)| Highlight { target: t.clone(), note: n.clone(), until }).collect();
         let mut lines = plan.summary.clone();
+        let mut failed = Vec::new();
+        for action in &plan.app {
+            match self.assistant_app_action(action) {
+                Ok(done) => lines.push(done),
+                Err(why) => failed.push(why),
+            }
+        }
         lines.extend(
             plan.highlights
                 .iter()
                 .map(|(t, n)| if n.is_empty() { format!("Look at {}.", target_label(t)) } else { format!("{}: {n}", target_label(t)) }),
         );
         let mut text = plan.explanations.join("\n\n");
-        if text.is_empty() && lines.is_empty() {
+        if text.is_empty() && lines.is_empty() && failed.is_empty() {
             text = "No changes were needed.".into();
         }
-        self.assistant.push(Entry { kind: EntryKind::Reply, text, lines, secs, expanded: false, point: false });
+        let offer = match mode {
+            Mode::Teach if !plan.highlights.is_empty() => Offer::DoItForMe,
+            Mode::Assist if plan.offer_to_show && plan.batch.is_none() => Offer::ShowMeHow,
+            _ => Offer::None,
+        };
+        if !(text.is_empty() && lines.is_empty()) {
+            self.assistant.push(Entry { lines, secs, offer, ..Entry::new(EntryKind::Reply, text) });
+        }
+        if !failed.is_empty() {
+            self.assistant.push(Entry::new(EntryKind::Error, format!("{}.", failed.join(". "))));
+        }
     }
 
     /// TEST seam for the `--state` renders (`--state reference-assistant`,
@@ -474,13 +718,13 @@ impl Controller {
             }
             _ => {}
         }
-        let entry = |kind, text: &str, lines: &[&str], secs, expanded, point| Entry {
-            kind,
-            text: text.into(),
+        let entry = |kind, text: &str, lines: &[&str], secs, expanded, point: bool| Entry {
             lines: lines.iter().map(|l| l.to_string()).collect(),
             secs,
             expanded,
-            point,
+            tag: if point { Tag::Point } else { Tag::None },
+            offer: if point && kind == EntryKind::Reply { Offer::DoItForMe } else { Offer::None },
+            ..Entry::new(kind, text)
         };
         let point = matches!(name, "point" | "highlight");
         self.assistant.mode = if point { Mode::Teach } else { Mode::Assist };
@@ -494,7 +738,7 @@ impl Controller {
         let mut e = vec![entry(EntryKind::User, ask, &[], 0.0, false, point)];
         match name {
             "empty" | "key" => e.clear(),
-            "turn" | "point" | "draft" => e.push(entry(EntryKind::Reply, reply, if point { &[] } else { &steps }, 4.8, false, false)),
+            "turn" | "point" | "draft" => e.push(entry(EntryKind::Reply, reply, if point { &[] } else { &steps }, 4.8, false, point)),
             "steps" => e.push(entry(EntryKind::Reply, reply, &steps, 4.8, true, false)),
             "error" => e.push(entry(
                 EntryKind::Error,
@@ -508,8 +752,31 @@ impl Controller {
                 e.push(entry(EntryKind::Pending, "Reasoning", &[], 0.0, false, false));
                 self.assistant.busy = Some(Instant::now());
             }
+            // review-assistant-queue: two messages wait while the first is answered.
+            "queue" => {
+                e.push(entry(EntryKind::Pending, "Reasoning", &[], 0.0, false, false));
+                self.assistant.busy = Some(Instant::now());
+                let wait = |prompt: &str| Ask { prompt: prompt.into(), mode: Mode::Assist, tag: Tag::None, selection: None };
+                self.assistant.queue = vec![wait("Put a little reverb on it"), wait("Export the chorus as an MP3")];
+            }
+            // review-assistant-how: a how-to in words, with its Show me how button.
+            "how" => {
+                e = vec![entry(EntryKind::User, "How do I add a delay to the vocals?", &[], 0.0, false, false)];
+                let text = "Select the vocal track, open the devices panel under the timeline and press + at the end of the chain. \
+                            Delay is under Reverb & Delay.";
+                e.push(Entry { offer: Offer::ShowMeHow, ..entry(EntryKind::Reply, text, &[], 3.2, false, false) });
+            }
+            // review-assistant-rate, -rate-card: Good or Bad response, and the card that asks why.
+            "rate" | "rate-card" => {
+                e.push(entry(EntryKind::Reply, reply, &steps, 4.8, false, false));
+                self.assistant.rating.choosing = (name == "rate").then_some(1);
+                if name == "rate-card" {
+                    e[1].rated = Some(false);
+                    self.assistant.rating.card = Some((false, Some(0)));
+                }
+            }
             "highlight" => {
-                e.push(entry(EntryKind::Reply, reply, &[], 2.1, false, false));
+                e.push(entry(EntryKind::Reply, reply, &[], 2.1, false, true));
                 let until = Instant::now() + Duration::from_secs(3600);
                 self.assistant.highlights =
                     vec![Highlight { target: "transport.bpm".into(), note: "Double-click the tempo and type a new value.".into(), until }];
@@ -620,18 +887,11 @@ mod tests {
     #[test]
     fn fresh_marks_only_new_entries() {
         let mut s = AssistantState::default();
-        s.push(Entry { kind: EntryKind::User, text: "a".into(), lines: vec![], secs: 0.0, expanded: true, point: false });
-        s.entries.push(Entry {
-            kind: EntryKind::Pending,
-            text: "Reasoning".into(),
-            lines: vec![],
-            secs: 0.0,
-            expanded: true,
-            point: false,
-        });
+        s.push(Entry::user("a", Tag::None));
+        s.entries.push(Entry::new(EntryKind::Pending, "Reasoning"));
         assert!(s.to_model().iter().all(|r| r.fresh));
         s.fresh_from = s.entries.len();
-        s.push(Entry { kind: EntryKind::Reply, text: "".into(), lines: vec!["Did x.".into()], secs: 1.0, expanded: false, point: false });
+        s.push(Entry { lines: vec!["Did x.".into()], secs: 1.0, ..Entry::new(EntryKind::Reply, "") });
         let m = s.to_model();
         assert_eq!((m.len(), m[0].fresh, m[1].fresh), (2, false, true));
         assert_eq!(m[1].text, "Did x.");
@@ -639,10 +899,10 @@ mod tests {
     #[test]
     fn history_pairs_user_and_reply() {
         let mut s = AssistantState::default();
-        s.push(Entry { kind: EntryKind::User, text: "a".into(), lines: vec![], secs: 0.0, expanded: true, point: false });
-        s.push(Entry { kind: EntryKind::Reply, text: "".into(), lines: vec!["Did x.".into()], secs: 1.0, expanded: true, point: false });
-        s.push(Entry { kind: EntryKind::User, text: "b".into(), lines: vec![], secs: 0.0, expanded: true, point: false });
-        s.push(Entry { kind: EntryKind::Error, text: "e".into(), lines: vec![], secs: 0.0, expanded: true, point: false });
+        s.push(Entry::user("a", Tag::None));
+        s.push(Entry { lines: vec!["Did x.".into()], secs: 1.0, ..Entry::new(EntryKind::Reply, "") });
+        s.push(Entry::user("b", Tag::None));
+        s.push(Entry::new(EntryKind::Error, "e"));
         assert_eq!(s.history(), vec![("a".to_string(), "Did x.".to_string())]);
     }
 }

@@ -180,6 +180,198 @@ pub(super) fn assistant_full_steps() -> Vec<Step> {
     ]
 }
 
+/// The assistant's chat (spec 067): stopping, waiting messages, what it does to the app, the buttons
+/// that lead on from an answer, and the chat kept with the project. On a provider of its own; the
+/// self-test's is put back afterwards.
+pub(super) fn assistant_chat_steps() -> Vec<Step> {
+    use crate::assistant::panel::{EntryKind, Offer, Tag};
+    use crate::assistant::provider::Provider;
+    use crate::dialogs::ExportRange;
+    use Step::*;
+    use dstudio_core::assistant::Mode;
+    use dstudio_core::{Command, PPQ, Section, SectionId};
+
+    thread_local! {
+        static BEFORE: std::cell::RefCell<Option<std::sync::Arc<Provider>>> = const { std::cell::RefCell::new(None) };
+        static SECTION: Cell<u64> = const { Cell::new(0) };
+        static TRACKS: Cell<usize> = const { Cell::new(0) };
+    }
+    fn provider(turns: String) -> std::sync::Arc<Provider> {
+        std::sync::Arc::new(Provider::fixture_from_json(&turns, "assistant chat").expect("turns"))
+    }
+    fn texts(c: &Controller) -> Vec<(EntryKind, &str)> {
+        c.assistant.entries.iter().map(|e| (e.kind, e.text.as_str())).collect()
+    }
+    fn state(c: &Controller) -> String {
+        format!("{:?} waiting {:?} busy {}", texts(c), c.assistant.queue, c.assistant.busy.is_some())
+    }
+    // The composer's round button, at the card's bottom right (ui/assistant.slint).
+    fn send_button(a: &AppWindow) {
+        let g = geo();
+        click(a, g.chat_x + g.chat_w - 6.8 - 6.8 - 10.2, g.chat_y + g.chat_h - 6.8 - 6.8 - 10.2);
+    }
+    vec![
+        DoC(
+            "chat: a section, an empty chat and answers that add a track",
+            Box::new(|_, ctl| {
+                let mut c = ctl.borrow_mut();
+                let id = c.project().next_id;
+                let section = Section { id: SectionId(id), name: "Chorus".into(), color: 0x3a77d5, length: 16 * PPQ };
+                c.execute(Command::InsertSection { index: Some(0), section });
+                SECTION.set(id);
+                TRACKS.set(c.project().tracks.len());
+                let add = r#"{"actions":[{"type":"edit","command":{"op":"add_track","track":{"id":0,"kind":"audio","name":"Asked","color":2,"gain":1,"pan":0,"mute":false,"solo":false,"clips":[]}}}]}"#;
+                BEFORE.replace(Some(std::mem::replace(&mut c.provider, provider(add.into()))));
+                c.assistant_open = true;
+                c.assistant_new_chat();
+                c.assistant_set_mode(false);
+            }),
+        ),
+        DoC(
+            "chat: a new chat while a message is answered; then three more, with one taken out",
+            Box::new(|a, ctl| {
+                let mut c = ctl.borrow_mut();
+                // Its answer belongs to the chat that is left at once.
+                c.assistant_send("add a track");
+                c.assistant_new_chat();
+                c.assistant_send("first");
+                c.assistant_send("second");
+                c.assistant_send("third");
+                c.update_ui(a);
+                let shown = slint::Model::row_count(&a.global::<Studio>().get_chat_queue());
+                assert_eq!(shown, 2, "two messages wait in the panel");
+                c.assistant_unqueue(0);
+            }),
+        ),
+        Check("chat: a moment for the answers", Box::new(|_, _| Ok(()))),
+        Check(
+            "chat: the first and the third message are answered in turn; the one taken out and the old chat's answer changed nothing",
+            Box::new(|c, _| {
+                let asked: Vec<&str> = texts(c).into_iter().filter(|(k, _)| *k == EntryKind::User).map(|(_, t)| t).collect();
+                (asked == ["first", "third"] && c.assistant.busy.is_none() && c.project().tracks.len() == TRACKS.get() + 2)
+                    .then_some(())
+                    .ok_or(format!("{} tracks (were {}), {}", c.project().tracks.len(), TRACKS.get(), state(c)))
+            }),
+        ),
+        DoC(
+            "chat: send a message and press Stop before its answer is in",
+            Box::new(|a, ctl| {
+                {
+                    let mut c = ctl.borrow_mut();
+                    c.assistant_new_chat();
+                    c.assistant_send("one more track");
+                    c.update_ui(a);
+                }
+                send_button(a);
+            }),
+        ),
+        Check("chat: a moment for the late answer", Box::new(|_, _| Ok(()))),
+        Check(
+            "chat: it says Stopped and the late answer changed nothing",
+            Box::new(|c, _| {
+                (texts(c) == [(EntryKind::User, "one more track"), (EntryKind::Note, "Stopped.")]
+                    && c.assistant.busy.is_none()
+                    && c.project().tracks.len() == TRACKS.get() + 2)
+                    .then_some(())
+                    .ok_or(format!("{} tracks, {}", c.project().tracks.len(), state(c)))
+            }),
+        ),
+        DoC(
+            "chat: \"never mind\" stops an answer too; then ask for the chorus as an MP3",
+            Box::new(|_, ctl| {
+                let mut c = ctl.borrow_mut();
+                c.assistant_send("and another");
+                c.assistant_send("Never mind.");
+                assert!(c.assistant.busy.is_none() && c.assistant.queue.is_empty(), "never mind stops the answer");
+                let export = r#"{"actions":[{"type":"app","action":{"do":"export","format":"mp3","section":SECTION}}]}"#;
+                c.provider = provider(export.replace("SECTION", &SECTION.get().to_string()));
+                c.assistant_send("export the chorus as an MP3");
+            }),
+        ),
+        Check("chat: a moment for the export window", Box::new(|_, _| Ok(()))),
+        Check(
+            "chat: the export window is open on MP3 and the section, and nothing was written",
+            Box::new(|c, a| {
+                let ok = c.export.open && c.export.mp3 && c.export.range == ExportRange::Section(SectionId(SECTION.get()));
+                (ok && a.global::<Studio>().get_export_open() && c.assistant.last().is_some_and(|e| e.lines.len() == 1))
+                    .then_some(())
+                    .ok_or(format!("open {} mp3 {} range {:?} {}", c.export.open, c.export.mp3, c.export.range, state(c)))
+            }),
+        ),
+        DoC(
+            "chat: close it, ask how something is done, and choose Show me how",
+            Box::new(|_, ctl| {
+                let mut c = ctl.borrow_mut();
+                c.export_set_mp3(false);
+                c.export.range = ExportRange::Project;
+                c.dialogs_close();
+                let turns = r#"[{"actions":[{"type":"explain","text":"Double-click the tempo."},{"type":"offer_to_show"}]},
+                    {"actions":[{"type":"highlight","target":"transport.bpm","note":"Double-click it."}]},
+                    {"actions":[{"type":"edit","command":{"op":"set_tempo","bpm":121}}]}]"#;
+                c.provider = provider(turns.into());
+                c.assistant_send("how do I change the tempo?");
+            }),
+        ),
+        DoC("chat: Show me how", Box::new(|_, ctl| ctl.borrow_mut().assistant_offer())),
+        Check("chat: a moment for the Point answer", Box::new(|_, _| Ok(()))),
+        Check(
+            "chat: the same question was asked in Point mode, and its answer offers to do it",
+            Box::new(|c, _| {
+                let e = &c.assistant.entries;
+                let asked = e.iter().rev().find(|e| e.kind == EntryKind::User).map(|e| (e.text.as_str(), e.tag));
+                (c.assistant.mode == Mode::Teach
+                    && asked == Some(("how do I change the tempo?", Tag::Point))
+                    && e.last().is_some_and(|e| e.offer == Offer::DoItForMe))
+                .then_some(())
+                .ok_or(format!("{:?} {}", c.assistant.mode, state(c)))
+            }),
+        ),
+        DoC(
+            "chat: say \"do it for me\" in Point mode",
+            Box::new(|_, ctl| {
+                ctl.borrow_mut().assistant_send("Do it for me");
+            }),
+        ),
+        Check("chat: a moment for it to be done", Box::new(|_, _| Ok(()))),
+        Check(
+            "chat: it is done (121 BPM), the message has the Assist tag, and Point stays on",
+            Box::new(|c, _| {
+                let tag = c.assistant.entries.iter().rev().find(|e| e.kind == EntryKind::User).map(|e| e.tag);
+                (c.project().transport.bpm == 121.0 && tag == Some(Tag::Assist) && c.assistant.mode == Mode::Teach)
+                    .then_some(())
+                    .ok_or(format!("{} BPM {tag:?} {}", c.project().transport.bpm, state(c)))
+            }),
+        ),
+        DoC(
+            "chat: undo what was asked for and put the provider back",
+            Box::new(|_, ctl| {
+                let mut c = ctl.borrow_mut();
+                // The tempo, two tracks and the section.
+                for _ in 0..4 {
+                    c.undo();
+                }
+                if let Some(p) = BEFORE.take() {
+                    c.provider = p;
+                }
+                c.assistant_set_mode(false);
+                c.assistant_new_chat();
+                c.assistant_open = false;
+            }),
+        ),
+        Check(
+            "chat: the project is as before",
+            Box::new(|c, _| {
+                let p = c.project();
+                (p.tracks.len() == TRACKS.get() && p.section_index(SectionId(SECTION.get())).is_none()).then_some(()).ok_or(format!(
+                    "{} tracks, {} sections",
+                    p.tracks.len(),
+                    p.sections.len()
+                ))
+            }),
+        ),
+    ]
+}
+
 /// Smart Fill (spec 021): the mode on, a range dragged on the instrument track, the box, a Type and
 /// a Genre picked from their menus, a Create from the library as one undo step, undo, Escape.
 pub(super) fn smart_fill_steps() -> Vec<Step> {

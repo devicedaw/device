@@ -120,6 +120,12 @@ pub struct Preferences {
     /// (its header button), instead of the timeline row only.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub assistant_full: bool,
+    /// The assistant panel was open when the app was last used.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub assistant_open: bool,
+    /// The assistant answers in Point mode. A new user starts there (main.rs).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub assistant_point: bool,
     /// Settings › General › Let AI apps control Device (spec 023): the MCP server is on.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ai_apps: bool,
@@ -427,6 +433,8 @@ mod tests {
             panels_stacked: true,
             recent_devices: vec![dstudio_core::builtin::find("delay").unwrap().plugin_ref()],
             assistant_full: true,
+            assistant_open: true,
+            assistant_point: true,
             ai_apps: true,
             ai_apps_allowed: vec!["Claude Desktop".into()],
             recent_projects: vec!["/tmp/Song.dsproj".into()],

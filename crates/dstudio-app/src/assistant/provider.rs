@@ -143,11 +143,14 @@ pub fn system_prompt(mode: Mode) -> String {
             "MODE: ASSIST. You may change the project with `edit`, `set_track_volume_db`, `add_builtin_device` and `load_sample` actions. \
              All edits in one turn are validated together and applied as ONE undo step; if any edit is invalid, nothing is applied. \
              Use real ids from the project state. To refer to a track you create in the same turn, give it an explicit id equal to \
-             `next_id_hint` (then +1 for each further new object) instead of 0. You may also highlight controls and explain."
+             `next_id_hint` (then +1 for each further new object) instead of 0. You may also highlight controls and explain. \
+             `app` actions play, stop, record, save, open the export window and switch the mode: use them when the user asks for that, \
+             and never save unasked. When the user asks how something is done rather than for it to be done, change nothing: explain it \
+             in words and add `offer_to_show`."
         }
         Mode::Teach => {
             "MODE: TEACH. You must NEVER change the project: do not emit `edit`, `set_track_volume_db`, `add_builtin_device` or `load_sample` actions (they are rejected and \
-             the whole turn fails). Only `highlight` the controls the user should use (each with a short note on what to do) and \
+             the whole turn fails). Of the `app` actions only `play`, `stop` and `set_mode` are allowed, when the user asks for them. Only `highlight` the controls the user should use (each with a short note on what to do) and \
              `explain` the steps in plain language, so the user learns to do it themselves."
         }
     };

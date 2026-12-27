@@ -239,7 +239,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(path) = &prefs_path {
         match prefs::load(path) {
             Ok(Some(p)) => saved_prefs = p,
-            Ok(None) => {}
+            // A new user: the assistant starts by showing how things are done.
+            Ok(None) => saved_prefs.assistant_point = true,
             Err(e) => prefs_error = Some(format!("Preferences ignored: {e}")),
         }
     }
@@ -377,7 +378,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         if args.panel_collapsed {
             c.toggle_bottom_collapse();
         }
-        c.assistant_open = args.open_assistant;
+        c.assistant_open = args.open_assistant || (use_prefs && c.settings.prefs.assistant_open);
+        let point = c.settings.prefs.assistant_point;
+        c.assistant_set_mode(point);
         if let Some(kind) = args.feedback_demo {
             c.feedback_open(kind);
             let draft = match kind {
@@ -573,7 +576,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 // and Slint redraws only if one did.
                 c.update_ui(&a);
             }
+            let save_as = c.take_save_as();
             drop(c);
+            if save_as {
+                run_action(&ctl, "file.save_as");
+            }
             if let Some(a) = aw.upgrade() {
                 let cur = LANE_CURSOR.with(|lc| lc.get());
                 let s = a.global::<Studio>();
