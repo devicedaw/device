@@ -2,6 +2,7 @@
 
 use crate::controller::{BottomTab, content_size, gain_from_slider};
 use crate::keys::{app_text_focused, pick_project_dir};
+use crate::track_select::Switch;
 use crate::{
     AppWindow, Ctl, Studio, clip_editor, controller, devices, feedback, keys, midi_export, settings_search, tools, transport_fields,
     window_buttons, zoom,
@@ -58,8 +59,8 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
     on!(on_render_cancel, |c| c.cancel_clip_render());
     on!(on_toggle_metronome, |c| c.toggle_metronome());
     on!(on_record, |c| c.record_toggle());
-    on!(on_track_arm, |c, id: i32| c.toggle_arm(TrackId(id as u64)));
-    on!(on_track_monitor, |c, id: i32| c.toggle_monitor(TrackId(id as u64)));
+    on!(on_track_arm, |c, id: i32| c.switch_track(TrackId(id as u64), Switch::Arm));
+    on!(on_track_monitor, |c, id: i32| c.switch_track(TrackId(id as u64), Switch::Monitor));
     on!(on_open_input_menu, |c| c.open_input_menu());
     // Return tracks, sends and Out (src/routing.rs).
     on!(on_toggle_returns, |c| c.toggle_returns());
@@ -320,14 +321,15 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
     on!(on_settings_test, |c| c.settings_test());
     on!(on_add_track, |c| c.add_audio_track());
     on!(on_select_track, |c, id: i32| c.select_track(TrackId(id as u64)));
+    on!(on_track_click, |c, id: i32, toggle: bool, range: bool| c.track_click(TrackId(id as u64), toggle, range));
     on!(on_track_menu, |c, id: i32, x: f32, y: f32| c.open_track_menu(TrackId(id as u64), x, y));
     on!(on_record_options_toggle, |c| c.record_options(!c.rec.options));
     on!(on_record_options_dismiss, |c| c.record_options(false));
     on!(on_count_in_pick, |c, bars: i32| c.set_count_in_bars(bars.max(0) as u8));
     on!(on_midi_record_pick, |c, replace: bool| c.set_midi_record_replace(replace));
     on!(on_track_drag, |c, id: i32, phase: i32, y: f32| c.track_drag(TrackId(id as u64), phase, y));
-    on!(on_track_mute, |c, id: i32| c.toggle_mute(TrackId(id as u64)));
-    on!(on_track_solo, |c, id: i32| c.toggle_solo(TrackId(id as u64)));
+    on!(on_track_mute, |c, id: i32| c.switch_track(TrackId(id as u64), Switch::Mute));
+    on!(on_track_solo, |c, id: i32| c.switch_track(TrackId(id as u64), Switch::Solo));
     on!(on_track_volume, |c, id: i32, p: f32| c.set_track_gain(TrackId(id as u64), gain_from_slider(p)));
     on!(on_track_pan, |c, id: i32, p: f32| c.set_track_pan(TrackId(id as u64), p));
     // A field opened in a project that has since been replaced renames nothing.

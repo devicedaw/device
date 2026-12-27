@@ -596,11 +596,12 @@ impl Project {
         p
     }
 
-    /// Copies of track `id` ([Self::track_copy]) and, for a group, of everything inside it, which
-    /// play into each other as the originals do. The group first, then its contents in order.
-    pub fn track_copies(&self, id: TrackId, with_clips: bool) -> Vec<Track> {
+    /// Copies of the tracks `ids` ([Self::track_copy]) and of everything inside those that are
+    /// groups, which play into each other as the originals do. Each group is followed by its
+    /// contents in order.
+    pub fn track_copies(&self, ids: &[TrackId], with_clips: bool) -> Vec<Track> {
         let mut next = self.next_id;
-        let from: Vec<TrackId> = std::iter::once(id).chain(self.group_contents(id).map(|t| t.id)).collect();
+        let from: Vec<TrackId> = ids.iter().flat_map(|&id| std::iter::once(id).chain(self.group_contents(id).map(|t| t.id))).collect();
         let mut copies: Vec<Track> = from.iter().filter_map(|&t| self.copy_with_ids(t, with_clips, &mut next)).collect();
         let to: std::collections::HashMap<TrackId, TrackId> = from.into_iter().zip(copies.iter().map(|t| t.id)).collect();
         for t in &mut copies {

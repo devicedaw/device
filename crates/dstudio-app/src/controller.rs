@@ -405,6 +405,9 @@ pub struct Controller {
     pub(crate) tempos: HashMap<u64, Option<f64>>,
     pub peaks: PeakStore,
     pub selected_track: Option<TrackId>,
+    /// The tracks selected beside `selected_track` while it is the one named here
+    /// (src/track_select.rs).
+    pub(crate) also_tracks: (Option<TrackId>, Vec<TrackId>),
     pub selected_clip: Option<ClipId>,
     /// The other selected clips besides `selected_clip` (src/selection.rs).
     pub extra_clips: Vec<ClipId>,
@@ -676,6 +679,7 @@ impl Controller {
             tempos: HashMap::new(),
             peaks: PeakStore::default(),
             selected_track: None,
+            also_tracks: Default::default(),
             selected_clip: None,
             extra_clips: Vec::new(),
             marquee: None,
@@ -1341,6 +1345,7 @@ impl Controller {
         self.devices.fx_sel.clear();
         self.files.focused = false;
         self.song_rows_deselect();
+        self.ui_dirty |= !std::mem::take(&mut self.also_tracks).1.is_empty();
         if self.selected_track != Some(id) {
             self.selected_section = None;
             self.selected_track = Some(id);
@@ -1416,13 +1421,8 @@ impl Controller {
             if self.execute(cmd) {
                 self.automation_deleted(before);
             }
-        } else if let Some(t) = self.selected_track.filter(|t| *t != TrackId::MASTER) {
-            let idx = self.project().track_index(t).unwrap_or(0);
-            if self.execute(Command::RemoveTrack { track: t }) {
-                let p = self.project();
-                self.selected_track = p.tracks.get(idx.min(p.tracks.len().saturating_sub(1))).map(|t| t.id);
-                self.ui_dirty = true;
-            }
+        } else {
+            self.delete_tracks();
         }
     }
 
@@ -2619,7 +2619,7 @@ impl Controller {
         self.auto_sync_view();
         self.rebuild_song_rows();
         let p = self.doc.project();
-        self.track_vis = p.tracks.iter().map(|t| TrackVis { selected: Some(t.id) == self.selected_track }).collect();
+        self.track_vis = p.tracks.iter().map(|t| TrackVis { selected: self.is_track_selected(t.id) }).collect();
         self.section_vis = self.build_section_vis();
         let group = self.group_previews();
         self.summary_vis = self.group_summary();
@@ -3080,7 +3080,7 @@ impl Controller {
                 is_group: t.is_group(),
                 group_start: t.is_return() && i == first_return,
                 color: slint_color(track_color(t.color)),
-                selected: Some(t.id) == self.selected_track,
+                selected: self.is_track_selected(t.id),
                 mute: self.switch_now(Some(t.id), &dstudio_core::AutomationTarget::Mute, t.mute),
                 solo: t.solo,
                 pan: t.pan,

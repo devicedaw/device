@@ -2,6 +2,7 @@
 
 use crate::controller::ImportTarget;
 use crate::selection::Nudge;
+use crate::track_select::Switch;
 use crate::{AppWindow, Ctl, Studio, tools, window_buttons, zoom};
 use dstudio_core::keymap::{Chord, Context, Keymap};
 use slint::platform::Key;
@@ -397,7 +398,7 @@ pub(crate) fn run_action(ctl: &Ctl, action: &str) -> bool {
         "track.duplicate" | "track.duplicate_with_clips" => {
             let mut c = ctl.borrow_mut();
             if let Some(t) = c.selected_track {
-                c.duplicate_track(t, action == "track.duplicate_with_clips");
+                c.duplicate_tracks(t, action == "track.duplicate_with_clips");
             }
         }
         "view.toggle_automation" => ctl.borrow_mut().auto_toggle_shown(),
@@ -513,14 +514,13 @@ pub(crate) fn run_action(ctl: &Ctl, action: &str) -> bool {
         "track.rename" => ctl.borrow_mut().open_rename_field(),
         "track.group" => {
             let mut c = ctl.borrow_mut();
-            if let Some(t) = c.selected_track {
-                c.group_tracks(&[t]);
-            }
+            let tracks = c.selected_tracks();
+            c.group_tracks(&tracks);
         }
         "track.mute" => {
             let mut c = ctl.borrow_mut();
             if let Some(t) = c.selected_track {
-                c.toggle_mute(t)
+                c.switch_track(t, Switch::Mute)
             }
         }
         "midi.glue" => ctl.borrow_mut().pr_glue(),
@@ -532,19 +532,19 @@ pub(crate) fn run_action(ctl: &Ctl, action: &str) -> bool {
         "track.arm" => {
             let mut c = ctl.borrow_mut();
             if let Some(t) = c.selected_track {
-                c.toggle_arm(t)
+                c.switch_track(t, Switch::Arm)
             }
         }
         "track.monitor" => {
             let mut c = ctl.borrow_mut();
             if let Some(t) = c.selected_track {
-                c.toggle_monitor(t)
+                c.switch_track(t, Switch::Monitor)
             }
         }
         "track.solo" => {
             let mut c = ctl.borrow_mut();
             if let Some(t) = c.selected_track {
-                c.toggle_solo(t)
+                c.switch_track(t, Switch::Solo)
             }
         }
         "view.zoom_in" => ctl.borrow_mut().view.zoom_at(1.25, 0.0),

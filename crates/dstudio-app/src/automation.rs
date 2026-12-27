@@ -1781,7 +1781,7 @@ impl Controller {
                     name: t.name.clone().into(),
                     instrument: t.kind == TrackKind::Instrument,
                     color: slint_color(track_color(t.color)),
-                    selected: Some(t.id) == self.selected_track,
+                    selected: self.is_track_selected(t.id),
                     mute: self.switch_now(Some(t.id), &AutomationTarget::Mute, t.mute),
                     solo: t.solo,
                     arm: t.arm,

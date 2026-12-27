@@ -1190,3 +1190,8 @@ plays the same notes. Clip edits work on the whole selection.
 A group's `output` may be another group. `Project::groups_around` walks outwards from a track; depth, folding, muting and contents
 all go through it. In the engine, bus order, delay compensation and solo follow outputs between buses as they follow sends.
 `groups::drop_spot` decides where a dragged track header lands.
+
+### 2026-12-27: several selected tracks (spec 059)
+
+`Controller::selected_track` is still the one track the panels show; `also_tracks` holds the others, valid only while that one is
+selected. Edits ask `tracks_with(id)` which tracks they change (`track_select.rs`).

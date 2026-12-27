@@ -28,7 +28,8 @@ export component TrackName inherits Rectangle {
     in property <bool> keyboard-target;
     property <int> open-epoch: root.keyboard-target ? Studio.rename-open-epoch : 0;
     changed open-epoch => { if (root.enabled && Studio.rename-open-id == root.track-id && !root.editing) { root.edit-id = root.track-id; root.edit-epoch = Studio.doc-epoch; root.editing = true; } }
-    callback clicked();
+    // With ⌘ or ⇧ held.
+    callback clicked(bool, bool);
     callback edit-done();
     property <bool> editing: root.review-edit;
     // The track being renamed (follows `track-id` until a field opens).
@@ -51,7 +52,10 @@ export component TrackName inherits Rectangle {
     }
     if !root.editing: TouchArea {
         enabled: root.enabled;
-        clicked => { root.clicked(); }
+        property <bool> command;
+        property <bool> shift;
+        pointer-event(e) => { self.command = e.modifiers.control; self.shift = e.modifiers.shift; }
+        clicked => { root.clicked(self.command, self.shift); }
         double-clicked => { root.edit-id = root.track-id; root.edit-epoch = Studio.doc-epoch; root.editing = true; }
     }
     if root.editing: Rectangle {
@@ -379,8 +383,12 @@ export component TrackHeaderRow inherits Rectangle {
     accessible-role: list-item;
     accessible-label: root.t.is-return ? "Return track " + root.t.letter + " " + root.t.name : (root.t.is-group ? "Group track " : "Track ") + root.t.number + " " + root.t.name;
     ta := TouchArea {
-        clicked => { Studio.select-track(root.t.id); }
+        property <bool> command;
+        property <bool> shift;
+        clicked => { Studio.track-click(root.t.id, self.command, self.shift); }
         pointer-event(e) => {
+            self.command = e.modifiers.control;
+            self.shift = e.modifiers.shift;
             if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) {
                 Studio.track-menu(root.t.id, self.absolute-position.x + self.mouse-x, (self.absolute-position.y - Studio.menu-dy) + self.mouse-y);
             }
@@ -432,7 +440,7 @@ export component TrackHeaderRow inherits Rectangle {
         TrackName {
             x: 43.35px; y: root.top-y; width: content.width - self.x - 6.8px; height: 13.6px;
             track-id: root.t.id; text: root.t.name; keyboard-target: root.rename-target;
-            clicked => { Studio.select-track(root.t.id); }
+            clicked(command, shift) => { Studio.track-click(root.t.id, command, shift); }
             edit-done => { root.edit-done(); }
         }
         if !root.minimal: TrackButton {

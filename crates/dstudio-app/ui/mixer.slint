@@ -74,7 +74,12 @@ component Strip inherits Rectangle {
     width: 108 * root.u;
     background: root.s.selected ? Tokens.ink(#232428) : body-ta.has-hover ? Tokens.ink(#1c1d20) : transparent;
     // Body click selects the track (declared first so controls stay on top).
-    body-ta := TouchArea { clicked => { Studio.select-track(root.s.id); } }
+    body-ta := TouchArea {
+        property <bool> command;
+        property <bool> shift;
+        pointer-event(e) => { self.command = e.modifiers.control; self.shift = e.modifiers.shift; }
+        clicked => { Studio.track-click(root.s.id, self.command, self.shift); }
+    }
     // Name bar (track colour); a group's starts with its fold button.
     Rectangle {
         y: root.lanes-h; height: 20 * root.u;

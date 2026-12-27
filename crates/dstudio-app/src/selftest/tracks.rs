@@ -509,6 +509,35 @@ pub(super) fn track_menu_steps() -> Vec<Step> {
             "nested groups: the tracks are as before",
             Box::new(move |c, _| (ids(c) == *b6.borrow()).then_some(()).ok_or(format!("{:?}", ids(c)))),
         ),
+        DoC(
+            "several tracks: click track 1's header, Shift-click track 2's",
+            Box::new(|a, ctl| {
+                let ((x, y0), (_, y1)) = {
+                    let c = ctl.borrow();
+                    (row_xy(&c, 0), row_xy(&c, 1))
+                };
+                click(a, x, y0);
+                with_shift(a, || click(a, x, y1));
+            }),
+        ),
+        Check(
+            "several tracks: both headers are lit, the bottom panel still shows track 1",
+            Box::new(|c, a| {
+                let lit: Vec<bool> = slint::Model::iter(&a.global::<Studio>().get_tracks()).take(2).map(|r| r.selected).collect();
+                let first = c.project().tracks[0].id;
+                (lit == [true, true] && c.selected_track == Some(first)).then_some(()).ok_or(format!("{lit:?} {:?}", c.selected_track))
+            }),
+        ),
+        Do("several tracks: Cmd+G", Box::new(|a| key(a, "g", true, false))),
+        Check(
+            "several tracks: one group holds both",
+            Box::new(|c, _| {
+                let p = c.project();
+                let g = p.tracks[0].id;
+                (p.tracks[0].is_group() && p.group_members(g).count() == 2).then_some(()).ok_or(format!("{:?}", ids(c)))
+            }),
+        ),
+        Do("several tracks: Cmd+Z", Box::new(|a| key(a, "z", true, false))),
     ]
 }
 

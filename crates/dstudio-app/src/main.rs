@@ -81,6 +81,7 @@ mod timeline;
 mod tools;
 mod tour;
 mod track_menu;
+mod track_select;
 mod transport_fields;
 mod typing;
 mod ui_helpers;

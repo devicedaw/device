@@ -7,6 +7,7 @@
 use crate::Studio;
 use crate::controller::{Controller, MenuAction, slint_color, track_color, track_palette_len};
 use crate::groups::{DropSpot, drop_spot};
+use crate::track_select::outermost;
 use dstudio_core::{ColorIndex, Command, TrackId};
 
 /// Pointer travel (px) before a press on a track header becomes a reorder drag.
@@ -32,7 +33,7 @@ impl Controller {
         let (is_return, is_bus, is_group) = (t.is_return(), t.is_bus(), t.is_group());
         let p = self.project();
         let buses = p.tracks.iter().filter(|t| t.is_bus()).count();
-        let copied = usize::from(is_bus) + p.group_contents(id).filter(|t| t.is_bus()).count();
+        let copied = p.track_copies(&outermost(p, &self.tracks_with(id)), false).iter().filter(|t| t.is_bus()).count();
         let can_copy = buses + copied <= dstudio_core::MAX_RETURNS;
         // Always offered on audio and instrument tracks; it says why when there is nothing to bounce.
         let can_bounce = !is_bus;
@@ -70,7 +71,10 @@ impl Controller {
         if self.project().track(id).is_none() {
             return;
         }
-        self.select_track(id);
+        // Over one of several selected tracks the menu is for all of them.
+        if !self.is_track_selected(id) {
+            self.select_track(id);
+        }
         let items = self.track_menu_items(id);
         let win = self.devices.win;
         self.open_menu(items, wx, wy, win);
@@ -191,10 +195,10 @@ impl Controller {
                 self.selected_track = Some(id);
                 self.open_rename_field();
             }
-            MenuAction::TrackDuplicate => self.duplicate_track(id, false),
-            MenuAction::TrackDuplicateClips => self.duplicate_track(id, true),
+            MenuAction::TrackDuplicate => self.duplicate_tracks(id, false),
+            MenuAction::TrackDuplicateClips => self.duplicate_tracks(id, true),
             MenuAction::TrackGroup => {
-                self.group_tracks(&[id]);
+                self.group_tracks(&self.tracks_with(id));
             }
             MenuAction::TrackUngroup => {
                 self.ungroup(id);
@@ -202,8 +206,7 @@ impl Controller {
             MenuAction::TrackDelete => {
                 self.select_clip(None);
                 self.selected_section = None;
-                self.selected_track = Some(id);
-                self.delete_selection();
+                self.delete_tracks();
             }
             MenuAction::TrackBounce => self.bounce_track_in_place(id),
             MenuAction::TrackCopyEffects => {
@@ -222,18 +225,32 @@ impl Controller {
         }
     }
 
-    /// Copy track `id` (devices, automation, sends and mix settings; its clips too with
-    /// `with_clips`) into a new track right below it, and select the copy. A group's copy comes
-    /// with copies of its tracks, below the group's own. One undo step.
-    pub fn duplicate_track(&mut self, id: TrackId, with_clips: bool) {
+    /// Copy track `id` and those it is selected with (devices, automation, sends and mix settings;
+    /// their clips too with `with_clips`), each into a new track right below it, and select the
+    /// copies. A group's copy comes with copies of its tracks, below the group's own. One undo
+    /// step.
+    pub fn duplicate_tracks(&mut self, id: TrackId, with_clips: bool) {
         let p = self.project();
-        let copies = p.track_copies(id, with_clips);
-        let (at, Some(new)) = (p.group_end(id), copies.first().map(|t| t.id)) else { return };
+        let ids = outermost(p, &self.tracks_with(id));
+        let copies = p.track_copies(&ids, with_clips);
+        // The originals and what is inside them, as `track_copies` lists them.
+        let mut left = copies.into_iter();
+        let mut new = Vec::new();
+        let mut commands = Vec::new();
+        let mut added = 0;
+        for &id in &ids {
+            let at = p.group_end(id);
+            let copy: Vec<_> = left.by_ref().take(1 + p.group_contents(id).count()).collect();
+            new.extend(copy.first().map(|t| t.id));
+            for (i, track) in copy.into_iter().enumerate() {
+                commands.push(Command::AddTrack { index: Some(at + added + i), track });
+            }
+            added = commands.len();
+        }
+        let Some(&lead) = new.first() else { return };
         let label = if with_clips { "Duplicate Track with Clips" } else { "Duplicate Track" };
-        let commands = copies.into_iter().enumerate().map(|(i, track)| Command::AddTrack { index: Some(at + i), track }).collect();
         if self.execute(Command::Batch { label: label.into(), commands }) {
-            self.select_track(new);
-            self.ui_dirty = true;
+            self.select_tracks(lead, new);
         }
     }
 
@@ -251,9 +268,7 @@ impl Controller {
     pub fn track_swatch_pick(&mut self, track: TrackId, cell: usize) {
         self.menu_close();
         let Some(&i) = crate::controller::TRACK_COLOR_GRID.get(cell) else { return };
-        if self.project().track(track).is_some_and(|t| t.color.0 as usize % track_palette_len() != i as usize) {
-            self.execute(Command::SetTrackColor { track, color: ColorIndex(i) });
-        }
+        self.set_track_colors(track, ColorIndex(i));
     }
 
     /// Track header press (window y): phase 0 press, 1 move, 2 release, 3 cancel. A press
@@ -293,7 +308,9 @@ impl Controller {
     /// Where `track` lands when it is let go at window y (src/groups.rs).
     fn track_spot(&self, track: TrackId, y: f32) -> Option<DropSpot> {
         let row = |i: usize| (self.view.track_offset(i), if self.view.is_pinned(i) { 0.0 } else { self.view.track_span(i) });
-        drop_spot(self.project(), track, y - LIST_TOP + self.view.scroll_y as f32, row, |g| self.collapsed.contains(&g))
+        drop_spot(self.project(), track, &self.tracks_with(track), y - LIST_TOP + self.view.scroll_y as f32, row, |g| {
+            self.collapsed.contains(&g)
+        })
     }
 
     /// Drop line for the header list (content y, and how many groups deep), while a reorder drag

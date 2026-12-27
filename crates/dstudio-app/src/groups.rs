@@ -5,6 +5,7 @@
 //! undoable).
 
 use crate::controller::{Controller, slint_color, track_color};
+use crate::track_select::outermost;
 use crate::{GroupBar, GroupRail, TrackRow};
 use dstudio_core::{Command, MAX_RETURNS, Project, Track, TrackId, TrackKind};
 
@@ -59,10 +60,11 @@ pub struct DropSpot {
 /// `row(i)` (top and height, 0 for one that a folded group hides): above or below the row there,
 /// by which half of it `y` is in, and into the group that row is in. The lower half of a group's
 /// own row is the first place inside the group, the last while it is `folded`. None over the
-/// track itself, and over what is inside it.
+/// track itself, over the others in `moved` that go along, and over what is inside them.
 pub fn drop_spot(
     p: &Project,
     track: TrackId,
+    moved: &[TrackId],
     y: f32,
     row: impl Fn(usize) -> (f32, f32),
     folded: impl Fn(TrackId) -> bool,
@@ -78,7 +80,7 @@ pub fn drop_spot(
         return Some(DropSpot { gap: end, group: None, line: top + h });
     };
     let over = &p.tracks[k];
-    if over.id == track || p.in_group(over, track) {
+    if moved.iter().any(|&t| over.id == t || p.in_group(over, t)) {
         return None;
     }
     let around = p.groups_around(over).next().map(|g| g.id);
@@ -109,8 +111,7 @@ impl Controller {
     pub fn group_tracks(&mut self, ids: &[TrackId]) -> Option<TrackId> {
         let p = self.project();
         // A track that comes along inside a group of `ids` stays in that group.
-        let joins = |t: &Track| ids.contains(&t.id) && self.groupable(t.id) && !p.groups_around(t).any(|g| ids.contains(&g.id));
-        let members: Vec<&Track> = p.tracks.iter().filter(|t| joins(t)).collect();
+        let members: Vec<&Track> = outermost(p, ids).into_iter().filter(|&t| self.groupable(t)).filter_map(|t| p.track(t)).collect();
         let first = p.track_index(members.first()?.id)?;
         if p.tracks.iter().filter(|t| t.is_bus()).count() >= MAX_RETURNS {
             self.set_status(format!("A project has at most {MAX_RETURNS} group and return tracks"), 3);
@@ -168,26 +169,30 @@ impl Controller {
             return false;
         }
         let gap = group.map_or_else(|| p.track_index(track).unwrap_or(0), |g| p.group_end(g));
-        self.place_track(track, gap, group, "Output Change")
+        self.place_tracks(&[track], gap, group, "Output Change")
     }
 
-    /// A track header let go at a [DropSpot]: `track`, with what is inside it, goes before the
-    /// track at `gap` and into `group` (None: into no group). One undo step, "Move Track".
+    /// A track header let go at a [DropSpot]: `track` and those it is selected with, each with
+    /// what is inside it, go before the track at `gap` and into `group` (None: into no group).
+    /// One undo step, "Move Track".
     pub fn drop_track(&mut self, track: TrackId, gap: usize, group: Option<TrackId>) -> bool {
-        self.place_track(track, gap, group, "Move Track")
+        let p = self.project();
+        let is_return = |id: TrackId| p.track(id).is_some_and(|t| t.is_return());
+        let mut tracks = outermost(p, &self.tracks_with(track));
+        tracks.retain(|&t| is_return(t) == is_return(track));
+        self.place_tracks(&tracks, gap, group, "Move Track")
     }
 
-    fn place_track(&mut self, track: TrackId, gap: usize, group: Option<TrackId>, label: &str) -> bool {
+    fn place_tracks(&mut self, tracks: &[TrackId], gap: usize, group: Option<TrackId>, label: &str) -> bool {
         let p = self.project();
-        let Some(t) = p.track(track) else { return false };
         let order: Vec<TrackId> = p.tracks.iter().map(|t| t.id).collect();
-        let target = block_moved(&order, &with_contents(p, track), gap);
+        let block: Vec<TrackId> = tracks.iter().flat_map(|&t| with_contents(p, t)).collect();
+        let target = block_moved(&order, &block, gap);
         let mut commands: Vec<Command> =
             moves_to(&order, &target).into_iter().map(|(track, index)| Command::MoveTrack { track, index }).collect();
         // A track that plays into a return is in no group and keeps playing there.
-        if p.groups_around(t).next().map(|g| g.id) != group {
-            commands.push(Command::SetTrackOutput { track, output: group });
-        }
+        let moves_group = |t: &&Track| tracks.contains(&t.id) && p.groups_around(t).next().map(|g| g.id) != group;
+        commands.extend(p.tracks.iter().filter(moves_group).map(|t| Command::SetTrackOutput { track: t.id, output: group }));
         if commands.is_empty() {
             return false;
         }
@@ -360,7 +365,8 @@ mod tests {
     fn a_dragged_track_lands_in_the_group_it_is_over() {
         let p = nested();
         let at = |track: u64, y: f32| {
-            drop_spot(&p, TrackId(track), y, |i| (i as f32 * 10.0, 10.0), |_| false).map(|s| (s.gap, s.group.map(|g| g.0), s.line))
+            drop_spot(&p, TrackId(track), &[TrackId(track)], y, |i| (i as f32 * 10.0, 10.0), |_| false)
+                .map(|s| (s.gap, s.group.map(|g| g.0), s.line))
         };
         assert_eq!(at(7, 2.0), Some((0, None, 0.0)));
         assert_eq!(at(7, 12.0), Some((1, None, 10.0)), "the upper half of a group's row: before the group");
@@ -379,7 +385,9 @@ mod tests {
         let p = nested();
         // Group 2 is folded: the rows of tracks 3 to 6 are gone.
         let row = |i: usize| if (2..6).contains(&i) { (20.0, 0.0) } else { (if i < 2 { i } else { i - 4 } as f32 * 10.0, 10.0) };
-        let at = |track, y| drop_spot(&p, TrackId(track), y, row, |g| g == TrackId(2)).map(|s| (s.gap, s.group.map(|g| g.0), s.line));
+        let at = |track, y| {
+            drop_spot(&p, TrackId(track), &[TrackId(track)], y, row, |g| g == TrackId(2)).map(|s| (s.gap, s.group.map(|g| g.0), s.line))
+        };
         assert_eq!(at(7, 18.0), Some((6, Some(2), 20.0)));
         assert_eq!(at(1, 22.0), Some((6, None, 20.0)), "after the folded group, not in it");
     }
