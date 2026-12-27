@@ -322,16 +322,15 @@ export component ClipSidebar inherits Rectangle {
     }
 }
 
-// Toolbar text button (real unless `placeholder`).
+// Toolbar text button.
 component ToolText inherits Rectangle {
     in property <string> text;
     in property <string> action;
-    in property <bool> placeholder: false;
     height: 14px;
     width: t.preferred-width;
     t := Text {
         x: 0; text: root.text;
-        color: (!root.placeholder && Studio.pr-has-notes) ? (ta.has-hover ? Tokens.ink(#e5e5e8) : Tokens.ink(#a6a8ac)) : Tokens.ink(#63656c);
+        color: Studio.pr-has-notes ? (ta.has-hover ? Tokens.ink(#e5e5e8) : Tokens.ink(#a6a8ac)) : Tokens.ink(#63656c);
         font-size: 9.75px; font-weight: 500; vertical-alignment: center;
     }
     ta := TouchArea { clicked => { Studio.pr-action(root.action); } }

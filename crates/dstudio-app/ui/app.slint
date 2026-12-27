@@ -247,7 +247,7 @@ component Header inherits Rectangle {
         }
     }
 
-    // Right-side panel toggles. Assistant and mixer are real; the rest are PLACEHOLDERS.
+    // Right-side panel toggles.
     // Glyph centres at y 51.9 (61 pt at 100 %); inactive ink #767678.
     IconButton { x: root.width - 147px; y: 39px; width: 25px; height: 25px; icon: Icons.assistant; filled: true; icon-size: 15px;
         ink: Studio.assistant-open ? Tokens.ink(#e5e5e8) : Tokens.ink(#767678); tooltip: "Toggle assistant panel (⇧⌘A)"; clicked => { Studio.toggle-assistant(); } }
@@ -1152,8 +1152,7 @@ component Inspector inherits Rectangle {
         Text { x: 86px; y: 243px; width: 74px; height: 13px; text: "Mono"; color: Tokens.text-primary; font-size: 9.5px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
     }
 
-    // M / S / R / I (R / I: SetTrackArm / SetTrackMonitor on audio tracks; PLACEHOLDERS on
-    // instrument tracks). 22 x 20 pt, 4 pt apart, on the peak box's row.
+    // M / S / R / I (R / I: SetTrackArm / SetTrackMonitor). 22 x 20 pt, 4 pt apart, on the peak box's row.
     for b[i] in [ {t: "M", on: Studio.sel-mute}, {t: "S", on: Studio.sel-solo}, {t: "R", on: Studio.sel-arm}, {t: "I", on: Studio.sel-monitor} ]: StripButton {
         x: (Studio.sel-master ? 73.4 : 50 + i * 26) * StripMetrics.u; y: 324 * StripMetrics.u; big: true; text: b.t; kind: i; on: b.on;
         lit: Studio.sel-auto-arm && (i == 2 || (i == 3 && Studio.sel-instrument));

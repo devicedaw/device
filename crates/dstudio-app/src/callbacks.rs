@@ -430,7 +430,6 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
     on!(on_chat_toggle_entry, |c, i: i32| c.assistant_toggle_entry(i.max(0) as usize));
     on!(on_chat_remove_context, |c| c.assistant_remove_context());
     on!(on_ac_resample, |c| c.resample_open_clip());
-    on!(on_chat_placeholder, |c, what: slint::SharedString| c.set_status(format!("{what}: not implemented yet"), 3));
     // Voice input (spec 024): the mic and the talk key.
     on!(on_voice_mic, |c| c.voice_mic());
     on!(on_download_action, |c, i: i32| {
@@ -540,7 +539,6 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
     on!(on_synth_menu_pick, |c, i: i32| c.synth_menu_pick(i.max(0) as usize));
     on!(on_synth_menu_dismiss, |c| c.synth_menu_dismiss());
     on!(on_synth_preset_step, |c, dir: i32| c.synth_preset_step(dir));
-    on!(on_synth_placeholder, |c, what: slint::SharedString| c.set_status(format!("{what}: not implemented yet"), 3));
     on!(on_toggle_clip_devices, |c| {
         let tab = if c.bottom_tab == BottomTab::Clip { BottomTab::Devices } else { BottomTab::Clip };
         c.set_bottom_tab(tab)
@@ -956,7 +954,6 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
             }
         });
     }
-    on!(on_placeholder, |c, what: slint::SharedString| c.set_status(format!("{what}: not implemented yet"), 3));
     // "Report a bug" / "Share your feedback" (top bar): the feedback form (feedback.rs).
     on!(on_report_bug, |c| c.feedback_open(feedback::Kind::Bug));
     on!(on_feedback, |c| c.feedback_open(feedback::Kind::Feedback));
