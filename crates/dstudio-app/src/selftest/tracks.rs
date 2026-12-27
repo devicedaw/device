@@ -432,6 +432,8 @@ pub(super) fn track_menu_steps() -> Vec<Step> {
             "reorder: undo puts the tracks back in order",
             Box::new(move |c, _| (ids(c) == *b4.borrow()).then_some(()).ok_or(format!("{:?}", ids(c)))),
         ),
+        // Three rows are in view then, on a small screen too.
+        DoC("nested groups: the bottom panel out of the way", Box::new(|_, ctl| ctl.borrow_mut().toggle_bottom_collapse())),
         DoC(
             "nested groups: Cmd+G on track 1, then again on it inside its group",
             Box::new(|a, ctl| {
@@ -509,6 +511,7 @@ pub(super) fn track_menu_steps() -> Vec<Step> {
             "nested groups: the tracks are as before",
             Box::new(move |c, _| (ids(c) == *b6.borrow()).then_some(()).ok_or(format!("{:?}", ids(c)))),
         ),
+        DoC("nested groups: the bottom panel back", Box::new(|_, ctl| ctl.borrow_mut().toggle_bottom_collapse())),
     ]
 }
 
