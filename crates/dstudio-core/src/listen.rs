@@ -9,6 +9,7 @@
 //! [`Summary::text`] line ever leaves the machine; the samples never do.
 
 use std::f64::consts::PI;
+use std::ops::RangeInclusive;
 
 /// Longest stretch [`analyze`] looks at; callers render at most this much.
 pub const MAX_SECONDS: f64 = 30.0;
@@ -222,7 +223,7 @@ fn fft(re: &mut [f64], im: &mut [f64]) {
     }
 }
 
-fn power_spectra(mono: &[f64], n: usize, hop: usize, mut each: impl FnMut(&[f64])) {
+pub(crate) fn power_spectra(mono: &[f64], n: usize, hop: usize, mut each: impl FnMut(&[f64])) {
     let window: Vec<f64> = (0..n).map(|i| 0.5 - 0.5 * (2.0 * PI * i as f64 / n as f64).cos()).collect();
     let (mut re, mut im, mut pow) = (vec![0.0; n], vec![0.0; n], vec![0.0; n / 2]);
     let mut start = 0;
@@ -273,16 +274,20 @@ fn spectrum(mono: &[f64], rate: f64, out: &mut Summary) {
 }
 
 /// Lowest and highest pitch [`pitches`] looks for (E1 to E6).
-const PITCHES: std::ops::RangeInclusive<u8> = 28..=88;
+const PITCHES: RangeInclusive<u8> = 28..=88;
 /// Overtones that count towards a pitch, each this much less than the one below it.
 const OVERTONES: usize = 8;
 const OVERTONE_FALL: f64 = 0.84;
 /// Frames per look: long enough to tell low semitones apart.
 const LONG: usize = 16384;
 
-/// The pitches heard in `mono` with how strongly each sounds, strongest first. A pitch counts by
-/// its overtones, and what it explains is taken away before the next one is looked for, so an
-/// overtone isn't taken for a note.
+/// How loud each overtone of a note is next to its lowest tone.
+pub(crate) type Timbre = [f64; OVERTONES];
+
+/// A saw's, about how overtones fall off when nothing is known of the instrument.
+pub(crate) const SAW: Timbre = [1.0, 1.0 / 2.0, 1.0 / 3.0, 1.0 / 4.0, 1.0 / 5.0, 1.0 / 6.0, 1.0 / 7.0, 1.0 / 8.0];
+
+/// The pitches heard in `mono` with how strongly each sounds, strongest first.
 pub fn pitches(mono: &[f64], rate: f64) -> Vec<(u8, f64)> {
     let mut power = vec![0.0; LONG / 2];
     power_spectra(mono, LONG, LONG / 2, |p| {
@@ -290,52 +295,91 @@ pub fn pitches(mono: &[f64], rate: f64) -> Vec<(u8, f64)> {
             *t += v;
         }
     });
-    // The spectrum's peaks as (pitch, not rounded; height).
-    let height: Vec<f64> = power.iter().map(|p| p.sqrt()).collect();
-    let floor = height.iter().fold(0.0f64, |a, &b| a.max(b)) * 0.01;
-    let mut peaks: Vec<(f64, f64)> = Vec::new();
-    for k in 2..LONG / 2 - 1 {
-        let (a, b, c) = (height[k - 1], height[k], height[k + 1]);
-        if b > floor && b >= a && b > c {
-            let bend = a - 2.0 * b + c;
-            let shift = if bend < 0.0 { 0.5 * (a - c) / bend } else { 0.0 };
-            peaks.push((69.0 + 12.0 * ((k as f64 + shift) * rate / LONG as f64 / 440.0).log2(), b));
-        }
-    }
-    let near = |peaks: &[(f64, f64)], at: f64| {
-        let from = peaks.partition_point(|p| p.0 < at - 0.4);
-        (from..peaks.len()).take_while(|&i| peaks[i].0 <= at + 0.4).max_by(|&a, &b| peaks[a].1.total_cmp(&peaks[b].1))
-    };
-    let overtone = |pitch: u8, h: usize| f64::from(pitch) + 12.0 * (h as f64).log2();
-    let mut found: Vec<(u8, f64)> = Vec::new();
-    while found.len() < 10 {
-        let strength = |pitch: u8| {
-            let heights: Vec<f64> = (1..=OVERTONES).map(|h| near(&peaks, overtone(pitch, h)).map_or(0.0, |i| peaks[i].1)).collect();
-            // Without a tone of its own it is only the common root of the ones above it.
-            if heights[0] < 0.15 * heights.iter().fold(0.0f64, |a, &b| a.max(b)) {
-                return 0.0;
+    Tones::of(&power, rate / LONG as f64).pitches(PITCHES, &SAW)
+}
+
+/// The tones a stretch of sound is made of: the peaks of its spectrum as (pitch, not rounded;
+/// height), lowest first.
+#[derive(Clone, Default)]
+pub(crate) struct Tones(Vec<(f64, f64)>);
+
+impl Tones {
+    /// From a power spectrum whose bins are `bin_hz` apart.
+    pub(crate) fn of(power: &[f64], bin_hz: f64) -> Self {
+        let floor = power.iter().fold(0.0f64, |a, &b| a.max(b)).sqrt() * 0.01;
+        let mut peaks: Vec<(f64, f64)> = Vec::new();
+        let (mut a, mut b) = (power[1].sqrt(), power[2].sqrt());
+        for (k, next) in power.iter().enumerate().skip(3) {
+            let c = next.sqrt();
+            if b > floor && b >= a && b > c {
+                let bend = a - 2.0 * b + c;
+                let shift = if bend < 0.0 { 0.5 * (a - c) / bend } else { 0.0 };
+                peaks.push((69.0 + 12.0 * (((k - 1) as f64 + shift) * bin_hz / 440.0).log2(), b));
             }
-            heights.iter().enumerate().map(|(i, m)| m * OVERTONE_FALL.powi(i as i32)).sum()
-        };
-        let Some((pitch, s)) =
-            PITCHES.filter(|p| found.iter().all(|f| f.0 != *p)).map(|p| (p, strength(p))).max_by(|a, b| a.1.total_cmp(&b.1))
-        else {
-            break;
-        };
-        if s <= 0.0 || found.first().is_some_and(|f| s < 0.15 * f.1) {
-            break;
+            (a, b) = (b, c);
         }
-        found.push((pitch, s));
-        // Overtones fall off about as a saw's do: what is louder than that is a note of its own (over
-        // a strong bass, most of a chord stands on the bass's overtones).
-        let own = near(&peaks, overtone(pitch, 1)).map_or(0.0, |i| peaks[i].1);
-        for h in 1..=OVERTONES {
-            if let Some(i) = near(&peaks, overtone(pitch, h)) {
-                peaks[i].1 = (peaks[i].1 - own / h as f64).max(0.0);
+        Self(peaks)
+    }
+
+    /// The share of the sound, 0..1, in tones that stand out of `power`, the spectrum these are
+    /// from. The peaks of noise, such as a snare's, are little higher than what is beside them.
+    pub(crate) fn clarity(&self, power: &[f64], bin_hz: f64) -> f64 {
+        let (mut clear, mut all) = (0.0, 0.0);
+        for &(pitch, height) in &self.0 {
+            let bin = (440.0 * ((pitch - 69.0) / 12.0).exp2() / bin_hz).round() as usize;
+            let beside = &power[bin.saturating_sub(12)..(bin + 13).min(power.len())];
+            all += height;
+            if height * beside.len() as f64 > 3.5 * beside.iter().map(|p| p.sqrt()).sum::<f64>() {
+                clear += height;
             }
         }
+        if all > 0.0 { clear / all } else { 0.0 }
     }
-    found
+
+    /// The loudest tone at overtone `h` (1 is the pitch itself) of `pitch`.
+    fn overtone(&self, pitch: u8, h: usize) -> Option<usize> {
+        let at = f64::from(pitch) + 12.0 * (h as f64).log2();
+        let from = self.0.partition_point(|p| p.0 < at - 0.4);
+        (from..self.0.len()).take_while(|&i| self.0[i].0 <= at + 0.4).max_by(|&a, &b| self.0[a].1.total_cmp(&self.0[b].1))
+    }
+
+    /// How loud `pitch` and its overtones are.
+    pub(crate) fn overtones(&self, pitch: u8) -> Timbre {
+        std::array::from_fn(|i| self.overtone(pitch, i + 1).map_or(0.0, |i| self.0[i].1))
+    }
+
+    /// The pitches in `range` with how strongly each sounds, strongest first. A pitch counts by its
+    /// overtones, and what it explains is taken away before the next one is looked for, so an
+    /// overtone isn't taken for a note. What is louder than `timbre` has it is a note of its own
+    /// (over a strong bass, most of a chord stands on the bass's overtones).
+    pub(crate) fn pitches(mut self, range: RangeInclusive<u8>, timbre: &Timbre) -> Vec<(u8, f64)> {
+        let mut found: Vec<(u8, f64)> = Vec::new();
+        while found.len() < 10 {
+            let strength = |pitch: u8| {
+                let heights = self.overtones(pitch);
+                // Without a tone of its own it is only the common root of the ones above it.
+                if heights[0] < 0.15 * heights.iter().fold(0.0f64, |a, &b| a.max(b)) {
+                    return 0.0;
+                }
+                heights.iter().enumerate().map(|(i, m)| m * OVERTONE_FALL.powi(i as i32)).sum()
+            };
+            let left = range.clone().filter(|p| found.iter().all(|f| f.0 != *p));
+            let Some((pitch, s)) = left.map(|p| (p, strength(p))).max_by(|a, b| a.1.total_cmp(&b.1)) else {
+                break;
+            };
+            if s <= 0.0 || found.first().is_some_and(|f| s < 0.15 * f.1) {
+                break;
+            }
+            found.push((pitch, s));
+            let own = self.overtones(pitch)[0];
+            for (i, share) in timbre.iter().enumerate() {
+                if let Some(tone) = self.overtone(pitch, i + 1) {
+                    self.0[tone].1 = (self.0[tone].1 - own * share).max(0.0);
+                }
+            }
+        }
+        found
+    }
 }
 
 fn correlation(a: &[f64; 12], b: &[f64; 12]) -> f64 {

@@ -5,6 +5,7 @@
 use crate::clip_editor::lanes;
 use crate::clip_editor::pianoroll::{self, GRID_Y, ROW_H};
 use crate::controller::{BottomTab, ClipboardItem, Controller, MenuAction, sync_model, track_color};
+use crate::hear::ListenFor;
 use crate::{MenuItem, PatternRow, PreviewNote, RulerLabel, SeqCell, SeqNum, SeqRow, ShapeRow, Studio, YLabel};
 use dstudio_core::midi::{self, ClipSwing, MidiClip};
 use dstudio_core::steps::StepPattern;
@@ -130,6 +131,7 @@ impl MenuAction {
             MenuAction::ChordsClear => "Clear all chords",
             MenuAction::ClipChords => "Write chords to Chord Track",
             MenuAction::AudioChords => "Write chords",
+            MenuAction::Transcribe => "Transcribe to new track",
         }
     }
     pub(crate) fn shortcut(self) -> &'static str {
@@ -179,7 +181,7 @@ impl MenuAction {
                 | MenuAction::TempoFlatten
                 | MenuAction::ChordSplit
                 | MenuAction::ClipChords
-                | MenuAction::AudioChords
+                | MenuAction::Transcribe
         )
     }
     fn submenu(self) -> bool {
@@ -206,7 +208,7 @@ fn take_rows(clip: Option<&dstudio_core::Clip>) -> Vec<(String, String, bool)> {
 /// (the clip's whole track, src/clip_render.rs).
 const BOUNCE: [(&str, &str, bool); 2] = [("Bounce to new track", "⌘ B", true), ("Bounce track in place", "", true)];
 
-/// Write chords submenu of an audio clip (src/song_rows.rs).
+/// Write chords submenu of an audio clip (src/hear.rs).
 const AUDIO_CHORDS: [&str; 2] = ["To Chord Track", "To new MIDI track"];
 
 /// Transpose submenu: (label, shortcut text, semitones).
@@ -798,6 +800,7 @@ impl Controller {
             items.push(if pattern { ToMidi } else { ToPattern });
             items.push(ClipChords);
         } else {
+            items.push(Transcribe);
             items.push(AudioChords);
         }
         items.push(Ask);
@@ -811,7 +814,7 @@ impl Controller {
                     Consolidate => self.can_render_clip(id, false),
                     Bounce | Export | Resample => self.can_render_clip(id, true),
                     RemoveSilence | SendToSampler => !midi,
-                    AudioChords => !midi && !disabled,
+                    AudioChords | Transcribe => !midi && !disabled,
                     Transpose | Quantize | Humanize | ToPattern | ToMidi | ExportMidi | ClipChords => midi,
                     _ => false,
                 };
@@ -997,6 +1000,7 @@ impl Controller {
             }
             MenuAction::ToPattern | MenuAction::ToMidi => self.convert_clip(id),
             MenuAction::ClipChords => self.write_clip_chords(id),
+            MenuAction::Transcribe => self.listen_to_clip(id, ListenFor::Notes),
             _ => self.set_status(format!("{}: not implemented yet", action.label()), 3),
         }
     }
@@ -1052,7 +1056,7 @@ impl Controller {
         if self.menu.sub_for == Some(MenuAction::AudioChords) {
             self.menu_close();
             self.selected_clip = Some(id);
-            self.write_audio_chords(id, index == 1);
+            self.listen_to_clip(id, if index == 1 { ListenFor::ChordNotes } else { ListenFor::ChordTrack });
             return;
         }
         let Some(&(_, _, semis)) = TRANSPOSE.get(index) else { return };

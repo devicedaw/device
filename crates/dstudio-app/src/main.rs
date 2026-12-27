@@ -38,6 +38,7 @@ mod fit;
 mod flatpak;
 mod gpu;
 mod groups;
+mod hear;
 mod highlight;
 mod keys;
 mod live;

@@ -18,6 +18,8 @@ Fixed or Removed. Write it for people who use Device, not for developers.
   **Write chords** read the chords from your MIDI clips.
 - **Write chords** in an audio clip's menu hears the chords in a recording and writes them to the chord track or to a new
   MIDI track.
+- **Transcribe to new track** in an audio clip's menu turns a recording into notes: a melody, a bass line or chords, with
+  their timing and loudness, on a new instrument track.
 - **File › Collect All and Save** copies every audio file a project uses into the project folder, so you can move the
   project to another computer.
 - Project templates: **File › Save as Template…** keeps a project's tracks, effects and clips, and Projects › Templates in

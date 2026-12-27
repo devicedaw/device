@@ -2,11 +2,11 @@
 //! stretch a turn measures (30 s of stereo at 48 kHz), a chord over a 120 BPM click so the key
 //! and tempo searches do real work. Runs on the assistant's worker thread, once per turn. Then
 //! `chord::chords_in_audio` on the same stretch (15 bars), what Write chords does on its worker.
-//! Prints measurements only.
+//! `transcribe::notes` on it is what Transcribe to new track does there. Prints measurements only.
 //!
 //! usage: cargo bench -p dstudio-core --bench listen
 
-use dstudio_core::{PPQ, Ticks, chord, listen};
+use dstudio_core::{PPQ, Ticks, chord, listen, transcribe};
 use std::f64::consts::PI;
 use std::hint::black_box;
 use std::time::Instant;
@@ -31,6 +31,9 @@ fn main() {
     let frame = |t: Ticks| t as f64 / PPQ as f64 * rate / 2.0;
     measure("chord::chords_in_audio 30 s mono 48 kHz", || {
         black_box(chord::chords_in_audio(black_box(&mono), rate, (0, 60 * PPQ), frame, 4 * PPQ, true));
+    });
+    measure("transcribe::notes 30 s mono 48 kHz", || {
+        black_box(transcribe::notes(black_box(&mono), rate));
     });
 }
 

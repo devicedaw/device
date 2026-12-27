@@ -438,10 +438,12 @@ pub(super) fn clip_menu_steps() -> Vec<Step> {
             }),
         ),
         Check(
-            "menu: Split, Disable and Show in Finder are enabled; Consolidate is not",
+            "menu: inside the window; Split, Disable and Show in Finder are enabled, Consolidate is not",
             Box::new(|_, a| {
                 let on = |l: &str| menu_entry(a, l).is_some_and(|e| e.2);
-                let ok = a.global::<Studio>().get_menu_open()
+                let s = a.global::<Studio>();
+                let ok = s.get_menu_open()
+                    && s.get_menu_y() + s.get_menu_h() <= win().1
                     && on("Split")
                     && on("Disable")
                     && on(crate::clip_editor::clipedit::SHOW_IN_FILES)
