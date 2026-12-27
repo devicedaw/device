@@ -211,6 +211,18 @@ int main(int argc, char** argv) {
         se_asset_release(e, rev.asset_id);
     }
     {
+        // The copy a clip plays after each edit of its comp.
+        const uint64_t frames = info.frames;
+        std::vector<se_comp_part> parts;
+        for (uint64_t i = 0; i < 16; ++i) parts.push_back({i * frames / 16, (i + 1) * frames / 16, static_cast<int64_t>(i % 2) * 48});
+        se_asset_info comp{};
+        const auto c0 = std::chrono::steady_clock::now();
+        se_asset_comp(e, info.asset_id, parts.data(), parts.size(), 480, &comp);
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - c0).count();
+        std::printf("Comp of 16 parts (se_asset_comp, stereo): %.2f ms for 20 s (%.1f ms per minute)\n", ms, ms * 3.0);
+        se_asset_release(e, comp.asset_id);
+    }
+    {
         // Clip editor peaks (32 frames per pair, as the app's level 0): the mono
         // mix the timeline draws against the two channels a stereo editor adds.
         const std::size_t pairs = info.frames / 32 + 1;

@@ -291,14 +291,12 @@ impl Controller {
     /// return lists that return too (checked), so it can be moved back.
     pub fn open_out_menu(&mut self, x: f32, y: f32) {
         let p = self.project();
-        let Some(t) = self.selected_track.and_then(|id| p.track(id)).filter(|t| !t.is_bus() && !t.is_master()) else { return };
+        let Some(t) = self.selected_track.and_then(|id| p.track(id)).filter(|t| !t.is_return() && !t.is_master()) else { return };
         let mut items = vec![("Master".to_string(), RouteItem::Out(None), t.output.is_none())];
-        // Ordinary tracks can play into any group (and join it).
-        if !t.is_group() {
-            items.extend(
-                p.tracks.iter().filter(|g| g.is_group()).map(|g| (g.name.clone(), RouteItem::Out(Some(g.id)), t.output == Some(g.id))),
-            );
-        }
+        // A track can play into any group (and join it), a group into any but itself and those
+        // inside it.
+        let groups = p.tracks.iter().filter(|g| g.is_group() && g.id != t.id && !p.in_group(g, t.id));
+        items.extend(groups.map(|g| (g.name.clone(), RouteItem::Out(Some(g.id)), t.output == Some(g.id))));
         if let Some(r) = t.output.and_then(|r| p.track(r)).filter(|r| r.is_return()) {
             items.push((r.name.clone(), RouteItem::Out(Some(r.id)), true));
         }
@@ -415,7 +413,7 @@ impl Controller {
         s.set_sel_out_text(out.into());
         sync_model(&self.routing.sel_sends_model, sel.map(|t| self.send_rows(t)).unwrap_or_default());
         s.set_sel_can_send(sel.is_some());
-        s.set_sel_can_route(sel.is_some_and(|t| !t.is_bus()));
+        s.set_sel_can_route(sel.is_some_and(|t| !t.is_return()));
         s.set_can_add_return(p.returns().count() < MAX_RETURNS);
         match &self.routing.menu {
             Some(m) => {

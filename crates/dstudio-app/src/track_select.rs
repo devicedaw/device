@@ -1,0 +1,219 @@
+//! Several selected tracks: ⌘-click a track header or a mixer strip to add it or take it out,
+//! ⇧-click for all the tracks up to it. One of them, `Controller::selected_track`, is the track the
+//! bottom panel shows. What you do to one of them (group, duplicate, delete, fold, colour, M S R I,
+//! dragging the header) is done to all, as one undo step.
+
+use crate::controller::Controller;
+use dstudio_core::{AutomationTarget, ColorIndex, Command, Project, Track, TrackId, TrackKind};
+
+/// The tracks of `ids` that are not inside another of them, in track order.
+pub fn outermost(p: &Project, ids: &[TrackId]) -> Vec<TrackId> {
+    let outer = |t: &&Track| ids.contains(&t.id) && !p.groups_around(t).any(|g| ids.contains(&g.id));
+    p.tracks.iter().filter(outer).map(|t| t.id).collect()
+}
+
+/// The buttons of a track that switch every selected track.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Switch {
+    Mute,
+    Solo,
+    Arm,
+    Monitor,
+}
+
+impl Controller {
+    /// The selected tracks in track order, the one the bottom panel shows included.
+    pub fn selected_tracks(&self) -> Vec<TrackId> {
+        let Some(lead) = self.selected_track else { return Vec::new() };
+        if lead == TrackId::MASTER {
+            return vec![lead];
+        }
+        self.project().tracks.iter().map(|t| t.id).filter(|&t| self.is_track_selected(t)).collect()
+    }
+
+    pub fn is_track_selected(&self, id: TrackId) -> bool {
+        // The others were selected beside one track: with another one selected they are not.
+        self.selected_track.is_some_and(|lead| id == lead || (self.also_tracks.0 == Some(lead) && self.also_tracks.1.contains(&id)))
+    }
+
+    /// The tracks that an edit of `id` changes: all selected ones when it is one of them.
+    pub fn tracks_with(&self, id: TrackId) -> Vec<TrackId> {
+        if self.is_track_selected(id) { self.selected_tracks() } else { vec![id] }
+    }
+
+    /// Select `lead`, with `others` beside it.
+    pub(crate) fn select_tracks(&mut self, lead: TrackId, others: Vec<TrackId>) {
+        self.select_track(lead);
+        self.also_tracks = (Some(lead), others);
+        self.ui_dirty = true;
+    }
+
+    /// A click on a track header or a mixer strip, with ⌘ (`toggle`) or ⇧ (`range`) held.
+    pub fn track_click(&mut self, id: TrackId, toggle: bool, range: bool) {
+        let lead = match self.selected_track {
+            Some(lead) if (toggle || range) && lead != TrackId::MASTER && id != TrackId::MASTER => lead,
+            _ => return self.select_track(id),
+        };
+        let mut now = self.selected_tracks();
+        if range {
+            let p = self.project();
+            let shown: Vec<TrackId> = p.tracks.iter().filter(|t| !self.hidden_by_fold(t)).map(|t| t.id).collect();
+            let place = |id| shown.iter().position(|&t| t == id);
+            if let (Some(a), Some(b)) = (place(lead), place(id)) {
+                self.select_tracks(lead, shown[a.min(b)..=a.max(b)].to_vec());
+            }
+        } else if !now.contains(&id) {
+            self.select_tracks(id, now);
+        } else if now.len() > 1 {
+            now.retain(|&t| t != id);
+            self.select_tracks(if id == lead { now[0] } else { lead }, now);
+        }
+    }
+
+    /// The M, S, R or I button of track `id`, or its key: on or off for all the tracks it is
+    /// selected with.
+    pub fn switch_track(&mut self, id: TrackId, switch: Switch) {
+        let ids = self.tracks_with(id);
+        if ids.len() < 2 {
+            return match switch {
+                Switch::Mute => self.toggle_mute(id),
+                Switch::Solo => self.toggle_solo(id),
+                Switch::Arm => self.toggle_arm(id),
+                Switch::Monitor => self.toggle_monitor(id),
+            };
+        }
+        let on = |c: &Controller, t: &Track| match switch {
+            Switch::Mute => c.switch_now(Some(t.id), &AutomationTarget::Mute, t.mute),
+            Switch::Solo => t.solo,
+            Switch::Arm => t.arm,
+            Switch::Monitor => t.monitor,
+        };
+        let p = self.project();
+        let Some(was) = p.track(id).map(|t| on(self, t)) else { return };
+        // Buses have no R and no I.
+        let has = |t: &Track| matches!(switch, Switch::Mute | Switch::Solo) || !t.is_bus();
+        let turned: Vec<(TrackId, TrackKind, bool)> =
+            ids.iter().filter_map(|&t| p.track(t)).filter(|t| has(t) && on(self, t) == was).map(|t| (t.id, t.kind, t.mute)).collect();
+        if switch == Switch::Arm && self.midi_in.pass.is_some() && turned.iter().any(|(_, kind, _)| *kind == TrackKind::Instrument) {
+            self.set_status("Stop recording to arm or disarm instrument tracks", 4);
+            return;
+        }
+        let mut commands = Vec::new();
+        for (track, _, mute) in turned {
+            commands.push(match switch {
+                // A track whose mute is automated takes it there.
+                Switch::Mute if self.auto_switch(Some(track), AutomationTarget::Mute, mute) => continue,
+                Switch::Mute => Command::SetTrackMute { track, mute: !was },
+                Switch::Solo => Command::SetTrackSolo { track, solo: !was },
+                Switch::Arm => Command::SetTrackArm { track, arm: !was },
+                Switch::Monitor => Command::SetTrackMonitor { track, monitor: !was },
+            });
+        }
+        let label = match switch {
+            Switch::Mute => "Mute Tracks",
+            Switch::Solo => "Solo Tracks",
+            Switch::Arm => "Arm Tracks",
+            Switch::Monitor => "Monitor Tracks",
+        };
+        if !commands.is_empty() {
+            self.execute(Command::Batch { label: label.into(), commands });
+        }
+    }
+
+    /// Colour `id` and the tracks it is selected with.
+    pub fn set_track_colors(&mut self, id: TrackId, color: ColorIndex) {
+        let changed = |t: &TrackId| self.project().track(*t).is_some_and(|t| t.color != color);
+        let mut commands: Vec<Command> =
+            self.tracks_with(id).into_iter().filter(changed).map(|track| Command::SetTrackColor { track, color }).collect();
+        match commands.len() {
+            0 => {}
+            1 => {
+                self.execute(commands.remove(0));
+            }
+            _ => {
+                self.execute(Command::Batch { label: "Track Color Change".into(), commands });
+            }
+        }
+    }
+
+    /// Delete the selected tracks. A group's tracks stay, unless they are selected too.
+    pub fn delete_tracks(&mut self) {
+        let ids = self.selected_tracks();
+        let Some(first) = ids.first().and_then(|&t| self.project().track_index(t)) else { return };
+        let mut commands: Vec<Command> = ids.into_iter().map(|track| Command::RemoveTrack { track }).collect();
+        let done = if commands.len() == 1 {
+            self.execute(commands.remove(0))
+        } else {
+            self.execute(Command::Batch { label: "Delete Tracks".into(), commands })
+        };
+        if done {
+            let p = self.project();
+            self.selected_track = p.tracks.get(first.min(p.tracks.len().saturating_sub(1))).map(|t| t.id);
+            self.ui_dirty = true;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn four_tracks() -> (Controller, Vec<TrackId>) {
+        let engine = std::sync::Arc::new(dstudio_engine::Engine::new(dstudio_engine::Config::default()).unwrap());
+        let tracks = (1..=4).map(|i| Track::new(TrackId(i), TrackKind::Audio, &format!("Track {i}"), ColorIndex(0))).collect();
+        let p = Project { tracks, next_id: 5, ..Default::default() };
+        let ids = p.tracks.iter().map(|t| t.id).collect();
+        (Controller::new(engine, p), ids)
+    }
+
+    fn order(c: &Controller) -> Vec<u64> {
+        c.project().tracks.iter().map(|t| t.id.0).collect()
+    }
+
+    #[test]
+    fn clicks_add_take_out_and_span_tracks() {
+        let (mut c, t) = four_tracks();
+        c.track_click(t[3], false, false);
+        c.track_click(t[1], true, false);
+        assert_eq!((c.selected_tracks(), c.selected_track), (vec![t[1], t[3]], Some(t[1])), "the bottom panel shows the last one");
+        c.track_click(t[1], true, false);
+        assert_eq!((c.selected_tracks(), c.selected_track), (vec![t[3]], Some(t[3])));
+        c.track_click(t[3], true, false);
+        assert_eq!(c.selected_tracks(), [t[3]], "one always stays");
+        c.track_click(t[1], false, true);
+        assert_eq!((c.selected_tracks(), c.selected_track), (t[1..].to_vec(), Some(t[3])));
+        c.track_click(t[2], false, true);
+        assert_eq!(c.selected_tracks(), t[2..], "a second range starts where the first did");
+        c.track_click(t[0], false, false);
+        assert_eq!(c.selected_tracks(), [t[0]]);
+    }
+
+    #[test]
+    fn an_edit_of_one_selected_track_changes_all_in_one_step() {
+        let (mut c, t) = four_tracks();
+        c.select_tracks(t[1], vec![t[3]]);
+        c.toggle_mute(t[3]);
+        c.switch_track(t[1], Switch::Mute);
+        let muted = |c: &Controller| c.project().tracks.iter().map(|t| t.mute).collect::<Vec<_>>();
+        assert_eq!(muted(&c), [false, true, false, true], "to the state the clicked one gets");
+        c.switch_track(t[0], Switch::Mute);
+        assert_eq!(muted(&c), [true, true, false, true], "a track that isn't selected changes alone");
+        c.set_track_colors(t[1], ColorIndex(6));
+        assert_eq!(c.project().tracks.iter().map(|t| t.color.0).collect::<Vec<_>>(), [0, 6, 0, 6]);
+
+        c.drop_track(t[3], 0, None);
+        assert_eq!(order(&c), [2, 4, 1, 3], "dragged together, in their order");
+        c.undo();
+        c.duplicate_tracks(t[1], false);
+        assert_eq!(order(&c), [1, 2, 5, 3, 4, 6], "each copy below its track");
+        assert_eq!(c.selected_tracks(), [TrackId(5), TrackId(6)]);
+        c.delete_tracks();
+        assert_eq!(order(&c), [1, 2, 3, 4]);
+
+        c.select_tracks(t[1], vec![t[3]]);
+        let g = c.group_tracks(&c.selected_tracks()).unwrap();
+        assert_eq!(c.project().group_members(g).map(|t| t.id).collect::<Vec<_>>(), [t[1], t[3]]);
+        c.undo();
+        assert_eq!(order(&c), [1, 2, 3, 4]);
+    }
+}

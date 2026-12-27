@@ -63,7 +63,7 @@ impl Controller {
         self.doc_epoch += 1;
         // What was known about the old engine's files.
         let loaded: Vec<AssetId> = self.asset_map.drain().map(|(id, _)| id).collect();
-        self.reversed_assets.clear();
+        self.asset_copies.clear();
         self.onsets.clear();
         self.onsets_pending.clear();
         self.tempos.clear();

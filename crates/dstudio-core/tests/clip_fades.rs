@@ -30,6 +30,7 @@ fn doc() -> (Document, ClipId) {
         clip_loop: None,
         fades: Default::default(),
         takes: Vec::new(),
+        comp: Vec::new(),
     };
     d.execute(Command::AddClip { track, clip }, Origin::User).unwrap();
     let c = d.project().tracks[0].clips[0].id;

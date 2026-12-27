@@ -770,6 +770,7 @@ pub fn build(
                     clip_loop,
                     fades: Default::default(),
                     takes: Vec::new(),
+                    comp: Vec::new(),
                 });
                 report.clips += 1;
             }
@@ -971,7 +972,7 @@ impl crate::controller::Controller {
         );
         self.dialogs_close();
         self.stop_return();
-        for (_, ea) in self.asset_map.drain().chain(self.reversed_assets.drain()) {
+        for ea in self.drain_engine_assets() {
             let _ = self.engine.release_asset(ea);
         }
         self.project_dir = None;

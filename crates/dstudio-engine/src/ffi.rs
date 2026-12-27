@@ -33,6 +33,14 @@ pub struct se_config {
 }
 
 #[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct se_comp_part {
+    pub start: u64,
+    pub end: u64,
+    pub shift: i64,
+}
+
+#[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
 pub struct se_asset_info {
     pub asset_id: u64,
@@ -945,6 +953,14 @@ unsafe extern "C" {
     pub fn se_asset_release(engine: *mut se_engine, asset_id: u64) -> i32;
     pub fn se_asset_get_info(engine: *const se_engine, asset_id: u64, out: *mut se_asset_info) -> i32;
     pub fn se_asset_reverse(engine: *mut se_engine, asset_id: u64, out: *mut se_asset_info) -> i32;
+    pub fn se_asset_comp(
+        engine: *mut se_engine,
+        asset_id: u64,
+        parts: *const se_comp_part,
+        part_count: usize,
+        fade_frames: u32,
+        out: *mut se_asset_info,
+    ) -> i32;
     pub fn se_asset_compute_peaks(
         engine: *const se_engine,
         asset_id: u64,
@@ -1160,6 +1176,7 @@ mod abi_layout {
     fn struct_layouts_match_c_header() {
         assert_eq!((size_of::<se_config>(), align_of::<se_config>()), (24, 8));
         assert_eq!((size_of::<se_asset_info>(), align_of::<se_asset_info>()), (32, 8));
+        assert_eq!((size_of::<se_comp_part>(), align_of::<se_comp_part>()), (24, 8));
         assert_eq!((size_of::<se_clip_desc>(), align_of::<se_clip_desc>()), (48, 8));
         assert_eq!((size_of::<se_track_desc>(), align_of::<se_track_desc>()), (40, 8));
         assert_eq!((offset_of!(se_track_desc, clips), offset_of!(se_track_desc, clip_count)), (24, 32));

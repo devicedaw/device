@@ -106,6 +106,7 @@ fn clip_move_resize_delete_undo_and_ids() {
         clip_loop: None,
         fades: Default::default(),
         takes: Vec::new(),
+        comp: Vec::new(),
     };
     assert_eq!(d.execute(Command::AddClip { track: audio, clip: dup }, Origin::User), Err(EditError::DuplicateId(c.0)));
 }

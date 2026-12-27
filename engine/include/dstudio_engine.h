@@ -86,6 +86,23 @@ int32_t se_asset_get_info(const se_engine* engine, uint64_t asset_id, se_asset_i
  * call from a non-audio thread. Unknown asset -> SE_ERR_NOT_FOUND. */
 int32_t se_asset_reverse(se_engine* engine, uint64_t asset_id, se_asset_info* out_info);
 
+/* From frame start up to end, play the audio shift frames further on. */
+typedef struct se_comp_part {
+    uint64_t start;
+    uint64_t end;
+    int64_t shift;
+} se_comp_part;
+
+/* A new asset holding asset_id's audio with parts of it put in the place of
+ * others (a comp of the takes in one recording): frame f of the copy is frame
+ * f + shift of the original inside a part, frame f outside them all, and
+ * silence where that lies outside the original. Each change of part is a
+ * linear crossfade fade_frames long around it, shorter next to a short part.
+ * Parts are in order and don't overlap, else SE_ERR_INVALID_ARG. Copies the
+ * audio: call from a non-audio thread, and release the copy like any asset. */
+int32_t se_asset_comp(se_engine* engine, uint64_t asset_id, const se_comp_part* parts, size_t part_count,
+                      uint32_t fade_frames, se_asset_info* out_info);
+
 /* Min/max peak pairs for waveform drawing, mixed to mono.
  * Writes up to `capacity` pairs (2 floats each) into out_minmax. */
 int32_t se_asset_compute_peaks(const se_engine* engine, uint64_t asset_id,
@@ -1475,7 +1492,7 @@ int32_t se_preview_get(se_engine* engine, se_preview_info* out);
  * Validation (else SE_ERR_INVALID_ARG): arrays non-NULL when counted; route
  * and send track ids known; a track routed at most once; at most
  * SE_MAX_RETURNS returns; a return has no clips, notes, instrument, input,
- * arm or monitoring and no output other than the master; an output or send
+ * arm or monitoring; an output or send
  * target is a return track other than the track itself; a track sends to a
  * return at most once; gain finite in 0..4.
  *
@@ -1487,8 +1504,13 @@ int32_t se_preview_get(se_engine* engine, se_preview_info* out);
  * return it feeds through unmuted returns' sends, and those play only what
  * comes down that path; a return that feeds a soloed one keeps sending into
  * it without playing; other returns are silent. A muted return sends
- * nothing. Without a soloed return, every unmuted return plays and sends. */
-#define SE_MAX_RETURNS 16
+ * nothing. Without a soloed return, every unmuted return plays and sends.
+ *
+ * Outputs between returns (a later addition, for groups inside groups): a
+ * return may play into another return instead of the master. The rules above
+ * for sends between returns hold for it: no loops, aligned arrivals, and a
+ * soloed return is heard through the returns it plays into. */
+#define SE_MAX_RETURNS 64
 
 /* is_return value of the master's own inserts (a later addition, spec 041): a
  * session may list one such track. It has no clips, notes, instrument, input,

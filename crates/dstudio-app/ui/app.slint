@@ -33,7 +33,7 @@ import { AskPopup, ExportModal, UnsavedPrompt, UpdatesModal, UndoHistoryModal, K
 import { PluginCard, AddDeviceCard, AddDeviceOver, DevMenuList } from "devices.slint";
 import { BuiltinCard, FoldedStrip } from "device_panel.slint";
 import { DeviceWindowFace } from "device_window.slint";
-import { TrackHeaderRow, MasterHeaderRow, AutoPill, TrackName } from "track_header.slint";
+import { TrackHeaderRow, MasterHeaderRow, AutoPill, TrackName, GroupRails, GroupRailLine } from "track_header.slint";
 import { KeyPicker, RecordOptions } from "transport.slint";
 import { SongUi, ChordLabel, KeyName, SongRowsButton, SongRowHeaders, SongRowLabels, TempoField, ChordEditorPopup } from "chords.slint";
 
@@ -776,9 +776,17 @@ component Timeline inherits Panel {
             x: l.x; y: 25.85px; width: l.w; height: 11.9px; text: l.text; color: Tokens.ink(l.ink);
             font-size: 8.5px; font-weight: 600; letter-spacing: -0.34px; vertical-alignment: center; overflow: elide;
         }
-        for c in Studio.clip-labels: Text {
-            x: c.x + 5px; y: c.y; width: max(0px, c.w - 8px); height: 17px;
-            text: c.text; color: #15161a; font-size: 7.75px; font-weight: 500; vertical-alignment: center; overflow: elide;
+        for c in Studio.clip-labels: Rectangle {
+            x: c.x; y: c.y; width: c.w; height: c.h;
+            if c.fold > 0: Icon {
+                x: 4px; y: 3.5px; width: 10px; height: 10px; stroke-width: 1.3px; ink: #15161a;
+                d: c.fold == 2 ? Icons.chevron-down : Icons.chevron-right;
+            }
+            Text {
+                x: c.fold > 0 ? 15px : 5px; width: max(0px, c.w - 3px - self.x); height: c.h;
+                text: c.text; color: c.dim ? Tokens.text-secondary : #15161a; font-size: 7.75px; font-weight: 500;
+                vertical-alignment: center; overflow: elide;
+            }
         }
         // Automation value labels in the track's colour (grey while the lane is off).
         for l in Studio.auto-labels: Text {
@@ -845,9 +853,12 @@ component Timeline inherits Panel {
             t: t; level: Studio.track-levels[i];
             edit-done => { root.focus-main(); }
         }
-        // Reorder drag: the drop line between two rows (src/track_menu.rs).
+        for r in Studio.group-rails: GroupRailLine { rail: r; y: r.y - Studio.scroll-y; }
+        // Reorder drag: the drop line between two rows (src/track_menu.rs), indented as the track
+        // will be there.
         if Studio.track-drop-on: Rectangle {
-            x: 0; y: Studio.track-drop-y - Studio.scroll-y - 1px; width: parent.width; height: 2px;
+            x: Studio.track-drop-depth * GroupRails.step; y: Studio.track-drop-y - Studio.scroll-y - 1px;
+            width: parent.width - self.x; height: 2px;
             background: Tokens.accent;
         }
         // Expanded automation rows (src/automation.rs, EXTRA_H + separator): well fill, a 1 px

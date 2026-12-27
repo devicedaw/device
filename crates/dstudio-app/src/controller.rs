@@ -23,11 +23,12 @@ use crate::{
     YLabel,
 };
 use dstudio_core::{
-    Asset, AssetId, Clip, ClipId, Command, Document, MidiClip, Origin, PPQ, Project, Ticks, Track, TrackId, TrackKind, db_to_gain,
+    Asset, AssetId, Clip, ClipId, Command, CopyKey, Document, MidiClip, Origin, PPQ, Project, Ticks, Track, TrackId, TrackKind, db_to_gain,
     gain_to_db, persist, snapshot,
 };
 use dstudio_engine::{AssetInfo, Engine, Meter, MetronomeConfig};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -276,6 +277,8 @@ pub enum MenuAction {
     Bounce,
     /// Submenu of a looped recording's takes (Take 1, Take 2, ...).
     Takes,
+    UseTake,
+    DeleteTake,
     Delete,
     Disable,
     Enable,
@@ -375,6 +378,8 @@ pub struct MenuState {
     pub auto_lane: Option<(TrackId, usize)>,
     /// A tempo point's menu: the point's index in the tempo map.
     pub tempo_point: Option<usize>,
+    /// A take lane's menu: the clip and the take.
+    pub take: Option<(ClipId, usize)>,
     /// The audio clip editor's transient menu: the clip and the source frame it was opened at
     /// (the transient there, or where one would be inserted).
     pub ac_transient: Option<(ClipId, u64)>,
@@ -396,8 +401,8 @@ pub struct Controller {
     pub(crate) asset_paths: HashMap<AssetId, String>,
     /// The Missing media dialog (`relink.rs`).
     pub relink: crate::relink::Relink,
-    /// The engine's reversed copies of assets that reversed clips play (src/clip_editor/warpedit.rs).
-    pub(crate) reversed_assets: HashMap<AssetId, u64>,
+    /// The engine's copies of assets that reversed and comped clips play (src/clip_editor/warpedit.rs).
+    pub(crate) asset_copies: HashMap<CopyKey, u64>,
     /// Detected transients per engine asset (asset frames), and those being analysed.
     pub(crate) onsets: HashMap<u64, Vec<dstudio_core::Transient>>,
     pub(crate) onsets_pending: std::collections::HashSet<u64>,
@@ -405,6 +410,9 @@ pub struct Controller {
     pub(crate) tempos: HashMap<u64, Option<f64>>,
     pub peaks: PeakStore,
     pub selected_track: Option<TrackId>,
+    /// The tracks selected beside `selected_track` while it is the one named here
+    /// (src/track_select.rs).
+    pub(crate) also_tracks: (Option<TrackId>, Vec<TrackId>),
     pub selected_clip: Option<ClipId>,
     /// The other selected clips besides `selected_clip` (src/selection.rs).
     pub extra_clips: Vec<ClipId>,
@@ -521,6 +529,8 @@ pub struct Controller {
     pub pr: PrState,
     pub typing: crate::typing::Typing,
     pub menu: MenuState,
+    /// The open take folders (src/takes.rs).
+    pub takes: crate::takes::TakesUi,
     pub clipboard: Option<ClipboardItem>,
     /// The other clips of a copied group, pasted at the same offset on their own tracks.
     pub(crate) clipboard_rest: Vec<ClipboardItem>,
@@ -598,6 +608,9 @@ pub struct Controller {
     pub mcp: crate::mcp::McpState,
     ballistics: Ballistics,
     strips_model: Rc<VecModel<MixerStrip>>,
+    /// Which rows and mixer strips are in which group (src/groups.rs).
+    group_rails_model: Rc<VecModel<crate::GroupRail>>,
+    group_bars_model: Rc<VecModel<crate::GroupBar>>,
     strip_meters_model: Rc<VecModel<StripMeter>>,
     track_levels_model: Rc<VecModel<TrackLevel>>,
     chat_model: Rc<VecModel<ChatEntry>>,
@@ -667,12 +680,13 @@ impl Controller {
             asset_map: HashMap::new(),
             asset_paths: HashMap::new(),
             relink: Default::default(),
-            reversed_assets: HashMap::new(),
+            asset_copies: HashMap::new(),
             onsets: HashMap::new(),
             onsets_pending: std::collections::HashSet::new(),
             tempos: HashMap::new(),
             peaks: PeakStore::default(),
             selected_track: None,
+            also_tracks: Default::default(),
             selected_clip: None,
             extra_clips: Vec::new(),
             marquee: None,
@@ -745,6 +759,7 @@ impl Controller {
             pr: PrState::default(),
             typing: Default::default(),
             menu: MenuState::default(),
+            takes: Default::default(),
             clipboard: None,
             clipboard_rest: Vec::new(),
             clipboard_automation: HashMap::new(),
@@ -793,6 +808,8 @@ impl Controller {
             mcp: crate::mcp::McpState::default(),
             ballistics: Ballistics::default(),
             strips_model: Rc::new(VecModel::default()),
+            group_rails_model: Rc::new(VecModel::default()),
+            group_bars_model: Rc::new(VecModel::default()),
             strip_meters_model: Rc::new(VecModel::default()),
             track_levels_model: Rc::new(VecModel::default()),
             chat_model: Rc::new(VecModel::default()),
@@ -852,6 +869,8 @@ impl Controller {
         s.set_tempo_marks(ModelRc::from(self.tempo_mark_model.clone()));
         s.set_clip_labels(ModelRc::from(self.clip_ids_model()));
         s.set_strips(ModelRc::from(self.strips_model.clone()));
+        s.set_group_rails(ModelRc::from(self.group_rails_model.clone()));
+        s.set_group_bars(ModelRc::from(self.group_bars_model.clone()));
         s.set_strip_meters(ModelRc::from(self.strip_meters_model.clone()));
         s.set_track_levels(ModelRc::from(self.track_levels_model.clone()));
         s.set_chat(ModelRc::from(self.chat_model.clone()));
@@ -1111,10 +1130,10 @@ impl Controller {
                 p.transport.bpm = points.first().map_or(p.transport.bpm, |q| q.bpm);
                 p.transport.tempo = points;
             }
-            return snapshot::build_full(&p, self.rate, &self.asset_map, &self.reversed_assets, &self.transients_by_asset()).0;
+            return snapshot::build_full(&p, self.rate, &self.asset_map, &self.asset_copies, &self.transients_by_asset()).0;
         }
         let (mut snap, _skipped) =
-            snapshot::build_full(self.doc.project(), self.rate, &self.asset_map, &self.reversed_assets, &self.transients_by_asset());
+            snapshot::build_full(self.doc.project(), self.rate, &self.asset_map, &self.asset_copies, &self.transients_by_asset());
         // The track armed by selection plays and records like one armed by its R button.
         if let Some(id) = self.auto_armed()
             && let Some(t) = snap.tracks.iter_mut().find(|t| t.track_id == id.0)
@@ -1146,7 +1165,7 @@ impl Controller {
 
     pub fn publish(&mut self) {
         self.request_onsets();
-        self.ensure_reversed_assets();
+        self.ensure_asset_copies();
         let snap = self.current_snapshot();
         self.rec.auto_armed = self.auto_armed();
         match self.engine.publish(&snap) {
@@ -1334,6 +1353,7 @@ impl Controller {
         self.devices.fx_sel.clear();
         self.files.focused = false;
         self.song_rows_deselect();
+        self.ui_dirty |= !std::mem::take(&mut self.also_tracks).1.is_empty();
         if self.selected_track != Some(id) {
             self.selected_section = None;
             self.selected_track = Some(id);
@@ -1409,13 +1429,8 @@ impl Controller {
             if self.execute(cmd) {
                 self.automation_deleted(before);
             }
-        } else if let Some(t) = self.selected_track.filter(|t| *t != TrackId::MASTER) {
-            let idx = self.project().track_index(t).unwrap_or(0);
-            if self.execute(Command::RemoveTrack { track: t }) {
-                let p = self.project();
-                self.selected_track = p.tracks.get(idx.min(p.tracks.len().saturating_sub(1))).map(|t| t.id);
-                self.ui_dirty = true;
-            }
+        } else {
+            self.delete_tracks();
         }
     }
 
@@ -1824,9 +1839,9 @@ impl Controller {
             let mut track = Track::new(id, TrackKind::Audio, "Audio", next_track_color(p));
             let mut index = None;
             if let ImportTarget::NewInGroup(g) = target
-                && let Some(i) = p.track_index(g)
+                && p.track(g).is_some()
             {
-                index = Some(p.group_members(g).filter_map(|t| p.track_index(t.id)).max().unwrap_or(i) + 1);
+                index = Some(p.group_end(g));
                 track.output = Some(g);
             }
             cmds.push(Command::AddTrack { index, track });
@@ -1857,6 +1872,7 @@ impl Controller {
                 clip_loop: None,
                 fades: Default::default(),
                 takes: Vec::new(),
+                comp: Vec::new(),
             };
             if let Some(p) = &mut sizes {
                 p.assets.push(asset.clone());
@@ -2049,7 +2065,7 @@ impl Controller {
         self.retire_live_session();
         self.route_menu_close(); // its items name tracks of the old project
         self.menu_close(); // so do the track, lane and Add track menus
-        for (_, ea) in self.asset_map.drain().chain(self.reversed_assets.drain()) {
+        for ea in self.drain_engine_assets() {
             let _ = self.engine.release_asset(ea);
         }
         self.onsets.clear();
@@ -2155,6 +2171,9 @@ impl Controller {
             };
         }
         if self.auto.shown && y >= self.view.tracks_top() {
+            return 0;
+        }
+        if self.over_takes(x, y) {
             return 0;
         }
         if self.fade_drag.is_some() || timeline::fade_hit(&self.view, &self.clip_vis, x, y).is_some() {
@@ -2582,10 +2601,41 @@ impl Controller {
         Some((slots, crate::peaks::wave_segments(self.project(), clip, self.rate)))
     }
 
-    /// Engine asset a clip plays (the reversed copy when it plays back to front).
+    /// The engine's audio of the open project, forgotten here so that the caller can release it.
+    pub(crate) fn drain_engine_assets(&mut self) -> Vec<u64> {
+        let files = self.asset_map.drain().map(|(_, ea)| ea);
+        files.chain(self.asset_copies.drain().map(|(_, ea)| ea)).collect()
+    }
+
+    /// Engine asset with a clip's recording (the reversed copy when it plays back to front).
     pub(crate) fn clip_engine_asset(&self, clip: &Clip) -> Option<u64> {
-        let assets = if clip.warp.reverse { &self.reversed_assets } else { &self.asset_map };
-        assets.get(&clip.asset).copied()
+        if clip.warp.reverse {
+            return self.asset_copies.get(&CopyKey { asset: clip.asset, comp: Vec::new(), reverse: true }).copied();
+        }
+        self.asset_map.get(&clip.asset).copied()
+    }
+
+    /// The peaks of a clip's whole recording at the finest level, those of its takes where it has
+    /// a comp.
+    pub(crate) fn clip_peaks(&self, clip: &Clip) -> Option<Cow<'_, [[f32; 2]]>> {
+        let slot = self.clip_engine_asset(clip).and_then(|ea| self.peaks.slot(ea))?;
+        let all = &self.peaks.data[slot.base as usize..(slot.base + slot.len0) as usize];
+        if clip.comp.is_empty() {
+            return Some(Cow::Borrowed(all));
+        }
+        let asset = self.project().asset(clip.asset)?;
+        let bins = |frames: f64| frames * self.rate / asset.sample_rate / L0_FRAMES as f64;
+        let mut comped = all.to_vec();
+        for p in &clip.comp {
+            // A reversed clip's peaks are those of the copy that runs back to front.
+            let (start, shift) = if clip.warp.reverse { (asset.frames - p.end, -p.shift) } else { (p.start, p.shift) };
+            let (from, shift) = (bins(start as f64).round() as usize, bins(shift as f64).round() as i64);
+            let to = (from + bins((p.end - p.start) as f64).round() as usize).min(comped.len());
+            for (i, bin) in comped.iter_mut().enumerate().take(to).skip(from) {
+                *bin = usize::try_from(i as i64 + shift).ok().and_then(|i| all.get(i)).copied().unwrap_or_default();
+            }
+        }
+        Some(Cow::Owned(comped))
     }
 
     /// Per-channel peaks of the open stereo audio clip, for the editor's two
@@ -2612,7 +2662,7 @@ impl Controller {
         self.auto_sync_view();
         self.rebuild_song_rows();
         let p = self.doc.project();
-        self.track_vis = p.tracks.iter().map(|t| TrackVis { selected: Some(t.id) == self.selected_track }).collect();
+        self.track_vis = p.tracks.iter().map(|t| TrackVis { selected: self.is_track_selected(t.id) }).collect();
         self.section_vis = self.build_section_vis();
         let group = self.group_previews();
         self.summary_vis = self.group_summary();
@@ -2621,7 +2671,7 @@ impl Controller {
         self.clip_ids.clear();
         for (ti, t) in p.tracks.iter().enumerate() {
             // A folded group's tracks have no row to draw their clips in.
-            if t.output.is_some_and(|g| self.collapsed.contains(&g)) {
+            if self.hidden_by_fold(t) {
                 continue;
             }
             for c in &t.clips {
@@ -2659,7 +2709,8 @@ impl Controller {
                     selected: self.is_clip_selected(c.id),
                     muted: t.mute || c.disabled,
                     name: match c.current_take() {
-                        Some(i) if c.takes.len() > 1 => format!("{} · Take {}", c.name, i + 1),
+                        Some(_) if !c.comp.is_empty() => format!("{} · Comp", c.name),
+                        Some(i) if c.takes.len() > 1 => format!("{} · {}", c.name, crate::takes::take_name(i)),
                         _ => c.name.clone(),
                     },
                     wave,
@@ -2717,6 +2768,7 @@ impl Controller {
                 self.clip_ids.push(c.id);
             }
         }
+        self.rebuild_take_lanes();
         self.rebuild_live();
     }
 
@@ -2774,6 +2826,7 @@ impl Controller {
             beats_per_bar: self.beats_per_bar(),
             steps: self.ruler_steps(),
             auto: None,
+            takes: &self.takes.vis,
             sections: &self.section_vis,
             song: self.song_rows.draw.as_ref(),
         }
@@ -2992,6 +3045,7 @@ impl Controller {
         let s = app.global::<Studio>();
         self.auto_sync_view();
         let rows = self.track_rows();
+        sync_model(&self.group_rails_model, self.group_rails(&rows));
         let p = self.doc.project();
         sync_model(&self.tracks_model, rows);
         // The folder's name once saved (a project folder renamed in the Finder shows its new name).
@@ -3042,10 +3096,6 @@ impl Controller {
         let mut send_first = 0;
         // Strips shown so far: the ordinary ones, then the returns, which stand beside the master.
         let mut shown = [0, 0];
-        // The group a strip belongs to (a group strip belongs to itself).
-        fn group_of<'a>(p: &'a dstudio_core::Project, t: &'a dstudio_core::Track) -> Option<&'a dstudio_core::Track> {
-            if t.is_group() { Some(t) } else { t.output.and_then(|g| p.track(g)).filter(|g| g.is_group()) }
-        }
         let strips: Vec<MixerStrip> = p
             .tracks
             .iter()
@@ -3056,22 +3106,17 @@ impl Controller {
                 (i, t, send_first - n, n)
             })
             .map(|(i, t, first, n)| {
-                let group = group_of(p, t);
-                let next_group = p.tracks.get(i + 1).and_then(|n| group_of(p, n)).map(|g| g.id);
                 let hidden = self.hidden_by_fold(t);
                 let count = &mut shown[usize::from(t.is_return())];
                 let col = *count;
                 *count += i32::from(!hidden);
-                (i, t, first, n, group, next_group, hidden, col)
+                (i, t, first, n, hidden, col)
             })
-            .map(|(i, t, first, n, group, next_group, hidden, col)| MixerStrip {
+            .map(|(i, t, first, n, hidden, col)| MixerStrip {
                 column: col,
                 hidden,
-                bar: group.is_some(),
-                bar_color: group.map(|g| slint_color(track_color(g.color))).unwrap_or_default(),
-                bar_end: group.is_some_and(|g| next_group != Some(g.id) || self.collapsed.contains(&g.id)),
                 folded: self.collapsed.contains(&t.id),
-                group_muted: !t.is_group() && group.is_some_and(|g| g.mute),
+                group_muted: p.groups_around(t).any(|g| g.mute),
                 send_first: first,
                 send_count: n,
                 id: t.id.0 as i32,
@@ -3081,7 +3126,7 @@ impl Controller {
                 is_group: t.is_group(),
                 group_start: t.is_return() && i == first_return,
                 color: slint_color(track_color(t.color)),
-                selected: Some(t.id) == self.selected_track,
+                selected: self.is_track_selected(t.id),
                 mute: self.switch_now(Some(t.id), &dstudio_core::AutomationTarget::Mute, t.mute),
                 solo: t.solo,
                 pan: t.pan,
@@ -3092,7 +3137,9 @@ impl Controller {
             .collect();
         s.set_strip_columns(shown[0]);
         s.set_strip_returns(shown[1]);
-        s.set_mixer_group_lanes(i32::from(strips.iter().any(|st| st.bar)));
+        let bars = self.group_bars();
+        s.set_mixer_group_lanes(bars.iter().map(|b| b.level + 1).max().unwrap_or(0));
+        sync_model(&self.group_bars_model, bars);
         sync_model(&self.strips_model, strips);
         s.set_master_gain_text(mixer::fmt_gain(gain_to_db(p.master.gain)).into());
         if self.strip_meters_model.row_count() != p.tracks.len() {
@@ -3218,19 +3265,29 @@ impl Controller {
         }
         let w = self.lanes_size.0;
         let bottom = self.lanes_size.1 - v.footer_h();
-        let labels: Vec<ClipLabel> = self
-            .clip_vis
-            .iter()
-            .chain(self.rec.live_vis.iter())
-            .filter_map(|c| {
-                let (x, y, cw, _) = c.rect(&v);
-                if x > w || x + cw < 0.0 || y < v.tracks_top() - 1.0 || y + timeline::CLIP_HEADER > bottom {
-                    return None;
-                }
-                let x0 = x.max(0.0);
-                Some(ClipLabel { x: x0, y, w: (x + cw).min(w) - x0, text: c.name.clone().into(), selected: c.selected })
-            })
-            .collect();
+        // A title strip `h` high at `y` that is on screen: its x and width there.
+        let strip = |x: f32, y: f32, sw: f32, h: f32| {
+            let shown = x <= w && x + sw >= 0.0 && y >= v.tracks_top() - 1.0 && y + h <= bottom;
+            shown.then(|| (x.max(0.0), (x + sw).min(w) - x.max(0.0)))
+        };
+        let folders = self.clip_ids.iter().map(Some).chain(std::iter::repeat(None));
+        let clips = self.clip_vis.iter().chain(self.rec.live_vis.iter()).zip(folders).filter_map(|(c, id)| {
+            let (cx, y, cw, _) = c.rect(&v);
+            let (x, w) = strip(cx, y, cw, timeline::CLIP_HEADER)?;
+            let fold = match id.and_then(|&id| self.take_chevron(id, cw)) {
+                Some(open) if x == cx => 1 + open as i32,
+                _ => 0,
+            };
+            Some(ClipLabel { x, y, w, h: timeline::CLIP_HEADER, text: c.name.clone().into(), fold, dim: false })
+        });
+        let takes = self.takes.vis.iter().filter_map(|t| {
+            let (tx, y, tw, _) = t.rect(&v);
+            let (x, w) = strip(tx, y, tw, crate::takes::TAKE_NAME_H)?;
+            let at = v.beat_at(x) - t.start_beats + 0.01;
+            let dim = !t.used.iter().any(|&(from, to)| (from..to).contains(&at));
+            Some(ClipLabel { x, y, w, h: crate::takes::TAKE_NAME_H, text: t.name().into(), fold: 0, dim })
+        });
+        let labels: Vec<ClipLabel> = clips.chain(takes).collect();
         let same = self.clips_model.row_count() == labels.len()
             && labels.iter().enumerate().all(|(i, l)| self.clips_model.row_data(i).as_ref() == Some(l));
         if !same {
@@ -3490,6 +3547,7 @@ mod tests {
                         clip_loop: None,
                         fades: Default::default(),
                         takes: Vec::new(),
+                        comp: Vec::new(),
                     },
                 },
             ],

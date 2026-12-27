@@ -60,6 +60,7 @@ impl Rig {
             clip_loop: None,
             fades: Default::default(),
             takes: Vec::new(),
+            comp: Vec::new(),
         };
         doc.execute(Command::AddClip { track, clip }, Origin::User).unwrap();
         let clip = doc.project().tracks[0].clips[0].id;
@@ -180,6 +181,44 @@ fn onsets_drive_drum_slices() {
 }
 
 #[test]
+fn a_comp_plays_each_take_in_its_place_either_way_round() {
+    // Three takes of a second, louder each time; the clip is the first.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("takes.wav");
+    let level = |i: u32| [0.1, 0.3, 0.6][(i / 48_000) as usize];
+    write_wav(&path, 144_000, |i| level(i) * (2.0 * std::f64::consts::PI * 440.0 * i as f64 / RATE).sin());
+    let mut rig = Rig::new(&path);
+    let whole = rig.doc.project().tracks[0].clips[0].clone();
+    let mut clip = Clip { source_length: 48_000, takes: vec![0, 48_000, 96_000], ..whole };
+    for (take, from) in [(1, 12_000), (2, 24_000)] {
+        clip.comp = clip.with_take_over(take, from, 48_000, 144_000).unwrap().comp;
+    }
+    let track = rig.doc.project().tracks[0].id;
+    let commands = vec![Command::RemoveClip { clip: clip.id }, Command::AddClip { track, clip: clip.clone() }];
+    rig.doc.execute(Command::Batch { label: "Takes".into(), commands }, Origin::User).unwrap();
+    for (reverse, want) in [(false, [0.1, 0.3, 0.6, 0.6]), (true, [0.6, 0.6, 0.3, 0.1])] {
+        rig.warp(ClipWarp { reverse, ..ClipWarp::default() });
+        let key = rig.doc.project().clip(clip.id).unwrap().copy_key().unwrap();
+        let copy = rig.engine.copy_asset(rig.map[&rig.asset], &key, 1.0).unwrap();
+        let (snap, _) = snapshot::build_full(rig.doc.project(), RATE, &rig.map, &[(key, copy.asset_id)].into(), &HashMap::new());
+        rig.engine.publish(&snap).unwrap();
+        rig.engine.seek(0).unwrap();
+        rig.engine.play().unwrap();
+        let mut out = vec![0f32; 48_000 * 2];
+        for chunk in out.chunks_mut(512 * 2) {
+            rig.engine.render_offline(chunk).unwrap();
+        }
+        rig.engine.stop().unwrap();
+        for (quarter, want) in out.chunks(24_000).zip(want) {
+            let peak = quarter[1_000..23_000].iter().fold(0.0f32, |m, v| m.max(v.abs()));
+            // A centred track plays 3 dB down on each side.
+            let want = want * std::f32::consts::FRAC_1_SQRT_2;
+            assert!((peak - want).abs() < 0.01, "reverse {reverse}: {peak} for {want}");
+        }
+    }
+}
+
+#[test]
 fn reversed_clip_plays_back_to_front() {
     // 1 s of 440 Hz then 1 s of silence; reversed, the silence comes first.
     let dir = tempfile::tempdir().unwrap();
@@ -188,9 +227,9 @@ fn reversed_clip_plays_back_to_front() {
     let mut rig = Rig::new(&path);
     rig.warp(ClipWarp { reverse: true, ..ClipWarp::default() });
     let ea = rig.map[&rig.asset];
-    let rev = rig.engine.reverse_asset(ea).unwrap();
-    let (snap, skipped) =
-        snapshot::build_full(rig.doc.project(), RATE, &rig.map, &HashMap::from([(rig.asset, rev.asset_id)]), &HashMap::new());
+    let key = rig.doc.project().tracks[0].clips[0].copy_key().unwrap();
+    let rev = rig.engine.copy_asset(ea, &key, 1.0).unwrap();
+    let (snap, skipped) = snapshot::build_full(rig.doc.project(), RATE, &rig.map, &HashMap::from([(key, rev.asset_id)]), &HashMap::new());
     assert!(skipped.is_empty());
     rig.engine.publish(&snap).unwrap();
     rig.engine.seek(0).unwrap();

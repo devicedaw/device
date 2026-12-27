@@ -202,7 +202,8 @@ impl Controller {
     /// `dt` (copied with ⌥).
     pub(crate) fn drop_clips_in_group(&mut self, clip: ClipId, dt: Ticks, group: TrackId) {
         use crate::ask::Incoming;
-        let inside = |c: &Controller, id| c.clip_track(id).and_then(|t| c.project().track(t)).is_some_and(|t| t.output == Some(group));
+        let inside =
+            |c: &Controller, id| c.clip_track(id).and_then(|t| c.project().track(t)).is_some_and(|t| c.project().in_group(t, group));
         if !self.is_clip_selected(clip) || self.selected_clips().iter().any(|&id| inside(self, id)) {
             return;
         }

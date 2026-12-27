@@ -10,11 +10,10 @@ export struct TrackRow {
     is-return: bool,
     letter: string,
     // Group tracks (src/groups.rs): a group row (fold chevron, no R), its folded state, and
-    // rows of tracks inside a group (indented).
+    // how many groups a row is inside (indented for each).
     is-group: bool,
     folded: bool,
-    in-group: bool,
-    group-color: color,  // a track in a group: the group's colour (its rail)
+    depth: int,
     group-muted: bool,   // a track in a muted group: drawn dimmed
     pinned: bool,       // drawn in the pinned band above the master row (y relative to it)
     name: string,
@@ -46,6 +45,13 @@ export struct TrackRow {
     pan-auto: bool,
 }
 
+// A group's colour beside a row inside it (src/groups.rs): content y and height of the row's
+// controls, and how many other groups are around that group.
+export struct GroupRail { y: length, h: length, level: int, color: color }
+// A group's bar across the tops of its strips in the mixer, below the bars of the `level` groups
+// around it: the first strip column and how many it covers.
+export struct GroupBar { column: int, span: int, level: int, color: color }
+
 // Track-header meter: 0 (silent, below -50 dB) .. 1 (0 dB), clip: reached 0 dB in the last 1.5 s.
 export struct RelinkRow { name: string, was: string }
 export struct TrackLevel { l: float, r: float, clip: bool }
@@ -69,7 +75,9 @@ export struct MiniBar { x: float, w: float, y: length, h: length, color: color }
 // Devices minimap tile (src/devices_ui/devminimap.rs): strip-local px; frame draws a chain's frame; glyph is a stroke path in a 24 x 14 box.
 export struct DevTile { x: length, y: length, w: length, h: length, frame: bool, art: string, art-accent: string, bg: color, art-fill: color, ink: color, opacity: float, name: string }
 
-export struct ClipLabel { x: length, y: length, w: length, text: string, selected: bool }
+// A title on the timeline: a clip's, or a take lane's (`dim` on the dark part of the lane). `fold` is the
+// chevron of a clip with takes: 0 none, 1 closed, 2 open.
+export struct ClipLabel { x: length, y: length, w: length, h: length, text: string, fold: int, dim: bool }
 
 // Browser tree row (Devices tab; src/devices.rs). icon: 0 folder, 1 instrument (keys), 2 effect.
 // expander: 0 none, 1 closed, 2 open. leaf: a device (double-click / drag adds it).
@@ -363,14 +371,10 @@ export struct MixerStrip {
     gain-text: string, // gain readout: "0.0", "+1.5", "−12.0", "−∞" at or below -60 dB
     send-first: int,   // this strip's rows in Studio.strip-sends: send-first .. send-first + send-count
     send-count: int,
-    // Groups (src/groups.rs): the strip's column, counted apart for returns (folded tracks have none and are hidden), the
-    // group bar across the top of a group's strips (its colour, and whether this strip ends it),
-    // whether the group is folded, and a muted group dims its tracks.
+    // Groups (src/groups.rs): the strip's column, counted apart for returns (folded tracks have
+    // none and are hidden), whether the group is folded, and a muted group dims its tracks.
     column: int,
     hidden: bool,
-    bar: bool,
-    bar-color: color,
-    bar-end: bool,
     folded: bool,
     group-muted: bool,
 }
@@ -650,6 +654,7 @@ export global Studio {
     callback group-fold(int);
     callback import-audio();
     callback select-track(int);
+    callback track-click(int, bool, bool);                 // a header or strip; ⌘ adds it, ⇧ all up to it
     callback track-mute(int);
     callback track-solo(int);
     callback track-volume(int, float);
@@ -687,6 +692,7 @@ export global Studio {
     callback track-drag(int, int, length);
     in property <bool> track-drop-on;                      // a reorder drag shows its drop line
     in property <length> track-drop-y;                     // at this content y of the header list
+    in property <int> track-drop-depth;                    // inside this many groups
     callback master-volume(float);
     callback sel-fader-moved(float);
     callback lane-pointer(int, length, length, bool, bool, bool); // kind 0=down 1=move 2=up, x, y, shift, cmd, alt
@@ -728,9 +734,11 @@ export global Studio {
     callback toggle-assistant();
     // ---- mixer ----
     in property <[MixerStrip]> strips;
+    in property <[GroupRail]> group-rails;
+    in property <[GroupBar]> group-bars;
     in property <int> strip-columns;                // strips shown before "Add track" (a folded group's tracks have none)
     in property <int> strip-returns;                // return strips, beside the master
-    in property <int> mixer-group-lanes;            // 1 while any strip has a group bar (4 px lane on top)
+    in property <int> mixer-group-lanes;            // levels of group bars (4 px lanes on top)
     in property <[StripMeter]> strip-meters;
     in property <float> master-fader: 0.2;
     in property <float> master-meter-l: 1;

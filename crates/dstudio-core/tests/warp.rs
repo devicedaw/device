@@ -37,6 +37,7 @@ fn doc() -> (Document, ClipId, AssetId) {
         clip_loop: None,
         fades: Default::default(),
         takes: Vec::new(),
+        comp: Vec::new(),
     };
     d.execute(Command::AddClip { track, clip }, Origin::User).unwrap();
     let id = d.project().tracks[0].clips[0].id;
@@ -275,22 +276,23 @@ fn warp_settings_persist_and_old_projects_load_unwarped() {
 fn snap_full(
     d: &Document,
     c: ClipId,
-    reversed: &HashMap<AssetId, u64>,
+    reversed: Option<u64>,
     transients: &HashMap<AssetId, Vec<Transient>>,
 ) -> (snapshot::SessionSnapshot, Vec<u64>) {
     let a = d.project().clip(c).unwrap().asset;
-    snapshot::build_full(d.project(), RATE, &HashMap::from([(a, 7)]), reversed, transients)
+    let copies = reversed.map(|ea| (CopyKey { asset: a, comp: Vec::new(), reverse: true }, ea)).into_iter().collect();
+    snapshot::build_full(d.project(), RATE, &HashMap::from([(a, 7)]), &copies, transients)
 }
 
 #[test]
 fn reversed_clip_plays_the_mirrored_window_of_the_reversed_copy() {
-    let (mut d, c, a) = doc();
+    let (mut d, c, _) = doc();
     // Window 1 s .. 3 s of the 8 s asset.
     d.execute(Command::TrimClip { clip: c, start: PPQ * 4, source_offset: 44_100, source_length: 44_100 * 2 }, Origin::User).unwrap();
     set(&mut d, c, ClipWarp { reverse: true, ..ClipWarp::default() }, "Toggle clip reverse");
-    let (_, skipped) = snap_full(&d, c, &HashMap::new(), &HashMap::new());
+    let (_, skipped) = snap_full(&d, c, None, &HashMap::new());
     assert_eq!(skipped, vec![c.0], "no reversed copy yet: skipped, not played forwards");
-    let (s, skipped) = snap_full(&d, c, &HashMap::from([(a, 8)]), &HashMap::new());
+    let (s, skipped) = snap_full(&d, c, Some(8), &HashMap::new());
     assert!(skipped.is_empty());
     let cs = &s.tracks[0].clips[0];
     assert_eq!(
@@ -316,7 +318,7 @@ fn reversed_warped_clip_mirrors_its_map_and_slices() {
     let (_, _, fwd) = snap_warp(&d, c, &detected);
     let fwd = fwd.unwrap();
     set(&mut d, c, w, "Toggle clip reverse");
-    let (s, _) = snap_full(&d, c, &HashMap::from([(a, 8)]), &detected);
+    let (s, _) = snap_full(&d, c, Some(8), &detected);
     let cs = &s.tracks[0].clips[0];
     let rev = cs.warp.clone().unwrap();
     let frames = 8.0 * 48_000.0;

@@ -22,6 +22,13 @@ Fixed or Removed. Write it for people who use Device, not for developers.
   their timing and loudness, on a new instrument track.
 - **Split into stems** in an audio clip's menu puts its drums, bass, vocals and the rest on tracks of their own. It works on
   your computer, with a model you download once in **Settings › Downloads**.
+- Take lanes: the chevron in the title of a clip recorded in a loop opens a lane for each take. Drag over a lane to use
+  that take there, click it to use it between the nearest boundaries, or click its name to use all of it. Crossfades at
+  the boundaries are made for you.
+- Select several tracks: ⌘-click headers or mixer strips, or ⇧-click for all up to one. Group, duplicate, delete, fold,
+  colour, mute, solo, arm and drag them together.
+- Groups inside groups: ⌘G on a group, or on a track in one, puts a group around it there. Drag a track's header into a
+  group or out of it; the line shows which group it lands in.
 - **File › Collect All and Save** copies every audio file a project uses into the project folder, so you can move the
   project to another computer.
 - Project templates: **File › Save as Template…** keeps a project's tracks, effects and clips, and Projects › Templates in
@@ -114,6 +121,8 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 - ⌘E, ⌘R, ⌘L and the clip menu's Remove silence, Transpose, Quantize and Humanize work on every selected clip, and
   Consolidate joins the selected clips.
 - Remove silence keeps a looped recording's takes.
+- Right-click a track's name, or its mixer strip, for the track menu, and drag a track by its name. Before, only the rest of
+  the header did either.
 - Settings › Audio › Sample rate changes the rate Device works at. Before, it stayed at 48 kHz, and an interface set to
   another rate could not be recorded from.
 - Menus and tooltips show the keys you use, also with another shortcut preset or keys of your own.

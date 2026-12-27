@@ -138,6 +138,7 @@ pub fn add_clip(doc: &mut Document, track: TrackId, asset: AssetId, name: &str, 
         clip_loop: None,
         fades: Default::default(),
         takes: Vec::new(),
+        comp: Vec::new(),
     };
     doc.execute(Command::AddClip { track, clip }, Origin::User).unwrap();
 }

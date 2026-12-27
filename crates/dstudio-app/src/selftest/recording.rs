@@ -15,6 +15,14 @@ fn header_r(ctl: &Ctl, i: usize) -> (f32, f32) {
     (tracks_x() + 60.5, track0_y() + i as f32 * PITCH + 47.0 - sy)
 }
 
+fn right_click(a: &AppWindow, x: f32, y: f32) {
+    let w = a.window();
+    let p = LogicalPosition::new(x, y);
+    dispatch(w, WindowEvent::PointerMoved { position: p });
+    dispatch(w, WindowEvent::PointerPressed { position: p, button: PointerEventButton::Right });
+    dispatch(w, WindowEvent::PointerReleased { position: p, button: PointerEventButton::Right });
+}
+
 /// Inspector (bottom panel 306 pt at y 509 with the Devices tab): R, I and the In field.
 fn insp_r() -> (f32, f32) {
     (bottom_x() + 86.0 + 10.0, bottom_y() + 275.0 + 9.0)
@@ -662,6 +670,16 @@ fn loop_take_steps() -> Vec<Step> {
             )
         })
     }
+    /// The body of the lane of `take` at `beat`, in the window.
+    fn take_xy(ctl: &Ctl, take: usize, beat: f64) -> Option<(f32, f32)> {
+        let c = ctl.borrow();
+        let (_, y, _, h) = c.takes.vis.get(take)?.rect(&c.view);
+        Some((lane_x() + c.view.x_of(beat), lane_y0() + y + (h + crate::takes::TAKE_NAME_H) / 2.0))
+    }
+    /// What a clip plays: (frames from its start, take) at each change.
+    fn played(cl: &dstudio_core::Clip) -> Vec<(u64, usize)> {
+        cl.take_parts().iter().map(|&(from, _, take)| (from - cl.source_offset, take)).collect()
+    }
     let hist = Rc::new(Cell::new(0usize));
     let (h1, h2) = (hist.clone(), hist.clone());
     vec![
@@ -790,6 +808,119 @@ fn loop_take_steps() -> Vec<Step> {
                     && !c.menu.open)
                     .then_some(())
                     .ok_or(format!("current {:?} undo {:?} rms {rms:.3} name {name:?}", cl.current_take(), c.doc.undo_label()))
+            }),
+        ),
+        DoC(
+            "takes: click the chevron in the clip's title",
+            Box::new(|a, ctl| {
+                let at = {
+                    let c = ctl.borrow();
+                    let i = take_clip(&c).and_then(|cl| c.clip_ids.iter().position(|&k| k == cl.id));
+                    i.map(|i| c.clip_vis[i].rect(&c.view))
+                };
+                if let Some((x, y, ..)) = at {
+                    click(a, lane_x() + x + 8.0, lane_y0() + y + 8.0);
+                }
+            }),
+        ),
+        Check(
+            "takes: the folder is open, a lane per take under the track, the first one lit",
+            Box::new(|c, _| {
+                if !offline(c) {
+                    return Ok(());
+                }
+                let lit: Vec<bool> = c.takes.vis.iter().map(|t| !t.used.is_empty()).collect();
+                (lit == [true, false, false] && c.view.track_span(0) > c.view.pitch(0) + 100.0)
+                    .then_some(())
+                    .ok_or(format!("lanes {lit:?} track {} high", c.view.track_span(0)))
+            }),
+        ),
+        DoC(
+            "takes: drag over Take 3 from beat 6 to 7",
+            Box::new(|a, ctl| {
+                if let (Some((x0, y)), Some((x1, _))) = (take_xy(ctl, 2, 6.0), take_xy(ctl, 2, 7.0)) {
+                    drag(a, x0, y, x1, y);
+                }
+            }),
+        ),
+        Check(
+            "takes: the clip plays take 3 there, from its own copy, one Comp Takes step",
+            Box::new(|c, _| {
+                if !offline(c) {
+                    return Ok(());
+                }
+                let cl = take_clip(c).ok_or("no clip with takes")?;
+                let copied = cl.copy_key().is_some_and(|k| c.asset_copies.contains_key(&k));
+                (played(cl) == [(0, 0), (48_000, 2), (72_000, 0)] && copied && c.doc.undo_label() == Some("Comp Takes"))
+                    .then_some(())
+                    .ok_or(format!("{:?} copied {copied} undo {:?}", played(cl), c.doc.undo_label()))
+            }),
+        ),
+        DoC(
+            "takes: click Take 2 before the first boundary",
+            Box::new(|a, ctl| {
+                if let Some((x, y)) = take_xy(ctl, 1, 4.6) {
+                    click(a, x, y);
+                }
+            }),
+        ),
+        Check(
+            "takes: take 2 plays up to the boundary",
+            Box::new(|c, _| {
+                if !offline(c) {
+                    return Ok(());
+                }
+                let got = played(take_clip(c).ok_or("no clip with takes")?);
+                (got == [(0, 1), (48_000, 2), (72_000, 0)]).then_some(()).ok_or(format!("{got:?}"))
+            }),
+        ),
+        DoC(
+            "takes: right-click Take 3, Delete Take 3",
+            Box::new(|a, ctl| {
+                if let Some((x, y)) = take_xy(ctl, 2, 5.0) {
+                    right_click(a, x, y);
+                }
+            }),
+        ),
+        Do(
+            "takes: pick Delete Take 3",
+            Box::new(|a| {
+                if let Some((x, y)) = menu_row(a, "Delete Take 3") {
+                    click(a, x, y);
+                }
+            }),
+        ),
+        Check(
+            "takes: two takes are left, and the clip's own plays where the third did",
+            Box::new(|c, _| {
+                if !offline(c) {
+                    return Ok(());
+                }
+                let cl = take_clip(c).ok_or("no clip with takes")?;
+                (cl.takes.len() == 2 && played(cl) == [(0, 1), (48_000, 0)] && c.takes.vis.len() == 2).then_some(()).ok_or(format!(
+                    "{:?} of {:?}, {} lanes",
+                    played(cl),
+                    cl.takes,
+                    c.takes.vis.len()
+                ))
+            }),
+        ),
+        DoC(
+            "takes: click the name of Take 2",
+            Box::new(|a, ctl| {
+                if let Some((x, y)) = take_xy(ctl, 1, 5.0) {
+                    click(a, x, y - crate::takes::TAKE_NAME_H);
+                }
+            }),
+        ),
+        Check(
+            "takes: take 2 plays all through",
+            Box::new(|c, _| {
+                if !offline(c) {
+                    return Ok(());
+                }
+                let cl = take_clip(c).ok_or("no clip with takes")?;
+                (played(cl) == [(0, 1)] && cl.comp.is_empty()).then_some(()).ok_or(format!("{:?}", played(cl)))
             }),
         ),
         DoC(
@@ -1060,13 +1191,6 @@ fn count_in_steps() -> Vec<Step> {
     fn render(c: &Controller, frames: usize) {
         let mut out = vec![0f32; 2 * frames];
         let _ = c.engine.render_offline(&mut out);
-    }
-    fn right_click(a: &AppWindow, x: f32, y: f32) {
-        let w = a.window();
-        let p = LogicalPosition::new(x, y);
-        dispatch(w, WindowEvent::PointerMoved { position: p });
-        dispatch(w, WindowEvent::PointerPressed { position: p, button: PointerEventButton::Right });
-        dispatch(w, WindowEvent::PointerReleased { position: p, button: PointerEventButton::Right });
     }
     // Record options: they open 14 left of the record button's centre, at y 77.
     fn option(x: f32, y: f32) -> (f32, f32) {

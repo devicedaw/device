@@ -7,6 +7,7 @@
 //! be deserialised straight into a `Command` and validated before execution).
 
 use crate::automation::{AutomationLane, AutomationTarget};
+use crate::comp::{self, ClipTakes};
 use crate::controllers::{self, Controller, ControllerPoint};
 use crate::device::{Device, DeviceId, DeviceSample, ModLink, PluginKind};
 use crate::instrument::SynthParams;
@@ -69,6 +70,9 @@ pub const MAX_BPM: f64 = 999.0;
 /// Latest clip start and longest clip length, in ticks (100,000 4/4 bars at 960 PPQ): far past
 /// any song, and small enough that a clip's end and its position in frames cannot overflow.
 pub const MAX_TICKS: Ticks = 384_000_000;
+
+/// The undo label of choosing a take.
+const CHOOSE_TAKE: &str = "Choose Take";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
@@ -363,10 +367,18 @@ pub enum Command {
         clip: ClipId,
         fades: crate::model::ClipFades,
     },
-    /// Which take of a looped recording an audio clip plays (index into `Clip::takes`).
+    /// Which take of a looped recording an audio clip plays (index into `Clip::takes`), all of it:
+    /// a comp ends.
     SetClipTake {
         clip: ClipId,
         take: usize,
+    },
+    /// An audio clip's takes and where it plays each of them (`Clip::with_take_over`,
+    /// `Clip::without_take`). `label` names the edit for undo.
+    SetClipTakes {
+        clip: ClipId,
+        takes: ClipTakes,
+        label: String,
     },
     /// The piano roll's scale view of a MIDI clip (root, type, highlight, scale rows).
     SetClipScale {
@@ -604,7 +616,7 @@ impl Command {
             Command::SetClipGain { .. } => "Clip Gain Change".into(),
             Command::SplitClip { .. } => "Split Clip".into(),
             Command::SetClipEnabled { enabled, .. } => (if *enabled { "Enable Clip" } else { "Disable Clip" }).into(),
-            Command::SetClipWarp { label, .. } => label.clone(),
+            Command::SetClipWarp { label, .. } | Command::SetClipTakes { label, .. } => label.clone(),
             Command::SetTempo { .. } => "Tempo Change".into(),
             Command::SetTempoMap { points, .. } => {
                 (if points.is_empty() { "Delete Tempo Automation" } else { "Edit Tempo Automation" }).into()
@@ -627,7 +639,7 @@ impl Command {
             Command::SetClipScale { .. } => "Clip Scale".into(),
             Command::SetClipSwing { .. } => "Swing".into(),
             Command::SetClipFades { .. } => "Clip Fade Change".into(),
-            Command::SetClipTake { .. } => "Choose Take".into(),
+            Command::SetClipTake { .. } => CHOOSE_TAKE.into(),
             Command::SetTrackArm { arm, .. } => (if *arm { "Arm Track" } else { "Disarm Track" }).into(),
             Command::SetTrackMonitor { .. } => "Input Monitoring Change".into(),
             Command::SetTrackInput { .. } => "Input Change".into(),
@@ -731,6 +743,7 @@ impl Command {
             Command::SetClipLoop { clip, clip_loop } => set_clip_loop(p, clip, clip_loop),
             Command::SetClipFades { clip, fades } => set_clip_fades(p, clip, fades),
             Command::SetClipTake { clip, take } => set_clip_take(p, clip, take),
+            Command::SetClipTakes { clip, takes, label } => set_clip_takes(p, clip, takes, label),
             Command::SetClipGain { clip, gain } => set_clip_gain(p, clip, gain),
             Command::SplitClip { clip, at, new_id } => split_clip(p, clip, at, new_id),
             Command::SetClipEnabled { clip, enabled } => set_clip_enabled(p, clip, enabled),
@@ -793,7 +806,9 @@ impl Command {
 
 fn remove_track(p: &mut Project, track: TrackId) -> Result<Command, EditError> {
     let idx = p.track_index(track).ok_or(EditError::TrackNotFound(track))?;
-    // Sends to a removed return go with it, outputs routed to it fall back to the master.
+    // Sends to a removed return go with it; what played into it plays where it did, so the tracks
+    // of a group inside another stay in the outer one.
+    let output = p.tracks[idx].output;
     let mut restore = Vec::new();
     for t in p.tracks.iter_mut().filter(|t| t.id != track) {
         if t.sends.iter().any(|s| s.target == track) {
@@ -801,7 +816,7 @@ fn remove_track(p: &mut Project, track: TrackId) -> Result<Command, EditError> {
             t.sends.retain(|s| s.target != track);
         }
         if t.output == Some(track) {
-            restore.push(Command::SetTrackOutput { track: t.id, output: t.output.take() });
+            restore.push(Command::SetTrackOutput { track: t.id, output: std::mem::replace(&mut t.output, output) });
         }
         // Tracks playing one of its plugin's outputs go back to no input.
         if t.plugin_input.is_some_and(|i| i.track == track) {
@@ -1305,13 +1320,19 @@ fn set_clip_fades(p: &mut Project, clip: ClipId, fades: crate::model::ClipFades)
 fn set_clip_take(p: &mut Project, clip: ClipId, take: usize) -> Result<Command, EditError> {
     let (ti, ci) = p.find_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
     let c = &p.tracks[ti].clips[ci];
-    let old = c.current_take().ok_or_else(|| invalid("take", format!("clip {} has no takes", clip.0)))?;
     let frames = p.asset(c.asset).map(|a| a.frames).ok_or(EditError::AssetNotFound(c.asset))?;
-    let (offset, takes) = c.with_take(take, frames).map_err(|r| invalid("take", r))?;
-    let c = &mut p.tracks[ti].clips[ci];
-    c.source_offset = offset;
-    c.takes = takes;
-    Ok(Command::SetClipTake { clip, take: old })
+    let (source_offset, takes) = c.with_take(take, frames).map_err(|r| invalid("take", r))?;
+    set_clip_takes(p, clip, ClipTakes { source_offset, takes, comp: Vec::new() }, CHOOSE_TAKE.into())
+}
+
+fn set_clip_takes(p: &mut Project, clip: ClipId, takes: ClipTakes, label: String) -> Result<Command, EditError> {
+    let (ti, ci) = p.find_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
+    let c = &p.tracks[ti].clips[ci];
+    let old = c.take_state();
+    let probe = Clip { source_offset: takes.source_offset, takes: takes.takes, comp: takes.comp, ..c.clone() };
+    validate_clip(p, &probe)?;
+    p.tracks[ti].clips[ci] = probe;
+    Ok(Command::SetClipTakes { clip, takes: old, label })
 }
 
 fn set_clip_gain(p: &mut Project, clip: ClipId, gain: f32) -> Result<Command, EditError> {
@@ -2078,8 +2099,8 @@ fn kind_name(k: TrackKind) -> &'static str {
 /// Sends and output of track `id` (of `kind`; id 0 = a track not added yet), which sits at (or
 /// is inserted at) index `at` of the track list: each send into a different return track at
 /// 0 ..= +6 dB, and from a return only into a return after it (spec 016), so sends never loop;
-/// the output is the master or, for ordinary tracks, a return or group track. Returns and groups
-/// play into the master (groups don't nest).
+/// the output is the master or, for ordinary tracks, a return or group track. A group plays into
+/// the master or another group that is not inside it, a return into the master.
 fn validate_routing(
     p: &Project,
     id: TrackId,
@@ -2093,8 +2114,8 @@ fn validate_routing(
     // A track already in the list is passed over; one being inserted pushes the later ones down.
     let present = p.track_index(id).is_some();
     let later = |t: TrackId| p.track_index(t).is_some_and(|j| if present { j > at } else { j >= at });
-    if matches!(kind, TrackKind::Return | TrackKind::Group) && output.is_some() {
-        return Err(invalid("track", "a return or group track plays into the master"));
+    if kind == TrackKind::Return && output.is_some() {
+        return Err(invalid("track", "a return track plays into the master"));
     }
     for (i, s) in sends.iter().enumerate() {
         if !is_return_track(s.target) {
@@ -2114,6 +2135,13 @@ fn validate_routing(
         && !is_bus_track(o)
     {
         return Err(invalid("output", format!("{} is not a return or group track", o.0)));
+    }
+    // A group plays into the master or into another group, never into one that is inside it.
+    if let Some(o) = output.filter(|_| kind == TrackKind::Group) {
+        let into = p.track(o).filter(|o| o.is_group()).ok_or_else(|| invalid("output", "a group plays into a group or the master"))?;
+        if p.groups_around(into).any(|g| g.id == id) {
+            return Err(invalid("output", format!("group {} is inside group {}", o.0, id.0)));
+        }
     }
     Ok(())
 }
@@ -2680,5 +2708,6 @@ fn validate_clip(p: &Project, c: &Clip) -> Result<(), EditError> {
     }
     validate_fades(c.fades)?;
     c.warp.validate(a).map_err(|r| invalid("warp", r))?;
+    comp::validate(&c.comp, a.frames).map_err(|r| invalid("comp", r))?;
     validate_gain("clip_gain", c.gain)
 }

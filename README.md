@@ -61,6 +61,7 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   use Create › MIDI Clip), import audio, move and trim clips, loop a range, and play against a metronome.
   With Smart Fill on, drag over a gap on a track to fill it with a part from the pattern library (or describe one
   for the assistant to write), or to record straight into it.
+  ⌘-click or ⇧-click track headers to select several and edit them together.
   Right-click a track header to rename, recolour, delete, group, bounce in place or duplicate the track (with or without
   its clips), show its automation, or add an audio, instrument, Sampler, Drum or return track right below it; the same
   rows end the menu of an empty lane, which starts with Open <instrument> and Insert empty MIDI clip. Drag headers up
@@ -133,8 +134,8 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   compensation is measured with an acoustic loopback test, not guessed, and an interface that reports its latency
   wrongly gets a recording offset of its own in Settings › Audio, which also sets the sample rate. The chevron beside the record button sets a one- or
   two-bar count-in: the click plays from that far back and the take starts where you pressed record. Record with the
-  loop on and every pass becomes a take of one clip: pick one from the clip menu's Takes, or split the clip and pick
-  a take for each part to comp.
+  loop on and every pass becomes a take of one clip. The chevron in the clip's title opens a lane per take: drag over a
+  lane to use that take there and build one performance, with crossfades made for you.
 - **MIDI input.** Plug in a MIDI keyboard and select an instrument track to play it, arm (R) or monitor (I) several, and record
   what you play into MIDI clips, looped passes included. Notes played over a clip join it, or replace what was there.
   Core MIDI, Windows MIDI and the ALSA sequencer. An Arpeggiator in front of the instrument turns the chords you hold or
@@ -144,10 +145,11 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   mute: select it like a track. Each
   track's channel strip adds a trim (±24 dB), a stereo width knob (0 to 200 %) and a mono switch. Return
   tracks share one effect between many tracks: every track has a send knob for each return, pre- or post-fader, and
-  delay compensation keeps the direct and the returned signal aligned. Group tracks (select tracks, then ⌘G) play their tracks through one set of effects and one fader, and fold away to a single row that
-  sums up their clips. Their tracks sit indented under the group, and the mixer marks them with the group's colour.
-  A group sends into return tracks like any other track, and a return sends into the returns after it, so a delay
-  can echo into a reverb.
+  delay compensation keeps the direct and the returned signal aligned. Group tracks (⌘G) play their tracks, and other
+  groups, through one set of effects and one fader, and fold away to a single row that sums up their clips. Drag track
+  headers into a group or out of it. Their tracks sit indented under the group, and the mixer marks them with the
+  group's colour. A group sends into return tracks like any other track, and a return sends into the returns after it,
+  so a delay can echo into a reverb.
 - **Instruments.** A subtractive/FM synth, a sampler, a drum rack and a pad sampler, all built in.
   Settings › MIDI › Default instrument picks what a new instrument track (⇧⌘T) plays: any of them, or an
   instrument plugin.

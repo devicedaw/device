@@ -4,7 +4,7 @@
 // (1 unit = 1/0.85 pt, see src/zoom.rs): a CSS px p is p × 0.85 here.
 import { Tokens } from "tokens.slint";
 import { Icon, Icons, Inset } from "widgets.slint";
-import { Studio, TrackRow, TrackLevel } from "studio.slint";
+import { Studio, TrackRow, TrackLevel, GroupRail } from "studio.slint";
 
 // A track's name that renames on double-click (Studio.track-rename): Enter, focus loss or the
 // field switching to another track commits, Escape cancels, an empty name keeps the old one. The
@@ -28,7 +28,10 @@ export component TrackName inherits Rectangle {
     in property <bool> keyboard-target;
     property <int> open-epoch: root.keyboard-target ? Studio.rename-open-epoch : 0;
     changed open-epoch => { if (root.enabled && Studio.rename-open-id == root.track-id && !root.editing) { root.edit-id = root.track-id; root.edit-epoch = Studio.doc-epoch; root.editing = true; } }
-    callback clicked();
+    // With ⌘ or ⇧ held.
+    callback clicked(bool, bool);
+    // Every press, move and release on the name (window coordinates), for what the name stands on.
+    callback pointer(PointerEvent, length, length);
     callback edit-done();
     property <bool> editing: root.review-edit;
     // The track being renamed (follows `track-id` until a field opens).
@@ -51,7 +54,14 @@ export component TrackName inherits Rectangle {
     }
     if !root.editing: TouchArea {
         enabled: root.enabled;
-        clicked => { root.clicked(); }
+        property <bool> command;
+        property <bool> shift;
+        pointer-event(e) => {
+            self.command = e.modifiers.control;
+            self.shift = e.modifiers.shift;
+            if (e.kind != PointerEventKind.move || self.pressed) { root.pointer(e, self.absolute-position.x + self.mouse-x, (self.absolute-position.y - Studio.menu-dy) + self.mouse-y); }
+        }
+        clicked => { root.clicked(self.command, self.shift); }
         double-clicked => { root.edit-id = root.track-id; root.edit-epoch = Studio.doc-epoch; root.editing = true; }
     }
     if root.editing: Rectangle {
@@ -316,7 +326,8 @@ component ChannelControls inherits Rectangle {
     callback edit-done();
     property <bool> editing;
     // root spans the content box; height 13.6 (16 px row)
-    property <length> vol-w: min(68px, root.width - 51px - 18.7px);
+    // Deep inside groups the slider gets shorter, so the knob stays clear of the buttons.
+    property <length> vol-w: clamp(root.width - 51px - 18.7px - 8.5px, 20.4px, 68px);
     property <length> gap: (root.width - 51px - 18.7px - root.vol-w) / 2;
     if !root.editing: TrackPan {
         x: 51px + root.gap; y: (root.height - self.height) / 2;
@@ -377,26 +388,31 @@ export component TrackHeaderRow inherits Rectangle {
     property <length> bottom-y: root.top-y + 18.7px;
     accessible-role: list-item;
     accessible-label: root.t.is-return ? "Return track " + root.t.letter + " " + root.t.name : (root.t.is-group ? "Group track " : "Track ") + root.t.number + " " + root.t.name;
+    // The menu on a right press; a drag moves the track.
+    function pointer(e: PointerEvent, x: length, y: length) {
+        if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) { Studio.track-menu(root.t.id, x, y); }
+        if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { Studio.track-drag(root.t.id, 0, y); }
+        if (e.kind == PointerEventKind.move) { Studio.track-drag(root.t.id, 1, y); }
+        if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) { Studio.track-drag(root.t.id, 2, y); }
+        if (e.kind == PointerEventKind.cancel) { Studio.track-drag(root.t.id, 3, 0); }
+    }
     ta := TouchArea {
-        clicked => { Studio.select-track(root.t.id); }
+        property <bool> command;
+        property <bool> shift;
+        clicked => { Studio.track-click(root.t.id, self.command, self.shift); }
         pointer-event(e) => {
-            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) {
-                Studio.track-menu(root.t.id, self.absolute-position.x + self.mouse-x, (self.absolute-position.y - Studio.menu-dy) + self.mouse-y);
-            }
-            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { Studio.track-drag(root.t.id, 0, (self.absolute-position.y - Studio.menu-dy) + self.mouse-y); }
-            if (e.kind == PointerEventKind.move && self.pressed) { Studio.track-drag(root.t.id, 1, (self.absolute-position.y - Studio.menu-dy) + self.mouse-y); }
-            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) { Studio.track-drag(root.t.id, 2, (self.absolute-position.y - Studio.menu-dy) + self.mouse-y); }
-            if (e.kind == PointerEventKind.cancel) { Studio.track-drag(root.t.id, 3, 0); }
+            self.command = e.modifiers.control;
+            self.shift = e.modifiers.shift;
+            if (e.kind != PointerEventKind.move || self.pressed) { root.pointer(e, self.absolute-position.x + self.mouse-x, (self.absolute-position.y - Studio.menu-dy) + self.mouse-y); }
         }
     }
     Rectangle {
         height: root.row-h;
         background: root.t.selected ? Tokens.bg-track-header-selected : ta.has-hover ? Tokens.ink(#ffffff04) : transparent;
     }
-    // A track inside a group is indented 12 px (chip, number and content), with a 2 px rail in
-    // the group's colour (half opacity) 4 px from the left edge, the whole row tall.
-    property <length> indent: root.t.in-group ? 10.2px : 0;
-    if root.t.in-group: Rectangle { x: 3.4px; y: 0; width: 1.7px; height: root.row-h + 0.5px; background: root.t.group-color; opacity: 0.5; }
+    // A track inside a group is indented 12 px (chip, number and content) for each group it is
+    // in; the groups' rails go in the space this leaves (GroupRails).
+    property <length> indent: root.t.depth * GroupRails.step;
     // Colour chip: 6 px wide, flush left (after the indent), 8 px from the top and bottom,
     // rounded on the right.
     Rectangle {
@@ -432,7 +448,8 @@ export component TrackHeaderRow inherits Rectangle {
         TrackName {
             x: 43.35px; y: root.top-y; width: content.width - self.x - 6.8px; height: 13.6px;
             track-id: root.t.id; text: root.t.name; keyboard-target: root.rename-target;
-            clicked => { Studio.select-track(root.t.id); }
+            clicked(command, shift) => { Studio.track-click(root.t.id, command, shift); }
+            pointer(e, x, y) => { root.pointer(e, x, y); }
             edit-done => { root.edit-done(); }
         }
         if !root.minimal: TrackButton {
@@ -491,6 +508,15 @@ export component TrackHeaderRow inherits Rectangle {
 
 // Master row: pinned below the tracks; 36 px (76 px with automation lanes). No number or
 // M/S/R/I; the icon and name sit 14 px left of the track content with a 12 px gap.
+// The groups' rails: 2 px in the group's colour (half opacity) beside every row inside it, 4 px in
+// from the edge of the group's own row.
+export global GroupRails { out property <length> step: 10.2px; }
+export component GroupRailLine inherits Rectangle {
+    in property <GroupRail> rail;
+    x: 3.4px + root.rail.level * GroupRails.step; width: 1.7px; height: root.rail.h;
+    background: root.rail.color; opacity: 0.5;
+}
+
 export component MasterHeaderRow inherits Rectangle {
     callback edit-done();
     in property <bool> automation;

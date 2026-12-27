@@ -154,6 +154,7 @@ fn record_armed_track_then_play_back_the_take() {
                         clip_loop: None,
                         fades: Default::default(),
                         takes: Vec::new(),
+                        comp: Vec::new(),
                     },
                 },
             ],

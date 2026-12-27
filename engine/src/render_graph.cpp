@@ -472,11 +472,11 @@ int32_t apply_routing(RenderGraph& g, const se_session_desc_v9& desc9, std::stri
             err = who + " has clips, notes, an instrument or input";
             return SE_ERR_INVALID_ARG;
         }
-        if (output[t] != 0) {
-            err = who + " must play into the master";
-            return SE_ERR_INVALID_ARG;
-        }
         if (is_master) {
+            if (output[t] != 0) {
+                err = who + " cannot play into another track";
+                return SE_ERR_INVALID_ARG;
+            }
             if (td.solo != 0) {
                 err = who + " cannot be soloed";
                 return SE_ERR_INVALID_ARG;
@@ -536,14 +536,22 @@ int32_t apply_routing(RenderGraph& g, const se_session_desc_v9& desc9, std::stri
         node.send_count = static_cast<uint32_t>(per_track[t].size());
         g.sends.insert(g.sends.end(), per_track[t].begin(), per_track[t].end());
     }
-    // A return may send into other returns (a group track's sends), but the
-    // buses must not form a cycle: depth-first over return -> return sends.
+    // The buses return `node` plays into: its output (a group in a group), then its sends.
+    const auto feeds_count = [](const TrackNode& node) { return node.send_count + (node.out_bus >= 0 ? 1u : 0u); };
+    const auto fed_bus = [&](const TrackNode& node, uint32_t i) {
+        if (node.out_bus >= 0) {
+            if (i == 0) return static_cast<std::size_t>(node.out_bus);
+            --i;
+        }
+        return static_cast<std::size_t>(g.sends[node.send_begin + i].bus);
+    };
+    // The buses must not form a cycle: depth-first over what each return feeds.
     {
         std::vector<int32_t> bus_track(g.bus_count, -1);
         for (std::size_t t = 0; t < n; ++t)
             if (g.tracks[t].bus >= 0) bus_track[static_cast<std::size_t>(g.tracks[t].bus)] = static_cast<int32_t>(t);
         std::vector<uint8_t> state(g.bus_count, 0); // 0 new, 1 on the path, 2 done
-        std::vector<std::pair<uint32_t, uint32_t>> stack; // (bus, next send to look at)
+        std::vector<std::pair<uint32_t, uint32_t>> stack; // (bus, next bus it feeds to look at)
         for (uint32_t b0 = 0; b0 < g.bus_count; ++b0) {
             if (state[b0] != 0) continue;
             stack.push_back({b0, 0});
@@ -551,14 +559,14 @@ int32_t apply_routing(RenderGraph& g, const se_session_desc_v9& desc9, std::stri
             while (!stack.empty()) {
                 auto& [b, i] = stack.back();
                 const TrackNode& node = g.tracks[static_cast<std::size_t>(bus_track[b])];
-                if (i == node.send_count) {
+                if (i == feeds_count(node)) {
                     state[b] = 2;
                     stack.pop_back();
                     continue;
                 }
-                const auto to = static_cast<uint32_t>(g.sends[node.send_begin + i++].bus);
+                const auto to = static_cast<uint32_t>(fed_bus(node, i++));
                 if (state[to] == 1) {
-                    err = "sends between return track " + std::to_string(node.track_id) + " and " +
+                    err = "outputs and sends between return track " + std::to_string(node.track_id) + " and " +
                           std::to_string(g.tracks[static_cast<std::size_t>(bus_track[to])].track_id) + " form a loop";
                     return SE_ERR_INVALID_ARG;
                 }
@@ -572,7 +580,7 @@ int32_t apply_routing(RenderGraph& g, const se_session_desc_v9& desc9, std::stri
     // Mute and solo, one rule for every bus (returns and groups, spec 016).
     // With no bus soloed, buses are solo-safe: each plays and sends while
     // unmuted. With a bus soloed, `heard` is the soloed buses and every bus
-    // they reach through unmuted buses' sends: those play on the master.
+    // they reach through unmuted buses' outputs and sends: those play on.
     // `feeds` is every bus that reaches a soloed one: it keeps sending (so the
     // soloed bus sounds as in the full mix) without being heard. A bus that is
     // heard only downstream of a soloed one takes only what comes down that
@@ -592,8 +600,8 @@ int32_t apply_routing(RenderGraph& g, const se_session_desc_v9& desc9, std::stri
             for (uint32_t b = 0; b < g.bus_count; ++b) {
                 const TrackNode& node = g.tracks[bus_track[b]];
                 if (static_mute(desc.tracks[bus_track[b]])) continue;
-                for (uint32_t s = node.send_begin; s < node.send_begin + node.send_count; ++s) {
-                    const auto to = static_cast<std::size_t>(g.sends[s].bus);
+                for (uint32_t i = 0; i < feeds_count(node); ++i) {
+                    const std::size_t to = fed_bus(node, i);
                     if (heard[b] && !heard[to]) {
                         heard[to] = 1;
                         changed = true;
@@ -617,8 +625,9 @@ int32_t apply_routing(RenderGraph& g, const se_session_desc_v9& desc9, std::stri
         const bool on = !static_mute(td);
         const bool on_path = node.is_return && heard[static_cast<std::size_t>(node.bus)];
         if (node.is_return) {
-            node.main_on = on && (!solo_return || on_path);
             node.send_live = on && (!solo_return || on_path || feeds[static_cast<std::size_t>(node.bus)]);
+            node.main_on = node.out_bus >= 0 ? node.send_live && (on_path || !downstream_only(node.out_bus))
+                                             : on && (!solo_return || on_path);
         } else {
             node.send_live = on && (!solo_track || td.solo != 0);
             node.main_on = node.out_bus >= 0 ? node.send_live && !downstream_only(node.out_bus)

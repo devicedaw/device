@@ -415,6 +415,7 @@ pub(super) fn clip_menu_steps() -> Vec<Step> {
                                 clip_loop: None,
                                 fades: Default::default(),
                                 takes: Vec::new(),
+                                comp: Vec::new(),
                             },
                         },
                         Command::AddMidiClip {

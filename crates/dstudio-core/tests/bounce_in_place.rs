@@ -18,6 +18,7 @@ fn audio_clip(id: u64, asset: AssetId, start: Ticks) -> Clip {
         clip_loop: None,
         fades: Default::default(),
         takes: Vec::new(),
+        comp: Vec::new(),
     }
 }
 

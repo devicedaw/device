@@ -205,22 +205,19 @@ impl Ctx {
         [degree, degree + 2, degree + 4, degree + 6]
     }
 
-    /// Voice a chord close to middle C: each tone moved by octaves into 55..=72.
-    fn voiced(&self, degree: i32, seventh: bool) -> Vec<i32> {
-        let n = if seventh { 4 } else { 3 };
-        let mut v: Vec<i32> = Self::tones(degree)[..n]
-            .iter()
-            .map(|&s| {
-                let mut p = self.scale.pitch(s);
-                while p < 55 {
-                    p += 12;
-                }
-                while p > 72 {
-                    p -= 12;
-                }
-                p
-            })
-            .collect();
+    /// The first `N` tones of a chord close to middle C: each moved by octaves into 55..=72.
+    fn voiced<const N: usize>(&self, degree: i32) -> [i32; N] {
+        let tones = Self::tones(degree);
+        let mut v = std::array::from_fn(|i| {
+            let mut p = self.scale.pitch(tones[i]);
+            while p < 55 {
+                p += 12;
+            }
+            while p > 72 {
+                p -= 12;
+            }
+            p
+        });
         v.sort_unstable();
         v
     }
@@ -235,7 +232,7 @@ type Style = (&'static str, fn(&mut Ctx));
 
 fn held(c: &mut Ctx) {
     for (d, s, l) in c.chords.clone() {
-        for p in c.voiced(d, false) {
+        for p in c.voiced::<3>(d) {
             c.note(p, s, l - PPQ / 16, 92);
         }
     }
@@ -244,10 +241,11 @@ fn held(c: &mut Ctx) {
 fn pulsing(c: &mut Ctx) {
     let step = if c.feel.density == 0 { PPQ } else { S8 };
     for (d, s, l) in c.chords.clone() {
+        let voices = c.voiced::<4>(d);
         let mut t = s;
         while t < s + l {
             let accent = if (t - s) % PPQ == 0 { 100 } else { 78 };
-            for p in c.voiced(d, true) {
+            for p in voices {
                 c.note(p, t, step * 3 / 4, accent);
             }
             t += step;
@@ -257,9 +255,10 @@ fn pulsing(c: &mut Ctx) {
 
 fn stabs(c: &mut Ctx) {
     for (d, s, l) in c.chords.clone() {
+        let voices = c.voiced::<3>(d);
         let mut t = s + S8;
         while t < s + l {
-            for p in c.voiced(d, false) {
+            for p in voices {
                 c.note(p + 12, t, S16, 104);
             }
             t += PPQ;
@@ -270,11 +269,12 @@ fn stabs(c: &mut Ctx) {
 /// Dotted-quarter pushes (3 + 3 + 2 eighths), the last one anticipating the next chord.
 fn tresillo_chords(c: &mut Ctx) {
     for (d, s, l) in c.chords.clone() {
+        let voices = c.voiced::<4>(d);
         let mut bar = s;
         while bar < s + l {
             for (off, len) in [(0, 3 * S8), (3 * S8, 3 * S8), (6 * S8, 2 * S8)] {
                 if bar + off < s + l {
-                    for p in c.voiced(d, true) {
+                    for p in voices {
                         c.note(p, bar + off, len.min(s + l - bar - off) - S16 / 2, if off == 0 { 100 } else { 86 });
                     }
                 }
@@ -415,7 +415,7 @@ fn sparse_hook(c: &mut Ctx) {
 fn arp(c: &mut Ctx, order: &[usize]) {
     let step = if c.feel.density == 0 { S8 } else { S16 };
     for (d, s, l) in c.chords.clone() {
-        let tones = c.voiced(d, true);
+        let tones = c.voiced::<4>(d);
         let mut t = s;
         let mut i = 0;
         while t < s + l {

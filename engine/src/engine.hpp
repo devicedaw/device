@@ -21,6 +21,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -92,6 +93,7 @@ public:
     int32_t asset_release(uint64_t id);
     int32_t asset_get_info(uint64_t id, se_asset_info* out) const;
     int32_t asset_reverse(uint64_t id, se_asset_info* out);
+    int32_t asset_comp(uint64_t id, std::span<const se_comp_part> parts, uint32_t fade_frames, se_asset_info* out);
     // channel < 0: both channels mixed to mono.
     int32_t asset_compute_peaks(uint64_t id, int32_t channel, uint64_t start_frame, uint32_t frames_per_peak,
                                 float* out_minmax, std::size_t capacity, std::size_t* out_count) const;

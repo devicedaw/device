@@ -77,7 +77,10 @@ struct Result {
 // same with a DStudioTestLatency (N = `latency`) on the first return, so every
 // track's output also runs through an edge delay line; 3 = routing 1 plus a
 // send from the first return into the second (spec 016); 4 = no returns, the
-// mix through one track with the master's inserts (SE_ROUTE_MASTER). strip
+// mix through one track with the master's inserts (SE_ROUTE_MASTER); 5 = no
+// returns, four tracks to a group, the groups side by side (spec 058: a group
+// is a return that tracks play into instead of sending to); 6 = the same
+// groups, each playing into one group around them all. strip
 // (se_session_publish_v10, plugins 0, routing 0): 1 = trim and width on every
 // track; 2 = trim and mono on every track.
 Result run(uint32_t tracks, uint32_t clips_per_track, uint32_t blocks, const std::vector<std::string>& files,
@@ -219,7 +222,8 @@ Result run(uint32_t tracks, uint32_t clips_per_track, uint32_t blocks, const std
             d.clip_count = tds[t].clip_count;
             r6.push_back(d);
             if (strip != 0) strips.push_back({d.track_id, 0.8f, 1.5f, static_cast<uint8_t>(strip == 2 ? 1 : 0), {}});
-            if (routing == 0 || routing == 4) continue;
+            if (routing >= 5) routes.push_back({d.track_id, 9001 + t / 4, 0, {}});
+            if (routing == 0 || routing >= 4) continue;
             sends.push_back({d.track_id, 9001, 0.3f, 0, {}});
             sends.push_back({d.track_id, 9002, 0.2f, 1, {}});
         }
@@ -234,8 +238,10 @@ Result run(uint32_t tracks, uint32_t clips_per_track, uint32_t blocks, const std
             d.enabled = 1;
             return_fx.push_back(d);
         }
-        for (uint64_t id : {9001ull, 9002ull}) {
-            if (routing == 0 || (routing == 4 && id != 9001)) break;
+        const uint32_t groups = routing >= 5 ? (tracks + 3) / 4 : 0;
+        const uint64_t outer = routing == 6 ? 9001 + groups : 0;
+        const uint32_t returns = routing == 0 ? 0 : routing == 4 ? 1 : routing < 4 ? 2 : groups + (outer != 0 ? 1 : 0);
+        for (uint64_t id = 9001; id < 9001 + returns; ++id) {
             se_track_desc_v6 d{};
             d.track_id = id;
             d.gain = 0.7f;
@@ -244,7 +250,7 @@ Result run(uint32_t tracks, uint32_t clips_per_track, uint32_t blocks, const std
                 d.device_count = 1;
             }
             r6.push_back(d);
-            routes.push_back({id, 0, static_cast<uint8_t>(routing == 4 ? SE_ROUTE_MASTER : 1), {}});
+            routes.push_back({id, id == outer ? 0 : outer, static_cast<uint8_t>(routing == 4 ? SE_ROUTE_MASTER : 1), {}});
         }
         if (routing == 3) sends.push_back({9001, 9002, 0.5f, 0, {}}); // Return A into Return B
         sd9.v8.v7.v6 = se_session_desc_v6{r6.data(), static_cast<uint32_t>(r6.size()), 0.5f, nullptr, 0, 0};
@@ -991,7 +997,6 @@ int main(int argc, char** argv) {
                         mode == 0 ? "nothing (baseline)" : "the extra outputs", r.us_per_block_avg,
                         r.us_per_block_p99, r.us_per_block_max, r.rt_ratio);
         }
-    for (const auto& f : files) std::filesystem::remove(f);
 
     // Expensive patch: 4-voice unison, cross FM, sub + noise, resonant
     // band-pass with filter envelope, LFO on pitch / cutoff / amplitude.
@@ -1082,5 +1087,16 @@ int main(int argc, char** argv) {
         std::printf("%8u %10s %14.2f %14.2f %14.2f %15.1fx\n", 8u, record ? "on" : "off", r.us_per_block_avg,
                     r.us_per_block_p99, r.us_per_block_max, r.rt_ratio);
     }
+
+    std::printf("\nGroups: 32 audio tracks x %u clips, four to a group\n", clips_per_track);
+    std::printf("%22s %14s %14s %14s %16s\n", "groups", "avg us/block", "p99 us/block", "max us/block",
+                "realtime ratio");
+    for (const int routing : {0, 5, 6}) {
+        const Result r = run(32, clips_per_track, blocks, files, features, 0, 0, true, false, 0.0f, {}, routing);
+        const char* name = routing == 0 ? "none (same tracks)" : routing == 5 ? "8 side by side" : "8 inside one more";
+        std::printf("%22s %14.2f %14.2f %14.2f %15.1fx\n", name, r.us_per_block_avg, r.us_per_block_p99,
+                    r.us_per_block_max, r.rt_ratio);
+    }
+    for (const auto& f : files) std::filesystem::remove(f);
     return 0;
 }

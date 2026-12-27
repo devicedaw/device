@@ -9,6 +9,7 @@
 
 use crate::automation::AutomationTarget;
 use crate::builtin::follow;
+use crate::comp::CopyKey;
 use crate::device::Device;
 use crate::model::{AssetId, Clip, Project};
 use crate::tempo::TempoMap;
@@ -199,14 +200,13 @@ pub fn build_with_transients(
     build_full(project, engine_rate, engine_assets, &HashMap::new(), transients)
 }
 
-/// [`build_with_transients`] with the engine's reversed copies of assets
-/// (`se_asset_reverse`), which reversed clips play. A reversed clip whose copy
-/// is missing is skipped.
+/// [`build_with_transients`] with the engine's copies of assets that reversed and comped clips
+/// play (`se_asset_reverse`, `se_asset_comp`). Such a clip is skipped while its copy is missing.
 pub fn build_full(
     project: &Project,
     engine_rate: f64,
     engine_assets: &HashMap<AssetId, u64>,
-    reversed_assets: &HashMap<AssetId, u64>,
+    copies: &HashMap<CopyKey, u64>,
     transients: &HashMap<AssetId, Vec<Transient>>,
 ) -> (SessionSnapshot, Vec<u64>) {
     let mut skipped = Vec::new();
@@ -239,10 +239,10 @@ pub fn build_full(
                         return None;
                     };
                     let ratio = engine_rate / asset.sample_rate;
-                    let reversed = match (c.warp.reverse, reversed_assets.get(&c.asset)) {
-                        (false, _) => None,
-                        (true, Some(&r)) => Some(r),
-                        (true, None) => {
+                    let ea = match c.copy_key().map(|k| copies.get(&k)) {
+                        None => ea,
+                        Some(Some(&copy)) => copy,
+                        Some(None) => {
                             skipped.push(c.id.0);
                             return None;
                         }
@@ -271,7 +271,7 @@ pub fn build_full(
                                     c,
                                     asset.sample_rate,
                                     engine_rate,
-                                    transients.get(&c.asset).map_or(&[][..], |v| v),
+                                    &c.comp_transients(transients.get(&c.asset).map_or(&[][..], |v| v)),
                                 )
                             })
                         },
@@ -279,12 +279,10 @@ pub fn build_full(
                         fades: Default::default(),
                     };
                     let frames = asset.frames as f64 * ratio;
-                    let mut cs = match reversed {
-                        Some(r) => mirror(cs, r, frames - (c.source_offset + c.source_length) as f64 * ratio, frames),
-                        None => cs,
-                    };
+                    let mut cs =
+                        if c.warp.reverse { mirror(cs, frames - (c.source_offset + c.source_length) as f64 * ratio, frames) } else { cs };
                     // With tempo changes a reversed warped clip mirrors in beats, not frames.
-                    if reversed.is_some()
+                    if c.warp.reverse
                         && c.warp.enabled
                         && !map.is_constant()
                         && let Some(w) = &mut cs.warp
@@ -436,8 +434,7 @@ fn track_controllers(clips: &[crate::midi::MidiClip], frames: impl Fn(crate::mod
 /// its asset: the source window and the warp map mirrored, so timeline frame
 /// start + length - t plays what the forward clip plays at t, back to front.
 /// `start` is the window's first frame in the copy.
-fn mirror(mut cs: ClipSnapshot, engine_asset: u64, start: f64, frames: f64) -> ClipSnapshot {
-    cs.engine_asset = engine_asset;
+fn mirror(mut cs: ClipSnapshot, start: f64, frames: f64) -> ClipSnapshot {
     cs.source_offset = start.round() as i64;
     let ends = 2 * cs.timeline_start + cs.length;
     if let Some(w) = &mut cs.warp {
@@ -516,6 +513,7 @@ mod tests {
             clip_loop: Some(AudioLoop { on: true, start: 0, end: 1920, length: -100 }),
             fades: ClipFades { fade_in: 480, fade_out: 480 },
             takes: Vec::new(),
+            comp: Vec::new(),
         });
         let assets = HashMap::from([(AssetId(100), 1u64)]);
         let (snap, skipped) = build(&p, 48_000.0, &assets);

@@ -615,6 +615,7 @@ impl Controller {
                 clip_loop: None,
                 fades: Default::default(),
                 takes,
+                comp: Vec::new(),
             };
             // Timeline frames <-> the take's own frames.
             let to_asset = |tl: i64| (tl as f64 * rate / self.rate).round().max(0.0) as u64;

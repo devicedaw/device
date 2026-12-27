@@ -1184,3 +1184,20 @@ An engine keeps the rate it is made with, so the sample rate setting makes a new
 
 `SplitClip` takes warped, reversed and pattern clips. A pattern's right part stays a pattern where its grid, started at the cut,
 plays the same notes. Clip edits work on the whole selection.
+
+### 2026-12-27: groups in groups (spec 058)
+
+A group's `output` may be another group. `Project::groups_around` walks outwards from a track; depth, folding, muting and contents
+all go through it. In the engine, bus order, delay compensation and solo follow outputs between buses as they follow sends.
+`groups::drop_spot` decides where a dragged track header lands.
+
+### 2026-12-27: several selected tracks (spec 059)
+
+`Controller::selected_track` is still the one track the panels show; `also_tracks` holds the others, valid only while that one is
+selected. Edits ask `tracks_with(id)` which tracks they change (`track_select.rs`).
+
+### 2026-12-27: take lanes (spec 060)
+
+`Clip::comp` lists where a clip plays another of its takes, in frames of its file (`comp.rs`). A comped clip plays a copy of the
+asset with the parts in place (`se_asset_comp`), as a reversed clip plays a reversed one; `Clip::copy_key` names the copy and
+`ensure_asset_copies` makes and releases them. `takes.rs` in the app draws the lanes under the track and handles them.
