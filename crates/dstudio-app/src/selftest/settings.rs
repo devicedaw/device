@@ -2,6 +2,7 @@
 
 use super::harness::*;
 use crate::controller::Controller;
+use crate::downloads::DOWNLOADS_PAGE;
 use crate::{AppWindow, Studio, Tokens};
 use slint::platform::{Key, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition, Model};
@@ -514,14 +515,14 @@ pub(super) fn downloads_steps() -> Vec<Step> {
         Do(
             "downloads: click Downloads in the sidebar",
             Box::new(|a| {
-                let (x, y) = settings_row(6);
+                let (x, y) = settings_row(DOWNLOADS_PAGE);
                 click(a, x, y);
             }),
         ),
         Check(
             "downloads: the Downloads page is open",
             Box::new(|c, a| {
-                (c.settings.page == 6 && a.global::<Studio>().get_settings_page() == 6)
+                (c.settings.page == DOWNLOADS_PAGE && a.global::<Studio>().get_settings_page() == DOWNLOADS_PAGE as i32)
                     .then_some(())
                     .ok_or(format!("page {}", c.settings.page))
             }),
@@ -540,7 +541,7 @@ pub(super) fn downloads_steps() -> Vec<Step> {
             Box::new(|c, a| {
                 let m = a.global::<Studio>().get_settings_page_slots();
                 let slots: Vec<i32> = (0..m.row_count()).filter_map(|i| m.row_data(i)).collect();
-                (c.settings.page == 6 && slots == [-1, -1, -1, -1, -1, -1, 0, -1])
+                (c.settings.page == DOWNLOADS_PAGE && slots == [-1, -1, -1, -1, -1, -1, 0, -1])
                     .then_some(())
                     .ok_or(format!("page {} slots {slots:?}", c.settings.page))
             }),

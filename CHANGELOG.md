@@ -20,6 +20,8 @@ Fixed or Removed. Write it for people who use Device, not for developers.
   MIDI track.
 - **Transcribe to new track** in an audio clip's menu turns a recording into notes: a melody, a bass line or chords, with
   their timing and loudness, on a new instrument track.
+- **Split into stems** in an audio clip's menu puts its drums, bass, vocals and the rest on tracks of their own. It works on
+  your computer, with a model you download once in **Settings › Downloads**.
 - **File › Collect All and Save** copies every audio file a project uses into the project folder, so you can move the
   project to another computer.
 - Project templates: **File › Save as Template…** keeps a project's tracks, effects and clips, and Projects › Templates in

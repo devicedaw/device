@@ -467,7 +467,7 @@ impl Controller {
                 return Ok(());
             }
             "voice-draft" => {
-                self.voice.ready = Some(true);
+                self.downloads.show_ready(crate::downloads::Download::Speech);
                 self.voice.draft = Some("Make the drums louder and add a little reverb to the vocal".into());
                 self.ui_dirty = true;
                 return Ok(());

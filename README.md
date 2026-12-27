@@ -103,8 +103,8 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   top-right corner loops it, ⌥ + scroll sizes the track rows, a double-click deletes a note, and on knobs ⇧-drag
   fine-tunes and ⌥-click resets. Settings › Shortcuts lists them under Mouse & modifiers. Search settings, at the
   top of the Settings sidebar, finds any setting by name or by what it's for (⌘F), and hovering the (i) after a
-  setting's name says in one sentence what it does. Settings › Downloads will list optional content such as sound
-  libraries; there is none yet.
+  setting's name says in one sentence what it does. Settings › Downloads has what is optional: speech
+  recognition and the stem splitter.
   Settings › General › Appearance switches between the dark and the light theme; track colours, meters and
   waveforms look the same in both.
 - **Piano roll.** Draw, move and resize notes, then quantize, transpose or humanize them. Clicking, drawing or dragging a
@@ -127,6 +127,8 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   track to one audio clip and turns it into an audio track (its devices kept, switched off), and Export audio saves one clip as a
   WAV. Renders run in the background while you keep working, and each is one undo step. Export MIDI saves a MIDI clip as
   a standard MIDI file, and Send to Sampler puts an audio clip on a new track, played by a Sampler.
+- **Stems.** Split into stems in an audio clip's menu takes a mix apart into drums, bass, vocals and everything else, each on
+  a track of its own. It runs on your computer; download the stem splitter once in Settings › Downloads (84 MB).
 - **Recording.** Arm tracks, pick inputs, monitor, and record takes that land where you played them: latency
   compensation is measured with an acoustic loopback test, not guessed, and an interface that reports its latency
   wrongly gets a recording offset of its own in Settings › Audio. The chevron beside the record button sets a one- or
@@ -304,6 +306,7 @@ decisions behind rendering, recording, plugins, delay compensation and automatio
 | Tempo changes | ✅ | |
 | Chord track | ✅ | Reads chords from MIDI and audio clips |
 | Audio to MIDI | ✅ | Transcribe to new track; pitched sounds, not drums |
+| Stem splitting | ✅ | Drums, bass, melodic and vocals; on the processor, not the graphics card |
 | Assistant | ✅ | Passes a live test against the Anthropic API (tracks, MIDI, built-in effects and their settings, tempo and volume, Point mode); needs your own Anthropic API key |
 | AI apps (MCP) | ✅ | Claude Code on macOS wrote a bassline, added a Reverb and set the tempo through it in one undo step; not yet tried in Claude Desktop or Cursor. ChatGPT can't connect (it only supports MCP servers on the internet) |
 | Windows and Linux audio | 🚧 | Windows: playback, recording, buffer sizes down to 128 samples and switching outputs checked on one PC's built-in sound card (WASAPI shared mode); ASIO drivers play and record, checked with FlexASIO only (no hardware ASIO driver yet); no exclusive mode. Linux plays through PipeWire or straight through ALSA in CI on a headless PipeWire server, but has not run on a physical sound card |
@@ -384,6 +387,7 @@ cargo run --release -p dstudio-app -- --self-test --no-audio     # drive the app
 | `engine/` | C++23 real-time audio engine, C ABI in `engine/include/dstudio_engine.h` |
 | `crates/dstudio-core` | Model, commands, undo/redo, persistence, snapshots, built-in device definitions |
 | `crates/dstudio-engine` | Safe Rust wrapper over the engine, end-to-end tests |
+| `crates/dstudio-stems` | Splits a mix into stems |
 | `crates/dstudio-app` | Desktop app (binary `device-studio`) |
 | `docs/` | Architecture, ADRs, built-in devices, build guide, [pull request media](docs/pr-media.md) |
 | `specs/` | Specs for non-trivial work, their templates and the project's principles |
@@ -462,4 +466,5 @@ Third-party code keeps its own license. The engine's dependencies, the VST3 SDK,
 [engine/third_party_licenses.md](engine/third_party_licenses.md). MP3 export uses the LAME encoder (LGPL), built from
 source by the `mp3lame-sys` crate and listed there too. The app uses Slint under its
 [GPL-3.0 licence](https://github.com/slint-ui/slint/blob/master/LICENSE.md) (compatible with the AGPL), and the bundled
-Inter font is under the SIL Open Font License.
+Inter font is under the SIL Open Font License. The models in Settings › Downloads, Whisper and Demucs, are under the MIT
+licence.

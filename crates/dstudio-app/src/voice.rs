@@ -7,17 +7,12 @@
 //! - [`to_16k`] converts the take to the model's 16 kHz;
 //! - [`transcribe`] runs the model on a worker thread and returns the text.
 //!
-//! The model is downloaded once from Settings › Downloads ([`download`]): a pinned URL,
-//! checked against a pinned SHA-256, kept next to the preferences. Nothing is sent anywhere
-//! to recognise speech.
+//! The model is downloaded once from Settings › Downloads (src/downloads.rs). Nothing is sent
+//! anywhere to recognise speech.
 
 use dstudio_core::model::InputSource;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
-use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::Duration;
+use std::path::Path;
 
 /// The model's sample rate.
 pub const MODEL_RATE: u32 = 16_000;
@@ -25,25 +20,6 @@ pub const MODEL_RATE: u32 = 16_000;
 pub const MAX_SECONDS: f32 = 60.0;
 /// A take whose loudest sample stays below this (about −50 dBFS) is treated as silence.
 const SILENT_PEAK: f32 = 0.003;
-
-/// One downloadable model: where it comes from and how to check it.
-pub struct ModelSpec {
-    /// File name under the models folder.
-    pub file: &'static str,
-    /// Pinned to one revision of the model repository, so the hash below never changes.
-    pub url: &'static str,
-    pub sha256: &'static str,
-    pub bytes: u64,
-}
-
-/// whisper.cpp "base" (multilingual, 8-bit): about 82 MB, good accuracy for short requests and
-/// fast enough on a laptop CPU.
-pub const MODEL: ModelSpec = ModelSpec {
-    file: "speech-base-q8_0.bin",
-    url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base-q8_0.bin",
-    sha256: "c577b9a86e7e048a0b7eada054f4dd79a56bbfa911fbdacf900ac5b567cbb7d9",
-    bytes: 81_768_585,
-};
 
 /// Settings › General › Voice: the language list (code, name). "auto" lets the model detect it.
 pub const LANGUAGES: [(&str, &str); 13] = [
@@ -94,96 +70,6 @@ impl VoicePrefs {
     pub fn language_index(&self) -> usize {
         LANGUAGES.iter().position(|(c, _)| *c == self.language).unwrap_or(0)
     }
-}
-
-/// Where the model lives: `DSTUDIO_SPEECH_MODEL` (tests, development), else `models/` next to
-/// the preferences.
-pub fn model_path() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("DSTUDIO_SPEECH_MODEL") {
-        return Some(PathBuf::from(p));
-    }
-    Some(crate::prefs::support_dir()?.join("models").join(MODEL.file))
-}
-
-/// The model is there and complete (its size; the hash was checked when it was downloaded).
-/// An override path only has to exist.
-pub fn model_ready(path: &Path) -> bool {
-    match std::fs::metadata(path) {
-        Ok(m) => m.is_file() && (std::env::var_os("DSTUDIO_SPEECH_MODEL").is_some() || m.len() == MODEL.bytes),
-        Err(_) => false,
-    }
-}
-
-/// "82 MB".
-pub fn size_label(bytes: u64) -> String {
-    format!("{} MB", (bytes as f64 / 1_000_000.0).round() as u64)
-}
-
-/// Downloads `url` to `dest`, checking its size and SHA-256. Writes to `dest.part` and renames
-/// it only when the hash matches, so a failed, cancelled or corrupt download leaves nothing at
-/// `dest` (and removes the part file). `progress` receives the bytes received so far.
-pub fn download(url: &str, sha256: &str, bytes: u64, dest: &Path, progress: &AtomicU64, cancel: &AtomicBool) -> Result<(), String> {
-    if !url.starts_with("https://") && !url.starts_with("http://127.0.0.1:") {
-        return Err("Downloads must use HTTPS.".into());
-    }
-    let dir = dest.parent().ok_or("The download folder is missing.")?;
-    std::fs::create_dir_all(dir).map_err(|e| format!("Couldn't create {}: {e}", dir.display()))?;
-    let part = dest.with_extension("part");
-    let result = fetch_to(url, sha256, bytes, &part, progress, cancel);
-    match result {
-        Ok(()) => std::fs::rename(&part, dest).map_err(|e| {
-            let _ = std::fs::remove_file(&part);
-            format!("Couldn't save the download: {e}")
-        }),
-        Err(e) => {
-            let _ = std::fs::remove_file(&part);
-            Err(e)
-        }
-    }
-}
-
-fn fetch_to(url: &str, sha256: &str, bytes: u64, part: &Path, progress: &AtomicU64, cancel: &AtomicBool) -> Result<(), String> {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .timeout_connect(Some(Duration::from_secs(15)))
-        .timeout_recv_body(Some(Duration::from_secs(60)))
-        .tls_config(ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build())
-        .user_agent(format!("Device/{}", env!("CARGO_PKG_VERSION")))
-        .build()
-        .into();
-    let resp = agent.get(url).call().map_err(|_| "Couldn't connect. Check your internet connection and try again.".to_string())?;
-    if !resp.status().is_success() {
-        return Err(format!("The download failed (HTTP {}). Try again later.", resp.status().as_u16()));
-    }
-    let mut body = resp.into_body();
-    let mut reader = body.with_config().limit(bytes + 1).reader();
-    let mut file = std::fs::File::create(part).map_err(|e| format!("Couldn't save the download: {e}"))?;
-    let mut hash = Sha256::new();
-    let mut got = 0u64;
-    let mut buf = vec![0u8; 1 << 16];
-    progress.store(0, Ordering::Relaxed);
-    loop {
-        if cancel.load(Ordering::Relaxed) {
-            return Err("Download cancelled.".into());
-        }
-        let n = reader.read(&mut buf).map_err(|_| "The download was interrupted. Try again.".to_string())?;
-        if n == 0 {
-            break;
-        }
-        got += n as u64;
-        if got > bytes {
-            return Err("The download is not the expected file.".into());
-        }
-        hash.update(&buf[..n]);
-        file.write_all(&buf[..n]).map_err(|e| format!("Couldn't save the download: {e}"))?;
-        progress.store(got, Ordering::Relaxed);
-    }
-    file.sync_all().map_err(|e| format!("Couldn't save the download: {e}"))?;
-    let hex: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
-    if got != bytes || hex != sha256 {
-        return Err("The download is damaged or not the expected file. Try again.".into());
-    }
-    Ok(())
 }
 
 /// What was captured while listening, at the engine's rate.
@@ -328,54 +214,6 @@ mod tests {
         let q = VoicePrefs { language: "fr".into(), ..p };
         assert_eq!(LANGUAGES[q.language_index()].1, "French");
         assert_eq!(size_label(MODEL.bytes), "82 MB");
-    }
-
-    /// A one-shot HTTP server on 127.0.0.1 that answers every request with `body`.
-    fn serve(body: Vec<u8>) -> String {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = listener.local_addr().unwrap();
-        std::thread::spawn(move || {
-            if let Ok((mut s, _)) = listener.accept() {
-                let mut req = [0u8; 2048];
-                let _ = s.read(&mut req);
-                let head = format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", body.len());
-                let _ = s.write_all(head.as_bytes());
-                let _ = s.write_all(&body);
-            }
-        });
-        format!("http://{addr}/model.bin")
-    }
-
-    fn sha(b: &[u8]) -> String {
-        Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect()
-    }
-
-    #[test]
-    fn download_keeps_a_good_file_and_removes_a_bad_one() {
-        let dir = std::env::temp_dir().join(format!("dstudio-voice-dl-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        let dest = dir.join("m.bin");
-        let body: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
-        let (progress, cancel) = (AtomicU64::new(0), AtomicBool::new(false));
-
-        let url = serve(body.clone());
-        download(&url, &sha(&body), body.len() as u64, &dest, &progress, &cancel).unwrap();
-        assert_eq!(std::fs::read(&dest).unwrap(), body);
-        assert_eq!(progress.load(Ordering::Relaxed), body.len() as u64);
-        std::fs::remove_file(&dest).unwrap();
-
-        let url = serve(body.clone());
-        let err = download(&url, &sha(b"other"), body.len() as u64, &dest, &progress, &cancel).unwrap_err();
-        assert!(err.contains("damaged"), "{err}");
-        assert!(!dest.exists() && !dest.with_extension("part").exists());
-
-        let url = serve(body.clone());
-        cancel.store(true, Ordering::Relaxed);
-        assert!(download(&url, &sha(&body), body.len() as u64, &dest, &progress, &cancel).is_err());
-        assert!(!dest.exists() && !dest.with_extension("part").exists());
-
-        assert!(download("ftp://example.com/x", "", 1, &dest, &progress, &cancel).is_err());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The real model on real speech: the first 4.6 s of the whisper.cpp project's sample, a

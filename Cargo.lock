@@ -1264,6 +1264,7 @@ dependencies = [
  "chrono",
  "dstudio-core",
  "dstudio-engine",
+ "dstudio-stems",
  "embed-resource",
  "flate2",
  "getrandom 0.3.4",

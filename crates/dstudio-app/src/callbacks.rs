@@ -431,9 +431,13 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
     on!(on_chat_remove_context, |c| c.assistant_remove_context());
     on!(on_ac_resample, |c| c.resample_open_clip());
     on!(on_chat_placeholder, |c, what: slint::SharedString| c.set_status(format!("{what}: not implemented yet"), 3));
-    // Voice input (spec 024): the mic, the talk key and the speech model download.
+    // Voice input (spec 024): the mic and the talk key.
     on!(on_voice_mic, |c| c.voice_mic());
-    on!(on_dl_speech_action, |c| c.speech_model_action());
+    on!(on_download_action, |c, i: i32| {
+        if let Some(&what) = crate::downloads::Download::ALL.get(i as usize) {
+            c.download_action(what);
+        }
+    });
     {
         let ctl = ctl.clone();
         let aw = app.as_weak();

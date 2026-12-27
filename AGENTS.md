@@ -12,6 +12,8 @@ Device is a cross-platform DAW for macOS, Windows and Linux, in three layers:
 | Core | `crates/dstudio-core` | The project model, commands, undo, persistence, built-in device definitions, and the snapshots the engine plays. No UI, no audio, no FFI |
 | Engine | `engine/` (C++23), wrapped by `crates/dstudio-engine` | Real-time audio, devices' DSP, plugin hosting, audio and MIDI I/O, behind the C ABI in `engine/include/dstudio_engine.h` |
 
+Beside them, `crates/dstudio-stems` splits a mix into stems.
+
 One edit travels: gesture or key → `Controller::execute` → `Command::apply` on the `Document` →
 `snapshot::build` → `Engine::publish` → the audio thread swaps in the new render graph. The app
 then redraws through `Controller::update_ui`.
@@ -30,8 +32,8 @@ then redraws through `Controller::update_ui`.
 ## Folder map
 
 Each crate has a README with its module map: [app](crates/dstudio-app/README.md),
-[core](crates/dstudio-core/README.md), [engine wrapper](crates/dstudio-engine/README.md). The C++
-engine has [engine/README.md](engine/README.md).
+[core](crates/dstudio-core/README.md), [engine wrapper](crates/dstudio-engine/README.md),
+[stems](crates/dstudio-stems/README.md). The C++ engine has [engine/README.md](engine/README.md).
 
 | Path | What |
 |---|---|
@@ -52,6 +54,7 @@ engine has [engine/README.md](engine/README.md).
 | `crates/dstudio-core/src/` | Model, `command.rs`, `history.rs`, `persist.rs`, `snapshot.rs` |
 | `crates/dstudio-core/src/builtin/` | One definition per built-in device; the Synth is `crates/dstudio-core/src/builtin/synth_v2/` |
 | `crates/dstudio-engine/src/` | `ffi.rs` (the hand-written ABI mirror) and the safe `Engine`, one module per area |
+| `crates/dstudio-stems/src/` | The network that splits a mix into stems |
 | `engine/src/` | Engine core, with DSP kernels in `engine/src/devices/`, OS code in `engine/src/platform/`, plugin hosting in `engine/src/plugins/` |
 | `engine/tests/`, `engine/bench/` | Engine tests and benchmarks |
 | `docs/` | Architecture, decisions (`docs/adr/`), built-in devices, build guide |

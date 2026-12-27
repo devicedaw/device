@@ -9,3 +9,7 @@ license.workspace = true
 matrixmultiply = "0.3"
 rayon = "1"
 thiserror.workspace = true
+
+[[bench]]
+name = "stems"
+harness = false

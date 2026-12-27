@@ -1168,3 +1168,9 @@ is `composer.rs`; with **Assistant** picked, the request goes the same way as Sm
 `transcribe::notes` in the core turns a recording into notes. It stands on `listen::Tones`, the peaks of a spectrum, which
 `listen::pitches` uses too. The instrument's overtones are measured first, so a clarinet's or a horn's aren't written as notes.
 `hear.rs` in the app renders and listens for it and for Write chords.
+
+### 2026-12-27: splitting into stems (spec 055)
+
+`crates/dstudio-stems` runs Hybrid Transformer Demucs on the processor without a runtime library; its output matches the original's to
+81 dB or better. **Split into stems** is a clip render with one more step (`clip_render.rs`). `downloads.rs` keeps what Settings ›
+Downloads offers, now two models.

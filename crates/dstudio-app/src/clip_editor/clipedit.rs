@@ -132,6 +132,7 @@ impl MenuAction {
             MenuAction::ClipChords => "Write chords to Chord Track",
             MenuAction::AudioChords => "Write chords",
             MenuAction::Transcribe => "Transcribe to new track",
+            MenuAction::SplitStems => "Split into stems",
         }
     }
     pub(crate) fn shortcut(self) -> &'static str {
@@ -181,7 +182,7 @@ impl MenuAction {
                 | MenuAction::TempoFlatten
                 | MenuAction::ChordSplit
                 | MenuAction::ClipChords
-                | MenuAction::Transcribe
+                | MenuAction::SplitStems
         )
     }
     fn submenu(self) -> bool {
@@ -800,6 +801,7 @@ impl Controller {
             items.push(if pattern { ToMidi } else { ToPattern });
             items.push(ClipChords);
         } else {
+            items.push(SplitStems);
             items.push(Transcribe);
             items.push(AudioChords);
         }
@@ -812,7 +814,7 @@ impl Controller {
                     Split => splittable,
                     ShowInFinder => !midi,
                     Consolidate => self.can_render_clip(id, false),
-                    Bounce | Export | Resample => self.can_render_clip(id, true),
+                    Bounce | Export | Resample | SplitStems => self.can_render_clip(id, true),
                     RemoveSilence | SendToSampler => !midi,
                     AudioChords | Transcribe => !midi && !disabled,
                     Transpose | Quantize | Humanize | ToPattern | ToMidi | ExportMidi | ClipChords => midi,
@@ -1000,6 +1002,7 @@ impl Controller {
             }
             MenuAction::ToPattern | MenuAction::ToMidi => self.convert_clip(id),
             MenuAction::ClipChords => self.write_clip_chords(id),
+            MenuAction::SplitStems => self.split_clip_into_stems(id),
             MenuAction::Transcribe => self.listen_to_clip(id, ListenFor::Notes),
             _ => self.set_status(format!("{}: not implemented yet", action.label()), 3),
         }

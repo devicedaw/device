@@ -900,11 +900,9 @@ impl Controller {
         }
         s.set_voice_input_text(crate::recording::input_label(Some(self.settings.prefs.voice.source())).into());
         s.set_voice_language_text(crate::voice::LANGUAGES[self.settings.prefs.voice.language_index()].1.into());
-        let (st, button, line, progress) = self.speech_model_row();
-        s.set_dl_speech_state(st);
-        s.set_dl_speech_button(button.into());
-        s.set_dl_speech_line(line.into());
-        s.set_dl_speech_progress(progress);
+        if self.settings.page == crate::downloads::DOWNLOADS_PAGE {
+            self.push_downloads();
+        }
         if s.get_ai_apps_setup().is_empty() {
             s.set_ai_apps_setup(crate::mcp::setup_snippet().into());
         }

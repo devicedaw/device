@@ -1,6 +1,7 @@
-//! Clip context menu renders: Consolidate (⌘J), Bounce › Bounce to new track (⌘B) and Export audio.
+//! Clip context menu renders: Consolidate (⌘J), Bounce › Bounce to new track (⌘B), Split into stems
+//! and Export audio.
 //!
-//! All three render one track over the range of one clip or one group of clips, in the Stems
+//! All of them render one track over the range of one clip or one group of clips, in the Stems
 //! render's modes (`dstudio_core::render_plan`). The render runs on a worker thread that owns a
 //! private offline engine (`dstudio_engine::offline`): the live engine, its device and the UI
 //! thread are not involved, so playback and the interface carry on while it runs. The worker
@@ -17,8 +18,11 @@
 //! never held for more than one plugin's creation or teardown at a time. A plugin that cannot be
 //! read or loaded fails the render before anything is written.
 //!
-//! Files go to `<project>/media/joined` (Consolidate) and `<project>/media/bounce` (Bounce) once
-//! the project is saved, else to `<temp>/Device Studio/Unsaved renders/`; like unsaved
+//! Split into stems adds a step to the worker: a network takes the render apart (crates/dstudio-stems)
+//! and each stem is written and loaded by itself.
+//!
+//! Files go to `<project>/media/joined` (Consolidate), `bounce` (Bounce) and `stems` (Split into stems)
+//! there once the project is saved, else to `<temp>/Device Studio/Unsaved renders/`; like unsaved
 //! recordings they move into the project when it is saved (src/unsaved_media.rs). A file only appears once its
 //! render finished; a cancelled or failed render leaves no file (an Export is written beside its
 //! destination as `<name>.part` and renamed, so an existing file is replaced only by a whole one).
@@ -26,12 +30,15 @@
 use crate::Studio;
 use crate::controller::{Controller, JobResult, load_and_analyse};
 use crate::dialogs::{TAIL_S, create_free_file, file_safe};
+use crate::downloads::Download;
 use crate::peaks::Pyramid;
+use crate::ui_helpers::{TRACK_CYCLE, next_track_color};
 use crate::wavgen;
 use dstudio_core::render_plan::{self, ClipSpan, RenderMode};
-use dstudio_core::{Asset, AssetId, Clip, ClipId, Command, MidiClip, TrackId, TrackKind};
+use dstudio_core::{Asset, AssetId, Clip, ClipId, ColorIndex, Command, MidiClip, TrackId, TrackKind};
 use dstudio_engine::offline::{self, OfflineError, OfflineRender, Session};
 use dstudio_engine::{AssetInfo, Engine};
+use dstudio_stems::{STEMS, Splitter, StemsError};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -39,6 +46,8 @@ use std::time::Instant;
 
 /// Below this a rendered frame counts as silence when the tail after the clip is trimmed (−80 dBFS).
 const SILENCE: f32 = 1e-4;
+/// Split into stems on the progress line: how long the splitting takes next to the render.
+const SPLIT_WORK: usize = 49;
 
 /// What a finished render is for.
 pub enum ClipOp {
@@ -46,6 +55,8 @@ pub enum ClipOp {
     Consolidate { span: ClipSpan },
     /// New audio track below the clip's track holding the render; the source clip is disabled.
     Bounce { source: ClipId, span: ClipSpan },
+    /// New audio tracks below the clip's track, one per stem; the source clip is disabled.
+    Stems { source: ClipId, span: ClipSpan },
     /// The whole track replaced by its render: an audio track with one clip, its devices off.
     BounceInPlace { span: ClipSpan },
     /// A WAV the user picked; `reveal` shows it in the file manager afterwards.
@@ -58,14 +69,22 @@ enum Output {
     New { dir: PathBuf, stem: String },
     /// `path`, at `bits` per sample.
     Export { path: PathBuf, bits: u16 },
+    /// A fresh file `<stem>-drums.wav` and so on per stem in `dir`, split with the network at
+    /// `model` and loaded into the engine.
+    Stems { dir: PathBuf, stem: String, model: PathBuf },
 }
 
-/// A render that wrote its file (and, for Consolidate and Bounce, loaded it).
+/// A file written and, unless it is an export, loaded into the engine.
+struct Written {
+    path: PathBuf,
+    loaded: Option<(AssetInfo, Pyramid)>,
+}
+
+/// A render that wrote its file, or a file per stem.
 pub struct Rendered {
-    pub path: PathBuf,
-    pub loaded: Option<(AssetInfo, Pyramid)>,
-    /// Milliseconds from the start of the render to the finished file.
-    pub render_ms: f64,
+    files: Vec<Written>,
+    /// Milliseconds from the start of the render to the finished files.
+    render_ms: f64,
 }
 
 pub struct ClipRendered {
@@ -110,6 +129,8 @@ pub struct ActiveRender {
     /// Frames already shown in the interface.
     shown: usize,
     label: &'static str,
+    /// Uses the downloaded stem splitter.
+    splits: bool,
     cancelled: bool,
     track: TrackId,
     sources: Vec<Source>,
@@ -139,6 +160,11 @@ impl ClipRender {
     pub fn busy(&self) -> bool {
         self.active.is_some()
     }
+
+    /// A clip is being split into stems.
+    pub fn splitting(&self) -> bool {
+        self.active.as_ref().is_some_and(|a| a.splits)
+    }
 }
 
 /// The platform's file manager, as menus name it ("Show in Finder").
@@ -163,15 +189,51 @@ pub fn reveal(path: &str) -> Result<(), String> {
     spawned.map(|_| ()).map_err(|e| e.to_string())
 }
 
-/// Writes `samples` (interleaved stereo) to the output and, for a new file, loads it into
-/// `engine`. A failure or a cancel leaves no file behind.
+/// Writes `samples` (interleaved stereo) to the output and, for new files, loads them into
+/// `engine`. `split` hears how much of the splitting into stems is done. A failure or a cancel
+/// leaves no file behind.
 fn write_render(
     engine: &Engine,
     samples: &[f32],
     rate: f64,
     out: &Output,
     cancel: &AtomicBool,
-) -> Result<(PathBuf, Option<(AssetInfo, Pyramid)>), OfflineError> {
+    split: impl Fn(f32),
+) -> Result<Vec<Written>, OfflineError> {
+    let Output::Stems { dir, stem, model } = out else {
+        return Ok(vec![write_file(engine, samples, rate, out, cancel)?]);
+    };
+    let go_on = |done| {
+        split(done);
+        !cancel.load(Ordering::Relaxed)
+    };
+    let stems = Splitter::open(model).and_then(|s| s.split(samples, go_on)).map_err(|e| match e {
+        StemsError::Cancelled => OfflineError::Cancelled,
+        e => OfflineError::Failed(format!("{e}. Download it again in Settings › Downloads.")),
+    })?;
+    let mut files = Vec::new();
+    for (name, samples) in STEMS.iter().zip(&stems) {
+        let out = Output::New { dir: dir.clone(), stem: format!("{stem}-{}", name.to_lowercase()) };
+        match write_file(engine, samples, rate, &out, cancel) {
+            Ok(file) => files.push(file),
+            Err(e) => {
+                files.iter().for_each(|f| forget(engine, f));
+                return Err(e);
+            }
+        }
+    }
+    Ok(files)
+}
+
+/// Deletes a written file that is not kept, and lets the engine go of it.
+fn forget(engine: &Engine, file: &Written) {
+    if let Some((info, _)) = &file.loaded {
+        let _ = engine.release_asset(info.asset_id);
+    }
+    let _ = std::fs::remove_file(&file.path);
+}
+
+fn write_file(engine: &Engine, samples: &[f32], rate: f64, out: &Output, cancel: &AtomicBool) -> Result<Written, OfflineError> {
     let failed = |what: &Path, e: String| OfflineError::Failed(format!("{}: {e}", what.display()));
     let (path, target, bits) = match out {
         Output::New { dir, stem } => {
@@ -184,6 +246,7 @@ fn write_render(
             part.push(".part");
             (path.clone(), PathBuf::from(part), *bits)
         }
+        Output::Stems { .. } => unreachable!("written stem by stem"),
     };
     let run = || {
         let file = std::fs::File::create(&target).map_err(|e| failed(&target, e.to_string()))?;
@@ -196,14 +259,14 @@ fn write_render(
                 std::fs::rename(&target, &path).map_err(|e| failed(&path, e.to_string()))?;
                 Ok(None)
             }
-            Output::New { .. } => load_and_analyse(engine, &path).map(Some).map_err(OfflineError::Failed),
+            _ => load_and_analyse(engine, &path).map(Some).map_err(OfflineError::Failed),
         }
     };
     let loaded = run();
     if loaded.is_err() {
         let _ = std::fs::remove_file(&target);
     }
-    loaded.map(|l| (path, l))
+    loaded.map(|loaded| Written { path, loaded })
 }
 
 impl Controller {
@@ -249,7 +312,9 @@ impl Controller {
     /// render works from.
     fn start_render(&mut self, op: ClipOp, span: &ClipSpan, mode: RenderMode, out: Output, label: &'static str) {
         let t0 = Instant::now();
-        let rate = self.engine.sample_rate();
+        let stems = matches!(op, ClipOp::Stems { .. });
+        // The network that splits hears one rate only; its files convert on loading, like any other.
+        let rate = if stems { dstudio_stems::RATE } else { self.engine.sample_rate() };
         let p = self.project();
         let start = p.ticks_to_frames(span.start, rate);
         let body = (p.ticks_to_frames(span.end, rate) - start).max(1) as usize;
@@ -269,9 +334,10 @@ impl Controller {
             preparing: None,
             cancel: Arc::new(AtomicBool::new(false)),
             progress: Arc::new(AtomicUsize::new(0)),
-            total: body + tail,
+            total: (body + tail) * if stems { 1 + SPLIT_WORK } else { 1 },
             shown: 0,
             label,
+            splits: stems,
             cancelled: false,
             track: span.track,
             sources,
@@ -316,8 +382,10 @@ impl Controller {
                     };
                     let last = samples.chunks_exact(2).rposition(|f| f[0].abs() > SILENCE || f[1].abs() > SILENCE);
                     samples.truncate(last.map_or(0, |i| i + 1).clamp(body, body + tail) * 2);
-                    let (path, loaded) = write_render(&engine, &samples, rate, &out, &c2)?;
-                    Ok(Rendered { path, loaded, render_ms: t0.elapsed().as_secs_f64() * 1e3 })
+                    let work = (SPLIT_WORK * (body + tail)) as f32;
+                    let split = |done: f32| p2.store(body + tail + (done * work) as usize, Ordering::Relaxed);
+                    let files = write_render(&engine, &samples, rate, &out, &c2, split)?;
+                    Ok(Rendered { files, render_ms: t0.elapsed().as_secs_f64() * 1e3 })
                 })();
                 let _ = tx.send(JobResult::ClipRendered(Box::new(ClipRendered { doc_epoch, op, result, session })));
             })
@@ -474,6 +542,24 @@ impl Controller {
         self.start_render(ClipOp::Bounce { source: id, span: span.clone() }, &span, RenderMode::Bounce, out, "Bouncing to New Track");
     }
 
+    /// Splits audio clip `id` into drums, bass, vocals and the rest, each on a new track below that
+    /// takes the track's fader and pan; the source clip is disabled. One undo step.
+    pub fn split_clip_into_stems(&mut self, id: ClipId) {
+        if self.clip_render.busy() {
+            return self.set_status("Still rendering. One moment.", 3);
+        }
+        if let Some(why) = self.render_block(id, true) {
+            return self.set_status(format!("Split into stems: {why}"), 4);
+        }
+        let Some(model) = self.downloaded(Download::Stems) else {
+            return self.ask_to_download("Download the stem splitter in Settings › Downloads to split clips into stems");
+        };
+        let Some(span) = render_plan::clip_span(self.project(), id) else { return };
+        let stem = file_safe(&self.project().clip(id).map(|c| c.name.clone()).unwrap_or_default(), 40).replace(' ', "-");
+        let out = Output::Stems { dir: self.render_dir("stems"), stem, model };
+        self.start_render(ClipOp::Stems { source: id, span: span.clone() }, &span, RenderMode::Material, out, "Splitting into Stems");
+    }
+
     /// Bounce Track in Place: every enabled clip of `track` rendered through its devices (neutral
     /// fader and pan, with the tail of a ringing track) to one audio clip from the first clip's
     /// start. The track becomes an audio track holding that clip, keeping its name, colour, mix,
@@ -587,18 +673,16 @@ impl Controller {
             }
         };
         self.clip_render.last_ms = rendered.render_ms;
-        let Rendered { path, loaded, .. } = rendered;
-        if let (ClipOp::Export { reveal: show }, None) = (&op, &loaded) {
+        let files = rendered.files;
+        if let (ClipOp::Export { reveal: show }, [Written { path, .. }]) = (&op, &files[..]) {
             self.set_status(format!("Exported {}", path.display()), 5);
             if *show {
                 let _ = reveal(&path.to_string_lossy());
             }
             return;
         }
-        let Some((info, pyr)) = loaded else { return };
         let discard = |this: &mut Self, why: &str| {
-            let _ = this.engine.release_asset(info.asset_id);
-            let _ = std::fs::remove_file(&path);
+            files.iter().for_each(|f| forget(&this.engine, f));
             if !why.is_empty() {
                 this.set_status(format!("Render discarded: {why}"), 5);
             }
@@ -619,37 +703,51 @@ impl Controller {
             next += 1;
             next - 1
         };
-        let asset_id = AssetId(alloc());
-        let native_frames = (info.frames as f64 * info.source_sample_rate / self.rate).round().max(1.0) as u64;
-        let asset = Asset {
-            id: asset_id,
-            relative_path: None,
-            absolute_path: std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone()).to_string_lossy().into_owned(),
-            sample_rate: info.source_sample_rate,
-            channels: info.channels,
-            frames: native_frames,
+        // Each file as an asset, and a clip that plays all of it.
+        let mut cmds = Vec::new();
+        let mut clips = Vec::new();
+        let mut assets = Vec::new();
+        for Written { path, loaded } in &files {
+            let Some((info, _)) = loaded else { continue };
+            let asset = AssetId(alloc());
+            let frames = (info.frames as f64 * info.source_sample_rate / self.rate).round().max(1.0) as u64;
+            cmds.push(Command::AddAsset {
+                asset: Asset {
+                    id: asset,
+                    relative_path: None,
+                    absolute_path: std::fs::canonicalize(path).unwrap_or_else(|_| path.clone()).to_string_lossy().into_owned(),
+                    sample_rate: info.source_sample_rate,
+                    channels: info.channels,
+                    frames,
+                },
+            });
+            assets.push((asset, info.asset_id));
+            clips.push(Clip {
+                id: ClipId(alloc()),
+                asset,
+                name: String::new(),
+                start: 0,
+                source_offset: 0,
+                source_length: frames,
+                gain: 1.0,
+                warp: Default::default(),
+                disabled: false,
+                clip_loop: None,
+                fades: Default::default(),
+                takes: Vec::new(),
+            });
+        }
+        let Some(clip_id) = clips.first().map(|c| c.id) else { return };
+        let mut clips = clips.into_iter();
+        let mut next_clip = |name: String, start: dstudio_core::Ticks| {
+            let clip = clips.next().expect("a clip per file");
+            Clip { name, start: start.max(0), ..clip }
         };
-        let clip_id = ClipId(alloc());
-        let new_clip = |name: String, start: dstudio_core::Ticks| Clip {
-            id: clip_id,
-            asset: asset_id,
-            name,
-            start: start.max(0),
-            source_offset: 0,
-            source_length: native_frames,
-            gain: 1.0,
-            warp: Default::default(),
-            disabled: false,
-            clip_loop: None,
-            fades: Default::default(),
-            takes: Vec::new(),
-        };
-        let mut cmds = vec![Command::AddAsset { asset }];
         let (label, track, status) = match &op {
             ClipOp::Consolidate { span } => {
                 cmds.extend(span.clips.iter().map(|&clip| Command::RemoveClip { clip }));
                 let first = p.clip(span.clips[0]).map(|c| c.name.clone()).unwrap_or_default();
-                cmds.push(Command::AddClip { track: span.track, clip: new_clip(render_plan::merged_name(&first), span.start) });
+                cmds.push(Command::AddClip { track: span.track, clip: next_clip(render_plan::merged_name(&first), span.start) });
                 let n = span.clips.len();
                 ("Consolidate Clips", span.track, format!("Consolidated {n} clip{}", if n == 1 { "" } else { "s" }))
             }
@@ -661,10 +759,26 @@ impl Controller {
                     p.clip(*source).map(|c| c.name.clone()).or_else(|| p.midi_clip(*source).map(|c| c.name.clone())).unwrap_or_default();
                 let id = TrackId(alloc());
                 let mut t = render_plan::bounce_track(src, id);
-                t.clips.push(new_clip(name, span.start));
+                t.clips.push(next_clip(name, span.start));
                 cmds.push(Command::AddTrack { index: Some(index + 1), track: t });
                 cmds.push(Command::SetClipEnabled { clip: *source, enabled: false });
                 ("Bounce to New Track", id, "Bounced to a new track".to_string())
+            }
+            ClipOp::Stems { source, span } => {
+                let (Some(src), Some(index), Some(clip)) = (p.track(span.track), p.track_index(span.track), p.clip(*source)) else {
+                    return discard(self, "the clip is gone while it rendered");
+                };
+                let first = next_track_color(p).0;
+                let ids: Vec<TrackId> = STEMS.iter().map(|_| TrackId(alloc())).collect();
+                for (i, (name, &id)) in STEMS.iter().zip(&ids).enumerate() {
+                    let mut t = render_plan::bounce_track(src, id);
+                    t.name = name.to_string();
+                    t.color = ColorIndex(((first as usize + i) % TRACK_CYCLE) as u8);
+                    t.clips.push(next_clip(format!("{} {name}", clip.name), span.start));
+                    cmds.push(Command::AddTrack { index: Some(index + 1 + i), track: t });
+                }
+                cmds.push(Command::SetClipEnabled { clip: *source, enabled: false });
+                ("Split into Stems", ids[0], "Split into stems".to_string())
             }
             ClipOp::BounceInPlace { span } => {
                 // Clips added or removed while it rendered would be lost or doubled.
@@ -672,25 +786,119 @@ impl Controller {
                     return discard(self, "the track changed while it rendered");
                 }
                 let Some(src) = p.track(span.track) else { return discard(self, "the track is gone while it rendered") };
-                let t = render_plan::bounced_in_place(src, new_clip(src.name.trim().to_string(), span.start));
+                let t = render_plan::bounced_in_place(src, next_clip(src.name.trim().to_string(), span.start));
                 cmds.push(Command::ReplaceTrack { track: t });
                 ("Bounce Track in Place", span.track, "Bounced the track in place".to_string())
             }
             ClipOp::Export { .. } => return,
         };
-        self.peaks.insert(info.asset_id, pyr);
-        self.asset_map.insert(asset_id, info.asset_id);
+        self.asset_map.extend(assets.iter().copied());
         let keep_selection = (self.selected_track, self.selected_clip) == active.selection;
         if self.execute(Command::Batch { label: label.into(), commands: cmds }) {
+            self.peaks.extend(files.into_iter().filter_map(|f| f.loaded).map(|(info, peaks)| (info.asset_id, peaks)));
             if keep_selection {
                 self.select_track(track);
                 self.select_clip(Some(clip_id));
             }
             self.set_status(status, 3);
         } else {
-            self.asset_map.remove(&asset_id);
-            let _ = self.engine.release_asset(info.asset_id);
-            let _ = std::fs::remove_file(&path);
+            for (asset, _) in assets {
+                self.asset_map.remove(&asset);
+            }
+            discard(self, "");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dstudio_core::Project;
+    use std::time::Duration;
+
+    /// A controller with one clip of `seconds` of drum-like bursts, on its first track.
+    fn with_a_clip(dir: &Path, seconds: usize) -> (Controller, ClipId) {
+        let engine = Arc::new(Engine::new(dstudio_engine::Config::default()).unwrap());
+        let mut c = Controller::new(engine, Project::default());
+        c.clip_render.dir_override = Some(dir.to_path_buf());
+        let path = dir.join("Loop.wav");
+        let samples = wavgen::sine_bursts(48_000);
+        wavgen::encode_wav_pcm(std::fs::File::create(&path).unwrap(), 48_000, 1, 24, &samples[..seconds * 48_000]).unwrap();
+        let (info, _) = load_and_analyse(&c.engine, &path).unwrap();
+        let frames = seconds as u64 * 48_000;
+        let asset = Asset {
+            id: AssetId(0),
+            relative_path: None,
+            absolute_path: path.to_string_lossy().into_owned(),
+            sample_rate: 48_000.0,
+            channels: 1,
+            frames,
+        };
+        assert!(c.execute(Command::AddAsset { asset }));
+        let asset = c.project().assets[0].id;
+        c.asset_map.insert(asset, info.asset_id);
+        let clip = Clip {
+            id: ClipId(0),
+            asset,
+            name: "Loop".into(),
+            start: 0,
+            source_offset: 0,
+            source_length: frames,
+            gain: 1.0,
+            warp: Default::default(),
+            disabled: false,
+            clip_loop: None,
+            fades: Default::default(),
+            takes: Vec::new(),
+        };
+        let track = c.project().tracks[0].id;
+        assert!(c.execute(Command::AddClip { track, clip }));
+        let id = c.project().tracks[0].clips[0].id;
+        (c, id)
+    }
+
+    fn wait(c: &mut Controller) {
+        let start = Instant::now();
+        while c.clip_render.busy() {
+            assert!(start.elapsed() < Duration::from_secs(300), "still busy");
+            c.poll_jobs();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Needs the model: see crates/dstudio-stems.
+    #[test]
+    fn a_clip_becomes_four_tracks_and_a_cancelled_split_nothing() {
+        let Some(model) = std::env::var_os("DSTUDIO_STEM_MODEL").map(PathBuf::from) else {
+            return eprintln!("DSTUDIO_STEM_MODEL not set: Split into stems not tested");
+        };
+        let dir = std::env::temp_dir().join(format!("dstudio-stems-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (mut c, id) = with_a_clip(&dir, 2);
+        c.downloads.look_at(Download::Stems, model);
+        let before = c.project().tracks.len();
+
+        c.split_clip_into_stems(id);
+        assert!(c.clip_render.splitting());
+        wait(&mut c);
+        let p = c.project();
+        let names: Vec<&str> = p.tracks[1..5].iter().map(|t| t.name.as_str()).collect();
+        assert_eq!((p.tracks.len(), &names[..]), (before + 4, &STEMS[..]));
+        assert!(p.clip(id).unwrap().disabled && p.tracks[1..5].iter().all(|t| t.clips.len() == 1 && t.clips[0].start == 0));
+        assert_eq!(p.tracks[4].clips[0].name, "Loop Vocals");
+        // 2 s at the network's rate.
+        assert!(p.assets[1..].iter().all(|a| a.sample_rate == 44_100.0 && a.frames.abs_diff(88_200) <= 1));
+        let files = |dir: &Path| std::fs::read_dir(dir.join("stems")).unwrap().count();
+        assert_eq!(files(&dir), 4);
+
+        c.undo();
+        assert_eq!(c.project().tracks.len(), before);
+        assert!(!c.project().clip(id).unwrap().disabled);
+
+        c.split_clip_into_stems(id);
+        assert!(c.cancel_clip_render());
+        wait(&mut c);
+        assert_eq!((c.project().tracks.len(), files(&dir)), (before, 4));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

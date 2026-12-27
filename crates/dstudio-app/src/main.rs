@@ -32,6 +32,7 @@ mod default_instrument;
 mod devices;
 mod devices_ui;
 mod dialogs;
+mod downloads;
 mod feedback;
 mod files;
 mod fit;
@@ -549,6 +550,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             c.poll_test_tone();
             c.midi_tick();
             c.voice_tick();
+            c.downloads_tick();
             c.device_poll();
             c.auto_poll();
             if !c.pr.preview_offs.is_empty() {

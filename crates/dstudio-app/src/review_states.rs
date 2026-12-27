@@ -1660,13 +1660,8 @@ fn settings_details(args: &Args, app: &AppWindow, ctl: &Ctl) {
         c.open_settings();
         c.settings_page(page);
         match args.speech_model_review {
-            Some(true) => c.voice.ready = Some(true),
-            Some(false) => {
-                c.voice.download = Some(assistant::voice::ModelDownload {
-                    progress: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(31_400_000)),
-                    cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
-                });
-            }
+            Some(true) => c.downloads.show_ready(downloads::Download::Speech),
+            Some(false) => c.downloads.show_progress(downloads::Download::Speech, 31_400_000),
             None => {}
         }
     }
