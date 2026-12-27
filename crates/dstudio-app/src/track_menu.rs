@@ -1,14 +1,14 @@
-//! Track header menu (right-click a track header): Rename, Duplicate track, Duplicate with clips,
+//! Track header menu (right-click a track header): Open instrument, Rename, Duplicate track, Duplicate with clips,
 //! Bounce track in place, Show automation, Group track, Delete track, the add-track rows (Audio,
 //! Instrument, Sampler, Drum and Return track, inserted below the track) and Color; the Add track
 //! menu with the same add-track rows; and dragging a track header up or down to reorder the tracks,
 //! into a group or out of one.
 
 use crate::Studio;
-use crate::controller::{Controller, MenuAction, slint_color, track_color, track_palette_len};
+use crate::controller::{BottomTab, Controller, MenuAction, slint_color, track_color, track_palette_len};
 use crate::groups::{DropSpot, drop_spot};
 use crate::track_select::outermost;
-use dstudio_core::{ColorIndex, Command, TrackId};
+use dstudio_core::{ColorIndex, Command, PluginFormat, TrackId, TrackKind};
 
 /// Pointer travel (px) before a press on a track header becomes a reorder drag.
 const DRAG_START: f32 = 4.0;
@@ -38,7 +38,11 @@ impl Controller {
         // Always offered on audio and instrument tracks; it says why when there is nothing to bounce.
         let can_bounce = !is_bus;
         use MenuAction::*;
-        let mut items = vec![(TrackRename, true), (TrackDuplicate, can_copy), (TrackDuplicateClips, true)];
+        let mut items = Vec::new();
+        if t.kind == TrackKind::Instrument {
+            items.push((OpenInstrument, true));
+        }
+        items.extend([(TrackRename, true), (TrackDuplicate, can_copy), (TrackDuplicateClips, true)]);
         if !is_bus {
             items.push((TrackBounce, can_bounce));
         }
@@ -58,6 +62,26 @@ impl Controller {
         items.push((TrackDelete, true));
         items.extend(Self::add_track_items());
         items
+    }
+
+    /// Select instrument track `id` and open its instrument: its plugin's window, or for a
+    /// built-in one its card in the Devices view.
+    pub fn open_instrument(&mut self, id: TrackId) {
+        let Some(t) = self.project().track(id).filter(|t| t.kind == TrackKind::Instrument) else { return };
+        let plugin = t.instrument_plugin.as_ref().filter(|d| d.plugin.format != PluginFormat::Builtin).map(|d| d.id);
+        self.select_track(id);
+        match plugin {
+            Some(d) if self.engine.plugin_editor_is_open(d) => {}
+            Some(d) => self.device_edit(d),
+            None => {
+                self.select_clip(None);
+                self.set_bottom_tab(BottomTab::Devices);
+                if self.bottom_collapsed() {
+                    self.toggle_bottom_collapse();
+                }
+            }
+        }
+        self.ui_dirty = true;
     }
 
     /// The add-track rows: Audio, Instrument, Sampler, Drum and Return track.
@@ -208,6 +232,7 @@ impl Controller {
                 self.selected_section = None;
                 self.delete_tracks();
             }
+            MenuAction::OpenInstrument => self.open_instrument(id),
             MenuAction::TrackBounce => self.bounce_track_in_place(id),
             MenuAction::TrackCopyEffects => {
                 self.effects_clipboard = self.project().track(id).map(|t| t.devices.clone()).unwrap_or_default();

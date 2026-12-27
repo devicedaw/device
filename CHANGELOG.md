@@ -28,6 +28,10 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 - Fade curves: drag the diamond on a clip's fade to bend it. Double-click a fade handle to remove the fade.
 - Select several tracks: ⌘-click headers or mixer strips, or ⇧-click for all up to one. Group, duplicate, delete, fold,
   colour, mute, solo, arm and drag them together.
+- ⌥-drag a clip below the last track to copy it to a new track with the same instrument and effects.
+- **Loop** in a clip's menu loops the selected clips without opening the clip editor.
+- Click an instrument track's icon, or choose **Open** with the instrument's name in the track's menu, to open its
+  instrument.
 - Groups inside groups: ⌘G on a group, or on a track in one, puts a group around it there. Drag a track's header into a
   group or out of it; the line shows which group it lands in.
 - **File › Collect All and Save** copies every audio file a project uses into the project folder, so you can move the
@@ -103,7 +107,8 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 - Steps of the Trance Gate that are on in a row now play as one long step instead of starting the gate again on each, so
   a pattern with neighbouring steps sounds smoother than before.
 - The selected track is ready to play and record: with no track armed, select an instrument track and its keyboard sounds.
-  Its R is tinted. Arm a track with R and only the tracks you armed record.
+  Its R is tinted. Arm a track with R and only the tracks you armed record. With several tracks selected, R on the keyboard
+  arms them all first.
 - Automation lines, their values and names have the colour of their track. A lane without points is a dashed line, and its
   first point keeps the song before it as it was. Clip titles stay bright above the lanes.
 - Return tracks stand beside the master in the mixer and stay there while you scroll.

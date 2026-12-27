@@ -591,6 +591,55 @@ pub(super) fn clip_menu_steps() -> Vec<Step> {
                     .ok_or(format!("{} clips", m.len()))
             }),
         ),
+        DoC("⌥-drag below the last track: the bottom panel out of the way", Box::new(|_, ctl| ctl.borrow_mut().toggle_bottom_collapse())),
+        DoC(
+            "⌥-drag: press the clip and let go below the tracks",
+            Box::new(|a, ctl| {
+                let (x, y, below) = {
+                    let c = ctl.borrow();
+                    let (x, y) = clip_xy(&c, c.project().tracks[1].midi_clips[0].id);
+                    (x, y, c.lanes_end_y() + 10.0)
+                };
+                dispatch(a.window(), WindowEvent::KeyPressed { text: slint::platform::Key::Alt.into() });
+                drag(a, x, y, x, below);
+                dispatch(a.window(), WindowEvent::KeyReleased { text: slint::platform::Key::Alt.into() });
+            }),
+        ),
+        Check(
+            "a new last track has the clip's copy and the name of its track; the clip itself stays",
+            Box::new(|c, _| {
+                let p = c.project();
+                let (from, new) = (&p.tracks[1], p.tracks.iter().rfind(|t| !t.is_return()).ok_or("no tracks")?);
+                (new.id != from.id
+                    && new.name == from.name
+                    && new.midi_clips.len() == 1
+                    && new.midi_clips[0].start == from.midi_clips[0].start
+                    && from.midi_clips.len() == 2
+                    && c.selected_clip == Some(new.midi_clips[0].id)
+                    && c.doc.undo_label() == Some("Duplicate Clip to New Track"))
+                .then_some(())
+                .ok_or(format!("{} with {} clips, {:?}", new.name, new.midi_clips.len(), c.doc.undo_label()))
+            }),
+        ),
+        Do("Cmd+Z", Box::new(|a| key(a, "z", true, false))),
+        DoC(
+            "click the instrument track's icon",
+            Box::new(|a, ctl| {
+                let (x, y, _, h) = {
+                    let c = ctl.borrow();
+                    c.track_rect(c.project().tracks[1].id).unwrap_or_default()
+                };
+                click(a, x + 34.0, y + h / 2.0 - 9.0);
+            }),
+        ),
+        Check(
+            "the bottom panel opens on its instrument",
+            Box::new(|c, _| {
+                (c.device_panel_shown() && !c.bottom_collapsed() && c.selected_track == Some(c.project().tracks[1].id))
+                    .then_some(())
+                    .ok_or(format!("shown {}, track {:?}", c.device_panel_shown(), c.selected_track))
+            }),
+        ),
         DoC(
             "clip menu: remove the test tracks and clips",
             Box::new(move |_, ctl| {

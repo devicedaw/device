@@ -324,6 +324,7 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
     on!(on_select_track, |c, id: i32| c.select_track(TrackId(id as u64)));
     on!(on_track_click, |c, id: i32, toggle: bool, range: bool| c.track_click(TrackId(id as u64), toggle, range));
     on!(on_track_menu, |c, id: i32, x: f32, y: f32| c.open_track_menu(TrackId(id as u64), x, y));
+    on!(on_open_instrument, |c, id: i32| c.open_instrument(TrackId(id as u64)));
     on!(on_record_options_toggle, |c| c.record_options(!c.rec.options));
     on!(on_record_options_dismiss, |c| c.record_options(false));
     on!(on_count_in_pick, |c, bars: i32| c.set_count_in_bars(bars.max(0) as u8));

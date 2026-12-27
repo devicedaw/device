@@ -369,6 +369,11 @@ impl View {
         }
         self.tracks_top() + self.track_offset(i) - self.scroll_y as f32
     }
+    /// Whether `y` is under the last ordinary track, off the pinned rows.
+    pub fn below_tracks(&self, y: f32) -> bool {
+        let n = self.extra.len().max(self.pitches.len()).min(self.pinned_from);
+        y >= self.tracks_top() + self.track_offset(n) - self.scroll_y as f32 && !self.track_at(y).is_some_and(|i| self.is_pinned(i))
+    }
     /// Track whose row (or expanded automation rows) contains `y`.
     pub fn track_at(&self, y: f32) -> Option<usize> {
         let n = self.extra.len().max(self.pitches.len());

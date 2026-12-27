@@ -429,10 +429,23 @@ export component TrackHeaderRow inherits Rectangle {
     content := Rectangle {
         x: root.indent; width: root.width - root.indent; height: root.row-h;
         opacity: root.t.group-muted ? (root.t.selected ? 0.55 : 0.4) : 1;
-        if !root.t.is-group: Icon {
+        if !root.t.is-group && !root.t.instrument: Icon {
             x: 27.2px; y: root.top-y; width: 13.6px; height: 13.6px;
-            d: root.t.is-return ? Icons.returns : root.t.instrument ? Icons.track-instrument : Icons.track-audio;
-            filled: root.t.instrument; stroke-width: 1.1px; ink: Tokens.text-tertiary;
+            d: root.t.is-return ? Icons.returns : Icons.track-audio;
+            stroke-width: 1.1px; ink: Tokens.text-tertiary;
+        }
+        // An instrument track's icon opens its instrument (src/track_menu.rs).
+        if root.t.instrument: Rectangle {
+            x: 27.2px; y: root.top-y; width: 13.6px; height: 13.6px;
+            accessible-role: button; accessible-label: "Open instrument";
+            inst-ta := TouchArea {
+                clicked => { Studio.open-instrument(root.t.id); }
+                pointer-event(e) => { if (e.button == PointerEventButton.right) { root.pointer(e, self.absolute-position.x + self.mouse-x, (self.absolute-position.y - Studio.menu-dy) + self.mouse-y); } }
+            }
+            Icon {
+                width: 13.6px; height: 13.6px;
+                d: Icons.track-instrument; filled: true; stroke-width: 1.1px; ink: inst-ta.has-hover ? Tokens.ink(#ffffff) : Tokens.text-tertiary;
+            }
         }
         // A group folds its tracks away with the chevron in place of the track icon.
         if root.t.is-group: Rectangle {

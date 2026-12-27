@@ -189,6 +189,22 @@ mod tests {
     }
 
     #[test]
+    fn record_arms_the_selected_tracks_first() {
+        let (mut c, t) = four_tracks();
+        c.select_tracks(t[1], vec![t[3]]);
+        let armed = |c: &Controller| c.project().tracks.iter().filter(|t| t.arm).map(|t| t.id).collect::<Vec<_>>();
+        c.record_toggle();
+        assert_eq!((armed(&c), c.rec.recording), (vec![t[1], t[3]], false));
+        assert_eq!(c.doc.undo_label(), Some("Arm Tracks"));
+        c.record_toggle();
+        assert_eq!(armed(&c), [t[1], t[3]], "the next one records on the armed tracks");
+        c.undo();
+        c.select_track(t[0]);
+        c.record_toggle();
+        assert!(armed(&c).is_empty(), "one selected track is ready as it is");
+    }
+
+    #[test]
     fn an_edit_of_one_selected_track_changes_all_in_one_step() {
         let (mut c, t) = four_tracks();
         c.select_tracks(t[1], vec![t[3]]);

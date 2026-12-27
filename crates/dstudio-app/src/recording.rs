@@ -355,7 +355,27 @@ impl Controller {
 
     /// Header record button / `R` (transport.record).
     pub fn record_toggle(&mut self) {
-        if self.rec.recording { self.stop_recording() } else { self.start_recording() }
+        if self.rec.recording {
+            self.stop_recording();
+        } else if !self.arm_selected_tracks() {
+            self.start_recording();
+        }
+    }
+
+    /// With several tracks selected and none armed, the first Record arms them and the next one
+    /// records. One selected track is armed already ([Controller::auto_armed]).
+    fn arm_selected_tracks(&mut self) -> bool {
+        let p = self.project();
+        let records = |id: &TrackId| p.track(*id).is_some_and(|t| matches!(t.kind, TrackKind::Audio | TrackKind::Instrument));
+        let tracks: Vec<TrackId> = self.selected_tracks().into_iter().filter(records).collect();
+        if tracks.len() < 2 || p.tracks.iter().any(|t| t.arm) {
+            return false;
+        }
+        let n = tracks.len();
+        let commands = tracks.into_iter().map(|track| Command::SetTrackArm { track, arm: true }).collect();
+        self.execute(Command::Batch { label: "Arm Tracks".into(), commands });
+        self.set_status(format!("{n} tracks armed. Record again to start"), 4);
+        true
     }
 
     /// Starts a pass: audio takes on armed audio tracks with an input, MIDI on armed

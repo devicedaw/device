@@ -688,6 +688,7 @@ export global Studio {
     callback track-resize(int, int, length);                // track id, phase, window y
     // Track header: right press opens the track menu (window x, y); a press and drag reorders
     // (track id, phase 0 press / 1 move / 2 release / 3 cancel, window y; src/track_menu.rs).
+    callback open-instrument(int);          // the instrument icon of track id (src/track_menu.rs)
     callback track-menu(int, length, length);
     callback track-drag(int, int, length);
     in property <bool> track-drop-on;                      // a reorder drag shows its drop line

@@ -100,7 +100,8 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   editor and the devices, O is the metronome, ⌘⌥P opens the instrument plugin's window and ⌘=/⌘-/⌘0 zoom the interface.
   To mix DAWs, hover a shortcut and click ⇄: it lists that shortcut in every preset, and picking one takes its keys.
   Moving clips to the track above or below and gluing notes have no key until you record one.
-  The mouse works with modifiers too: ⌥-drag copies clips, ⇧-drag on a clip's right edge time-stretches it, the
+  The mouse works with modifiers too: ⌥-drag copies clips (below the last track onto a new track with the same
+  instrument and effects), ⇧-drag on a clip's right edge time-stretches it, the
   top-right corner loops it, ⌥ + scroll sizes the track rows, a double-click deletes a note, and on knobs ⇧-drag
   fine-tunes and ⌥-click resets. Settings › Shortcuts lists them under Mouse & modifiers. Search settings, at the
   top of the Settings sidebar, finds any setting by name or by what it's for (⌘F), and hovering the (i) after a
@@ -130,7 +131,7 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   a standard MIDI file, and Send to Sampler puts an audio clip on a new track, played by a Sampler.
 - **Stems.** Split into stems in an audio clip's menu takes a mix apart into drums, bass, vocals and everything else, each on
   a track of its own. It runs on your computer; download the stem splitter once in Settings › Downloads (84 MB).
-- **Recording.** Arm tracks, pick inputs, monitor, and record takes that land where you played them: latency
+- **Recording.** Arm tracks (with several selected, R arms them all), pick inputs, monitor, and record takes that land where you played them: latency
   compensation is measured with an acoustic loopback test, not guessed, and an interface that reports its latency
   wrongly gets a recording offset of its own in Settings › Audio, which also sets the sample rate. The chevron beside the record button sets a one- or
   two-bar count-in: the click plays from that far back and the take starts where you pressed record. Record with the

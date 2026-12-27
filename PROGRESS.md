@@ -1211,3 +1211,8 @@ asset with the parts in place (`se_asset_comp`), as a reversed clip plays a reve
 
 `ClipFades` has a curve per fade, in the terms of an automation segment's (`automation::shape`). `se_session_publish_v15` hands
 them to the engine, which evaluates a curve every 16 frames (`FadeCurve`). In the timeline a diamond halfway along the fade sets it.
+
+### 2026-12-27: fewer steps for common moves (spec 062)
+
+`Drag::Move::new_track` marks an ⌥-drag below the last track; `copy_clips_to_new_tracks` builds the tracks from `track_copies`.
+`arm_selected_tracks` runs before a take, and `loop_command` is the one place that turns a clip's loop on or off.

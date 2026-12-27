@@ -485,6 +485,20 @@ pub fn build(ui: &FilesUi, folders: &[String]) -> Built {
 
 const UNREADABLE: &str = "That couldn’t be read.";
 
+/// A clip outline drawn over the lanes: window x, y, width, height and colour.
+pub(crate) type ClipGhost = (f32, f32, f32, f32, ColorIndex);
+
+fn push_ghost(s: &Studio, ghost: Option<ClipGhost>) {
+    s.set_dnd_clip_visible(ghost.is_some());
+    if let Some((x, y, w, h, color)) = ghost {
+        s.set_dnd_clip_x(x);
+        s.set_dnd_clip_y(y);
+        s.set_dnd_clip_w(w);
+        s.set_dnd_clip_h(h);
+        s.set_dnd_clip_color(crate::controller::slint_color(crate::controller::track_color(color)));
+    }
+}
+
 impl Controller {
     fn browser_loc(&self, section: usize) -> Loc {
         Loc { section, tab: if section == SECTION_FILES { self.files.tab } else { self.devices.tab } }
@@ -794,7 +808,7 @@ impl Controller {
 
     /// The drop preview of a file dragged over the lanes: a clip outline (window x, y, w, h) where
     /// the clip will land, in the colour of the track that gets it.
-    pub(crate) fn file_ghost(&self, item: &FileItem, drop: FileDrop) -> Option<(f32, f32, f32, f32, ColorIndex)> {
+    pub(crate) fn file_ghost(&self, item: &FileItem, drop: FileDrop) -> Option<ClipGhost> {
         let FileDrop::Lane(track, at) = drop else { return None };
         let p = self.project();
         let len = match item {
@@ -826,6 +840,12 @@ impl Controller {
                 (y, h.min(crate::timeline::TRACK_PITCH - 0.5), crate::controller::next_track_color(p))
             }
         };
+        self.clip_ghost(at, len, (y, h), color)
+    }
+
+    /// The outline of a clip `len` ticks long at `at`, in a row at window `(y, height)`; None when
+    /// it is scrolled out of sight.
+    pub(crate) fn clip_ghost(&self, at: Ticks, len: Ticks, (y, h): (f32, f32), color: ColorIndex) -> Option<ClipGhost> {
         let l = self.layout();
         let ppb = self.view.px_per_beat as f32;
         let x0 = l.lanes_x() + self.view.x_of(at as f64 / dstudio_core::PPQ as f64);
@@ -1085,14 +1105,7 @@ impl Controller {
             s.set_dnd_label(d.label.clone().into());
             s.set_dnd_ok(drop.is_some());
             let ghost = drop.and_then(|drop| self.file_ghost(&d.item, drop));
-            s.set_dnd_clip_visible(ghost.is_some());
-            if let Some((x, y, w, h, color)) = ghost {
-                s.set_dnd_clip_x(x);
-                s.set_dnd_clip_y(y);
-                s.set_dnd_clip_w(w);
-                s.set_dnd_clip_h(h);
-                s.set_dnd_clip_color(crate::controller::slint_color(crate::controller::track_color(color)));
-            }
+            push_ghost(s, ghost);
             // Over the lanes the clip preview shows where it lands; the sampler gets an outline.
             let rect = match drop {
                 Some(FileDrop::Lane(Some(t), _)) if ghost.is_none() => self.track_rect(t),
@@ -1106,6 +1119,10 @@ impl Controller {
                 s.set_dnd_tw(w);
                 s.set_dnd_th(h);
             }
+        } else if let Some((name, ghost)) = self.new_track_ghost() {
+            s.set_dnd_active(true);
+            s.set_dnd_label(name.into());
+            push_ghost(s, Some(ghost));
         }
     }
 }

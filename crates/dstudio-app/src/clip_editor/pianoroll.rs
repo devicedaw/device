@@ -1233,15 +1233,39 @@ impl Controller {
         Some(l)
     }
 
-    /// The footer Loop switch. On: the kept loop range (else the whole clip) and the length
-    /// the clip had while it last looped. Off: the clip plays once, to the loop end.
+    /// The footer Loop switch.
     pub fn pr_loop_toggle(&mut self) {
-        if let Some(c) = self.ac_clip().cloned() {
+        let Some(id) = self.ac_clip().map(|c| c.id).or(self.pr_clip().map(|c| c.id)) else { return };
+        if let Some(on) = self.clip_loops(id)
+            && let Some(command) = self.loop_command(id, !on)
+        {
+            self.execute(command);
+        }
+        self.ui_dirty = true;
+    }
+
+    /// Whether clip `id` loops, or None when it can't (a step pattern repeats by its own length).
+    pub(crate) fn clip_loops(&self, id: ClipId) -> Option<bool> {
+        let p = self.project();
+        if let Some(c) = p.clip(id) {
+            return Some(c.clip_loop.is_some_and(|l| l.on));
+        }
+        p.midi_clip(id).filter(|c| c.pattern.is_none()).map(|c| c.clip_loop.is_some_and(|l| l.on))
+    }
+
+    /// Turns the loop of clip `id` on or off. On: the kept loop range (else the whole clip) and the
+    /// length the clip had while it last looped. Off: the clip plays once, to the loop end.
+    pub(crate) fn loop_command(&self, id: ClipId, on: bool) -> Option<Command> {
+        if self.clip_loops(id)? == on {
+            return None;
+        }
+        let p = self.project();
+        if let Some(c) = p.clip(id) {
             // Audio: off plays the source window once; on brings the kept range and looped
             // length back (else the whole content loops once over).
-            let content = self.project().content_length_ticks(&c);
+            let content = p.content_length_ticks(c);
             let l = match c.clip_loop {
-                Some(l) if l.on => dstudio_core::model::AudioLoop { on: false, ..l },
+                Some(l) if !on => dstudio_core::model::AudioLoop { on, ..l },
                 kept => {
                     let whole = dstudio_core::model::AudioLoop { on: true, start: 0, end: content, length: content };
                     let l = kept
@@ -1250,20 +1274,17 @@ impl Controller {
                     dstudio_core::model::AudioLoop { on: true, end: l.end.min(content), ..l }
                 }
             };
-            self.execute(Command::SetClipLoop { clip: c.id, clip_loop: Some(l) });
-            self.ui_dirty = true;
-            return;
+            return Some(Command::SetClipLoop { clip: id, clip_loop: Some(l) });
         }
-        let Some(clip) = self.pr_clip().filter(|c| c.pattern.is_none()).cloned() else { return };
+        let clip = p.midi_clip(id)?;
         let (clip_loop, length) = match clip.clip_loop {
-            Some(l) if l.on => (ClipLoop { on: false, span: if clip.length > l.end { clip.length } else { 0 }, ..l }, l.end),
+            Some(l) if !on => (ClipLoop { on, span: if clip.length > l.end { clip.length } else { 0 }, ..l }, l.end),
             kept => {
                 let l = kept.filter(|l| l.validate().is_ok() && l.len() > PPQ / 4).unwrap_or(ClipLoop::whole(clip.length));
                 (ClipLoop { on: true, span: 0, ..l }, if l.span > clip.length { l.span } else { clip.length })
             }
         };
-        self.execute(Command::SetMidiLoop { clip: clip.id, clip_loop: Some(clip_loop), length });
-        self.ui_dirty = true;
+        Some(Command::SetMidiLoop { clip: id, clip_loop: Some(clip_loop), length })
     }
 
     /// The open MIDI clip's swing, with an Amount drag applied. Pattern clips have none here.
