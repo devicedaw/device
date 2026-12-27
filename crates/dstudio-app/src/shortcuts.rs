@@ -6,7 +6,7 @@
 use crate::controller::Controller;
 use crate::settings::{Choice, Field};
 use crate::shortcut_presets::PRESETS;
-use crate::{ShortcutKey, ShortcutRow, Studio};
+use crate::{KeyHints, ShortcutKey, ShortcutRow, Studio};
 use dstudio_core::keymap::{Chord, Condition, Keymap};
 use slint::{ModelRc, SharedString, VecModel};
 
@@ -443,6 +443,42 @@ impl Controller {
         true
     }
 
+    /// The keys of `action` as menus and tooltips show them ("⌘⇧ M" with `gap` a space), empty
+    /// when it has none.
+    pub(crate) fn key_text(&self, action: &str, gap: &str) -> String {
+        let chords = self.settings.keys.map.chords_for(action);
+        let Some(mut badges) = chords.first().map(|c| c.badges()) else { return String::new() };
+        let key = badges.pop().unwrap_or_default();
+        let key = if matches!(key.as_str(), "⌫" | "⌦") { "Del" } else { &key };
+        if badges.is_empty() { key.to_string() } else { format!("{}{gap}{key}", badges.concat()) }
+    }
+
+    /// The keys that the tooltips of buttons with a shortcut end with: " (⌘L)", or nothing.
+    pub(crate) fn push_key_hints(&self, s: &Studio) {
+        let hint = |action: &str| match self.key_text(action, "") {
+            keys if keys.is_empty() => SharedString::new(),
+            keys => format!(" ({keys})").into(),
+        };
+        let hints = KeyHints {
+            play: hint("transport.play_pause"),
+            stop: hint("transport.stop_return"),
+            record: hint("transport.record"),
+            toggle_loop: hint("transport.loop_toggle"),
+            assistant: hint("view.toggle_assistant"),
+            mixer: hint("view.toggle_mixer"),
+            panel: hint("view.switch_bottom_tab"),
+            typing: hint("view.musical_typing"),
+            settings: hint("app.settings"),
+            mute: hint("track.mute"),
+            solo: hint("track.solo"),
+            arm: hint("track.arm"),
+            monitor: hint("track.monitor"),
+        };
+        if s.get_key_hints() != hints {
+            s.set_key_hints(hints);
+        }
+    }
+
     pub(crate) fn push_shortcuts(&self, s: &Studio) {
         let keys = &self.settings.keys;
         let mut rows = Vec::new();
@@ -584,6 +620,10 @@ mod tests {
         c.shortcut_use_preset_keys("Logic Pro");
         assert_eq!(keys(&c, "transport.metronome"), ["k"]);
         assert_eq!(keys(&c, "view.musical_typing"), ["shift+k"]);
+        // Menus and tooltips name the keys in use.
+        assert_eq!((c.key_text("track.group", " "), c.key_text("clip.delete", " ")), ("⌘ G".into(), "Del".into()));
+        c.shortcuts_set_preset("Logic Pro");
+        assert_eq!((c.key_text("track.group", " "), c.key_text("transport.loop_toggle", "")), ("⌘⇧ G".into(), "C".into()));
     }
 
     #[test]

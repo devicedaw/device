@@ -6,6 +6,7 @@
 // 2 pt short of the bottom). Lengths are written in points times `u` (our design
 // units are 85 % of a point at 100 % zoom, see zoom.rs).
 import { Tokens } from "tokens.slint";
+import { Studio } from "studio.slint";
 
 export global StripMetrics {
     out property <length> u: 0.85px;
@@ -139,7 +140,8 @@ export component StripButton inherits Rectangle {
     background: root.on ? root.on-bg : ta.has-hover ? Tokens.ink(#ffffff26) : Tokens.ink(#ffffff17);
     accessible-role: button;
     accessible-checked: root.on;
-    accessible-label: root.kind == 0 ? "Mute track (M)" : root.kind == 1 ? "Solo track (S)" : root.kind == 2 ? (root.on ? "Disarm track (⇧R)" : "Arm track for recording (⇧R)") : "Input monitoring (I)";
+    accessible-label: root.kind == 0 ? "Mute track" + Studio.key-hints.mute : root.kind == 1 ? "Solo track" + Studio.key-hints.solo :
+        root.kind == 2 ? (root.on ? "Disarm track" : "Arm track for recording") + Studio.key-hints.arm : "Input monitoring" + Studio.key-hints.monitor;
     accessible-action-default => { root.clicked(); }
     Text {
         text: root.text; color: root.on ? root.on-ink : root.lit ? Tokens.track-arm-on : ta.has-hover ? Tokens.ink(#ffffff) : Tokens.ink(#ffffff99);

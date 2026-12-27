@@ -135,27 +135,28 @@ impl MenuAction {
             MenuAction::SplitStems => "Split into stems",
         }
     }
-    pub(crate) fn shortcut(self) -> &'static str {
-        match self {
-            MenuAction::Cut => "⌘ X",
-            MenuAction::Copy => "⌘ C",
-            MenuAction::Duplicate => "⌘ D",
-            MenuAction::Split | MenuAction::ChordSplit => "⌘ E",
-            MenuAction::Consolidate => "⌘ J",
-            MenuAction::Delete | MenuAction::TempoDelete => "Del",
-            MenuAction::Disable | MenuAction::Enable => "0",
-            MenuAction::Ask => "⌘ K",
-            MenuAction::Paste => "⌘ V",
-            MenuAction::InsertMidiClip => "⌘⇧ M",
-            MenuAction::SectionDelete | MenuAction::TrackDelete => "Del",
-            MenuAction::TrackDuplicate => "⌘ D",
-            MenuAction::TrackDuplicateClips => "⌘⇧ D",
-            MenuAction::TrackGroup => "⌘ G",
-            MenuAction::TrackUngroup => "⌘⇧ G",
-            MenuAction::AddAudioTrack => "⌘ T",
-            MenuAction::AddInstrumentTrack => "⌘⇧ T",
-            _ => "",
-        }
+    /// The shortcut whose keys show beside the row (its action in the keymap).
+    fn shortcut(self) -> Option<&'static str> {
+        Some(match self {
+            MenuAction::Cut => "clip.cut",
+            MenuAction::Copy => "edit.copy",
+            MenuAction::Duplicate => "clip.duplicate",
+            MenuAction::Split | MenuAction::ChordSplit => "clip.split_at_marker",
+            MenuAction::Consolidate => "clip.consolidate",
+            MenuAction::Delete | MenuAction::TempoDelete | MenuAction::SectionDelete => "clip.delete",
+            MenuAction::Disable | MenuAction::Enable => "clip.mute",
+            MenuAction::Ask => "assistant.ask",
+            MenuAction::Paste => "edit.paste",
+            MenuAction::InsertMidiClip => "clip.insert_midi",
+            MenuAction::TrackDelete => "track.delete",
+            MenuAction::TrackDuplicate => "track.duplicate",
+            MenuAction::TrackDuplicateClips => "track.duplicate_with_clips",
+            MenuAction::TrackGroup => "track.group",
+            MenuAction::TrackUngroup => "track.ungroup",
+            MenuAction::AddAudioTrack => "track.add_audio",
+            MenuAction::AddInstrumentTrack => "track.add_instrument",
+            _ => return None,
+        })
     }
     /// A separator is drawn above these entries.
     fn separated(self) -> bool {
@@ -205,9 +206,9 @@ fn take_rows(clip: Option<&dstudio_core::Clip>) -> Vec<(String, String, bool)> {
     (0..c.takes.len()).map(|i| (format!("Take {}", i + 1), if cur == Some(i) { "✓".into() } else { String::new() }, true)).collect()
 }
 
-/// Bounce submenu: (label, shortcut text, enabled): Bounce to new track, Bounce track in place
-/// (the clip's whole track, src/clip_render.rs).
-const BOUNCE: [(&str, &str, bool); 2] = [("Bounce to new track", "⌘ B", true), ("Bounce track in place", "", true)];
+/// Bounce submenu: (label, the shortcut whose keys show): Bounce to new track, Bounce track in
+/// place (the clip's whole track, src/clip_render.rs).
+const BOUNCE: [(&str, Option<&str>); 2] = [("Bounce to new track", Some("clip.bounce_to_track")), ("Bounce track in place", None)];
 
 /// Write chords submenu of an audio clip (src/hear.rs).
 const AUDIO_CHORDS: [&str; 2] = ["To Chord Track", "To new MIDI track"];
@@ -1046,7 +1047,7 @@ impl Controller {
             return;
         }
         if self.menu.sub_for == Some(MenuAction::Bounce) {
-            if BOUNCE.get(index).is_some_and(|b| b.2) {
+            if index < BOUNCE.len() {
                 self.menu_close();
                 self.selected_clip = Some(id);
                 match (index, self.clip_track(id)) {
@@ -1299,6 +1300,7 @@ impl Controller {
         s.set_pr_pen(self.pr.pen);
         s.set_pr_vel_lane(self.pr.vel_lane);
         s.set_typing_on(self.typing.active);
+        self.push_key_hints(s);
         let (vz, hz) = self.pr_zoom_values();
         s.set_pr_vzoom(vz);
         s.set_pr_hzoom(hz);
@@ -1404,8 +1406,9 @@ impl Controller {
         // Context menu.
         s.set_menu_open(self.menu.open);
         if self.menu.open {
+            let keys = |action: Option<&str>| action.map(|a| self.key_text(a, " ")).unwrap_or_default();
             let (items, h) = layout_items(
-                self.menu.items.iter().map(|&(a, en)| (self.menu_label(a), a.shortcut().to_string(), en, a.separated(), a.submenu())),
+                self.menu.items.iter().map(|&(a, en)| (self.menu_label(a), keys(a.shortcut()), en, a.separated(), a.submenu())),
             );
             let sub_for = self.menu.sub_for.unwrap_or(MenuAction::Transpose);
             let sub_y = items.iter().zip(&self.menu.items).find(|(_, (a, _))| *a == sub_for).map(|(m, _)| m.y).unwrap_or(0.0);
@@ -1431,7 +1434,7 @@ impl Controller {
                 let rows: Vec<(String, String, bool)> = if sub_for == MenuAction::Takes {
                     take_rows(self.menu.clip.and_then(|id| p.clip(id)))
                 } else if sub_for == MenuAction::Bounce {
-                    BOUNCE.iter().map(|&(l, k, on)| (l.to_string(), k.to_string(), on)).collect()
+                    BOUNCE.iter().map(|&(l, k)| (l.to_string(), keys(k), true)).collect()
                 } else if sub_for == MenuAction::AudioChords {
                     AUDIO_CHORDS.iter().map(|l| (l.to_string(), String::new(), true)).collect()
                 } else {

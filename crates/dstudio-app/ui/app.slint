@@ -130,14 +130,14 @@ component Header inherits Rectangle {
     Rectangle {
         x: root.transport-x; y: 0; width: 1440px; height: root.height;
         // Transport buttons
-        IconButton { x: 359.5px; y: 38px; width: 28px; height: 28px; icon: Icons.rewind; filled: true; icon-size: 21.5px; ink: Tokens.ink(#63656c); tooltip: "Rewind to start (Enter)"; clicked => { Studio.stop-return(); } }
+        IconButton { x: 359.5px; y: 38px; width: 28px; height: 28px; icon: Icons.rewind; filled: true; icon-size: 21.5px; ink: Tokens.ink(#63656c); tooltip: "Rewind to start" + Studio.key-hints.stop; clicked => { Studio.stop-return(); } }
         IconButton { x: 387px; y: 38px; width: 28px; height: 28px; icon: Studio.playing ? Icons.pause : Icons.play; filled: true; icon-size: 21.5px;
-            ink: Studio.playing ? Tokens.text-primary : Tokens.ink(#63656c); tooltip: "Play (Space)"; clicked => { Studio.play-toggle(); } }
+            ink: Studio.playing ? Tokens.text-primary : Tokens.ink(#63656c); tooltip: "Play" + Studio.key-hints.play; clicked => { Studio.play-toggle(); } }
         // Record (R): start/stop recording armed audio tracks. Dim when nothing is armed,
         // icon grey when ready, recording red while recording.
         IconButton { x: 414px; y: 38px; width: 28px; height: 28px; icon: Icons.record; filled: true; icon-size: 23px;
             ink: Studio.counting-in ? Tokens.record-red.with-alpha(0.45) : Studio.recording ? Tokens.record-red : Studio.record-ready ? Tokens.ink(#63656c) : Tokens.ink(#303136);
-            tooltip: Studio.record-ready ? "Record (R)" : "Record (R) — arm a track first (click R on a track or press ⇧R)"; active: false; clicked => { Studio.record(); }
+            tooltip: "Record" + Studio.key-hints.record + (Studio.record-ready ? "" : ": arm a track first, with its R button" + Studio.key-hints.arm); active: false; clicked => { Studio.record(); }
             right-pressed => { Studio.record-options-toggle(); } }
         // Record options: count-in and what recording does to MIDI clips.
         Rectangle {
@@ -154,7 +154,7 @@ component Header inherits Rectangle {
             border-radius: 17px; fill: Tokens.bg-raised;
             lip: 0.85px; shade: 1.3px; bottom: Tokens.ink(#4c4d51);
         }
-        IconButton { x: 470px; y: 41px; width: 22px; height: 22px; icon: Icons.loop; ink: Tokens.ink(#63656c); tooltip: "Toggle loop (⌘L)"; active: Studio.loop-enabled; clicked => { Studio.toggle-loop(); } }
+        IconButton { x: 470px; y: 41px; width: 22px; height: 22px; icon: Icons.loop; ink: Tokens.ink(#63656c); tooltip: "Toggle loop" + Studio.key-hints.toggle-loop; active: Studio.loop-enabled; clicked => { Studio.toggle-loop(); } }
         // Automation Arm (src/automation.rs): while armed and playing, control moves write automation.
         IconButton { x: 496px; y: 41px; width: 21px; height: 22px; icon: Icons.automation; ink: Tokens.ink(#63656c); tooltip: "Automation Arm: knob moves write automation while playing";
             active: Studio.auto-armed; clicked => { Studio.auto-toggle-arm(); } }
@@ -250,13 +250,13 @@ component Header inherits Rectangle {
     // Right-side panel toggles.
     // Glyph centres at y 51.9 (61 pt at 100 %); inactive ink #767678.
     IconButton { x: root.width - 147px; y: 39px; width: 25px; height: 25px; icon: Icons.assistant; filled: true; icon-size: 15px;
-        ink: Studio.assistant-open ? Tokens.ink(#e5e5e8) : Tokens.ink(#767678); tooltip: "Toggle assistant panel (⇧⌘A)"; clicked => { Studio.toggle-assistant(); } }
+        ink: Studio.assistant-open ? Tokens.ink(#e5e5e8) : Tokens.ink(#767678); tooltip: "Toggle assistant panel" + Studio.key-hints.assistant; clicked => { Studio.toggle-assistant(); } }
     IconButton { x: root.width - 119px; y: 39px; width: 25px; height: 25px; icon: Icons.mixer;
-        ink: Studio.mixer-open ? Tokens.ink(#e5e5e8) : Tokens.ink(#767678); tooltip: "Toggle mixer panel (⌘⌥M)"; clicked => { Studio.toggle-mixer(); } }
-    IconButton { x: root.width - 91px; y: 39px; width: 25px; height: 25px; icon: Icons.panel-bottom; ink: Tokens.ink(#b4b5b8); tooltip: "Switch between clip editor and devices"; clicked => { Studio.toggle-clip-devices(); } }
+        ink: Studio.mixer-open ? Tokens.ink(#e5e5e8) : Tokens.ink(#767678); tooltip: "Toggle mixer panel" + Studio.key-hints.mixer; clicked => { Studio.toggle-mixer(); } }
+    IconButton { x: root.width - 91px; y: 39px; width: 25px; height: 25px; icon: Icons.panel-bottom; ink: Tokens.ink(#b4b5b8); tooltip: "Switch between clip editor and devices" + Studio.key-hints.panel; clicked => { Studio.toggle-clip-devices(); } }
     IconButton { x: root.width - 63px; y: 39px; width: 25px; height: 25px; icon: Icons.piano;
-        ink: Studio.typing-on ? Tokens.ink(#e5e5e8) : Tokens.ink(#767678); tooltip: "Musical typing (K / ⇧K)"; clicked => { Studio.toggle-typing(); } }
-    IconButton { x: root.width - 36px; y: 39px; width: 25px; height: 25px; icon: Icons.gear; tooltip: "Settings (⌘,)";
+        ink: Studio.typing-on ? Tokens.ink(#e5e5e8) : Tokens.ink(#767678); tooltip: "Musical typing" + Studio.key-hints.typing; clicked => { Studio.toggle-typing(); } }
+    IconButton { x: root.width - 36px; y: 39px; width: 25px; height: 25px; icon: Icons.gear; tooltip: "Settings" + Studio.key-hints.settings;
         ink: Studio.settings-open ? Tokens.ink(#e5e5e8) : Tokens.ink(#767678); clicked => { Studio.toggle-settings(); } }
 }
 

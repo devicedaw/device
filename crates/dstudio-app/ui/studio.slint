@@ -449,6 +449,12 @@ export struct MenuSwatch {
     selected: bool,
 }
 
+// The keys of buttons that have a shortcut, as their tooltips end with them: " (⌘L)", or nothing
+// (src/shortcuts.rs).
+export struct KeyHints {
+    play: string, stop: string, record: string, toggle-loop: string, assistant: string, mixer: string, panel: string,
+    typing: string, settings: string, mute: string, solo: string, arm: string, monitor: string,
+}
 export struct MenuItem { label: string, shortcut: string, enabled: bool, separator: bool, submenu: bool, y: length, swatch: color }
 
 export global Studio {
@@ -856,6 +862,7 @@ export global Studio {
     callback pr-pointer(int, length, length, bool, bool, bool);   // kind 0 down 1 move 2 up, x, y, shift, alt, command (Cmd or Ctrl)
     callback pr-scroll(float, float, length, length, bool, bool, bool);   // dx, dy, pointer x, y, shift, alt, ctrl: pan, or zoom with Ctrl / Alt
     callback pr-pinch(float, length, length);                              // trackpad pinch: scale step, pointer x, y
+    in property <KeyHints> key-hints;
     in property <bool> typing-on;                                          // musical typing (K): the keyboard plays notes
     callback typing-key(string, bool, bool, bool) -> bool;                 // text, down, auto-repeat, modifier held
     callback typing-release();

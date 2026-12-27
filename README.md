@@ -151,7 +151,7 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
 - **Instruments.** A subtractive/FM synth, a sampler, a drum rack and a pad sampler, all built in.
   Settings › MIDI › Default instrument picks what a new instrument track (⇧⌘T) plays: any of them, or an
   instrument plugin.
-- **Effects.** 20 built-in effects, from compression and saturation to modulation and audio restoration.
+- **Effects.** 44 built-in effects, from compression and saturation to modulation and audio restoration.
 - **Device chain.** A level meter after every device shows what it puts out, and the + between two devices
   inserts another one right there, from your recent effects or any category.
 - **Modulation and chains.** An LFO and an Envelope Follower that move any device parameter, and Chains that group effects under eight
