@@ -160,8 +160,7 @@ fn a_track_is_heard_when_every_group_around_it_is() {
         let mut p = d.project().clone();
         edit(&mut p);
         let heard = p.heard(true);
-        let out = (heard(p.track(track).unwrap()), p.tracks.iter().any(|t| t.id != track && heard(t)));
-        out
+        (heard(p.track(track).unwrap()), p.tracks.iter().any(|t| t.id != track && heard(t)))
     };
     assert_eq!(heard(&|_| {}), (true, true));
     assert_eq!(heard(&|p| p.track_mut(outer).unwrap().mute = true), (false, true));
