@@ -249,25 +249,41 @@ export component UpdatesModal inherits Rectangle {
     if Studio.updates-download: PillButton { x: root.width - 17px - 78.2px - 6.8px - 60.9px; y: root.height - 17px - 27.2px; width: 60.9px; height: 27.2px; text: "Later"; clicked => { Studio.updates-close(); } }
 }
 
-// "Change project key?" when a project with a key and MIDI clips gets a new key. The same
-// alert modal as Check for Updates (400 pt wide, 24 pt corners, 20 pt padding, 16 pt title,
-// 12 pt body, 32 pt pill buttons 8 pt apart, 16 pt side padding); Transpose MIDI is primary.
-export component KeyChangeModal inherits Rectangle {
+// The alert modal the questions below share: 400 pt wide, 24 pt corners, 20 pt padding, 16 pt
+// title, 12 pt body, 32 pt pill buttons 8 pt apart along `button-y`.
+component Alert inherits Rectangle {
+    in property <string> title;
+    in property <string> text;
+    out property <length> button-y: self.height - 17px - 27.2px;
     width: 340px; height: 132.6px;
     border-radius: 20.4px; background: DialogTokens.surface;
     border-width: 0.45px; border-color: Tokens.ink(#ffffff22);
     drop-shadow-blur: 21px; drop-shadow-offset-y: 6.8px; drop-shadow-color: Tokens.ink(#00000080);
-    accessible-role: groupbox; accessible-label: "Change project key?";
+    accessible-role: groupbox; accessible-label: root.title; accessible-description: root.text;
     TouchArea { }
-    Text { x: 17px; y: 17px; height: 13.6px; text: "Change project key?"; color: Tokens.ink(#ffffff); font-size: 13.6px; font-weight: 700; letter-spacing: -0.54px; vertical-alignment: center; }
+    Text { x: 17px; y: 17px; width: root.width - 34px; height: 13.6px; text: root.title; color: Tokens.ink(#ffffff); font-size: 13.6px; font-weight: 700; letter-spacing: -0.54px; vertical-alignment: center; overflow: elide; }
     Text {
         x: 17px; y: 40.8px; width: root.width - 34px; height: 30.6px; wrap: word-wrap;
-        text: Studio.key-change-text;
+        text: root.text;
         color: Tokens.ink(#c8c9cc); font-size: 10.2px; font-weight: 500; letter-spacing: -0.2px; vertical-alignment: top;
     }
-    transpose := PillButton { x: root.width - 17px - self.width; y: root.height - 17px - 27.2px; width: self.preferred-width; height: 27.2px; text: "Transpose MIDI"; primary: true; clicked => { Studio.key-change-choose(2); } }
-    keep := PillButton { x: transpose.x - 6.8px - self.width; y: transpose.y; width: self.preferred-width; height: 27.2px; text: "Don’t transpose"; clicked => { Studio.key-change-choose(1); } }
-    PillButton { x: keep.x - 6.8px - self.width; y: transpose.y; width: self.preferred-width; height: 27.2px; text: "Cancel"; clicked => { Studio.key-change-choose(0); } }
+}
+
+// "Change project key?" when a project with a key and MIDI clips gets a new key.
+export component KeyChangeModal inherits Alert {
+    title: "Change project key?";
+    text: Studio.key-change-text;
+    transpose := PillButton { x: root.width - 17px - self.width; y: root.button-y; width: self.preferred-width; height: 27.2px; text: "Transpose MIDI"; primary: true; clicked => { Studio.key-change-choose(2); } }
+    keep := PillButton { x: transpose.x - 6.8px - self.width; y: root.button-y; width: self.preferred-width; height: 27.2px; text: "Don’t transpose"; clicked => { Studio.key-change-choose(1); } }
+    PillButton { x: keep.x - 6.8px - self.width; y: root.button-y; width: self.preferred-width; height: 27.2px; text: "Cancel"; clicked => { Studio.key-change-choose(0); } }
+}
+
+// At launch, when the last session crashed with unsaved changes (src/autosave.rs).
+export component CrashModal inherits Alert {
+    title: "Device quit unexpectedly";
+    text: Studio.crash-text;
+    restore := PillButton { x: root.width - 17px - self.width; y: root.button-y; width: self.preferred-width; height: 27.2px; text: "Restore autosave"; primary: true; clicked => { Studio.crash-answer(true); } }
+    PillButton { x: restore.x - 6.8px - self.width; y: root.button-y; width: self.preferred-width; height: 27.2px; text: Studio.crash-decline; clicked => { Studio.crash-answer(false); } }
 }
 
 // A question about an edit (src/ask.rs), under the clip it is about: 400 x 153 pt, 20 pt padding.
@@ -395,22 +411,12 @@ component FormField inherits Rectangle {
 }
 
 // "Allow <app> to change your projects?" the first time an AI app calls Device over MCP
-// (spec 023, src/mcp.rs). The same alert modal as Change project key; Allow is primary.
-export component McpAskModal inherits Rectangle {
-    width: 340px; height: 132.6px;
-    border-radius: 20.4px; background: DialogTokens.surface;
-    border-width: 0.45px; border-color: Tokens.ink(#ffffff22);
-    drop-shadow-blur: 21px; drop-shadow-offset-y: 6.8px; drop-shadow-color: Tokens.ink(#00000080);
-    accessible-role: groupbox; accessible-label: "Allow " + Studio.mcp-ask-app + "?";
-    TouchArea { }
-    Text { x: 17px; y: 17px; width: root.width - 34px; height: 13.6px; text: "Allow " + Studio.mcp-ask-app + "?"; color: Tokens.ink(#ffffff); font-size: 13.6px; font-weight: 700; letter-spacing: -0.54px; vertical-alignment: center; overflow: elide; }
-    Text {
-        x: 17px; y: 40.8px; width: root.width - 34px; height: 30.6px; wrap: word-wrap;
-        text: Studio.mcp-ask-app + " wants to read and change your projects in Device. Every change it makes can be undone.";
-        color: Tokens.ink(#c8c9cc); font-size: 10.2px; font-weight: 500; letter-spacing: -0.2px; vertical-alignment: top;
-    }
-    allow := PillButton { x: root.width - 17px - self.width; y: root.height - 17px - 27.2px; width: self.preferred-width; height: 27.2px; text: "Allow"; primary: true; clicked => { Studio.mcp-answer(true); } }
-    PillButton { x: allow.x - 6.8px - self.width; y: allow.y; width: self.preferred-width; height: 27.2px; text: "Don’t Allow"; clicked => { Studio.mcp-answer(false); } }
+// (spec 023, src/mcp.rs).
+export component McpAskModal inherits Alert {
+    title: "Allow " + Studio.mcp-ask-app + "?";
+    text: Studio.mcp-ask-app + " wants to read and change your projects in Device. Every change it makes can be undone.";
+    allow := PillButton { x: root.width - 17px - self.width; y: root.button-y; width: self.preferred-width; height: 27.2px; text: "Allow"; primary: true; clicked => { Studio.mcp-answer(true); } }
+    PillButton { x: allow.x - 6.8px - self.width; y: root.button-y; width: self.preferred-width; height: 27.2px; text: "Don’t Allow"; clicked => { Studio.mcp-answer(false); } }
 }
 
 // "Report a bug" / "Share your feedback" (top bar). The alert-modal look (24 pt corners,

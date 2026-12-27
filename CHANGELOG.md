@@ -85,6 +85,8 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 
 ### Changed
 
+- After a crash Device asks whether to restore the autosave or open the project as it was last saved. Quit without choosing
+  and the autosave is kept for next time.
 - Modulated dials show how far each source reaches as an arc around the dial, with a dot at the live value. LFO and Envelope
   Follower stand under Modulators in the browser and in Add device.
 - All effect cards have the same layout: menus and switches in a row on top, the picture with its Output level, and the

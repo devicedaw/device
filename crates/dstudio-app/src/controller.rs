@@ -1014,6 +1014,7 @@ impl Controller {
             || self.updates_open
             || self.undo_history_open
             || self.key_change.is_some()
+            || self.autosave.crash.is_some()
             || self.mcp.asking.is_some()
             || self.feedback.open
     }

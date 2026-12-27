@@ -253,9 +253,9 @@ Click the project name in the title bar to rename it: a saved project's folder i
 keeps the name for its first save.
 
 While a project has unsaved changes, Device writes a backup of it every 2 minutes to an `Autosave` folder beside its
-preferences (never into the project folder). If Device or a plugin crashes, the next launch opens the backup as unsaved
-changes to the same project: Save keeps them, closing without saving throws them away. A backup that can't be opened
-stays in that folder. A take that was being recorded
+preferences (never into the project folder). If Device or a plugin crashes, the next launch asks whether to restore the
+backup, as unsaved changes to the same project, or to open the project as it was last saved. Quit without answering and it
+asks again. A backup that can't be opened stays in that folder. A take that was being recorded
 when it crashed keeps everything that reached the disk, and the status line says where it is.
 
 ## Under the hood

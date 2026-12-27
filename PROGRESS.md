@@ -1201,3 +1201,8 @@ selected. Edits ask `tracks_with(id)` which tracks they change (`track_select.rs
 `Clip::comp` lists where a clip plays another of its takes, in frames of its file (`comp.rs`). A comped clip plays a copy of the
 asset with the parts in place (`se_asset_comp`), as a reversed clip plays a reversed one; `Clip::copy_key` names the copy and
 `ensure_asset_copies` makes and releases them. `takes.rs` in the app draws the lanes under the track and handles them.
+
+### 2026-12-27: a question after a crash (spec 026)
+
+`autosave_recover` no longer opens a crashed session's backup: it holds it in `Autosave::crash`, with the claim on its files, until
+`crash_answer`. `Alert` in `dialogs.slint` is the modal such questions share.

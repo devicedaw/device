@@ -803,6 +803,17 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
         if ctl.borrow().settings.open && action != "view.escape" && action != "app.settings" {
             return true;
         }
+        // "Device quit unexpectedly" waits for one of its buttons: Enter is the blue one.
+        if ctl.borrow().autosave.crash.is_some() {
+            if chord.key == "Enter" {
+                let mut c = ctl.borrow_mut();
+                c.crash_answer(true);
+                if let Some(a) = aw.upgrade() {
+                    c.update_ui(&a);
+                }
+            }
+            return true;
+        }
         // The export dialog and the unsaved-changes prompt are modal: Escape closes them (Cancel).
         {
             let mut c = ctl.borrow_mut();

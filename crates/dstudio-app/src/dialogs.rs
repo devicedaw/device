@@ -1290,6 +1290,11 @@ impl Controller {
         }
         s.set_updates_open(self.updates_open);
         s.set_key_change_open(self.key_change.is_some());
+        s.set_crash_open(self.autosave.crash.is_some());
+        if let Some(crash) = &self.autosave.crash {
+            s.set_crash_text(crash.message().into());
+            s.set_crash_decline(crash.decline_label().into());
+        }
         s.set_mcp_ask_open(self.mcp.asking.is_some());
         s.set_mcp_ask_app(self.mcp.asking.as_ref().map(|(app, _)| app.as_str()).unwrap_or("").into());
         if let Some(k) = &self.key_change {

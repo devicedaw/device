@@ -253,6 +253,7 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
         1 => transport_fields::KeyChoice::Keep,
         _ => transport_fields::KeyChoice::Cancel,
     }));
+    on!(on_crash_answer, |c, restore: bool| c.crash_answer(restore));
     on!(on_general_toggle, |c, i: i32| c.general_toggle(i));
     on!(on_ai_apps_copy, |c| c.mcp_copied());
     on!(on_mcp_answer, |c, allow: bool| c.mcp_answer(allow));

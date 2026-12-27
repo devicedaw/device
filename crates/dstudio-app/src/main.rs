@@ -474,7 +474,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         c.seek_beats(10.0);
     }
     // Autosave (src/autosave.rs): backups next to the preferences, so never in self-tests or
-    // screenshot runs. A backup a crashed session left opens instead of the last session.
+    // screenshot runs. While it is asked about one a crashed session left, no session is loaded.
     {
         let mut c = ctl.borrow_mut();
         let support = c.settings.prefs_path.as_ref().and_then(|p| p.parent()).map(Path::to_path_buf);
@@ -488,7 +488,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             std::thread::spawn(move || crate::unsaved_media::prune(&root, crate::unsaved_media::KEEP_UNSAVED));
         }
     }
-    let recovered = use_prefs && args.open.is_none() && ctl.borrow_mut().autosave_recover();
+    let asked = use_prefs && args.open.is_none() && ctl.borrow_mut().autosave_recover();
     let autosave_timer = slint::Timer::default();
     {
         let ctl = ctl.clone();
@@ -499,7 +499,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         });
     }
     // Settings › General › Always load last session.
-    if use_prefs && !recovered && args.import.is_empty() && args.load_sample.is_empty() && args.open.is_none() && !args.demo {
+    if use_prefs && !asked && args.import.is_empty() && args.load_sample.is_empty() && args.open.is_none() && !args.demo {
         let last = ctl
             .borrow()
             .settings
