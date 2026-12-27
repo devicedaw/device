@@ -358,7 +358,7 @@ pub(super) fn step_sequencer_steps() -> Vec<Step> {
             Box::new(move |c, _| {
                 let rack = track_of(c, TrackKind::Instrument)
                     .and_then(|i| c.project().tracks[i].instrument_plugin.as_ref())
-                    .is_some_and(crate::clip_editor::stepseq::is_drum_rack);
+                    .is_some_and(dstudio_core::builtin::drum_rack::is_drum_rack);
                 let left = track_of(c, TrackKind::Instrument)
                     .map_or(0, |i| c.project().tracks[i].midi_clips.iter().filter(|m| m.start >= 236 * PPQ).count());
                 (hist.get() == 1 && !rack && left == 0)

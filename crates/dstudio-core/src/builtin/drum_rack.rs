@@ -11,6 +11,10 @@ pub const PADS: u32 = 16;
 /// The note pad 1 answers; pad n answers FIRST_NOTE + n - 1.
 pub const FIRST_NOTE: u8 = 36;
 
+pub fn is_drum_rack(d: &crate::Device) -> bool {
+    def_of(d).is_some_and(|def| def.id == DRUM_RACK.id)
+}
+
 const fn on(id: &'static str, name: &'static str) -> ParamDef {
     ParamDef::choice(id, name, OFF_ON, 1).label("On").help("When off, the pad is silent.")
 }

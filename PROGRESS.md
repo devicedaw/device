@@ -1229,3 +1229,8 @@ reach the selected effects, and `clip.delete` looks at those first.
 `export_menu_rows`, `export_pick`). `stem_snapshot` drops the master bus, so a stem never goes through the master's effects.
 `Existing` says what happens to a file that is there; a replaced one is renamed over after the render. `ExportPrefs` keeps the
 last choices.
+
+### 2026-12-27: recording on a Drum Rack (spec 065)
+
+`midi_record::land` makes a step pattern of a new clip on a Drum Rack (`on_the_grid`) and puts notes played over a pattern of its
+pads on its steps. `StepPattern::played` does the rounding.

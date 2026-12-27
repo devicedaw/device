@@ -103,6 +103,9 @@ pub(crate) struct Args {
     /// review-midi-recording: the Instrument track armed and a MIDI pass in progress
     /// (injected notes, offline engine).
     pub midi_recording_review: bool,
+    /// review-drum-take: two bars just recorded on a Drum Rack, open in the step sequencer
+    /// (injected hits, offline engine).
+    pub drum_take_review: bool,
     /// review-settings-midi: Settings › MIDI with a SCREENSHOT-ONLY fake input list.
     pub settings_midi_review: bool,
     /// Settings › MIDI › Default instrument: 1 = its menu open, 2 = a missing plugin chosen.
@@ -863,9 +866,14 @@ pub(crate) fn parse_args() -> Result<Args, String> {
                     a.recording_review = true;
                     a.audio = false;
                 }
-                "review-midi-recording" => {
+                "review-midi-recording, review-drum-take" => {
                     a.reference_default = true;
                     a.midi_recording_review = true;
+                    a.audio = false;
+                }
+                "review-drum-take" => {
+                    a.reference_default = true;
+                    a.drum_take_review = true;
                     a.audio = false;
                 }
                 "review-settings-midi" => {
