@@ -216,8 +216,7 @@ export component ClipSidebar inherits Rectangle {
         Text { x: 0; y: parent.top + 17px; width: root.width; height: 14px; text: "Select a clip to create some patterns."; color: Tokens.ink(#6c6e74); font-size: 8.75px; horizontal-alignment: center; vertical-alignment: center; }
     }
     // Audio clip: Resample in the title row (renders the clip through its track's devices to a
-    // new track, as Bounce to new track), clip chip with Fits / Similar / Variations
-    // (PLACEHOLDERS: no sample search behind them).
+    // new track, as Bounce to new track), and the clip chip.
     if Studio.ac-visible: Rectangle {
         Rectangle {
             x: 191.25px; y: 4.85px; width: 53.5px; height: 17.85px; border-radius: 8.9px; background: Tokens.ink(#292a2f);
@@ -225,16 +224,12 @@ export component ClipSidebar inherits Rectangle {
             TouchArea { clicked => { Studio.ac-resample(); } }
         }
         Rectangle {
-            x: 10.5px; y: 38px; width: 234px; height: 60.5px; border-radius: 8px; background: Tokens.ink(#212227);
+            x: 10.5px; y: 38px; width: 234px; height: 30.5px; border-radius: 8px; background: Tokens.ink(#212227);
             Rectangle {
                 x: 0; y: 0; width: parent.width; height: 30.5px; border-radius: 8px; background: Studio.clip-color;
                 Rectangle { y: parent.height - 8px; height: 8px; background: Studio.clip-color; }
                 Icon { x: 11px; y: 9px; width: 13px; height: 13px; d: Icons.wave; ink: Studio.clip-ink; stroke-width: 1.4px; }
                 Text { x: 42px; text: Studio.clip-name; color: Studio.clip-ink; font-size: 10px; font-weight: 500; vertical-alignment: center; }
-            }
-            for t[i] in ["Fits", "Similar", "Variations"]: Text {
-                x: [4.8px, 79.6px, 155.25px][i]; y: 35.7px; width: 73.5px; height: 20.4px; text: t;
-                color: Tokens.ink(#a6a8ac); font-size: 9.5px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center;
             }
         }
     }
