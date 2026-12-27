@@ -1677,14 +1677,7 @@ mod tests {
             ("group soloed, member muted", |p| (p.tracks[0].solo, p.tracks[2].mute) = (true, true), &[2]),
             ("group in a group muted", |p| nest(p).mute = true, &[4]),
             ("group in a group soloed", |p| nest(p).solo = true, &[2, 3]),
-            (
-                "inner of two groups soloed",
-                |p| {
-                    nest(p);
-                    p.tracks[0].solo = true;
-                },
-                &[2, 3],
-            ),
+            ("inner of two groups soloed", |p| (nest(p), p.tracks[0].solo = true).1, &[2, 3]),
             (
                 "muted, but a mute lane plays it",
                 |p| {
