@@ -33,7 +33,7 @@ import { AskPopup, ExportModal, UnsavedPrompt, UpdatesModal, UndoHistoryModal, K
 import { PluginCard, AddDeviceCard, AddDeviceOver, DevMenuList } from "devices.slint";
 import { BuiltinCard, FoldedStrip } from "device_panel.slint";
 import { DeviceWindowFace } from "device_window.slint";
-import { TrackHeaderRow, MasterHeaderRow, AutoPill, TrackName } from "track_header.slint";
+import { TrackHeaderRow, MasterHeaderRow, AutoPill, TrackName, GroupRails, GroupRailLine } from "track_header.slint";
 import { KeyPicker, RecordOptions } from "transport.slint";
 import { SongUi, ChordLabel, KeyName, SongRowsButton, SongRowHeaders, SongRowLabels, TempoField, ChordEditorPopup } from "chords.slint";
 
@@ -845,9 +845,12 @@ component Timeline inherits Panel {
             t: t; level: Studio.track-levels[i];
             edit-done => { root.focus-main(); }
         }
-        // Reorder drag: the drop line between two rows (src/track_menu.rs).
+        for r in Studio.group-rails: GroupRailLine { rail: r; y: r.y - Studio.scroll-y; }
+        // Reorder drag: the drop line between two rows (src/track_menu.rs), indented as the track
+        // will be there.
         if Studio.track-drop-on: Rectangle {
-            x: 0; y: Studio.track-drop-y - Studio.scroll-y - 1px; width: parent.width; height: 2px;
+            x: Studio.track-drop-depth * GroupRails.step; y: Studio.track-drop-y - Studio.scroll-y - 1px;
+            width: parent.width - self.x; height: 2px;
             background: Tokens.accent;
         }
         // Expanded automation rows (src/automation.rs, EXTRA_H + separator): well fill, a 1 px

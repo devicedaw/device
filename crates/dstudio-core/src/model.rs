@@ -57,8 +57,8 @@ pub enum TrackKind {
     /// ([Track::sends], [Track::output]). Return tracks come after every other track.
     Return,
     /// A group (folder) track: no clips or input; it plays the tracks whose [Track::output] is
-    /// the group, through its own inserts, volume and pan, into the master. Its tracks follow it
-    /// in the track list. Groups sit among the ordinary tracks and don't nest.
+    /// the group, through its own inserts, volume and pan, into the master or the group around
+    /// it. Its tracks follow it in the track list.
     Group,
     /// The master ([Project::master]), never a track in the list: it plays the whole mix through
     /// its inserts, trim, pan and volume. No clips, input, sends or solo.
@@ -581,10 +581,10 @@ impl Track {
     }
 }
 
-/// Most return tracks a project can have (the engine's SE_MAX_RETURNS).
-pub const MAX_RETURNS: usize = 16;
+/// Most return and group tracks a project can have (the engine's SE_MAX_RETURNS).
+pub const MAX_RETURNS: usize = 64;
 
-/// The letter of the return track at `index` among the returns: A, B, ... P.
+/// The letter of the return track at `index` among the returns: A, B, ... Z, then from A again.
 pub fn return_letter(index: usize) -> char {
     (b'A' + (index % 26) as u8) as char
 }
@@ -596,18 +596,36 @@ impl Project {
         p
     }
 
+    /// Copies of track `id` ([Self::track_copy]) and, for a group, of everything inside it, which
+    /// play into each other as the originals do. The group first, then its contents in order.
+    pub fn track_copies(&self, id: TrackId, with_clips: bool) -> Vec<Track> {
+        let mut next = self.next_id;
+        let from: Vec<TrackId> = std::iter::once(id).chain(self.group_contents(id).map(|t| t.id)).collect();
+        let mut copies: Vec<Track> = from.iter().filter_map(|&t| self.copy_with_ids(t, with_clips, &mut next)).collect();
+        let to: std::collections::HashMap<TrackId, TrackId> = from.into_iter().zip(copies.iter().map(|t| t.id)).collect();
+        for t in &mut copies {
+            for other in t.output.iter_mut().chain(t.plugin_input.as_mut().map(|i| &mut i.track)) {
+                *other = *to.get(other).unwrap_or(other);
+            }
+        }
+        copies
+    }
+
     /// A copy of track `id` for Duplicate track: the same name, colour, mix settings, devices,
     /// automation and sends, with fresh ids for the track, its devices and (with `with_clips`)
     /// its clips, so the copy can be added next to the original with `Command::AddTrack`. The
     /// copy is not armed or soloed, and links, chains and automation lanes that name one of the
     /// original's devices name the copy's device instead. None when there is no such track.
     pub fn track_copy(&self, id: TrackId, with_clips: bool) -> Option<Track> {
+        self.copy_with_ids(id, with_clips, &mut { self.next_id })
+    }
+
+    /// [Self::track_copy] with the ids from `next` on, which is left after the last one used.
+    fn copy_with_ids(&self, id: TrackId, with_clips: bool, next: &mut u64) -> Option<Track> {
         let src = self.track(id)?;
-        let mut next = self.next_id;
         let mut fresh = || {
-            let id = next;
-            next += 1;
-            id
+            *next += 1;
+            *next - 1
         };
         let mut t = src.clone();
         t.id = TrackId(fresh());
@@ -692,14 +710,41 @@ impl Project {
         self.tracks.iter().take_while(|t| !t.is_return()).count()
     }
 
-    /// Tracks of group `group`, in order (the tracks that play into it).
+    /// Tracks of group `group`, in order (the tracks and groups that play straight into it).
     pub fn group_members(&self, group: TrackId) -> impl Iterator<Item = &Track> {
         self.tracks.iter().filter(move |t| t.output == Some(group))
     }
 
+    /// The buses track `t` plays through, from the one it plays into outwards.
+    fn path_out(&self, t: &Track) -> impl Iterator<Item = &Track> {
+        // The bound only matters for a file whose outputs run in a circle, before it is repaired.
+        std::iter::successors(t.output.and_then(|o| self.track(o)), |b| b.output.and_then(|o| self.track(o))).take(MAX_RETURNS)
+    }
+
+    /// The groups track `t` is in, from the innermost outwards.
+    pub fn groups_around(&self, t: &Track) -> impl Iterator<Item = &Track> {
+        self.path_out(t).filter(|b| b.is_group())
+    }
+
+    /// Track `t` is inside group `group`, at any depth.
+    pub fn in_group(&self, t: &Track, group: TrackId) -> bool {
+        self.groups_around(t).any(|g| g.id == group)
+    }
+
+    /// Everything inside group `group` at any depth, in order.
+    pub fn group_contents(&self, group: TrackId) -> impl Iterator<Item = &Track> {
+        self.tracks.iter().filter(move |t| self.in_group(t, group))
+    }
+
+    /// The index after the last track inside group `group` (after its own row while it is empty):
+    /// where a track joins it.
+    pub fn group_end(&self, group: TrackId) -> usize {
+        self.tracks.iter().rposition(|t| t.id == group || self.in_group(t, group)).map_or(0, |i| i + 1)
+    }
+
     /// Tells whether an ordinary track is heard in the mix through its own output, by the engine's
     /// rule for mute and solo (`apply_routing` in engine/src/render_graph.cpp): a soloed ordinary
-    /// track silences the ones that are not, a soloed group everything that doesn't play into it,
+    /// track silences the ones that are not, a soloed group everything that isn't inside it,
     /// and a muted group or return the tracks that go to it. A soloed return does as a soloed
     /// group when `solo_returns` is set, and is ignored otherwise. What a track sends doesn't count.
     pub fn heard(&self, solo_returns: bool) -> impl Fn(&Track) -> bool {
@@ -712,10 +757,8 @@ impl Project {
             !t.is_bus()
                 && !muted(t)
                 && (!track_solo || t.solo)
-                && match t.output.and_then(|o| self.track(o)) {
-                    Some(bus) => !muted(bus) && (!bus_solo || bus.solo),
-                    None => !bus_solo || t.solo,
-                }
+                && self.path_out(t).all(|bus| !muted(bus))
+                && (!bus_solo || if t.output.is_some() { self.path_out(t).any(|bus| bus.solo) } else { t.solo })
         }
     }
 
@@ -812,7 +855,6 @@ impl Project {
                     t.input = None;
                     t.arm = false;
                     t.monitor = false;
-                    t.output = None;
                 }
             }
         }
@@ -827,11 +869,17 @@ impl Project {
             for s in &mut t.sends {
                 s.level = if s.level.is_finite() { s.level.clamp(0.0, TrackSend::MAX_LEVEL) } else { 0.0 };
             }
-            if t.output.is_some_and(|o| !return_ids.contains(&o) && (t.is_group() || !group_ids.contains(&o))) {
+            if t.output.is_some_and(|o| !group_ids.contains(&o) && (t.is_group() || !return_ids.contains(&o))) {
                 t.output = None;
             }
         }
         self.tracks = ordinary;
+        // Groups that play into each other in a circle: the first of them goes to the master.
+        for id in group_ids {
+            if self.track(id).is_some_and(|g| self.in_group(g, id)) {
+                self.track_mut(id).expect("listed above").output = None;
+            }
+        }
         for (i, mut r) in returns.into_iter().enumerate() {
             // A return keeps its sends into later returns (one per target); anything else would
             // send up the list or into a track that isn't a return.

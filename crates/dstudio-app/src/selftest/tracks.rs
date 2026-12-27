@@ -51,8 +51,8 @@ pub(super) fn group_steps() -> Vec<Step> {
                     && g.name == "Group"
                     && t1.output == Some(g.id)
                     && r0.is_group
-                    && !r0.in_group
-                    && r1.in_group
+                    && r0.depth == 0
+                    && r1.depth == 1
                     && c.selected_track == Some(g.id)
                     && s.get_sel_group()
                     && !s.get_sel_return())
@@ -63,7 +63,7 @@ pub(super) fn group_steps() -> Vec<Step> {
                     names(c),
                     t1.output,
                     r0.is_group,
-                    r1.in_group,
+                    r1.depth,
                     s.get_sel_group()
                 ))
             }),
@@ -104,7 +104,7 @@ pub(super) fn group_steps() -> Vec<Step> {
                     && p.tracks[2].output == Some(g.id)
                     && p.group_members(g.id).count() == 2
                     && c.doc.undo_label() == Some("Output Change")
-                    && row(a, 2).is_some_and(|r| r.in_group && r.h > 0.0);
+                    && row(a, 2).is_some_and(|r| r.depth == 1 && r.h > 0.0);
                 ok.then_some(()).ok_or(format!("tracks {:?} undo {:?}", names(c), c.doc.undo_label()))
             }),
         ),
@@ -116,7 +116,7 @@ pub(super) fn group_steps() -> Vec<Step> {
                 c.execute(dstudio_core::Command::AddTrack { index: None, track: t });
                 let end = c.project().ordinary_track_count();
                 if let Some(g) = group(&c).map(|g| g.id) {
-                    c.move_group(g, end);
+                    c.drop_track(g, end, None);
                 }
             }),
         ),
@@ -149,7 +149,7 @@ pub(super) fn group_steps() -> Vec<Step> {
             }),
         ),
         Check(
-            "groups: the group sends into the return, its strip shows Sends but no Out menu",
+            "groups: the group sends into the return, its strip shows Sends and the Out menu",
             Box::new(|c, a| {
                 let g = group(c).ok_or("no group")?;
                 let r = c.project().returns().last().map(|r| r.id).ok_or("no return")?;
@@ -159,7 +159,7 @@ pub(super) fn group_steps() -> Vec<Step> {
                     && g.sends[0].level == 0.5
                     && c.doc.undo_label() == Some("Send Level Change")
                     && st.get_sel_can_send()
-                    && !st.get_sel_can_route())
+                    && st.get_sel_can_route())
                 .then_some(())
                 .ok_or(format!(
                     "sends {:?} undo {:?} can send {} can route {}",
@@ -240,7 +240,7 @@ pub(super) fn track_menu_steps() -> Vec<Step> {
     }
     let before: Rc<RefCell<Vec<u64>>> = Rc::new(RefCell::new(Vec::new()));
     let (b0, b1, b2, b3, b4) = (before.clone(), before.clone(), before.clone(), before.clone(), before.clone());
-    let b5 = before.clone();
+    let (b5, b6) = (before.clone(), before.clone());
     vec![
         DoC(
             "track menu: mixer closed, lanes scrolled to the top, two ordinary tracks",
@@ -431,6 +431,83 @@ pub(super) fn track_menu_steps() -> Vec<Step> {
         Check(
             "reorder: undo puts the tracks back in order",
             Box::new(move |c, _| (ids(c) == *b4.borrow()).then_some(()).ok_or(format!("{:?}", ids(c)))),
+        ),
+        DoC(
+            "nested groups: Cmd+G on track 1, then again on it inside its group",
+            Box::new(|a, ctl| {
+                for _ in 0..2 {
+                    {
+                        let mut c = ctl.borrow_mut();
+                        let first = c.project().tracks.iter().find(|t| !t.is_group()).map(|t| t.id);
+                        c.select_track(first.unwrap_or(dstudio_core::TrackId(0)));
+                    }
+                    key(a, "g", true, false);
+                }
+            }),
+        ),
+        Check(
+            "nested groups: a group inside the group, its track indented twice beside two rails",
+            Box::new(|c, a| {
+                let s = a.global::<Studio>();
+                let depths: Vec<i32> = slint::Model::iter(&s.get_tracks()).take(3).map(|r| r.depth).collect();
+                let rails: Vec<i32> = slint::Model::iter(&s.get_group_rails()).map(|r| r.level).collect();
+                (depths == [0, 1, 2] && rails == [0, 1, 0])
+                    .then_some(())
+                    .ok_or(format!("depths {depths:?} rails {rails:?} of {:?}", ids(c)))
+            }),
+        ),
+        DoC(
+            "nested groups: drag the track's header above both groups",
+            Box::new(|a, ctl| {
+                let ((x, y0), (_, y1)) = {
+                    let c = ctl.borrow();
+                    (row_xy(&c, 2), row_xy(&c, 0))
+                };
+                drag(a, x, y0, x, y1 - crate::timeline::TRACK_PITCH * 0.3);
+            }),
+        ),
+        Check(
+            "nested groups: the track is first and in no group (one Move Track step)",
+            Box::new(|c, _| {
+                let t = &c.project().tracks[0];
+                (!t.is_group() && t.output.is_none() && c.doc.undo_label() == Some("Move Track")).then_some(()).ok_or(format!(
+                    "{:?} out {:?} undo {:?}",
+                    ids(c),
+                    t.output,
+                    c.doc.undo_label()
+                ))
+            }),
+        ),
+        DoC(
+            "nested groups: drag it onto the lower half of the inner group's header",
+            Box::new(|a, ctl| {
+                let ((x, y0), (_, y1)) = {
+                    let c = ctl.borrow();
+                    (row_xy(&c, 0), row_xy(&c, 2))
+                };
+                drag(a, x, y0, x, y1 + crate::timeline::TRACK_PITCH * 0.3);
+            }),
+        ),
+        Check(
+            "nested groups: it is back in the inner group",
+            Box::new(|c, _| {
+                let p = c.project();
+                (p.tracks[2].output == Some(p.tracks[1].id) && p.tracks[1].output == Some(p.tracks[0].id))
+                    .then_some(())
+                    .ok_or(format!("{:?}", ids(c)))
+            }),
+        ),
+        DoC(
+            "nested groups: undo all four",
+            Box::new(|a, _| {
+                for _ in 0..4 {
+                    key(a, "z", true, false);
+                }
+            }),
+        ),
+        Check(
+            "nested groups: the tracks are as before",
+            Box::new(move |c, _| (ids(c) == *b6.borrow()).then_some(()).ok_or(format!("{:?}", ids(c)))),
         ),
     ]
 }

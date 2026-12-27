@@ -266,13 +266,17 @@ fn silence(t: &mut dstudio_core::snapshot::TrackSnapshot) {
 pub(crate) fn stem_snapshot(mix: &dstudio_core::snapshot::SessionSnapshot, id: TrackId) -> dstudio_core::snapshot::SessionSnapshot {
     let mut snap = mix.clone();
     if snap.tracks.iter().any(|t| t.track_id == id.0 && t.is_return) {
-        // The buses that reach this return through sends between buses.
+        // The buses that reach this return through other buses.
         let mut feeds = vec![id.0];
         loop {
             let more: Vec<u64> = snap
                 .tracks
                 .iter()
-                .filter(|t| t.is_return && !feeds.contains(&t.track_id) && t.sends.iter().any(|s| feeds.contains(&s.target)))
+                .filter(|t| {
+                    t.is_return
+                        && !feeds.contains(&t.track_id)
+                        && (t.output.is_some_and(|o| feeds.contains(&o)) || t.sends.iter().any(|s| feeds.contains(&s.target)))
+                })
                 .map(|t| t.track_id)
                 .collect();
             if more.is_empty() {
@@ -864,7 +868,7 @@ impl Controller {
             let (volume, pan) = if baked { (1.0, 0.0) } else { (t.gain, t.pan) };
             let (sends, to_a_return) = sends_of(t, baked);
             // A muted group silences what its tracks play into it, not their sends.
-            let group_muted = t.output.and_then(|o| p.track(o)).is_some_and(|g| g.is_group() && g.mute);
+            let group_muted = p.groups_around(t).any(|g| g.mute);
             if group_muted {
                 in_muted_group.push(t.name.clone());
             }
@@ -1634,6 +1638,13 @@ mod tests {
         p
     }
 
+    /// Puts the group of [grouped_project] into another group, which it returns.
+    fn nest(p: &mut Project) -> &mut dstudio_core::Track {
+        p.tracks[0].output = Some(TrackId(7));
+        p.tracks.insert(5, dstudio_core::Track::new(TrackId(7), dstudio_core::TrackKind::Group, "Outer", dstudio_core::ColorIndex(0)));
+        &mut p.tracks[5]
+    }
+
     /// Whether a new engine plays anything of `snap` in its first tenth of a second.
     fn sounds(snap: &dstudio_core::snapshot::SessionSnapshot) -> bool {
         let e = dstudio_engine::Engine::new(dstudio_engine::Config::default()).unwrap();
@@ -1655,7 +1666,7 @@ mod tests {
     #[test]
     fn all_tracks_stems_are_the_tracks_the_engine_plays() {
         type Setup = fn(&mut Project);
-        let cases: [(&str, Setup, &[u64]); 9] = [
+        let cases: [(&str, Setup, &[u64]); 12] = [
             ("nothing soloed", |_| {}, &[2, 3, 4]),
             ("group soloed", |p| p.tracks[0].solo = true, &[2, 3]),
             ("group muted", |p| p.tracks[0].mute = true, &[4]),
@@ -1664,6 +1675,16 @@ mod tests {
             ("group and member soloed", |p| (p.tracks[0].solo, p.tracks[1].solo) = (true, true), &[2]),
             ("group and loose track soloed", |p| (p.tracks[0].solo, p.tracks[3].solo) = (true, true), &[4]),
             ("group soloed, member muted", |p| (p.tracks[0].solo, p.tracks[2].mute) = (true, true), &[2]),
+            ("group in a group muted", |p| nest(p).mute = true, &[4]),
+            ("group in a group soloed", |p| nest(p).solo = true, &[2, 3]),
+            (
+                "inner of two groups soloed",
+                |p| {
+                    nest(p);
+                    p.tracks[0].solo = true;
+                },
+                &[2, 3],
+            ),
             (
                 "muted, but a mute lane plays it",
                 |p| {

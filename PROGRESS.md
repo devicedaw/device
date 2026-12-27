@@ -1184,3 +1184,9 @@ An engine keeps the rate it is made with, so the sample rate setting makes a new
 
 `SplitClip` takes warped, reversed and pattern clips. A pattern's right part stays a pattern where its grid, started at the cut,
 plays the same notes. Clip edits work on the whole selection.
+
+### 2026-12-27: groups in groups (spec 058)
+
+A group's `output` may be another group. `Project::groups_around` walks outwards from a track; depth, folding, muting and contents
+all go through it. In the engine, bus order, delay compensation and solo follow outputs between buses as they follow sends.
+`groups::drop_spot` decides where a dragged track header lands.

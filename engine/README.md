@@ -1553,9 +1553,9 @@ not the master) and `se_send_desc { track_id, return_track_id, gain, pre_fader }
 returns. A session without routes and sends publishes exactly as v8 and renders bit-identically.
 
 **Validation** (`apply_routing`, `SE_ERR_INVALID_ARG`): unknown track ids, a send or output to a track that is not
-a return, a send from a return, a track routed twice, a return routed anywhere but the master, a send to itself,
+a return, outputs and sends between returns that form a loop, a track routed twice, a send to itself,
 duplicate sends to the same return, gains outside 0..4 or not finite, clips, notes, the instrument flag, input, arm
-or monitor on a return, more than 16 returns.
+or monitor on a return, more than 64 returns.
 
 **Buses.** Each return owns a stereo bus in `RenderContext` (`SE_MAX_RETURNS` buses and one send scratch,
 preallocated). A bus is cleared lazily, the first time a block writes to it. A return's source is its bus; from

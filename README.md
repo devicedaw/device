@@ -144,10 +144,11 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   mute: select it like a track. Each
   track's channel strip adds a trim (±24 dB), a stereo width knob (0 to 200 %) and a mono switch. Return
   tracks share one effect between many tracks: every track has a send knob for each return, pre- or post-fader, and
-  delay compensation keeps the direct and the returned signal aligned. Group tracks (select tracks, then ⌘G) play their tracks through one set of effects and one fader, and fold away to a single row that
-  sums up their clips. Their tracks sit indented under the group, and the mixer marks them with the group's colour.
-  A group sends into return tracks like any other track, and a return sends into the returns after it, so a delay
-  can echo into a reverb.
+  delay compensation keeps the direct and the returned signal aligned. Group tracks (⌘G) play their tracks, and other
+  groups, through one set of effects and one fader, and fold away to a single row that sums up their clips. Drag track
+  headers into a group or out of it. Their tracks sit indented under the group, and the mixer marks them with the
+  group's colour. A group sends into return tracks like any other track, and a return sends into the returns after it,
+  so a delay can echo into a reverb.
 - **Instruments.** A subtractive/FM synth, a sampler, a drum rack and a pad sampler, all built in.
   Settings › MIDI › Default instrument picks what a new instrument track (⇧⌘T) plays: any of them, or an
   instrument plugin.

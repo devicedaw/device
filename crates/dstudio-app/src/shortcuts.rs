@@ -314,10 +314,10 @@ impl Controller {
         self.set_bottom_tab(tab);
     }
 
-    /// U: fold or unfold the selected group (or the group the selected track plays into).
+    /// U: fold or unfold the selected group (or the innermost group the selected track is in).
     pub fn fold_selected_group(&mut self) {
         let Some(t) = self.selected_track.and_then(|id| self.project().track(id)) else { return };
-        let group = if t.is_group() { Some(t.id) } else { t.output.filter(|g| self.project().track(*g).is_some_and(|g| g.is_group())) };
+        let group = if t.is_group() { Some(t.id) } else { self.project().groups_around(t).next().map(|g| g.id) };
         if let Some(g) = group {
             self.toggle_group_folded(g);
         }

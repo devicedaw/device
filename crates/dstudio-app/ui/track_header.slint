@@ -4,7 +4,7 @@
 // (1 unit = 1/0.85 pt, see src/zoom.rs): a CSS px p is p × 0.85 here.
 import { Tokens } from "tokens.slint";
 import { Icon, Icons, Inset } from "widgets.slint";
-import { Studio, TrackRow, TrackLevel } from "studio.slint";
+import { Studio, TrackRow, TrackLevel, GroupRail } from "studio.slint";
 
 // A track's name that renames on double-click (Studio.track-rename): Enter, focus loss or the
 // field switching to another track commits, Escape cancels, an empty name keeps the old one. The
@@ -316,7 +316,8 @@ component ChannelControls inherits Rectangle {
     callback edit-done();
     property <bool> editing;
     // root spans the content box; height 13.6 (16 px row)
-    property <length> vol-w: min(68px, root.width - 51px - 18.7px);
+    // Deep inside groups the slider gets shorter, so the knob stays clear of the buttons.
+    property <length> vol-w: clamp(root.width - 51px - 18.7px - 8.5px, 20.4px, 68px);
     property <length> gap: (root.width - 51px - 18.7px - root.vol-w) / 2;
     if !root.editing: TrackPan {
         x: 51px + root.gap; y: (root.height - self.height) / 2;
@@ -393,10 +394,9 @@ export component TrackHeaderRow inherits Rectangle {
         height: root.row-h;
         background: root.t.selected ? Tokens.bg-track-header-selected : ta.has-hover ? Tokens.ink(#ffffff04) : transparent;
     }
-    // A track inside a group is indented 12 px (chip, number and content), with a 2 px rail in
-    // the group's colour (half opacity) 4 px from the left edge, the whole row tall.
-    property <length> indent: root.t.in-group ? 10.2px : 0;
-    if root.t.in-group: Rectangle { x: 3.4px; y: 0; width: 1.7px; height: root.row-h + 0.5px; background: root.t.group-color; opacity: 0.5; }
+    // A track inside a group is indented 12 px (chip, number and content) for each group it is
+    // in; the groups' rails go in the space this leaves (GroupRails).
+    property <length> indent: root.t.depth * GroupRails.step;
     // Colour chip: 6 px wide, flush left (after the indent), 8 px from the top and bottom,
     // rounded on the right.
     Rectangle {
@@ -491,6 +491,15 @@ export component TrackHeaderRow inherits Rectangle {
 
 // Master row: pinned below the tracks; 36 px (76 px with automation lanes). No number or
 // M/S/R/I; the icon and name sit 14 px left of the track content with a 12 px gap.
+// The groups' rails: 2 px in the group's colour (half opacity) beside every row inside it, 4 px in
+// from the edge of the group's own row.
+export global GroupRails { out property <length> step: 10.2px; }
+export component GroupRailLine inherits Rectangle {
+    in property <GroupRail> rail;
+    x: 3.4px + root.rail.level * GroupRails.step; width: 1.7px; height: root.rail.h;
+    background: root.rail.color; opacity: 0.5;
+}
+
 export component MasterHeaderRow inherits Rectangle {
     callback edit-done();
     in property <bool> automation;

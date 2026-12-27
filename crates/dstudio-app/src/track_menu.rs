@@ -1,10 +1,12 @@
 //! Track header menu (right-click a track header): Rename, Duplicate track, Duplicate with clips,
 //! Bounce track in place, Show automation, Group track, Delete track, the add-track rows (Audio,
 //! Instrument, Sampler, Drum and Return track, inserted below the track) and Color; the Add track
-//! menu with the same add-track rows; and dragging a track header up or down to reorder the tracks.
+//! menu with the same add-track rows; and dragging a track header up or down to reorder the tracks,
+//! into a group or out of one.
 
 use crate::Studio;
 use crate::controller::{Controller, MenuAction, slint_color, track_color, track_palette_len};
+use crate::groups::{DropSpot, drop_spot};
 use dstudio_core::{ColorIndex, Command, TrackId};
 
 /// Pointer travel (px) before a press on a track header becomes a reorder drag.
@@ -17,16 +19,10 @@ const LIST_TOP: f32 = 78.2 + 66.5;
 pub struct TrackDrag {
     pub track: TrackId,
     start_y: f32,
-    /// Past [DRAG_START]: the drop line shows at `gap`.
+    /// Past [DRAG_START]: the drop line shows at `spot`.
     pub active: bool,
-    /// Track index the dragged track would be inserted before (its group's end for the last place).
-    pub gap: Option<usize>,
-}
-
-/// Index a track moves to when dropped before `gap`, from index `from`: the gap counts the
-/// track itself, so a gap below it is one less once it is taken out.
-pub fn move_target(from: usize, gap: usize) -> usize {
-    if gap > from { gap - 1 } else { gap }
+    /// Where the track would land; None where it already is.
+    pub spot: Option<DropSpot>,
 }
 
 impl Controller {
@@ -34,10 +30,12 @@ impl Controller {
     pub(crate) fn track_menu_items(&self, id: TrackId) -> Vec<(MenuAction, bool)> {
         let Some(t) = self.project().track(id) else { return Vec::new() };
         let (is_return, is_bus, is_group) = (t.is_return(), t.is_bus(), t.is_group());
-        let can_copy = !t.is_bus() || self.project().tracks.iter().filter(|t| t.is_bus()).count() < dstudio_core::MAX_RETURNS;
+        let p = self.project();
+        let buses = p.tracks.iter().filter(|t| t.is_bus()).count();
+        let copied = usize::from(is_bus) + p.group_contents(id).filter(|t| t.is_bus()).count();
+        let can_copy = buses + copied <= dstudio_core::MAX_RETURNS;
         // Always offered on audio and instrument tracks; it says why when there is nothing to bounce.
         let can_bounce = !is_bus;
-        let _ = is_group;
         use MenuAction::*;
         let mut items = vec![(TrackRename, true), (TrackDuplicate, can_copy), (TrackDuplicateClips, true)];
         if !is_bus {
@@ -225,14 +223,15 @@ impl Controller {
     }
 
     /// Copy track `id` (devices, automation, sends and mix settings; its clips too with
-    /// `with_clips`) into a new track right below it, and select the copy. One undo step.
+    /// `with_clips`) into a new track right below it, and select the copy. A group's copy comes
+    /// with copies of its tracks, below the group's own. One undo step.
     pub fn duplicate_track(&mut self, id: TrackId, with_clips: bool) {
         let p = self.project();
-        let (Some(i), Some(copy)) = (p.track_index(id), p.track_copy(id, with_clips)) else { return };
-        let new = copy.id;
+        let copies = p.track_copies(id, with_clips);
+        let (at, Some(new)) = (p.group_end(id), copies.first().map(|t| t.id)) else { return };
         let label = if with_clips { "Duplicate Track with Clips" } else { "Duplicate Track" };
-        let cmd = Command::Batch { label: label.into(), commands: vec![Command::AddTrack { index: Some(i + 1), track: copy }] };
-        if self.execute(cmd) {
+        let commands = copies.into_iter().enumerate().map(|(i, track)| Command::AddTrack { index: Some(at + i), track }).collect();
+        if self.execute(Command::Batch { label: label.into(), commands }) {
             self.select_track(new);
             self.ui_dirty = true;
         }
@@ -258,14 +257,15 @@ impl Controller {
     }
 
     /// Track header press (window y): phase 0 press, 1 move, 2 release, 3 cancel. A press
-    /// that travels [DRAG_START] becomes a drag that shows a drop line between the rows of the
-    /// track's group (ordinary tracks, or the returns); release moves the track there.
+    /// that travels [DRAG_START] becomes a drag that shows a drop line between two rows
+    /// (ordinary tracks, or the returns), indented as the track would be there; release moves the
+    /// track, and into or out of a group.
     pub fn track_drag(&mut self, id: TrackId, phase: i32, y: f32) {
         match phase {
             0 => {
                 // Pinned return rows don't scroll with the list; they keep their order.
                 let pinned = self.project().track_index(id).is_none_or(|i| self.view.is_pinned(i));
-                self.track_drag = (!pinned).then_some(TrackDrag { track: id, start_y: y, active: false, gap: None });
+                self.track_drag = (!pinned).then_some(TrackDrag { track: id, start_y: y, active: false, spot: None });
             }
             1 => {
                 let Some(mut d) = self.track_drag else { return };
@@ -273,21 +273,15 @@ impl Controller {
                     return;
                 }
                 d.active = true;
-                d.gap = self.track_gap(d.track, y);
+                d.spot = self.track_spot(d.track, y);
                 self.track_drag = Some(d);
                 self.ui_dirty = true;
             }
             2 => {
                 let Some(d) = self.track_drag.take() else { return };
                 self.ui_dirty |= d.active;
-                let (Some(gap), Some(from)) = (d.gap.filter(|_| d.active), self.project().track_index(d.track)) else { return };
-                if self.project().track(d.track).is_some_and(|t| t.is_group()) {
-                    self.move_group(d.track, gap);
-                    return;
-                }
-                let to = move_target(from, gap);
-                if to != from {
-                    self.execute(Command::MoveTrack { track: d.track, index: to });
+                if let Some(at) = d.spot.filter(|_| d.active) {
+                    self.drop_track(d.track, at.gap, at.group);
                 }
             }
             _ => {
@@ -296,39 +290,21 @@ impl Controller {
         }
     }
 
-    /// The gap (insert-before index) under window y for dragging `track`: within its group, the
-    /// first row whose middle is below y, else the group's end.
-    fn track_gap(&self, track: TrackId, y: f32) -> Option<usize> {
-        let p = self.project();
-        let i = p.track_index(track)?;
-        let ordinary = p.ordinary_track_count();
-        let (lo, hi) = if p.tracks[i].is_return() { (ordinary, p.tracks.len()) } else { (0, ordinary) };
-        let hi = hi.min(self.view.pinned_from);
-        let content_y = y - LIST_TOP + self.view.scroll_y as f32;
-        Some((lo..hi).find(|&k| self.view.track_offset(k) + self.view.track_span(k) / 2.0 > content_y).unwrap_or(hi))
+    /// Where `track` lands when it is let go at window y (src/groups.rs).
+    fn track_spot(&self, track: TrackId, y: f32) -> Option<DropSpot> {
+        let row = |i: usize| (self.view.track_offset(i), if self.view.is_pinned(i) { 0.0 } else { self.view.track_span(i) });
+        drop_spot(self.project(), track, y - LIST_TOP + self.view.scroll_y as f32, row, |g| self.collapsed.contains(&g))
     }
 
-    /// Drop line for the header list (content y), while a reorder drag is on.
+    /// Drop line for the header list (content y, and how many groups deep), while a reorder drag
+    /// is on.
     pub fn push_track_drag(&self, s: &Studio) {
-        let line = self.track_drag.filter(|d| d.active).and_then(|d| d.gap);
-        s.set_track_drop_on(line.is_some());
-        if let Some(g) = line {
-            s.set_track_drop_y(self.view.track_offset(g));
+        let spot = self.track_drag.filter(|d| d.active).and_then(|d| d.spot);
+        s.set_track_drop_on(spot.is_some());
+        if let Some(at) = spot {
+            let depth = at.group.and_then(|g| self.project().track(g)).map_or(0, |g| 1 + self.project().groups_around(g).count());
+            s.set_track_drop_y(at.line);
+            s.set_track_drop_depth(depth as i32);
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn drop_gaps_map_to_move_indices() {
-        // Track 1 of 0..4: gaps 0 and 1 leave it at 0 and 1 (1 = where it is), gap 3 puts it at 2.
-        assert_eq!(move_target(1, 0), 0);
-        assert_eq!(move_target(1, 1), 1);
-        assert_eq!(move_target(1, 2), 1);
-        assert_eq!(move_target(1, 3), 2);
-        assert_eq!(move_target(1, 4), 3);
     }
 }

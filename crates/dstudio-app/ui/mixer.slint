@@ -69,17 +69,12 @@ component Strip inherits Rectangle {
     property <length> canvas-y: root.height - 234 * root.u;
     property <length> gain-y: root.height - 280 * root.u;
     property <length> sends-y: root.height - 302 * root.u;
-    // Group lanes: 4 px above the name bar while the mixer shows any group.
+    // Group lanes: 4 px above the name bar for each level of groups in groups the mixer shows.
     property <length> lanes-h: Studio.mixer-group-lanes * 4 * root.u;
     width: 108 * root.u;
     background: root.s.selected ? Tokens.ink(#232428) : body-ta.has-hover ? Tokens.ink(#1c1d20) : transparent;
     // Body click selects the track (declared first so controls stay on top).
     body-ta := TouchArea { clicked => { Studio.select-track(root.s.id); } }
-    // Group bar: 3 px in the group's colour across the tops of its strips (joined to the next
-    // strip until the group's last track).
-    if !root.master && root.s.bar: Rectangle {
-        x: 0; y: 0; width: root.width + (root.s.bar-end ? 0 : 1 * root.u); height: 3 * root.u; background: root.s.bar-color;
-    }
     // Name bar (track colour); a group's starts with its fold button.
     Rectangle {
         y: root.lanes-h; height: 20 * root.u;
@@ -236,6 +231,11 @@ export component MixerPanel inherits Panel {
             // A muted group dims its tracks' strips.
             opacity: st.group-muted ? (st.selected ? 0.55 : 0.4) : 1;
             if !st.hidden && !st.is-return: Strip { x: 0; height: parent.height; s: st; m: Studio.strip-meters[i]; gain-text: st.gain-text; }
+        }
+        // Group bars: 3 px in the group's colour across the tops of its strips.
+        for b in Studio.group-bars: Rectangle {
+            x: b.column * root.strip-w - strips.scroll; y: b.level * 4 * root.u;
+            width: b.span * root.strip-w; height: 3 * root.u; background: b.color;
         }
         add-col := Rectangle {
             x: Studio.strip-columns * root.strip-w - parent.scroll; y: 0; width: root.strip-w; height: parent.height;

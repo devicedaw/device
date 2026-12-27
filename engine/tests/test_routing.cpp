@@ -193,7 +193,17 @@ TEST_CASE(routing_validation) {
     CHECK(bad([](RSession& s) { s.out(1, 3); }));         // output to a non-return
     CHECK(bad([](RSession& s) { s.out(1, 1); }));         // into itself
     CHECK(bad([](RSession& s) { s.out(3, 2); s.out(3, 2); })); // routed twice
-    CHECK(bad([](RSession& s) { s.ret(4); s.routes.back().output_track_id = 2; })); // return into a return
+    CHECK(bad([](RSession& s) { s.routes[0].output_track_id = 2; })); // a return into itself
+    CHECK(bad([](RSession& s) { // two returns into each other
+        s.ret(4);
+        s.routes.front().output_track_id = 4;
+        s.routes.back().output_track_id = 2;
+    }));
+    CHECK(bad([](RSession& s) { // an output and a send that close a loop
+        s.ret(4);
+        s.routes.back().output_track_id = 2;
+        s.send(2, 4, 1.0f);
+    }));
     CHECK(bad([](RSession& s) { s.routes.push_back(se_track_route{1, 0, 1, {}}); })); // a return with clips
     CHECK(bad([](RSession& s) {
         for (uint64_t id = 10; id < 10 + SE_MAX_RETURNS; ++id) {
@@ -489,6 +499,55 @@ TEST_CASE(routing_group_into_return_solo) {
     CHECK_NEAR(mix(), 0.5f + 0.25f, 1e-6f);
 }
 
+// Spec 058: a group inside a group (both published as returns).
+TEST_CASE(routing_group_inside_a_group) {
+    EngineHandle e;
+    RSession s;
+    s.ret(2, 0.5f);            // the outer group
+    s.ret(3, 0.5f);            // the inner group, listed after it
+    s.audio(1, steady(e, 1));  // 0.5 left, into the inner group
+    s.audio(4, steady(e, 4));  // 0.5 left, into the outer group
+    s.audio(5, steady(e, 5));  // 0.5 left, to the master
+    s.routes[1].output_track_id = 2;
+    s.out(1, 3);
+    s.out(4, 2);
+    const auto mix = [&] {
+        REQUIRE(s.publish(e) == SE_OK);
+        return play_left(e, 1024)[100];
+    };
+    CHECK_NEAR(mix(), 0.125f + 0.25f + 0.5f, 1e-6f);
+    // The inner group soloed: heard through the outer one, without its other track.
+    s.tracks[1].d.solo = 1;
+    CHECK_NEAR(mix(), 0.125f, 1e-6f);
+    // The outer group soloed: everything in it.
+    s.tracks[1].d.solo = 0;
+    s.tracks[0].d.solo = 1;
+    CHECK_NEAR(mix(), 0.125f + 0.25f, 1e-6f);
+    // The outer group muted: only what plays beside it.
+    s.tracks[0].d.solo = 0;
+    s.tracks[0].d.mute = 1;
+    CHECK_NEAR(mix(), 0.5f, 1e-6f);
+}
+
+// Spec 058: a latent plugin on each group; every path lands on the same frame.
+TEST_CASE(routing_delay_compensation_through_nested_groups) {
+    EngineHandle e;
+    std::vector<float> imp(8000, 0.0f);
+    imp[0] = 0.5f;
+    const uint64_t a = load_asset(e, {imp});
+    RSession s;
+    s.ret(2).devices = {clap_latency(20, 300)};
+    s.ret(3).devices = {clap_latency(30, 200)};
+    for (const uint64_t id : {1, 4, 5}) s.audio(id, {clip(id, a, 2000, 0, 8000)});
+    s.routes[1].output_track_id = 2;
+    s.out(1, 3);
+    s.out(4, 2);
+    REQUIRE(s.publish(e) == SE_OK);
+    const auto l = play_left(e, 6000);
+    CHECK_NEAR(l[2500], 1.5f, 1e-6f);
+    CHECK_NEAR(l[2000] + l[2200] + l[2300], 0.0f, 1e-7f);
+}
+
 // Spec 016 A5: latent plugins on A and B. An impulse heard directly, through
 // A and through A then B reaches the master on the same frame.
 TEST_CASE(routing_delay_compensation_through_chained_returns) {
@@ -622,7 +681,7 @@ TEST_CASE(routing_master_inserts_validation) {
     s.sends.clear();
     s.routes = {se_track_route{1, 0, SE_ROUTE_MASTER, {}}};
     CHECK(s.publish(e) != SE_OK); // it has clips
-    // All sixteen returns still fit beside it.
+    // As many returns as ever still fit beside it.
     s.routes = {se_track_route{9, 0, SE_ROUTE_MASTER, {}}};
     for (uint64_t r = 0; r < SE_MAX_RETURNS; ++r) s.ret(100 + r);
     CHECK(s.publish(e) == SE_OK);

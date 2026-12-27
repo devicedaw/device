@@ -84,7 +84,7 @@ this load with no returns, no sends and every Out on Master.
 ## Requirements
 
 - R1. Return tracks are a track kind in the project model, ordered after every ordinary track.
-  Adding an ordinary track never places it among the returns. At most 16 return tracks.
+  Adding an ordinary track never places it among the returns. At most 64 return and group tracks.
 - R2. Clips, MIDI clips, recording, input, arm, monitor and instrument plugins are refused on a
   return track (the project is unchanged).
 - R3. A track has a list of sends, at most one per return; each has a level (linear gain, 0 to

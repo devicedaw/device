@@ -598,6 +598,9 @@ pub struct Controller {
     pub mcp: crate::mcp::McpState,
     ballistics: Ballistics,
     strips_model: Rc<VecModel<MixerStrip>>,
+    /// Which rows and mixer strips are in which group (src/groups.rs).
+    group_rails_model: Rc<VecModel<crate::GroupRail>>,
+    group_bars_model: Rc<VecModel<crate::GroupBar>>,
     strip_meters_model: Rc<VecModel<StripMeter>>,
     track_levels_model: Rc<VecModel<TrackLevel>>,
     chat_model: Rc<VecModel<ChatEntry>>,
@@ -793,6 +796,8 @@ impl Controller {
             mcp: crate::mcp::McpState::default(),
             ballistics: Ballistics::default(),
             strips_model: Rc::new(VecModel::default()),
+            group_rails_model: Rc::new(VecModel::default()),
+            group_bars_model: Rc::new(VecModel::default()),
             strip_meters_model: Rc::new(VecModel::default()),
             track_levels_model: Rc::new(VecModel::default()),
             chat_model: Rc::new(VecModel::default()),
@@ -852,6 +857,8 @@ impl Controller {
         s.set_tempo_marks(ModelRc::from(self.tempo_mark_model.clone()));
         s.set_clip_labels(ModelRc::from(self.clip_ids_model()));
         s.set_strips(ModelRc::from(self.strips_model.clone()));
+        s.set_group_rails(ModelRc::from(self.group_rails_model.clone()));
+        s.set_group_bars(ModelRc::from(self.group_bars_model.clone()));
         s.set_strip_meters(ModelRc::from(self.strip_meters_model.clone()));
         s.set_track_levels(ModelRc::from(self.track_levels_model.clone()));
         s.set_chat(ModelRc::from(self.chat_model.clone()));
@@ -1824,9 +1831,9 @@ impl Controller {
             let mut track = Track::new(id, TrackKind::Audio, "Audio", next_track_color(p));
             let mut index = None;
             if let ImportTarget::NewInGroup(g) = target
-                && let Some(i) = p.track_index(g)
+                && p.track(g).is_some()
             {
-                index = Some(p.group_members(g).filter_map(|t| p.track_index(t.id)).max().unwrap_or(i) + 1);
+                index = Some(p.group_end(g));
                 track.output = Some(g);
             }
             cmds.push(Command::AddTrack { index, track });
@@ -2621,7 +2628,7 @@ impl Controller {
         self.clip_ids.clear();
         for (ti, t) in p.tracks.iter().enumerate() {
             // A folded group's tracks have no row to draw their clips in.
-            if t.output.is_some_and(|g| self.collapsed.contains(&g)) {
+            if self.hidden_by_fold(t) {
                 continue;
             }
             for c in &t.clips {
@@ -2992,6 +2999,7 @@ impl Controller {
         let s = app.global::<Studio>();
         self.auto_sync_view();
         let rows = self.track_rows();
+        sync_model(&self.group_rails_model, self.group_rails(&rows));
         let p = self.doc.project();
         sync_model(&self.tracks_model, rows);
         // The folder's name once saved (a project folder renamed in the Finder shows its new name).
@@ -3042,10 +3050,6 @@ impl Controller {
         let mut send_first = 0;
         // Strips shown so far: the ordinary ones, then the returns, which stand beside the master.
         let mut shown = [0, 0];
-        // The group a strip belongs to (a group strip belongs to itself).
-        fn group_of<'a>(p: &'a dstudio_core::Project, t: &'a dstudio_core::Track) -> Option<&'a dstudio_core::Track> {
-            if t.is_group() { Some(t) } else { t.output.and_then(|g| p.track(g)).filter(|g| g.is_group()) }
-        }
         let strips: Vec<MixerStrip> = p
             .tracks
             .iter()
@@ -3056,22 +3060,17 @@ impl Controller {
                 (i, t, send_first - n, n)
             })
             .map(|(i, t, first, n)| {
-                let group = group_of(p, t);
-                let next_group = p.tracks.get(i + 1).and_then(|n| group_of(p, n)).map(|g| g.id);
                 let hidden = self.hidden_by_fold(t);
                 let count = &mut shown[usize::from(t.is_return())];
                 let col = *count;
                 *count += i32::from(!hidden);
-                (i, t, first, n, group, next_group, hidden, col)
+                (i, t, first, n, hidden, col)
             })
-            .map(|(i, t, first, n, group, next_group, hidden, col)| MixerStrip {
+            .map(|(i, t, first, n, hidden, col)| MixerStrip {
                 column: col,
                 hidden,
-                bar: group.is_some(),
-                bar_color: group.map(|g| slint_color(track_color(g.color))).unwrap_or_default(),
-                bar_end: group.is_some_and(|g| next_group != Some(g.id) || self.collapsed.contains(&g.id)),
                 folded: self.collapsed.contains(&t.id),
-                group_muted: !t.is_group() && group.is_some_and(|g| g.mute),
+                group_muted: p.groups_around(t).any(|g| g.mute),
                 send_first: first,
                 send_count: n,
                 id: t.id.0 as i32,
@@ -3092,7 +3091,9 @@ impl Controller {
             .collect();
         s.set_strip_columns(shown[0]);
         s.set_strip_returns(shown[1]);
-        s.set_mixer_group_lanes(i32::from(strips.iter().any(|st| st.bar)));
+        let bars = self.group_bars();
+        s.set_mixer_group_lanes(bars.iter().map(|b| b.level + 1).max().unwrap_or(0));
+        sync_model(&self.group_bars_model, bars);
         sync_model(&self.strips_model, strips);
         s.set_master_gain_text(mixer::fmt_gain(gain_to_db(p.master.gain)).into());
         if self.strip_meters_model.row_count() != p.tracks.len() {

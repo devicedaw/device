@@ -793,7 +793,9 @@ impl Command {
 
 fn remove_track(p: &mut Project, track: TrackId) -> Result<Command, EditError> {
     let idx = p.track_index(track).ok_or(EditError::TrackNotFound(track))?;
-    // Sends to a removed return go with it, outputs routed to it fall back to the master.
+    // Sends to a removed return go with it; what played into it plays where it did, so the tracks
+    // of a group inside another stay in the outer one.
+    let output = p.tracks[idx].output;
     let mut restore = Vec::new();
     for t in p.tracks.iter_mut().filter(|t| t.id != track) {
         if t.sends.iter().any(|s| s.target == track) {
@@ -801,7 +803,7 @@ fn remove_track(p: &mut Project, track: TrackId) -> Result<Command, EditError> {
             t.sends.retain(|s| s.target != track);
         }
         if t.output == Some(track) {
-            restore.push(Command::SetTrackOutput { track: t.id, output: t.output.take() });
+            restore.push(Command::SetTrackOutput { track: t.id, output: std::mem::replace(&mut t.output, output) });
         }
         // Tracks playing one of its plugin's outputs go back to no input.
         if t.plugin_input.is_some_and(|i| i.track == track) {
@@ -2078,8 +2080,8 @@ fn kind_name(k: TrackKind) -> &'static str {
 /// Sends and output of track `id` (of `kind`; id 0 = a track not added yet), which sits at (or
 /// is inserted at) index `at` of the track list: each send into a different return track at
 /// 0 ..= +6 dB, and from a return only into a return after it (spec 016), so sends never loop;
-/// the output is the master or, for ordinary tracks, a return or group track. Returns and groups
-/// play into the master (groups don't nest).
+/// the output is the master or, for ordinary tracks, a return or group track. A group plays into
+/// the master or another group that is not inside it, a return into the master.
 fn validate_routing(
     p: &Project,
     id: TrackId,
@@ -2093,8 +2095,8 @@ fn validate_routing(
     // A track already in the list is passed over; one being inserted pushes the later ones down.
     let present = p.track_index(id).is_some();
     let later = |t: TrackId| p.track_index(t).is_some_and(|j| if present { j > at } else { j >= at });
-    if matches!(kind, TrackKind::Return | TrackKind::Group) && output.is_some() {
-        return Err(invalid("track", "a return or group track plays into the master"));
+    if kind == TrackKind::Return && output.is_some() {
+        return Err(invalid("track", "a return track plays into the master"));
     }
     for (i, s) in sends.iter().enumerate() {
         if !is_return_track(s.target) {
@@ -2114,6 +2116,13 @@ fn validate_routing(
         && !is_bus_track(o)
     {
         return Err(invalid("output", format!("{} is not a return or group track", o.0)));
+    }
+    // A group plays into the master or into another group, never into one that is inside it.
+    if let Some(o) = output.filter(|_| kind == TrackKind::Group) {
+        let into = p.track(o).filter(|o| o.is_group()).ok_or_else(|| invalid("output", "a group plays into a group or the master"))?;
+        if p.groups_around(into).any(|g| g.id == id) {
+            return Err(invalid("output", format!("group {} is inside group {}", o.0, id.0)));
+        }
     }
     Ok(())
 }

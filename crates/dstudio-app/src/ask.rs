@@ -278,7 +278,7 @@ impl Controller {
         let mut commands = Vec::new();
         let mut free: Vec<(TrackId, TrackKind)> =
             if new_tracks { Vec::new() } else { p.group_members(group).map(|t| (t.id, t.kind)).collect() };
-        let mut index = p.group_members(group).filter_map(|t| p.track_index(t.id)).max().or_else(|| p.track_index(group)).unwrap_or(0);
+        let mut index = p.group_end(group);
         let mut goes = Vec::new();
         for (from, kind) in self.incoming_tracks(&clips) {
             let to = match free.iter().position(|(_, k)| *k == kind) {
@@ -286,7 +286,6 @@ impl Controller {
                 None => {
                     let id = TrackId(next);
                     next += 1;
-                    index += 1;
                     let like = p.track(from);
                     let name = like.map_or(if kind == TrackKind::Audio { "Audio" } else { "Instrument" }, |t| t.name.as_str());
                     let mut track = Track::new(id, kind, name, crate::controller::next_track_color(p));
@@ -297,6 +296,7 @@ impl Controller {
                         track.synth = t.synth.clone();
                     }
                     commands.push(Command::AddTrack { index: Some(index), track });
+                    index += 1;
                     id
                 }
             };
