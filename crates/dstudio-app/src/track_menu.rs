@@ -135,7 +135,7 @@ impl Controller {
         let track =
             dstudio_core::Track::new(id, dstudio_core::TrackKind::Audio, "Audio", crate::controller::next_track_color(self.project()));
         if self.execute(Command::AddTrack { index: at, track }) {
-            self.select_track(id);
+            self.show_new_track(id);
             return Some(id);
         }
         None
@@ -178,8 +178,15 @@ impl Controller {
         if let Some(why) = fallback {
             self.set_status(why, 5);
         }
-        self.select_track(id);
+        self.show_new_track(id);
         Some(id)
+    }
+
+    /// Select a track that was just added, with its row in view.
+    fn show_new_track(&mut self, id: TrackId) {
+        self.select_track(id);
+        self.auto_sync_view(); // its row counts from now on
+        self.reveal_track(id);
     }
 
     pub fn track_menu_activate(&mut self, id: TrackId, action: MenuAction) {
@@ -317,5 +324,26 @@ impl Controller {
             s.set_track_drop_y(at.line);
             s.set_track_drop_depth(depth as i32);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_track_scrolls_into_view() {
+        let engine = std::sync::Arc::new(dstudio_engine::Engine::new(dstudio_engine::Config::default()).unwrap());
+        let mut c = Controller::new(engine, dstudio_core::Project::default());
+        c.lanes_size = (800.0, 330.0);
+        for _ in 0..4 {
+            let id = c.add_instrument_track_at(None, None).unwrap();
+            let i = c.project().track_index(id).unwrap();
+            let bottom = c.view.track_top(i) + c.view.pitch(i);
+            assert!(bottom <= c.view.pinned_top() + 0.5, "track {i} ends at {bottom}");
+        }
+        // One added at the top scrolls back up.
+        let id = c.add_audio_track_at(Some(0)).unwrap();
+        assert_eq!((c.project().track_index(id), c.view.scroll_y), (Some(0), 0.0));
     }
 }

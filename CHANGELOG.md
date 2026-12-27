@@ -147,6 +147,7 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 ### Fixed
 
 - The end of a long assistant answer is no longer left out of the chat.
+- A new track scrolls into view. Before, one added at the end of a longer song stayed out of sight.
 - Delete with an effect selected removes the effect. It used to delete the whole track.
 - Warped, reversed and step pattern clips can be split, and cut by a selected range. Before, only plain clips could, though
   imported audio is warped.

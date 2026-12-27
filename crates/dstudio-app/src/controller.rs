@@ -1391,14 +1391,8 @@ impl Controller {
     }
 
     pub fn add_audio_track(&mut self) -> Option<TrackId> {
-        // The new track goes after the ordinary tracks, before any return tracks.
-        let id = TrackId(self.project().next_id);
-        let track = Track::new(id, TrackKind::Audio, "Audio", next_track_color(self.project()));
-        if self.execute(Command::AddTrack { index: None, track }) {
-            self.select_track(id);
-            return Some(id);
-        }
-        None
+        // After the ordinary tracks, before any return tracks.
+        self.add_audio_track_at(None)
     }
 
     /// ⌘L with clips or a section selected: loop exactly that span and turn the loop on.

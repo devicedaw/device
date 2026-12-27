@@ -1,6 +1,6 @@
 # Point walks you through it
 
-Status: Draft · Spec: 068
+Status: Done · Spec: 068
 
 ## Problem
 
