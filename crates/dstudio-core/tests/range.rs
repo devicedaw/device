@@ -1,5 +1,5 @@
 //! Time-range edits (the timeline's Marquee tool): delete, duplicate and split over audio and
-//! MIDI tracks, each one exact undo step; clips that can't be split stay whole.
+//! MIDI tracks, each one exact undo step.
 
 use dstudio_core::range::{self, Piece, TimeRange};
 use dstudio_core::*;
@@ -104,19 +104,33 @@ fn split_leaves_the_range_as_its_own_clips_and_copy_cuts_to_it() {
 }
 
 #[test]
-fn clips_that_cannot_be_split_stay_whole() {
+fn a_range_cuts_reversed_clips_too_and_an_empty_one_does_nothing() {
     let (mut d, audio, _) = doc();
     let id = d.project().tracks[0].clips[0].id;
     let mut warp = d.project().tracks[0].clips[0].warp.clone();
     warp.reverse = true;
     d.execute(Command::SetClipWarp { clip: id, warp, label: "Reverse".into() }, Origin::User).unwrap();
     let before = d.project().clone();
-    // Crosses both edges of a reversed clip: nothing splits, so nothing is inside either.
     let r = TimeRange { start: BAR / 2, end: BAR, tracks: vec![audio] };
-    assert!(range::delete(&before, &r).is_none());
-    assert!(range::split(&before, &r).is_none());
+    assert_eq!(range::copy(&before, &r).len(), 1);
+    assert!(range::delete(&before, &r).is_some());
     // An empty range or one with no tracks does nothing.
     assert!(range::delete(&before, &TimeRange { start: BAR, end: BAR, tracks: vec![audio] }).is_none());
     assert!(range::copy(&before, &TimeRange { start: 0, end: BAR, tracks: vec![] }).is_empty());
     assert_eq!(d.project(), &before);
+}
+
+#[test]
+fn split_clips_cuts_every_clip_under_the_point_as_one_step() {
+    let (mut d, _, _) = doc();
+    let ids: Vec<ClipId> =
+        d.project().tracks.iter().flat_map(|t| t.clips.iter().map(|c| c.id).chain(t.midi_clips.iter().map(|c| c.id))).collect();
+    let before = d.project().tracks.clone();
+    assert!(range::split_clips(d.project(), ids.clone(), 2 * BAR).is_none(), "past every clip");
+    let (cmd, right) = range::split_clips(d.project(), ids, BAR).unwrap();
+    d.execute(cmd, Origin::User).unwrap();
+    assert_eq!((d.undo_label(), right.len()), (Some("Split 2 Clips"), 2));
+    assert_eq!(spans(d.project()), vec![(0, BAR), (0, BAR), (BAR, 2 * BAR), (BAR, 2 * BAR)]);
+    d.undo().unwrap();
+    assert_eq!(d.project().tracks, before);
 }

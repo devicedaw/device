@@ -109,3 +109,17 @@ fn takes_save_only_when_present() {
     let back: Clip = serde_json::from_str(&json).unwrap();
     assert!(back.takes.is_empty(), "clips saved without takes load without them");
 }
+
+#[test]
+fn removing_silence_keeps_the_takes_in_step() {
+    let (d, c) = doc();
+    let whole = d.project().clip(c).unwrap().clone();
+    // The recording in steps of 0.1 s: this pass is loud for its first and last half second.
+    let peaks: Vec<[f32; 2]> = (0..60).map(|i| if (45..55).contains(&i) { [0.0, 0.0] } else { [-0.4, 0.4] }).collect();
+    let (edit, ids) = dstudio_core::silence::remove(d.project(), &whole, &peaks, 4_800.0).unwrap();
+    let mut after = Document::new(d.project().clone());
+    after.execute(edit, Origin::User).unwrap();
+    for id in ids {
+        assert_eq!(after.project().clip(id).unwrap().takes, whole.takes);
+    }
+}

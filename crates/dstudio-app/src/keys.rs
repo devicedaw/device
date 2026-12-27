@@ -314,12 +314,7 @@ pub(crate) fn run_action(ctl: &Ctl, action: &str) -> bool {
                 None => c.cut_clip(),
             }
         }
-        "clip.remove_silence" => {
-            let mut c = ctl.borrow_mut();
-            if let Some(id) = c.selected_clip {
-                c.remove_silence(id);
-            }
-        }
+        "clip.remove_silence" => ctl.borrow_mut().remove_silence(),
         "clip.consolidate" | "clip.bounce_to_track" => {
             let mut c = ctl.borrow_mut();
             let Some(id) = c.selected_clip else { return true };

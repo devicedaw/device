@@ -4,8 +4,8 @@
 //! one `Command::Batch`, so undo, redo and scripting work as for any other edit. Clips crossing a
 //! range edge are split there first; the batch is worked out on a copy of the project so the ids
 //! of the split-off parts are known before it runs, which keeps redo exact. A clip that can't be
-//! split at an edge (warped or reversed audio, a pattern clip) is left whole and counts as outside
-//! the range, so an edit never half-applies.
+//! split at an edge (too short there) is left whole and counts as outside the range, so an edit
+//! never half-applies.
 
 use crate::command::Command;
 use crate::midi::MidiClip;
@@ -55,22 +55,41 @@ fn crossing(p: &Project, r: &TimeRange, at: Ticks) -> Vec<ClipId> {
     out
 }
 
-/// Split every clip crossing either edge, on a copy of `p`. Returns the splits that worked (with
-/// explicit ids, in order) and the copy after them.
+/// Split `clips` at `at` in `q`. Returns the splits that worked, with the ids of the right parts.
+fn split_in(q: &mut Project, clips: Vec<ClipId>, at: Ticks) -> (Vec<Command>, Vec<ClipId>) {
+    let (mut cmds, mut ids) = (Vec::new(), Vec::new());
+    for clip in clips {
+        let new_id = ClipId(q.next_id);
+        let cmd = Command::SplitClip { clip, at, new_id };
+        let mut trial = q.clone();
+        if cmd.clone().apply(&mut trial).is_ok() {
+            *q = trial;
+            cmds.push(cmd);
+            ids.push(new_id);
+        }
+    }
+    (cmds, ids)
+}
+
+/// Split every clip crossing either edge, on a copy of `p`. Returns the splits that worked and
+/// the copy after them.
 fn split_edges(p: &Project, r: &TimeRange) -> (Vec<Command>, Project) {
     let mut q = p.clone();
     let mut cmds = Vec::new();
     for at in [r.start, r.end] {
-        for clip in crossing(&q, r, at) {
-            let cmd = Command::SplitClip { clip, at, new_id: ClipId(q.next_id) };
-            let mut trial = q.clone();
-            if cmd.clone().apply(&mut trial).is_ok() {
-                q = trial;
-                cmds.push(cmd);
-            }
-        }
+        let clips = crossing(&q, r, at);
+        cmds.extend(split_in(&mut q, clips, at).0);
     }
     (cmds, q)
+}
+
+/// Split the clips of `clips` that `at` falls inside, as one edit, and the ids of their right
+/// parts; `None` when it falls inside none.
+pub fn split_clips(p: &Project, clips: Vec<ClipId>, at: Ticks) -> Option<(Command, Vec<ClipId>)> {
+    let (mut cmds, ids) = split_in(&mut p.clone(), clips, at);
+    let label = format!("Split {} Clips", cmds.len());
+    let cmd = if cmds.len() == 1 { cmds.pop() } else { batch(&label, cmds) };
+    Some((cmd?, ids))
 }
 
 /// Pieces lying wholly inside the range in `p` (after the edges were split), in track order.

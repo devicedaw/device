@@ -494,15 +494,20 @@ impl Controller {
 
     // ---------------------------------------------------------------- Consolidate (⌘J)
 
-    /// Joins clip `id` with the clips of its track that overlap it into one clip over their range.
+    /// Joins clip `id` with the other selected clips of its track, and the ones that overlap them,
+    /// into one clip over their range.
     /// Audio is rendered from the track alone (no devices, fader or pan) and replaces the clips
     /// with one unwarped clip; MIDI clips merge their notes. One undo step.
     pub fn consolidate_clip(&mut self, id: ClipId) {
         if self.clip_render.busy() {
             return self.set_status("Still rendering. One moment.", 3);
         }
+        let mut ids = vec![id];
+        if self.is_clip_selected(id) {
+            ids.extend(self.selected_clips());
+        }
         let p = self.project();
-        let Some(span) = render_plan::consolidate_group(p, id) else {
+        let Some(span) = render_plan::consolidate_group(p, &ids) else {
             return self.set_status("Consolidate: the clip is disabled or gone", 4);
         };
         if let Some(why) = span.clips.iter().find_map(|&c| self.render_block(c, false)) {

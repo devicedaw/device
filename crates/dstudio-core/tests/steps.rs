@@ -204,3 +204,13 @@ fn an_invalid_saved_pattern_loads_as_plain_midi() {
     assert!(m.pattern.is_none());
     assert_eq!(m.notes.len(), 6, "the notes survive");
 }
+
+#[test]
+fn a_reversed_pattern_plays_its_steps_back_to_front() {
+    let p =
+        StepPattern::default().toggled(36, 0).toggled(38, 4).with_lane(38, 4, StepLane::Tie, 3).with_lane(36, 0, StepLane::Velocity, 60);
+    let r = p.reversed();
+    let cells: Vec<(u8, u16, u8, u8)> = r.cells.iter().map(|c| (c.key, c.step, c.tie, c.velocity)).collect();
+    assert_eq!(cells, vec![(36, 15, 0, 60), (38, 8, 3, 100)]);
+    assert_eq!(r.reversed(), p);
+}

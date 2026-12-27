@@ -154,9 +154,8 @@ pub(super) fn clip_fade_steps() -> Vec<Step> {
             Box::new(|_, ctl| {
                 let mut c = ctl.borrow_mut();
                 let gap = c.project().tracks.iter().flat_map(|t| &t.clips).find(|k| k.name == "gap").map(|k| k.id);
-                if let Some(id) = gap {
-                    c.remove_silence(id);
-                }
+                c.select_clip(gap);
+                c.remove_silence();
             }),
         ),
         Check(

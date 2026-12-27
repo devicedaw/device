@@ -468,26 +468,33 @@ impl Controller {
         }
     }
 
-    /// ⌘R: reverse the selected clip. An audio clip plays backwards (pressing again plays it
+    /// ⌘R: reverse the selected clips. An audio clip plays backwards (pressing again plays it
     /// forwards); a MIDI clip's notes are mirrored in the clip, so the first note ends where the
-    /// clip ends. A step pattern is left alone (its steps are reversed in the step editor).
+    /// clip ends. A pattern's steps run backwards.
     pub fn reverse_clip(&mut self) {
-        let Some(id) = self.selected_clip else { return };
         // Each press is its own undo step: two quick reverses of one audio clip must not merge.
         self.doc.seal_coalescing();
         let p = self.project();
-        if let Some(m) = p.midi_clip(id) {
-            if m.pattern.is_some() {
-                self.set_status("Reverse: convert the pattern to MIDI first", 3);
-                return;
-            }
-            let notes = reversed_in_clip(&m.notes, m.length, m.clip_loop.as_ref());
-            if notes != m.notes {
-                self.execute(Command::Batch { label: "Reverse Clip".into(), commands: vec![Command::SetMidiNotes { clip: id, notes }] });
-            }
-        } else if let Some(c) = p.clip(id) {
-            let warp = dstudio_core::ClipWarp { reverse: !c.warp.reverse, ..c.warp.clone() };
-            self.set_clip_warp(id, warp, "Reverse Clip");
+        let commands: Vec<Command> = self
+            .selected_clips()
+            .into_iter()
+            .filter_map(|clip| {
+                if let Some(c) = p.clip(clip) {
+                    let warp = dstudio_core::ClipWarp { reverse: !c.warp.reverse, ..c.warp.clone() };
+                    return Some(Command::SetClipWarp { clip, warp, label: "Reverse Clip".into() });
+                }
+                let m = p.midi_clip(clip)?;
+                if let Some(pattern) = &m.pattern {
+                    let reversed = pattern.reversed();
+                    return (reversed != *pattern).then_some(Command::SetStepPattern { clip, pattern: Some(reversed) });
+                }
+                let notes = reversed_in_clip(&m.notes, m.length, m.clip_loop.as_ref());
+                (notes != m.notes).then_some(Command::SetMidiNotes { clip, notes })
+            })
+            .collect();
+        if !commands.is_empty() {
+            let label = if commands.len() == 1 { "Reverse Clip".into() } else { format!("Reverse {} Clips", commands.len()) };
+            self.execute(Command::Batch { label, commands });
         }
     }
 
@@ -518,54 +525,67 @@ impl Controller {
         }
     }
 
-    /// Whether the playhead lies inside clip id, which can be split there (audio
-    /// clips that are not warped or reversed, and MIDI clips that are not patterns).
+    /// The playhead is inside the clip, so Split can cut it there.
     pub(crate) fn can_split(&self, id: ClipId) -> bool {
         let p = self.project();
         let at = self.playhead_ticks();
-        if let Some((ti, ci)) = p.find_clip(id) {
-            let c = &p.tracks[ti].clips[ci];
-            return !c.warp.enabled && !c.warp.reverse && at > c.start && at < c.start + p.clip_length_ticks(c);
-        }
-        p.midi_clip(id).is_some_and(|c| c.pattern.is_none() && at > c.start && at < c.end())
+        let span = p.clip(id).map(|c| (c.start, c.start + p.clip_length_ticks(c)));
+        span.or_else(|| p.midi_clip(id).map(|c| (c.start, c.end()))).is_some_and(|(start, end)| at > start && at < end)
     }
 
-    /// ⌘E: cut the selected clip in two at the playhead and select the right part.
+    /// ⌘E: cut the selected clips in two at the playhead and select the right parts.
     pub fn split_clip(&mut self) {
-        let Some(id) = self.selected_clip else { return };
-        if !self.can_split(id) {
-            self.set_status("Move the playhead inside an audio clip (no warp or reverse) or a MIDI clip to split it", 3);
+        let clips = self.selected_clips();
+        if clips.is_empty() {
             return;
         }
-        let new_id = ClipId(self.project().next_id);
-        let at = self.playhead_ticks();
-        if self.execute(Command::SplitClip { clip: id, at, new_id }) {
-            self.select_clip(Some(new_id));
+        match dstudio_core::range::split_clips(self.project(), clips, self.playhead_ticks()) {
+            Some((cmd, right)) => {
+                if self.execute(cmd) {
+                    self.set_clip_selection(right);
+                }
+            }
+            None => self.set_status("Move the playhead inside a selected clip to split it", 3),
         }
     }
 
-    /// Clip menu › Remove silence: the clip becomes its audible parts (src/silence.rs in the core).
-    pub fn remove_silence(&mut self, id: ClipId) {
+    /// Clip menu › Remove silence: the selected audio clips become their audible parts
+    /// (src/silence.rs in the core). One undo step.
+    pub fn remove_silence(&mut self) {
         use dstudio_core::silence::{self, Refusal};
-        let p = self.project();
-        let Some(clip) = p.clip(id).cloned() else { return };
-        let Some(slot) = self.clip_engine_asset(&clip).and_then(|ea| self.peaks.slot(ea)) else {
-            return self.set_status("The clip's audio is still loading", 3);
-        };
-        let rate = p.asset(clip.asset).map_or(self.rate, |a| a.sample_rate);
-        let step = crate::peaks::L0_FRAMES as f64 * rate / self.rate;
-        let peaks = &self.peaks.data[slot.base as usize..(slot.base + slot.len0) as usize];
-        match silence::remove(p, &clip, peaks, step) {
-            Ok((edit, parts)) => {
-                if self.execute(edit) {
-                    let n = parts.len();
-                    self.set_clip_selection(parts);
-                    self.set_status(format!("Silence removed: {n} clip{} left", if n == 1 { "" } else { "s" }), 3);
+        let clips: Vec<_> = self.selected_clips().into_iter().filter_map(|id| self.project().clip(id).cloned()).collect();
+        // Each clip's edit is worked out after the ones before it, for the ids of the new parts.
+        let mut p = self.project().clone();
+        let (mut commands, mut parts, mut refused) = (Vec::new(), Vec::new(), None);
+        for clip in clips {
+            let Some(slot) = self.clip_engine_asset(&clip).and_then(|ea| self.peaks.slot(ea)) else {
+                return self.set_status("The clip's audio is still loading", 3);
+            };
+            let rate = p.asset(clip.asset).map_or(self.rate, |a| a.sample_rate);
+            let step = crate::peaks::L0_FRAMES as f64 * rate / self.rate;
+            let peaks = &self.peaks.data[slot.base as usize..(slot.base + slot.len0) as usize];
+            match silence::remove(&p, &clip, peaks, step) {
+                Ok((edit, ids)) if edit.clone().apply(&mut p).is_ok() => {
+                    commands.push(edit);
+                    parts.extend(ids);
                 }
+                Ok(_) => {}
+                Err(why) => refused = Some(why),
             }
-            Err(Refusal::AllSilent) => self.set_status("The whole clip is below the threshold", 3),
-            Err(Refusal::NoSilence) => self.set_status("No silence found in the clip", 3),
-            Err(Refusal::Looping) => self.set_status("Turn the clip's loop off to remove silence", 3),
+        }
+        if !commands.is_empty() {
+            if self.execute(Command::Batch { label: "Remove Silence".into(), commands }) {
+                let n = parts.len();
+                self.set_clip_selection(parts);
+                self.set_status(format!("Silence removed: {n} clip{} left", if n == 1 { "" } else { "s" }), 3);
+            }
+            return;
+        }
+        match refused {
+            Some(Refusal::AllSilent) => self.set_status("The whole clip is below the threshold", 3),
+            Some(Refusal::NoSilence) => self.set_status("No silence found in the clip", 3),
+            Some(Refusal::Looping) => self.set_status("Turn the clip's loop off to remove silence", 3),
+            None => {}
         }
     }
 
@@ -711,21 +731,29 @@ impl Controller {
         self.execute(Command::Batch { label: "Rename Clip".into(), commands: cmds });
     }
 
-    /// Whole-clip MIDI transforms from the context menu.
-    fn menu_midi(&mut self, id: ClipId, f: impl FnOnce(&Self, &MidiClip) -> Option<Vec<dstudio_core::Note>>, label: &str) {
-        let Some(c) = self.project().midi_clip(id).cloned() else { return };
-        if c.notes.is_empty() {
-            self.set_status(format!("{label}: the clip has no notes"), 2);
-            return;
-        }
-        match f(self, &c) {
-            Some(mut notes) => {
-                midi::sort_notes(&mut notes);
-                if notes != c.notes {
-                    self.execute(Command::Batch { label: label.into(), commands: vec![Command::SetMidiNotes { clip: id, notes }] });
+    /// Whole-clip MIDI transforms from the context menu, on every selected MIDI clip. One undo step.
+    fn menu_midi(&mut self, f: impl Fn(&MidiClip) -> Option<Vec<dstudio_core::Note>>, label: &str) {
+        let p = self.project();
+        let clips: Vec<&MidiClip> =
+            self.selected_clips().into_iter().filter_map(|id| p.midi_clip(id)).filter(|c| !c.notes.is_empty()).collect();
+        let mut problem = clips.is_empty().then_some("the clip has no notes");
+        let mut commands = Vec::new();
+        for c in clips {
+            match f(c) {
+                Some(mut notes) => {
+                    midi::sort_notes(&mut notes);
+                    if notes != c.notes {
+                        commands.push(Command::SetMidiNotes { clip: c.id, notes });
+                    }
                 }
+                None => problem = Some("notes would leave the MIDI range"),
             }
-            None => self.set_status(format!("{label}: notes would leave the MIDI range"), 3),
+        }
+        if !commands.is_empty() {
+            self.execute(Command::Batch { label: label.into(), commands });
+        }
+        if let Some(why) = problem {
+            self.set_status(format!("{label}: {why}"), 3);
         }
     }
 
@@ -766,7 +794,7 @@ impl Controller {
         let pattern = p.midi_clip(id).is_some_and(|c| c.pattern.is_some());
         let disabled =
             p.find_clip(id).map(|(t, c)| p.tracks[t].clips[c].disabled).or_else(|| p.midi_clip(id).map(|c| c.disabled)).unwrap_or(false);
-        let splittable = self.can_split(id);
+        let splittable = self.selected_clips().iter().any(|&c| self.can_split(c));
         use MenuAction::*;
         let takes = p.clip(id).map_or(0, |c| c.takes.len());
         let mut items = vec![
@@ -980,7 +1008,7 @@ impl Controller {
             MenuAction::Consolidate => self.consolidate_clip(id),
             MenuAction::Ask => self.ask_about_clip(id),
             MenuAction::Resample => self.bounce_clip(id),
-            MenuAction::RemoveSilence => self.remove_silence(id),
+            MenuAction::RemoveSilence => self.remove_silence(),
             MenuAction::SendToSampler => {
                 self.send_to_sampler(id);
             }
@@ -994,12 +1022,12 @@ impl Controller {
             }
             MenuAction::Quantize => {
                 let (g, a) = (midi::grid_ticks(self.pr.grid), self.pr.quant_amount);
-                self.menu_midi(id, |_, c| Some(midi::quantize(&c.notes, g, a)), "Quantize Notes");
+                self.menu_midi(|c| Some(midi::quantize(&c.notes, g, a)), "Quantize Notes");
             }
             MenuAction::Humanize => {
                 let a = self.pr.humanize_amount;
-                let seed = id.0 ^ self.doc.revision();
-                self.menu_midi(id, |_, c| Some(midi::humanize(&c.notes, a, seed)), "Humanize Notes");
+                let seed = self.doc.revision();
+                self.menu_midi(|c| Some(midi::humanize(&c.notes, a, c.id.0 ^ seed)), "Humanize Notes");
             }
             MenuAction::ToPattern | MenuAction::ToMidi => self.convert_clip(id),
             MenuAction::ClipChords => self.write_clip_chords(id),
@@ -1065,7 +1093,7 @@ impl Controller {
         }
         let Some(&(_, _, semis)) = TRANSPOSE.get(index) else { return };
         self.menu_close();
-        self.menu_midi(id, |_, c| midi::transpose(&c.notes, semis), "Transpose Notes");
+        self.menu_midi(|c| midi::transpose(&c.notes, semis), "Transpose Notes");
     }
 
     // ---------------------------------------------------------------- view models
