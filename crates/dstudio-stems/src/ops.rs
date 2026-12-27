@@ -57,27 +57,6 @@ pub struct Walk {
 
 pub const PLAIN: Walk = Walk { stride: 1, dilation: 1, pad: 0 };
 
-/// Adds the convolution of `x` with `w` (taps, in, out) to `out`, `len` long, from tap `at` of a
-/// larger kernel on (`w` holds `taps` of them).
-fn add_conv(out: &mut [f32], len: usize, first: usize, x: &[f32], x_len: usize, w: &[f32], taps: usize, walk: Walk) {
-    let channels = x.len() / x_len;
-    let rows = out.len() / len;
-    for tap in 0..taps {
-        // Column j of the output hears column j * stride + shift of the input, where there is one.
-        let shift = (tap * walk.dilation) as isize - walk.pad as isize;
-        let from = (-shift).max(0) as usize;
-        let from = from.div_ceil(walk.stride);
-        let end = x_len as isize - shift;
-        let to = if end <= 0 { 0 } else { (end as usize).div_ceil(walk.stride) }.min(len);
-        if from >= to {
-            continue;
-        }
-        let at = ((from * walk.stride) as isize + shift) as usize;
-        let weights = (&w[first * channels * taps + tap..], Stride(channels * taps, taps));
-        add_product((rows, channels, to - from), weights, (&x[at..], Stride(x_len, walk.stride)), (&mut out[from..], Stride(len, 1)));
-    }
-}
-
 fn fill_bias(rows: &mut [f32], len: usize, first: usize, bias: &Tensor) {
     for (row, b) in rows.chunks_exact_mut(len).zip(&bias.data[first..]) {
         row.fill(*b);
@@ -86,12 +65,24 @@ fn fill_bias(rows: &mut [f32], len: usize, first: usize, bias: &Tensor) {
 
 /// A convolution along the rows of `x`.
 pub fn conv(x: &[f32], x_len: usize, weight: &Tensor, bias: &Tensor, walk: Walk) -> Vec<f32> {
-    let taps = weight.dims[0];
+    let (taps, channels) = (weight.dims[0], weight.dims[1]);
     let len = (x_len + 2 * walk.pad - walk.dilation * (taps - 1) - 1) / walk.stride + 1;
     let mut out = vec![0.0; bias.data.len() * len];
     by_rows(&mut out, len, |first, rows| {
         fill_bias(rows, len, first, bias);
-        add_conv(rows, len, first, x, x_len, &weight.data, taps, walk);
+        for tap in 0..taps {
+            // Column j of the output hears column j * stride + shift of the input, where there is one.
+            let shift = (tap * walk.dilation) as isize - walk.pad as isize;
+            let from = ((-shift).max(0) as usize).div_ceil(walk.stride);
+            let to = ((x_len as isize - shift).max(0) as usize).div_ceil(walk.stride).min(len);
+            if from >= to {
+                continue;
+            }
+            let heard = &x[((from * walk.stride) as isize + shift) as usize..];
+            let weights = (&weight.data[first * channels * taps + tap..], Stride(channels * taps, taps));
+            let size = (rows.len() / len, channels, to - from);
+            add_product(size, weights, (heard, Stride(x_len, walk.stride)), (&mut rows[from..], Stride(len, 1)));
+        }
     });
     out
 }
