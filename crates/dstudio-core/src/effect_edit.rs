@@ -4,7 +4,7 @@
 
 use crate::builtin::rack;
 use crate::modulation::{head_of, is_rack, members, outputs};
-use crate::{Command, Device, DeviceId, Project, TrackId};
+use crate::{Command, Device, DeviceId, Project, TrackId, TrackKind};
 use std::collections::HashMap;
 
 /// Chain indices of `sel` on track `t`, sorted, with every selected chain's members added.
@@ -65,6 +65,57 @@ pub fn duplicate(p: &Project, track: TrackId, sel: &[DeviceId]) -> Option<Comman
         })
         .collect();
     Some(Command::Batch { label: "Duplicate Effects".into(), commands })
+}
+
+/// The selected effects (a selected chain with its members) for the clipboard, in chain order.
+pub fn copied(devs: &[Device], sel: &[DeviceId]) -> Vec<Device> {
+    expand(devs, sel).into_iter().map(|i| devs[i].clone()).collect()
+}
+
+/// Copies of `src`, effects of any track, on `track`: after its device `after` (in the same chain,
+/// unless a chain is among the copies), else at the end. Fresh ids; a chain or modulation link that
+/// names a device outside `src` is dropped. MIDI effects go on instrument tracks only. None when
+/// nothing is left to add.
+pub fn paste(p: &Project, track: TrackId, after: Option<DeviceId>, src: &[Device], label: &str) -> Option<Command> {
+    let t = p.track(track)?;
+    let src: Vec<&Device> = src.iter().filter(|d| t.kind == TrackKind::Instrument || !crate::builtin::is_note_effect(d)).collect();
+    let map: HashMap<DeviceId, DeviceId> = src.iter().zip(p.next_id..).map(|(d, id)| (d.id, DeviceId(id))).collect();
+    let after = after.and_then(|id| t.devices.iter().position(|d| d.id == id));
+    let head = after.and_then(|i| if is_rack(&t.devices[i]) { Some(i) } else { head_of(&t.devices, i) });
+    let (at, chain) = match (after, head) {
+        // A selected head stands for its whole chain, and chains don't go in chains.
+        (Some(i), Some(h)) if i == h || src.iter().any(|d| is_rack(d) || outputs(d) > 0) => (Some(members(&t.devices, h).end), None),
+        (Some(i), Some(h)) => (Some(i + 1), Some(t.devices[h].id)),
+        (Some(i), None) => (Some(i + 1), None),
+        (None, _) => (None, None),
+    };
+    let commands: Vec<Command> = src
+        .into_iter()
+        .enumerate()
+        .map(|(k, d)| {
+            let mut d = d.clone();
+            d.id = map[&d.id];
+            d.chain = d.chain.and_then(|c| map.get(&c).copied()).or(chain);
+            d.links.retain_mut(|l| match map.get(&l.target) {
+                Some(t) => {
+                    l.target = *t;
+                    true
+                }
+                None => false,
+            });
+            Command::AddDevice { track, index: at.map(|at| at + k), device: d }
+        })
+        .collect();
+    (!commands.is_empty()).then(|| Command::Batch { label: label.into(), commands })
+}
+
+/// Takes the selected effects (a selected chain with its members) away. Labelled "Remove Effects".
+pub fn remove(p: &Project, track: TrackId, sel: &[DeviceId]) -> Option<Command> {
+    let devs = &p.track(track)?.devices;
+    // Members go before their head.
+    let commands: Vec<Command> = expand(devs, sel).into_iter().rev().map(|i| Command::RemoveDevice { device: devs[i].id }).collect();
+    let label = if commands.len() == 1 { "Remove Effect" } else { "Remove Effects" };
+    (!commands.is_empty()).then(|| Command::Batch { label: label.into(), commands })
 }
 
 /// A new chain holding the selected effects, in their order, where the first one was. Only
@@ -187,6 +238,37 @@ mod tests {
         let (mut doc, t, ids) = setup(&["[", "channeleq", "compressor", "]"]);
         assert!(doc.execute(duplicate(doc.project(), t, &[ids[1]]).unwrap(), crate::Origin::User).is_ok());
         assert_eq!(names(&doc, t), ["device-rack", "  channeleq", "  channeleq", "  compressor"]);
+    }
+
+    #[test]
+    fn copies_of_effects_can_go_on_any_track() {
+        let (mut doc, t, ids) = setup(&["[", "channeleq", "compressor", "]", "delay", "arpeggiator"]);
+        let from = doc.project().track(t).unwrap().devices.clone();
+        let other = doc.project().tracks.iter().find(|o| o.kind == TrackKind::Instrument && o.id != t).unwrap().id;
+        let audio = doc.project().tracks.iter().find(|o| o.kind == TrackKind::Audio).unwrap().id;
+        // A chain comes with its members, and the copies are a chain of their own.
+        let chain = copied(&from, &[ids[0]]);
+        let run = |doc: &mut Document, cmd: Option<Command>| assert!(doc.execute(cmd.unwrap(), crate::Origin::User).is_ok());
+        let cmd = paste(doc.project(), other, None, &chain, "Paste Effects");
+        run(&mut doc, cmd);
+        assert_eq!(names(&doc, other), ["device-rack", "  channeleq", "  compressor"]);
+        let copy = doc.project().track(other).unwrap().devices.clone();
+        assert!(copy.iter().all(|d| !ids.contains(&d.id)) && members(&copy, 0) == (1..3));
+        // An effect at a member joins the chain there; a chain goes after it.
+        let cmd = paste(doc.project(), other, Some(copy[1].id), &copied(&from, &[ids[3]]), "Paste Effect");
+        run(&mut doc, cmd);
+        let cmd = paste(doc.project(), other, Some(copy[1].id), &chain, "Paste Effects");
+        run(&mut doc, cmd);
+        let first = ["device-rack", "  channeleq", "  delay", "  compressor"];
+        assert_eq!(names(&doc, other), [&first[..], &["device-rack", "  channeleq", "  compressor"]].concat());
+        // MIDI effects have nothing to work on on an audio track.
+        assert!(paste(doc.project(), audio, None, &copied(&from, &[ids[4]]), "Paste Effect").is_none());
+        // Taking the chain away takes its members.
+        let cmd = remove(doc.project(), t, &[ids[0]]);
+        run(&mut doc, cmd);
+        assert_eq!(names(&doc, t), ["delay", "arpeggiator"]);
+        doc.undo().unwrap();
+        assert_eq!(doc.project().track(t).unwrap().devices, from);
     }
 
     #[test]

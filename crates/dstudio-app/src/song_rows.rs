@@ -341,6 +341,7 @@ impl Controller {
             // The latest copy is what pastes, whatever it was of.
             (self.clipboard, self.tools.clipboard) = (None, None);
             self.clipboard_rest.clear();
+            self.effects_paste_next = false;
             self.song_rows.clipboard = v.into_iter().map(|c| ChordEvent { start: c.start - from, ..c }).collect();
         }
     }

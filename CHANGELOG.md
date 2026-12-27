@@ -32,6 +32,8 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 - **Loop** in a clip's menu loops the selected clips without opening the clip editor.
 - Click an instrument track's icon, or choose **Open** with the instrument's name in the track's menu, to open its
   instrument.
+- Right-click a device to replace, cut, copy, paste, duplicate or remove it. ⌘C, ⌘X, ⌘V and Delete work on the selected
+  effects, on any track, and dragging a device onto another track copies it there.
 - Groups inside groups: ⌘G on a group, or on a track in one, puts a group around it there. Drag a track's header into a
   group or out of it; the line shows which group it lands in.
 - **File › Collect All and Save** copies every audio file a project uses into the project folder, so you can move the
@@ -124,6 +126,7 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 
 ### Fixed
 
+- Delete with an effect selected removes the effect. It used to delete the whole track.
 - Warped, reversed and step pattern clips can be split, and cut by a selected range. Before, only plain clips could, though
   imported audio is warped.
 - ⌘E, ⌘R, ⌘L and the clip menu's Remove silence, Transpose, Quantize and Humanize work on every selected clip, and

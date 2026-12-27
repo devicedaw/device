@@ -1216,3 +1216,9 @@ them to the engine, which evaluates a curve every 16 frames (`FadeCurve`). In th
 
 `Drag::Move::new_track` marks an ⌥-drag below the last track; `copy_clips_to_new_tracks` builds the tracks from `track_copies`.
 `arm_selected_tracks` runs before a take, and `loop_command` is the one place that turns a clip's loop on or off.
+
+### 2026-12-27: moving devices around (spec 063)
+
+`effect_edit::paste` is the one way copies of devices get onto a track: ⌘V, Paste effects in the track menu and a card dropped on
+another track. `effects_paste_next` says that effects were copied last. `Condition::ClipsOrEffectsSelected` lets the clip keys
+reach the selected effects, and `clip.delete` looks at those first.

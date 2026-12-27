@@ -554,6 +554,8 @@ pub struct Controller {
     pub section_clipboard: Option<(dstudio_core::Section, dstudio_core::section_follow::SectionContent)>,
     /// Track menu › Copy effects: the copied track's insert devices, in chain order.
     pub effects_clipboard: Vec<dstudio_core::Device>,
+    /// Whether effects were the last thing copied, so ⌘V pastes them.
+    pub effects_paste_next: bool,
     /// Counts presses on the lanes and the clip editors; the UI moves the keyboard focus back to
     /// the shortcuts on each, so an open name field commits (Studio.press-epoch).
     pub press_epoch: i32,
@@ -774,6 +776,7 @@ impl Controller {
             rename_section: None,
             section_clipboard: None,
             effects_clipboard: Vec::new(),
+            effects_paste_next: false,
             press_epoch: 0,
             lane_last_down: None,
             lane_playhead_before: None,

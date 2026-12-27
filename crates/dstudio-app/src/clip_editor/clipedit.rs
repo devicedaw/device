@@ -643,6 +643,7 @@ impl Controller {
         // The newest copy is what ⌘V pastes: a copied range gives way to these clips.
         self.tools.clipboard = None;
         self.song_rows.clipboard.clear();
+        self.effects_paste_next = false;
         self.clipboard_automation = self.automation_under(&self.selected_clips()).into_iter().collect();
         self.clipboard = Some(first);
         self.clipboard_rest = items.collect();

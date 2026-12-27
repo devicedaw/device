@@ -1,11 +1,26 @@
 //! Selected effects in the device chain: a press on an effect card's header selects it (Shift or
 //! Cmd adds it to the selection or takes it out), and the FX slot keys act on the selection:
 //! Duplicate selected effects (⌘D), Create chain from selected effects (⌘G), Unpack selected
-//! chain (⌘⇧G). Selecting a clip, a section or a range, or pressing Escape, clears it.
+//! chain (⌘⇧G), copy, cut, paste and Delete. A right-click on a card's header has the same in a
+//! menu, and dragging a card onto another track copies it there. Selecting a clip, a section or a
+//! range, or pressing Escape, clears it.
 
 use crate::controller::Controller;
-use dstudio_core::effect_edit;
-use dstudio_core::{DeviceId, TrackId};
+use crate::devices::{DevMenu, MenuPick};
+use dstudio_core::{Device, DeviceId, PluginFormat, TrackId, TrackKind, builtin, effect_edit, modulation as modu};
+
+/// The rows of a card's right-click menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CardAction {
+    /// Opens the list of what it can be replaced with.
+    Replace,
+    Window,
+    Cut,
+    Copy,
+    Paste,
+    Duplicate,
+    Remove,
+}
 
 impl Controller {
     /// The selected track's effects that are selected, in chain order.
@@ -64,6 +79,147 @@ impl Controller {
         let before = self.device_ids(t);
         if self.execute(cmd) {
             self.devices.fx_sel = self.device_ids(t).into_iter().filter(|d| !before.contains(d)).collect();
+        }
+    }
+
+    /// Puts `devices` on the clipboard for effects; ⌘V pastes them next.
+    pub(crate) fn effects_copied(&mut self, devices: Vec<Device>) {
+        let n = devices.len();
+        self.effects_paste_next = n > 0;
+        self.effects_clipboard = devices;
+        self.set_status(format!("Copied {n} effect{}", if n == 1 { "" } else { "s" }), 3);
+    }
+
+    /// ⌘C with effects selected.
+    pub fn copy_selected_effects(&mut self) {
+        let Some(t) = self.fx_track().and_then(|t| self.project().track(t)) else { return };
+        let devices = effect_edit::copied(&t.devices, &self.selected_effects());
+        self.effects_copied(devices);
+    }
+
+    /// ⌘X with effects selected.
+    pub fn cut_selected_effects(&mut self) {
+        self.copy_selected_effects();
+        self.delete_selected_effects();
+    }
+
+    /// Delete with effects selected: they go, a chain with what is in it.
+    pub fn delete_selected_effects(&mut self) {
+        let Some(t) = self.fx_track() else { return };
+        let sel = self.selected_effects();
+        let Some(cmd) = effect_edit::remove(self.project(), t, &sel) else { return };
+        let gone = self.project().track(t).map(|t| effect_edit::copied(&t.devices, &sel)).unwrap_or_default();
+        for d in gone {
+            self.engine.close_plugin_editor(d.id);
+            self.devices.editors.remove(&d.id);
+            self.devices.windows.remove(&d.id);
+        }
+        if self.execute(cmd) {
+            self.devices.fx_sel.clear();
+        }
+    }
+
+    /// The copied effects at the end of `track`'s chain, or with None on the selected track after
+    /// its selected effects. One undo step; the copies end up selected.
+    pub fn paste_effects(&mut self, track: Option<TrackId>) {
+        let after = if track.is_none() { self.selected_effects().last().copied() } else { None };
+        let Some(t) = track.or(self.selected_track) else { return };
+        let src = std::mem::take(&mut self.effects_clipboard);
+        let label = if src.len() == 1 { "Paste Effect" } else { "Paste Effects" };
+        self.place_copies(t, after, &src, label);
+        self.effects_clipboard = src;
+    }
+
+    /// Copies of `src` on `track`. False when it can't hold any of them.
+    fn place_copies(&mut self, track: TrackId, after: Option<DeviceId>, src: &[Device], label: &str) -> bool {
+        let Some(cmd) = effect_edit::paste(self.project(), track, after, src, label) else {
+            if !src.is_empty() {
+                self.set_status("MIDI effects work on notes: choose an instrument track", 4);
+            }
+            return false;
+        };
+        let before = self.device_ids(track);
+        let done = self.execute(cmd);
+        if done && self.selected_track == Some(track) {
+            self.devices.fx_sel = self.device_ids(track).into_iter().filter(|d| !before.contains(d)).collect();
+        }
+        done
+    }
+
+    /// The track that a drag of card `id` at window (x, y) would copy its device to: another one
+    /// whose row is under the pointer, when it can hold the device.
+    pub(crate) fn card_drop_track(&self, id: DeviceId, (x, y): (f32, f32)) -> Option<TrackId> {
+        let t = self.track_under(x, y).filter(|&t| self.track_of(id).is_some_and(|from| from.id != t))?;
+        let notes = self.project().device(id).is_some_and(builtin::is_note_effect);
+        (!notes || self.project().track(t).is_some_and(|t| t.kind == TrackKind::Instrument)).then_some(t)
+    }
+
+    /// Release of card `id` on `track`: a copy of the device, a chain with its effects, at the end
+    /// of that track's chain.
+    pub(crate) fn copy_card_to(&mut self, id: DeviceId, track: TrackId) {
+        let src = self.track_of(id).map(|t| effect_edit::copied(&t.devices, &[id])).unwrap_or_default();
+        if self.place_copies(track, None, &src, "Copy Effect to Track") {
+            let name = src[0].display_name().to_string();
+            let to = self.project().track(track).map(|t| t.name.clone()).unwrap_or_default();
+            self.set_status(format!("{name} copied to {to}"), 3);
+        }
+    }
+
+    /// Right-click on a card's header, at window (x, y).
+    pub fn card_menu(&mut self, id: DeviceId, x: f32, y: f32) {
+        let Some(d) = self.project().device(id) else { return };
+        let plugin = d.plugin.format != PluginFormat::Builtin;
+        let instrument = self.track_of(id).is_some_and(|t| t.instrument_plugin.as_ref().is_some_and(|i| i.id == id));
+        let window = plugin || builtin::def_of(d).is_some_and(crate::devices_ui::window::has_window);
+        let modulator = modu::outputs(d) > 0;
+        if !instrument {
+            self.effect_select(id, false);
+        }
+        let mut rows: Vec<(String, String, Option<MenuPick>, bool)> = Vec::new();
+        let mut row = |label: &str, keys: String, action: CardAction, on: bool, line: bool| {
+            rows.push((label.to_string(), keys, on.then_some(MenuPick::Card(id, action)), line));
+        };
+        if !modulator {
+            row("Replace", "›".into(), CardAction::Replace, true, false);
+        }
+        if window {
+            row("Open window", String::new(), CardAction::Window, true, false);
+        }
+        if !instrument {
+            row("Cut", self.key_text("clip.cut", ""), CardAction::Cut, true, window || !modulator);
+            row("Copy", self.key_text("edit.copy", ""), CardAction::Copy, true, false);
+            row("Paste", self.key_text("edit.paste", ""), CardAction::Paste, !self.effects_clipboard.is_empty(), false);
+            row("Duplicate", self.key_text("fx.duplicate", ""), CardAction::Duplicate, true, false);
+        }
+        if !instrument || plugin {
+            row("Remove", if instrument { String::new() } else { self.key_text("clip.delete", "") }, CardAction::Remove, true, true);
+        }
+        if rows.is_empty() {
+            return;
+        }
+        self.devices.menu = Some(DevMenu { pos: (x, y), w: 180.0, rows });
+        self.ui_dirty = true;
+    }
+
+    /// A row of that menu, which stood at window point `at`.
+    pub(crate) fn card_action(&mut self, id: DeviceId, action: CardAction, at: (f32, f32)) {
+        let instrument = self.track_of(id).is_some_and(|t| t.instrument_plugin.as_ref().is_some_and(|i| i.id == id));
+        match action {
+            CardAction::Replace if instrument => self.open_inst_menu(at.0, at.1),
+            CardAction::Replace if self.project().device(id).is_some_and(modu::is_rack) => {
+                self.chain_pick(MenuPick::ChainFolders(Some(id)), at);
+            }
+            CardAction::Replace => self.device_swap_menu(id, at.0, at.1),
+            CardAction::Window if self.project().device(id).is_some_and(|d| d.plugin.format != PluginFormat::Builtin) => {
+                self.device_edit(id);
+            }
+            CardAction::Window => self.device_window(id),
+            CardAction::Cut => self.cut_selected_effects(),
+            CardAction::Copy => self.copy_selected_effects(),
+            CardAction::Paste => self.paste_effects(None),
+            CardAction::Duplicate => self.duplicate_selected_effects(),
+            CardAction::Remove if instrument => self.device_remove(id),
+            CardAction::Remove => self.delete_selected_effects(),
         }
     }
 

@@ -152,6 +152,7 @@ pub enum Condition {
     ClipSelected,
     ClipsSelected,
     ClipOrSectionSelected,
+    ClipsOrEffectsSelected,
     RangeSelected,
     SectionSelected,
     FxSlotSelected,
@@ -191,6 +192,7 @@ impl Condition {
             Condition::ClipSelected => c.clips_selected >= 1,
             Condition::ClipsSelected => c.clips_selected >= 1,
             Condition::ClipOrSectionSelected => c.clips_selected >= 1 || c.section_selected,
+            Condition::ClipsOrEffectsSelected => c.clips_selected >= 1 || c.fx_slot_selected,
             Condition::RangeSelected => c.range_selected,
             Condition::SectionSelected => c.section_selected,
             Condition::FxSlotSelected => c.fx_slot_selected,
@@ -213,6 +215,7 @@ impl Condition {
             | Condition::TrackHeaderSelected
             | Condition::ClipsSelected
             | Condition::ClipOrSectionSelected
+            | Condition::ClipsOrEffectsSelected
             | Condition::CatalogFocused
             | Condition::ChatFocused => 2,
             Condition::ClipSelected | Condition::SectionSelected | Condition::FxSlotSelected => 3,
@@ -327,13 +330,13 @@ impl Keymap {
                 b("clip.duplicate", &["primary+d"], ClipsSelected),
                 b("section.duplicate", &["primary+d"], SectionSelected),
                 b("clip.insert_midi", &["primary+shift+m"], TrackSelected),
-                b("clip.cut", &["primary+x"], ClipsSelected),
-                b("edit.copy", &["primary+c"], ClipsSelected),
+                b("clip.cut", &["primary+x"], ClipsOrEffectsSelected),
+                b("edit.copy", &["primary+c"], ClipsOrEffectsSelected),
                 b("edit.paste", &["primary+v"], Always),
                 b("tool.scissors", &["t"], Always),
                 b("midi.paint_pen", &["b", "e"], MidiEditorFocused),
                 // Tracks / project
-                b("clip.delete", &["delete", "backspace"], ClipsSelected),
+                b("clip.delete", &["delete", "backspace"], ClipsOrEffectsSelected),
                 b("track.delete", &["delete", "backspace"], TrackHeaderSelected),
                 b("track.add_audio", &["primary+t"], Always),
                 b("track.add_instrument", &["primary+shift+t"], Always),

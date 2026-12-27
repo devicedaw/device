@@ -428,6 +428,8 @@ pub enum MenuPick {
     Link(DeviceId, u8, DeviceId, ModParam),
     /// Remove link `index` of a source.
     Unlink(DeviceId, usize),
+    /// A row of a card's right-click menu (src/devices_ui/effect_select.rs).
+    Card(DeviceId, crate::devices_ui::effect_select::CardAction),
     /// Card name menu: swap the device for another effect.
     Swap(DeviceId, Item),
     /// A new modulator without targets on the device's track.
@@ -453,6 +455,7 @@ pub struct CardDrag {
     pub id: DeviceId,
     pub start_x: f32,
     pub cur_x: f32,
+    pub cur_y: f32,
     pub active: bool,
 }
 
@@ -1271,17 +1274,13 @@ impl Controller {
     pub fn drop_target(&self, x: f32, y: f32, item: &Item) -> Option<DropTarget> {
         let l = self.layout();
         let (tx, tw) = (l.timeline_x(), l.timeline_w());
-        let (mx, my, mw, mh) = self.master_rect();
-        if item.kind() == PluginKind::Effect && !item.is_note_effect() && x >= mx && x < mx + mw && y >= my && y < my + mh {
-            return Some(DropTarget::Track(TrackId::MASTER));
-        }
-        let (top, bottom) = (78.0 + 66.5, my);
-        if x >= tx && x < tx + tw && y >= top && y < bottom {
-            return match self.view.track_at(y - top + self.view.tracks_top()).and_then(|i| self.project().tracks.get(i)) {
-                Some(t) => Some(DropTarget::Track(t.id)),
-                None if item.kind() == PluginKind::Instrument && y >= self.lanes_end_y() => Some(DropTarget::NewTrack),
-                None => None,
-            };
+        match self.track_under(x, y) {
+            Some(TrackId::MASTER) if item.kind() != PluginKind::Effect || item.is_note_effect() => {}
+            Some(t) => return Some(DropTarget::Track(t)),
+            None if x >= tx && x < tx + tw && y >= 78.0 + 66.5 && y < self.master_rect().1 => {
+                return (item.kind() == PluginKind::Instrument && y >= self.lanes_end_y()).then_some(DropTarget::NewTrack);
+            }
+            None => {}
         }
         if l.devices {
             let by = l.devices_y();
@@ -1296,6 +1295,20 @@ impl Controller {
             }
         }
         None
+    }
+
+    /// The track, or the master, whose row (header or lane) is at window (x, y).
+    pub(crate) fn track_under(&self, x: f32, y: f32) -> Option<TrackId> {
+        let l = self.layout();
+        let (mx, my, mw, mh) = self.master_rect();
+        if x >= mx && x < mx + mw && y >= my && y < my + mh {
+            return Some(TrackId::MASTER);
+        }
+        let top = 78.0 + 66.5;
+        if x < l.timeline_x() || x >= l.timeline_x() + l.timeline_w() || y < top || y >= my {
+            return None;
+        }
+        self.view.track_at(y - top + self.view.tracks_top()).and_then(|i| self.project().tracks.get(i)).map(|t| t.id)
     }
 
     /// Window y where the tracks end (the top of the empty area below them).
@@ -1582,15 +1595,18 @@ impl Controller {
     }
 
     /// Card header drag: phase 0 press, 1 move, 2 release; window x.
-    pub fn device_drag(&mut self, id: DeviceId, phase: i32, x: f32) {
+    pub fn device_drag(&mut self, id: DeviceId, phase: i32, x: f32, y: f32) {
         let is_insert = self.project().find_device(id).is_some_and(|(_, s)| matches!(s, dstudio_core::model::DeviceSlot::Insert(_)));
         match phase {
-            0 => self.devices.card_drag = is_insert.then_some(CardDrag { id, start_x: x, cur_x: x, active: false }),
+            0 => self.devices.card_drag = is_insert.then_some(CardDrag { id, start_x: x, cur_x: x, cur_y: y, active: false }),
             1 => {
                 if let Some(d) = self.devices.card_drag.as_mut() {
-                    d.cur_x = x;
-                    if (x - d.start_x).abs() > DRAG_SLOP {
-                        d.active = true;
+                    (d.cur_x, d.cur_y) = (x, y);
+                    d.active |= (x - d.start_x).abs() > DRAG_SLOP;
+                    // Straight up to a track: no slop, the row is far away.
+                    let over = self.card_drop_track(id, (x, y)).is_some();
+                    if let Some(d) = self.devices.card_drag.as_mut() {
+                        d.active |= over;
                     }
                     self.ui_dirty = true;
                 }
@@ -1600,6 +1616,9 @@ impl Controller {
                 self.ui_dirty = true;
                 if !d.active {
                     return;
+                }
+                if let Some(track) = self.card_drop_track(d.id, (d.cur_x, d.cur_y)) {
+                    return self.copy_card_to(d.id, track);
                 }
                 let Some((t, dstudio_core::model::DeviceSlot::Insert(from))) = self.project().find_device(d.id) else { return };
                 let track = t.id;
@@ -1715,6 +1734,7 @@ impl Controller {
                 return;
             }
             Some(MenuPick::Unlink(source, i)) => return self.mod_remove(source, i),
+            Some(MenuPick::Card(device, action)) => return self.card_action(device, action, m.pos),
             Some(MenuPick::Swap(device, item)) => return self.device_swap(device, item),
             Some(MenuPick::AddModulator(def, device)) => return self.add_modulator_near(def, device),
             Some(MenuPick::AddToChain(head, item)) => return self.add_to_chain(head, item),
@@ -1837,10 +1857,26 @@ impl Controller {
                 }
             }
             None => {
-                s.set_dnd_active(false);
-                s.set_dnd_target_visible(false);
+                // A card dragged over another track shows that it would be copied there.
+                let over = self
+                    .devices
+                    .card_drag
+                    .filter(|d| d.active)
+                    .and_then(|d| Some((d, self.track_rect(self.card_drop_track(d.id, (d.cur_x, d.cur_y))?)?)));
+                s.set_dnd_active(over.is_some());
+                s.set_dnd_target_visible(over.is_some());
                 s.set_dnd_clip_visible(false);
                 s.set_chain_marker_visible(false);
+                if let Some((d, (x, y, w, h))) = over {
+                    s.set_dnd_ok(true);
+                    s.set_dnd_x(d.cur_x);
+                    s.set_dnd_y(d.cur_y);
+                    s.set_dnd_label(self.project().device(d.id).map_or(String::new(), |d| d.display_name().to_string()).into());
+                    s.set_dnd_tx(x);
+                    s.set_dnd_ty(y);
+                    s.set_dnd_tw(w);
+                    s.set_dnd_th(h);
+                }
             }
         }
 
@@ -1870,7 +1906,7 @@ impl Controller {
         {
             let centre = x0 - scroll + (d.cur_x - d.start_x) + c.width / 2.0;
             let idx = self.chain_insert_index(&cards, centre, Some(d.id));
-            s.set_chain_marker_visible(true);
+            s.set_chain_marker_visible(self.card_drop_track(d.id, (d.cur_x, d.cur_y)).is_none());
             s.set_chain_marker_x(self.chain_marker_x((&cards, add_x, synth), c.note_effect, idx, Some(d.id)));
         }
         let cards: Vec<DeviceCard> = cards
@@ -2167,7 +2203,7 @@ pub(crate) mod tests {
             for i in 0..n + 20 {
                 c.devices.chain_scroll = 600.0 + step * (i % 40) as f32;
                 c.devices.card_drag =
-                    drag_step.map(|step| CardDrag { id: dragged, start_x: 0.0, cur_x: step * (i % 40) as f32, active: true });
+                    drag_step.map(|step| CardDrag { id: dragged, start_x: 0.0, cur_x: step * (i % 40) as f32, cur_y: 700.0, active: true });
                 let t0 = Instant::now();
                 c.push_devices(&s);
                 let pushed = t0.elapsed();

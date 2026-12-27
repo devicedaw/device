@@ -741,7 +741,8 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
     on!(on_device_remove, |c, id: i32| c.device_remove(dstudio_core::DeviceId(id as u64)));
     on!(on_device_use_synth, |c| c.device_use_synth());
     on!(on_device_select, |c, id: i32, extend: bool| c.effect_select(dstudio_core::DeviceId(id as u64), extend));
-    on!(on_device_drag, |c, id: i32, phase: i32, x: f32| c.device_drag(dstudio_core::DeviceId(id as u64), phase, x));
+    on!(on_device_drag, |c, id: i32, phase: i32, x: f32, y: f32| c.device_drag(dstudio_core::DeviceId(id as u64), phase, x, y));
+    on!(on_device_menu, |c, id: i32, x: f32, y: f32| c.card_menu(dstudio_core::DeviceId(id as u64), x, y));
     on!(on_panel_drag, |c, id: i32, p: i32, phase: i32, dy: f32, rate: f32, fine: bool| c.panel_drag(
         dstudio_core::DeviceId(id as u64),
         p,

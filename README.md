@@ -90,7 +90,8 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   Waveforms, clips and the playhead are drawn on the GPU, so the timeline stays at 60 fps with thousands of clips.
   Shortcuts cover the common moves: ⇧⌘T adds an instrument track, ⌘R reverses the selected clips, ⌘L loops the selected
   clips or marker, ⌘D duplicates the selected clips or marker. Click an effect's header to select it (⇧ or ⌘ for more);
-  ⌘D duplicates the selected effects, ⌘G puts them in a new chain and ⌘⇧G unpacks a selected chain. Settings › Shortcuts lists them all by section; click
+  ⌘C, ⌘X, ⌘V, ⌘D and Delete work on the selected effects, ⌘G puts them in a new chain and ⌘⇧G unpacks a selected chain.
+  Settings › Shortcuts lists them all by section; click
   one's keys to record new ones, search by name or key, and reset to the defaults at any time. Its Preset menu swaps in
   the keys of Ableton Live, Logic Pro, GarageBand, FL Studio, Fender Studio Pro, Bitwig, Pro Tools or BandLab. ↑/↓ select the track above
   or below, ⇧↑/⇧↓ (⌘⇧ for an octave) transpose the selected MIDI clips, U folds a group, A shows automation, I
@@ -156,7 +157,8 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   instrument plugin.
 - **Effects.** 44 built-in effects, from compression and saturation to modulation and audio restoration.
 - **Device chain.** A level meter after every device shows what it puts out, and the + between two devices
-  inserts another one right there, from your recent effects or any category.
+  inserts another one right there, from your recent effects or any category. Right-click a device to replace, copy or
+  remove it, and drag it onto another track to put a copy there.
 - **Modulation and chains.** An LFO and an Envelope Follower that move any device parameter, and Chains that group effects under eight
   macros. Save a chain to reuse it in any project, or start from one of 85 ready-made chains for vocals, drums, bass,
   guitar, keys and synths, pads and textures, FX and glitch, and mix and master.

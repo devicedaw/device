@@ -290,7 +290,9 @@ pub(crate) fn run_action(ctl: &Ctl, action: &str) -> bool {
         "edit.redo" => ctl.borrow_mut().redo(),
         "clip.delete" | "track.delete" => {
             let mut c = ctl.borrow_mut();
-            if !c.song_rows_delete() && !c.auto_delete_selected() {
+            if c.fx_slot_selected() {
+                c.delete_selected_effects();
+            } else if !c.song_rows_delete() && !c.auto_delete_selected() {
                 c.delete_selection();
             }
         }
@@ -311,6 +313,7 @@ pub(crate) fn run_action(ctl: &Ctl, action: &str) -> bool {
             let mut c = ctl.borrow_mut();
             match c.marker_shortcut_target() {
                 Some(s) => c.cut_section(s),
+                None if c.fx_slot_selected() => c.cut_selected_effects(),
                 None if c.chords_selected() => c.chords_cut(),
                 None => c.cut_clip(),
             }
@@ -325,6 +328,7 @@ pub(crate) fn run_action(ctl: &Ctl, action: &str) -> bool {
             let mut c = ctl.borrow_mut();
             match c.marker_shortcut_target() {
                 Some(s) => c.copy_section(s),
+                None if c.fx_slot_selected() => c.copy_selected_effects(),
                 None if c.chords_selected() => c.chords_copy(),
                 None => {
                     c.copy_clip();
@@ -343,6 +347,7 @@ pub(crate) fn run_action(ctl: &Ctl, action: &str) -> bool {
         "range.duplicate" => ctl.borrow_mut().range_duplicate(),
         "range.loop" => ctl.borrow_mut().range_loop(),
         "clip.split_at_range" => ctl.borrow_mut().range_split(),
+        "edit.paste" if ctl.borrow().effects_paste_next => ctl.borrow_mut().paste_effects(None),
         "edit.paste" if ctl.borrow().tools.clipboard.is_some() => {
             ctl.borrow_mut().range_paste();
         }

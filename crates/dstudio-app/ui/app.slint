@@ -1296,6 +1296,12 @@ component BottomPanel inherits Panel {
                     }
                 }
             }
+            // Anywhere in the gap a right-click opens the menu of the "+".
+            if g.plus: TouchArea {
+                pointer-event(e) => {
+                    if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) { Studio.chain-insert-menu(i, self.absolute-position.x + self.mouse-x, (self.absolute-position.y - Studio.menu-dy) + self.mouse-y); }
+                }
+            }
             if g.plus: Rectangle {
                 y: (265px - 16px) / 2; height: 16px;
                 accessible-role: button; accessible-label: "Insert device";

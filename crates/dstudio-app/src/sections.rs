@@ -475,6 +475,7 @@ impl Controller {
         let p = self.project();
         if let (Some(i), Some(content)) = (p.section_index(id), section_follow::capture(p, id)) {
             self.section_clipboard = Some((p.sections[i].clone(), content));
+            self.effects_paste_next = false;
         }
     }
 

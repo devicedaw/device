@@ -1372,7 +1372,8 @@ export global Studio {
     callback device-remove(int);                // RemoveDevice (closes its window first)
     callback device-use-synth();                // SetInstrumentPlugin(None)
     callback device-select(int, bool);         // card id, extend (Shift or Cmd): header press
-    callback device-drag(int, int, length);     // card id, phase 0/1/2, window x (MoveDevice on release)
+    callback device-drag(int, int, length, length);   // card id, phase 0/1/2, window x and y (moves it in the chain, or copies it to the track under it)
+    callback device-menu(int, length, length);        // right-click on a card's header, at window x and y
     callback chain-scroll-by(float);
     // Devices minimap (src/devices_ui/devminimap.rs): shown while the chain is wider than the panel. Tiles are strip-local;
     // the window is (x, w) in strip px; the strip reports its width for the self-test.

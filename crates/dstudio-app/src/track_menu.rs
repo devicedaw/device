@@ -129,36 +129,6 @@ impl Controller {
         }
     }
 
-    /// Copies of the copied effects at the end of `track`'s chain, with fresh ids (chain members
-    /// keep their head, macro and LFO links their targets among the copies). One undo step.
-    pub fn paste_effects(&mut self, track: TrackId) {
-        let src = self.effects_clipboard.clone();
-        if src.is_empty() || self.project().track(track).is_none_or(|t| t.is_bus()) {
-            return;
-        }
-        let first = self.project().next_id;
-        let map: std::collections::HashMap<dstudio_core::DeviceId, dstudio_core::DeviceId> =
-            src.iter().enumerate().map(|(i, d)| (d.id, dstudio_core::DeviceId(first + i as u64))).collect();
-        let commands = src
-            .iter()
-            .map(|d| {
-                let mut d = d.clone();
-                d.id = map[&d.id];
-                d.chain = d.chain.and_then(|c| map.get(&c).copied());
-                d.links.retain_mut(|l| match map.get(&l.target) {
-                    Some(t) => {
-                        l.target = *t;
-                        true
-                    }
-                    None => false,
-                });
-                Command::AddDevice { track, index: None, device: d }
-            })
-            .collect();
-        let label = if src.len() == 1 { "Paste Effect" } else { "Paste Effects" };
-        self.execute(Command::Batch { label: label.into(), commands });
-    }
-
     /// A new audio track at index `at` (the end of the ordinary tracks when None), selected.
     pub fn add_audio_track_at(&mut self, at: Option<usize>) -> Option<TrackId> {
         let id = TrackId(self.project().next_id);
@@ -235,11 +205,10 @@ impl Controller {
             MenuAction::OpenInstrument => self.open_instrument(id),
             MenuAction::TrackBounce => self.bounce_track_in_place(id),
             MenuAction::TrackCopyEffects => {
-                self.effects_clipboard = self.project().track(id).map(|t| t.devices.clone()).unwrap_or_default();
-                let n = self.effects_clipboard.len();
-                self.set_status(format!("Copied {n} effect{}", if n == 1 { "" } else { "s" }), 3);
+                let devices = self.project().track(id).map(|t| t.devices.clone()).unwrap_or_default();
+                self.effects_copied(devices);
             }
-            MenuAction::TrackPasteEffects => self.paste_effects(id),
+            MenuAction::TrackPasteEffects => self.paste_effects(Some(id)),
             MenuAction::TrackAutomation => self.auto_toggle_shown(),
             a @ (MenuAction::AddAudioTrack
             | MenuAction::AddInstrumentTrack
