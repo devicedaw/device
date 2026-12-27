@@ -253,6 +253,7 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
         1 => transport_fields::KeyChoice::Keep,
         _ => transport_fields::KeyChoice::Cancel,
     }));
+    on!(on_crash_answer, |c, restore: bool| c.crash_answer(restore));
     on!(on_general_toggle, |c, i: i32| c.general_toggle(i));
     on!(on_ai_apps_copy, |c| c.mcp_copied());
     on!(on_mcp_answer, |c, allow: bool| c.mcp_answer(allow));
@@ -323,6 +324,7 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
     on!(on_select_track, |c, id: i32| c.select_track(TrackId(id as u64)));
     on!(on_track_click, |c, id: i32, toggle: bool, range: bool| c.track_click(TrackId(id as u64), toggle, range));
     on!(on_track_menu, |c, id: i32, x: f32, y: f32| c.open_track_menu(TrackId(id as u64), x, y));
+    on!(on_open_instrument, |c, id: i32| c.open_instrument(TrackId(id as u64)));
     on!(on_record_options_toggle, |c| c.record_options(!c.rec.options));
     on!(on_record_options_dismiss, |c| c.record_options(false));
     on!(on_count_in_pick, |c, bars: i32| c.set_count_in_bars(bars.max(0) as u8));
@@ -739,7 +741,8 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
     on!(on_device_remove, |c, id: i32| c.device_remove(dstudio_core::DeviceId(id as u64)));
     on!(on_device_use_synth, |c| c.device_use_synth());
     on!(on_device_select, |c, id: i32, extend: bool| c.effect_select(dstudio_core::DeviceId(id as u64), extend));
-    on!(on_device_drag, |c, id: i32, phase: i32, x: f32| c.device_drag(dstudio_core::DeviceId(id as u64), phase, x));
+    on!(on_device_drag, |c, id: i32, phase: i32, x: f32, y: f32| c.device_drag(dstudio_core::DeviceId(id as u64), phase, x, y));
+    on!(on_device_menu, |c, id: i32, x: f32, y: f32| c.card_menu(dstudio_core::DeviceId(id as u64), x, y));
     on!(on_panel_drag, |c, id: i32, p: i32, phase: i32, dy: f32, rate: f32, fine: bool| c.panel_drag(
         dstudio_core::DeviceId(id as u64),
         p,

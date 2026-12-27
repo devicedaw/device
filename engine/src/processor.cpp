@@ -663,7 +663,17 @@ BlockPeaks render_block(const RenderGraph* graph, int64_t position, bool playing
                 const float* fr = ctx.fade_r();
                 const auto off = static_cast<uint32_t>(from - block_start);
                 const auto n = static_cast<uint32_t>(to - from);
-                // Linear ramps as multiplies (clip_fade_gain, without its divides per frame).
+                if (clip->curve_in != 0.0f || clip->curve_out != 0.0f) {
+                    FadeCurve in(clip->fade_in, clip->curve_in), out(clip->fade_out, clip->curve_out);
+                    for (uint32_t i = 0; i < n; ++i) {
+                        const int64_t at = from + i;
+                        const float g = in.gain(at - clip->timeline_start) * out.gain(clip->timeline_end - at);
+                        tl[off + i] += fl[i] * g;
+                        tr[off + i] += fr[i] * g;
+                    }
+                    continue;
+                }
+                // Straight ramps as multiplies.
                 const float r0 = static_cast<float>(from - clip->timeline_start);
                 const float left0 = static_cast<float>(clip->timeline_end - from);
                 const float fi = static_cast<float>(clip->fade_in);

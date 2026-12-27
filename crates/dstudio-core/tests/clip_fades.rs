@@ -44,33 +44,43 @@ fn fades(d: &Document) -> ClipFades {
 #[test]
 fn set_fades_undoes_and_rejects_negative_lengths() {
     let (mut d, c) = doc();
-    let f = ClipFades { fade_in: PPQ, fade_out: 2 * PPQ };
+    let f = ClipFades { fade_in: PPQ, fade_out: 2 * PPQ, ..Default::default() };
     d.execute(Command::SetClipFades { clip: c, fades: f }, Origin::User).unwrap();
     assert_eq!(fades(&d), f);
     assert_eq!(d.undo_label(), Some("Clip Fade Change"));
     d.undo().unwrap();
     assert_eq!(fades(&d), ClipFades::default());
-    let bad = ClipFades { fade_in: -1, fade_out: 0 };
+    let bent = ClipFades { in_curve: 0.5, out_curve: -0.25, ..f };
+    d.execute(Command::SetClipFades { clip: c, fades: bent }, Origin::User).unwrap();
+    let json = serde_json::to_string(&fades(&d)).unwrap();
+    assert_eq!(serde_json::from_str::<ClipFades>(&json).unwrap(), bent);
+    assert!(!serde_json::to_string(&f).unwrap().contains("curve"), "straight fades are saved as before");
+    assert!(d.execute(Command::SetClipFades { clip: c, fades: ClipFades { in_curve: 1.5, ..f } }, Origin::User).is_err());
+    d.undo().unwrap();
+    let bad = ClipFades { fade_in: -1, fade_out: 0, ..Default::default() };
     assert!(d.execute(Command::SetClipFades { clip: c, fades: bad }, Origin::User).is_err());
 }
 
 #[test]
 fn fades_clamp_to_the_clip_without_overlapping() {
-    let f = ClipFades { fade_in: 6 * PPQ, fade_out: 6 * PPQ };
-    assert_eq!(f.clamped(8 * PPQ), ClipFades { fade_in: 6 * PPQ, fade_out: 2 * PPQ });
-    assert_eq!(f.clamped(4 * PPQ), ClipFades { fade_in: 4 * PPQ, fade_out: 0 });
-    assert_eq!(ClipFades { fade_in: PPQ, fade_out: PPQ }.clamped(8 * PPQ), ClipFades { fade_in: PPQ, fade_out: PPQ });
+    let f = ClipFades { fade_in: 6 * PPQ, fade_out: 6 * PPQ, ..Default::default() };
+    assert_eq!(f.clamped(8 * PPQ), ClipFades { fade_in: 6 * PPQ, fade_out: 2 * PPQ, ..Default::default() });
+    assert_eq!(f.clamped(4 * PPQ), ClipFades { fade_in: 4 * PPQ, fade_out: 0, ..Default::default() });
+    assert_eq!(
+        ClipFades { fade_in: PPQ, fade_out: PPQ, ..Default::default() }.clamped(8 * PPQ),
+        ClipFades { fade_in: PPQ, fade_out: PPQ, ..Default::default() }
+    );
 }
 
 #[test]
 fn split_gives_the_fade_in_to_the_left_part_and_the_fade_out_to_the_right() {
     let (mut d, c) = doc();
-    let f = ClipFades { fade_in: PPQ, fade_out: 2 * PPQ };
+    let f = ClipFades { fade_in: PPQ, fade_out: 2 * PPQ, ..Default::default() };
     d.execute(Command::SetClipFades { clip: c, fades: f }, Origin::User).unwrap();
     d.execute(Command::SplitClip { clip: c, at: 8 * PPQ, new_id: ClipId(0) }, Origin::User).unwrap();
     let clips = &d.project().tracks[0].clips;
-    assert_eq!(clips[0].fades, ClipFades { fade_in: PPQ, fade_out: 0 });
-    assert_eq!(clips[1].fades, ClipFades { fade_in: 0, fade_out: 2 * PPQ });
+    assert_eq!(clips[0].fades, ClipFades { fade_in: PPQ, fade_out: 0, ..Default::default() });
+    assert_eq!(clips[1].fades, ClipFades { fade_in: 0, fade_out: 2 * PPQ, ..Default::default() });
     d.undo().unwrap();
     assert_eq!(d.project().tracks[0].clips.len(), 1);
     assert_eq!(fades(&d), f);
@@ -83,7 +93,7 @@ fn fades_save_only_when_set_and_old_projects_load_without_them() {
     assert!(!plain.contains("fades"), "{plain}");
     let back: Clip = serde_json::from_str(&plain).unwrap();
     assert_eq!(back.fades, ClipFades::default());
-    let f = ClipFades { fade_in: PPQ / 2, fade_out: 0 };
+    let f = ClipFades { fade_in: PPQ / 2, fade_out: 0, ..Default::default() };
     d.execute(Command::SetClipFades { clip: c, fades: f }, Origin::User).unwrap();
     let json = serde_json::to_string(&d.project().tracks[0].clips[0]).unwrap();
     let back: Clip = serde_json::from_str(&json).unwrap();
@@ -97,10 +107,15 @@ fn snapshot_carries_fades_in_timeline_frames() {
     let (s, _) = snapshot::build(d.project(), 48_000.0, &assets);
     assert_eq!(s.tracks[0].clips[0].fades, (0, 0));
     // One beat in (0.5 s at 120 bpm), two beats out; then a fade-out longer than what is left.
-    d.execute(Command::SetClipFades { clip: c, fades: ClipFades { fade_in: PPQ, fade_out: 2 * PPQ } }, Origin::User).unwrap();
+    d.execute(Command::SetClipFades { clip: c, fades: ClipFades { fade_in: PPQ, fade_out: 2 * PPQ, ..Default::default() } }, Origin::User)
+        .unwrap();
     let (s, _) = snapshot::build(d.project(), 48_000.0, &assets);
     assert_eq!(s.tracks[0].clips[0].fades, (24_000, 48_000));
-    d.execute(Command::SetClipFades { clip: c, fades: ClipFades { fade_in: 6 * PPQ, fade_out: 6 * PPQ } }, Origin::User).unwrap();
+    d.execute(
+        Command::SetClipFades { clip: c, fades: ClipFades { fade_in: 6 * PPQ, fade_out: 6 * PPQ, ..Default::default() } },
+        Origin::User,
+    )
+    .unwrap();
     let (s, _) = snapshot::build(d.project(), 48_000.0, &assets);
     let cs = &s.tracks[0].clips[0];
     assert_eq!(cs.fades, (144_000, 48_000));

@@ -761,11 +761,14 @@ impl Controller {
             if checked(it) { "✓".to_string() } else { right }
         };
         let mut rows: MenuRows = vec![("Built-in".to_string(), String::new(), None, false)];
-        for def in builtin::all()
+        let mut defs: Vec<_> = builtin::all()
             .iter()
             .copied()
             .filter(|d| d.kind == PluginKind::Effect && builtin::listed(d) && !d.is_modulator() && d.is_note_effect() == notes)
-        {
+            .collect();
+        // The order of the Add device folders.
+        defs.sort_by_key(|d| (builtin::EFFECT_CATEGORIES.iter().position(|c| *c == d.category), d.name));
+        for def in defs {
             let it = Item::Builtin(def);
             rows.push((def.name.to_string(), mark(&it, def.category.to_string()), Some(pick(it)), false));
         }

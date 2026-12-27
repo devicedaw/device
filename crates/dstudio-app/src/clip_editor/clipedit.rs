@@ -92,6 +92,8 @@ impl MenuAction {
             MenuAction::Transpose => "Transpose",
             MenuAction::Quantize => "Quantize",
             MenuAction::Humanize => "Humanize",
+            MenuAction::LoopOn => "Loop",
+            MenuAction::LoopOff => "Stop looping",
             MenuAction::ToPattern => "Convert to Step Pattern",
             MenuAction::ToMidi => "Convert to MIDI Clip",
             MenuAction::Ask => "Ask",
@@ -123,7 +125,7 @@ impl MenuAction {
             MenuAction::AddSamplerTrack => "Sampler track",
             MenuAction::AddDrumTrack => "Drum track",
             MenuAction::AddReturnTrack => "Return track",
-            MenuAction::LaneOpenInstrument => "Open instrument",
+            MenuAction::OpenInstrument => "Open instrument",
             MenuAction::TempoSet => "Set tempo…",
             MenuAction::TempoDelete => "Delete",
             MenuAction::TempoFlatten => "Flatten tempo map…",
@@ -347,7 +349,8 @@ impl Controller {
 
     /// Double-click in the arrangement. In the section lane it renames or inserts a section;
     /// on an empty spot of an instrument track's lane it makes a new one-bar MIDI clip there
-    /// (`create_midi_clip_at`); on a clip it opens that clip in the Clip tab. Returns whether
+    /// (`create_midi_clip_at`); on a clip's fade handle it removes
+    /// the fade; elsewhere on a clip it opens that clip in the Clip tab. Returns whether
     /// the double-click did something.
     pub fn lane_double(&mut self, x: f32, y: f32) -> bool {
         use crate::timeline::{Hit, hit_test};
@@ -360,6 +363,9 @@ impl Controller {
         }
         if self.auto.shown {
             return false;
+        }
+        if self.fade_double(x, y) {
+            return true;
         }
         match hit_test(&self.view, self.lanes_size, self.lane_tracks(), &self.clip_vis, x, y) {
             Hit::Track(i) => {
@@ -434,13 +440,13 @@ impl Controller {
         // copied clip fits, then the whole track header menu (its Rename row starts a group).
         let mut items = Vec::new();
         if kind == TrackKind::Instrument {
-            items.push((MenuAction::LaneOpenInstrument, true));
+            items.push((MenuAction::OpenInstrument, true));
             items.push((MenuAction::InsertMidiClip, true));
         }
         if paste {
             items.push((MenuAction::Paste, true));
         }
-        items.extend(self.track_menu_items(track));
+        items.extend(self.track_menu_items(track).into_iter().filter(|(a, _)| *a != MenuAction::OpenInstrument));
         self.open_menu(items, wx, wy, win);
         self.menu.lane = Some((track, pointer));
     }
@@ -603,6 +609,17 @@ impl Controller {
         }
     }
 
+    /// Turn the looping of every selected clip on or off, as one undo step.
+    pub fn loop_clips(&mut self, on: bool) {
+        let mut commands: Vec<Command> = self.selected_clips().into_iter().filter_map(|c| self.loop_command(c, on)).collect();
+        if commands.len() > 1 {
+            commands = vec![Command::Batch { label: "Clip Loop".into(), commands }];
+        }
+        if let Some(command) = commands.pop() {
+            self.execute(command);
+        }
+    }
+
     /// Reveal the selected audio clip's source file in Finder.
     pub fn show_clip_in_finder(&mut self) {
         let Some(id) = self.selected_clip else { return };
@@ -626,6 +643,7 @@ impl Controller {
         // The newest copy is what ⌘V pastes: a copied range gives way to these clips.
         self.tools.clipboard = None;
         self.song_rows.clipboard.clear();
+        self.effects_paste_next = false;
         self.clipboard_automation = self.automation_under(&self.selected_clips()).into_iter().collect();
         self.clipboard = Some(first);
         self.clipboard_rest = items.collect();
@@ -809,6 +827,7 @@ impl Controller {
             Bounce,
             Delete,
             if disabled { Enable } else { Disable },
+            if self.clip_loops(id) == Some(true) { LoopOff } else { LoopOn },
             Rename,
             Resample,
             RemoveSilence,
@@ -822,6 +841,9 @@ impl Controller {
         ];
         if takes < 2 {
             items.retain(|&a| a != Takes);
+        }
+        if pattern {
+            items.retain(|&a| a != LoopOn);
         }
         if midi {
             items.retain(|&a| a != Resample && a != RemoveSilence && a != SendToSampler);
@@ -841,7 +863,7 @@ impl Controller {
             .iter()
             .map(|&a| {
                 let enabled = match a {
-                    Cut | Copy | Duplicate | Delete | Rename | Disable | Enable | Takes | Ask => true,
+                    Cut | Copy | Duplicate | Delete | Rename | Disable | Enable | LoopOn | LoopOff | Takes | Ask => true,
                     Split => splittable,
                     ShowInFinder => !midi,
                     Consolidate => self.can_render_clip(id, false),
@@ -892,8 +914,8 @@ impl Controller {
                 format!("{} {}", a.label(), self.menu.take.map(|(_, i)| crate::takes::take_name(i)).unwrap_or_default())
             }
             (MenuAction::TrackAutomation, _) if self.auto.shown => "Hide automation".into(),
-            (MenuAction::LaneOpenInstrument, _) => {
-                let d = self.menu.lane.and_then(|(t, _)| self.project().track(t)).and_then(|t| t.instrument_plugin.as_ref());
+            (MenuAction::OpenInstrument, _) => {
+                let d = self.menu_grid_track().and_then(|t| self.project().track(t)).and_then(|t| t.instrument_plugin.as_ref());
                 let name = d.map_or_else(
                     || "instrument".to_string(),
                     |d| {
@@ -988,12 +1010,6 @@ impl Controller {
                     let at = self.lane_floor(at);
                     self.paste_clip_at(Some((track, at)));
                 }
-                MenuAction::LaneOpenInstrument => {
-                    self.select_track(track);
-                    self.select_clip(None);
-                    self.bottom_tab = crate::controller::BottomTab::Devices;
-                    self.ui_dirty = true;
-                }
                 // The rest is the track header menu.
                 other => self.track_menu_activate(track, other),
             }
@@ -1026,6 +1042,7 @@ impl Controller {
             MenuAction::ExportMidi => self.export_midi_request(id),
             MenuAction::Export => self.export_clip_request(id),
             MenuAction::Disable | MenuAction::Enable => self.toggle_clip_disabled(),
+            MenuAction::LoopOn | MenuAction::LoopOff => self.loop_clips(action == MenuAction::LoopOn),
             MenuAction::ShowInFinder => self.show_clip_in_finder(),
             MenuAction::Rename => {
                 self.rename = Some(id);
@@ -1775,9 +1792,9 @@ mod lane_tests {
         // track header menu.
         assert_eq!(
             c.menu.items[..3],
-            [(MenuAction::LaneOpenInstrument, true), (MenuAction::InsertMidiClip, true), (MenuAction::TrackRename, true)]
+            [(MenuAction::OpenInstrument, true), (MenuAction::InsertMidiClip, true), (MenuAction::TrackRename, true)]
         );
-        assert_eq!(c.menu_label(MenuAction::LaneOpenInstrument), "Open Synth");
+        assert_eq!(c.menu_label(MenuAction::OpenInstrument), "Open Synth");
         c.menu_activate(1);
         assert_eq!(midi_clips(&c, inst), [(3 * bar, bar)]);
 
@@ -1788,5 +1805,30 @@ mod lane_tests {
         assert_eq!(c.menu.items[2], (MenuAction::Paste, true));
         c.menu_activate(2);
         assert_eq!(midi_clips(&c, inst), [(3 * bar, bar), (5 * bar, bar)]);
+    }
+
+    #[test]
+    fn the_clip_menu_loops_every_selected_clip() {
+        let mut c = controller();
+        let bar = c.project().ticks_per_bar();
+        let (_, inst) = track(&c, TrackKind::Instrument);
+        c.create_midi_clip_at(inst, 0);
+        c.create_midi_clip_at(inst, 2 * bar);
+        let ids: Vec<ClipId> = c.project().track(inst).unwrap().midi_clips.iter().map(|m| m.id).collect();
+        c.set_clip_selection(ids.clone());
+        let pick = |c: &mut Controller, action| {
+            c.open_clip_menu(ids[0], 500.0, 300.0, (1400.0, 900.0));
+            let i = c.menu.items.iter().position(|&i| i == (action, true)).unwrap();
+            c.menu_activate(i);
+        };
+        // A new MIDI clip loops.
+        pick(&mut c, MenuAction::LoopOff);
+        assert_eq!(ids.iter().map(|&i| c.clip_loops(i)).collect::<Vec<_>>(), [Some(false), Some(false)]);
+        pick(&mut c, MenuAction::LoopOn);
+        assert_eq!(ids.iter().map(|&i| c.clip_loops(i)).collect::<Vec<_>>(), [Some(true), Some(true)]);
+        c.undo();
+        assert_eq!(c.clip_loops(ids[1]), Some(false), "one undo step for both clips");
+        c.undo();
+        assert_eq!(c.clip_loops(ids[1]), Some(true));
     }
 }

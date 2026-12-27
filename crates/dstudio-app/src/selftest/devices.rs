@@ -1087,12 +1087,16 @@ pub(super) fn default_instrument_steps() -> Vec<Step> {
 }
 
 /// Selected effects in the device chain (src/devices_ui/effect_select.rs): a header click selects, Cmd+G
-/// makes a chain of them, Cmd+Shift+G unpacks it, Cmd+D copies them, Escape clears.
+/// makes a chain of them, Cmd+Shift+G unpacks it, Cmd+D, X, C and V copy them, Delete removes them, a
+/// drag onto another track copies one there, Escape clears.
 pub(super) fn effect_select_steps() -> Vec<Step> {
     use Step::*;
     thread_local! {
         static START: Cell<usize> = const { Cell::new(0) };
         static IDS: std::cell::RefCell<Vec<dstudio_core::DeviceId>> = const { std::cell::RefCell::new(Vec::new()) };
+        static TRACKS: Cell<usize> = const { Cell::new(0) };
+        static CHAIN: Cell<usize> = const { Cell::new(0) };
+        static ONTO: std::cell::RefCell<Option<(dstudio_core::TrackId, usize)>> = const { std::cell::RefCell::new(None) };
     }
     fn chain(c: &Controller) -> Vec<dstudio_core::Device> {
         c.selected_track.and_then(|t| c.project().track(t)).map(|t| t.devices.clone()).unwrap_or_default()
@@ -1192,6 +1196,75 @@ pub(super) fn effect_select_steps() -> Vec<Step> {
                 (c.doc.undo_label() == Some("Duplicate Effects") && sel.len() == 2 && fresh && devs.len() >= 5)
                     .then_some(())
                     .ok_or(format!("last {:?}, selected {sel:?}", c.doc.undo_label()))
+            }),
+        ),
+        DoC(
+            "effects: Cmd+X",
+            Box::new(|a, ctl| {
+                TRACKS.set(ctl.borrow().project().tracks.len());
+                CHAIN.set(chain(&ctl.borrow()).len());
+                key(a, "x", true, false);
+            }),
+        ),
+        Check(
+            "effects: Cut takes the selected two",
+            Box::new(|c, _| {
+                (chain(c).len() + 2 == CHAIN.get() && c.doc.undo_label() == Some("Remove Effects")).then_some(()).ok_or(format!(
+                    "{} of {} devices, last {:?}",
+                    chain(c).len(),
+                    CHAIN.get(),
+                    c.doc.undo_label()
+                ))
+            }),
+        ),
+        Do("effects: Cmd+V", Box::new(|a| key(a, "v", true, false))),
+        Check(
+            "effects: Paste brings two copies, selected",
+            Box::new(|c, _| {
+                (chain(c).len() == CHAIN.get() && c.doc.undo_label() == Some("Paste Effects") && c.selected_effects().len() == 2)
+                    .then_some(())
+                    .ok_or(format!("{} devices, last {:?}", chain(c).len(), c.doc.undo_label()))
+            }),
+        ),
+        Do("effects: Delete", Box::new(|a| key(a, Key::Delete, false, false))),
+        Check(
+            "effects: Delete removes the selected effects and leaves the track",
+            Box::new(|c, _| {
+                (chain(c).len() + 2 == CHAIN.get()
+                    && c.project().tracks.len() == TRACKS.get()
+                    && c.doc.undo_label() == Some("Remove Effects"))
+                .then_some(())
+                .ok_or(format!("{} devices, {} tracks, last {:?}", chain(c).len(), c.project().tracks.len(), c.doc.undo_label()))
+            }),
+        ),
+        DoC(
+            "effects: drag the first card onto the instrument track",
+            Box::new(|a, ctl| {
+                let first = IDS.with(|v| v.borrow().first().copied());
+                let name = first.and_then(|id| cards(a).into_iter().find(|c| c.id as u64 == id.0)).map(|c| c.name.to_string());
+                let Some(cd) = name.and_then(|n| card_in_view(a, ctl, &n)) else { return };
+                let (x, y) = card_xy(&cd, cd.width / 2.0, 16.0);
+                let to = {
+                    let c = ctl.borrow();
+                    let Some(t) = track_of(&c, TrackKind::Instrument).map(|i| c.project().tracks[i].clone()) else { return };
+                    ONTO.with(|o| *o.borrow_mut() = Some((t.id, t.devices.len())));
+                    c.track_rect(t.id)
+                };
+                let Some((tx, ty, tw, th)) = to else { return };
+                drag(a, x, y, tx + tw / 2.0, ty + th / 2.0);
+            }),
+        ),
+        Check(
+            "effects: a copy stands at the end of that track's chain, one undo step",
+            Box::new(|c, _| {
+                let (t, n) = ONTO.with(|o| *o.borrow()).ok_or("no instrument track")?;
+                let devs = &c.project().track(t).ok_or("track gone")?.devices;
+                (devs.len() == n + 1
+                    && devs[n].plugin.id == "channeleq"
+                    && c.doc.undo_label() == Some("Copy Effect to Track")
+                    && chain(c).len() + 2 == CHAIN.get())
+                .then_some(())
+                .ok_or(format!("{} devices for {n}, last {:?}", devs.len(), c.doc.undo_label()))
             }),
         ),
         Do("effects: Escape", Box::new(|a| key(a, Key::Escape, false, false))),

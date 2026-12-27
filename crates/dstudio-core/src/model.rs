@@ -261,16 +261,23 @@ pub struct Clip {
 }
 
 /// An audio clip's fades: lengths on the timeline, in ticks, from the clip's start (fade-in)
-/// and back from its end (fade-out). The gain ramps linearly from silence to the clip's gain
-/// over the fade-in and back to silence over the fade-out. Lengths beyond the clip are kept
-/// and clamped where they are used ([ClipFades::clamped]), so trimming a clip shorter and
-/// back again keeps its fades.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// and back from its end (fade-out). The gain rises from silence to the clip's gain over the
+/// fade-in and falls back to silence over the fade-out, each along its curve. Lengths beyond the
+/// clip are kept and clamped where they are used ([ClipFades::clamped]), so trimming a clip
+/// shorter and back again keeps its fades.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct ClipFades {
     #[serde(default, rename = "in")]
     pub fade_in: Ticks,
     #[serde(default, rename = "out")]
     pub fade_out: Ticks,
+    /// The curve of each fade, from silence to full, as an automation segment's
+    /// ([crate::automation::shape]): 0 is a straight line, above 0 stays quiet for longer, below 0
+    /// is loud sooner.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub in_curve: f32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub out_curve: f32,
 }
 
 impl ClipFades {
@@ -283,12 +290,21 @@ impl ClipFades {
     pub fn clamped(self, len: Ticks) -> Self {
         let len = len.max(0);
         let fade_in = self.fade_in.clamp(0, len);
-        Self { fade_in, fade_out: self.fade_out.clamp(0, len - fade_in) }
+        Self { fade_in, fade_out: self.fade_out.clamp(0, len - fade_in), ..self }
+    }
+
+    /// The fades of a piece cut out of the clip: only the pieces at its start and its end have one.
+    pub fn of_piece(self, first: bool, last: bool) -> Self {
+        let none = Self::default();
+        let (head, tail) = (if first { self } else { none }, if last { self } else { none });
+        Self { fade_in: head.fade_in, in_curve: head.in_curve, fade_out: tail.fade_out, out_curve: tail.out_curve }
     }
 
     pub fn validate(&self) -> Result<(), String> {
         if self.fade_in < 0 || self.fade_out < 0 {
             Err(format!("fades {} / {} must not be negative", self.fade_in, self.fade_out))
+        } else if ![self.in_curve, self.out_curve].iter().all(|c| (-1.0..=1.0).contains(c)) {
+            Err(format!("fade curves {} / {} must be within -1..=1", self.in_curve, self.out_curve))
         } else {
             Ok(())
         }

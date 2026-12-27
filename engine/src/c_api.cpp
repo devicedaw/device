@@ -118,6 +118,12 @@ static_assert(sizeof(se_controller_desc) == 24 && alignof(se_controller_desc) ==
 static_assert(sizeof(se_session_desc_v14) == 176 && offsetof(se_session_desc_v14, controllers) == 160 &&
                   offsetof(se_session_desc_v14, controller_count) == 168,
               "se_session_desc_v14 layout");
+static_assert(sizeof(se_clip_fade_curve_desc) == 16 && offsetof(se_clip_fade_curve_desc, curve_in) == 8 &&
+                  offsetof(se_clip_fade_curve_desc, curve_out) == 12,
+              "se_clip_fade_curve_desc layout");
+static_assert(sizeof(se_session_desc_v15) == 192 && offsetof(se_session_desc_v15, fade_curves) == 176 &&
+                  offsetof(se_session_desc_v15, fade_curve_count) == 184,
+              "se_session_desc_v15 layout");
 #endif
 static_assert(sizeof(se_warp_point) == 16 && alignof(se_warp_point) == 8 && offsetof(se_warp_point, source) == 8);
 static_assert(sizeof(se_warp_slice) == 16 && offsetof(se_warp_slice, percussive) == 8);
@@ -560,6 +566,15 @@ int32_t se_session_publish_v13(se_engine* engine, const se_session_desc_v13* ses
 }
 
 int32_t se_session_publish_v14(se_engine* engine, const se_session_desc_v14* session) {
+    SE_REQUIRE_ENGINE(engine);
+    if (session == nullptr) return fail(SE_ERR_INVALID_ARG, "session is NULL");
+    return guarded([&] {
+        std::string err;
+        return check(engine->impl->publish(*session, err), err);
+    });
+}
+
+int32_t se_session_publish_v15(se_engine* engine, const se_session_desc_v15* session) {
     SE_REQUIRE_ENGINE(engine);
     if (session == nullptr) return fail(SE_ERR_INVALID_ARG, "session is NULL");
     return guarded([&] {

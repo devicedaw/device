@@ -1910,8 +1910,8 @@ clip plays content frame `r` while `r < loop_end`, then
 (`se_clip_fade_desc`: clip id, fade-in and fade-out in timeline frames). At
 clip-relative frame r of a clip whose played range is `len` frames, the clip
 is scaled by `min(1, r / fade_in)` and by `min(1, (len - r) / fade_out)`: a
-linear ramp from silence (`clip_fade_gain` in render_graph.hpp). Fades follow
-the timeline, so looped and warped clips fade where they play.
+linear ramp from silence. Fades follow the timeline, so looped and warped clips
+fade where they play.
 
 - Each fade is clamped to the clip's played range, and the fade-out to what
   the fade-in leaves.
@@ -1919,8 +1919,12 @@ the timeline, so looped and warped clips fade where they play.
   (`RenderContext::fade_l/fade_r`) and adds it with the per-frame gain; other
   blocks, and clips without fades, take the usual path. Nothing allocates or
   locks.
+- `se_session_publish_v15` bends a clip's fades (`se_clip_fade_curve_desc`) with
+  the curve of an automation segment. `FadeCurve` (render_graph.hpp) evaluates it
+  every 16 frames and goes straight in between, so a curved fade costs two `pow`
+  per 16 frames.
 - Overlapping clips on one track still sum, so a fade-out over a fade-in is a
-  linear crossfade. `dstudio_clip_fade_bench` measures the cost.
+  linear crossfade when both are straight. `dstudio_clip_fade_bench` measures the cost.
 
 ## Tempo
 

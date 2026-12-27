@@ -490,6 +490,7 @@ mod tests {
             midi: None,
             live: None,
             fades: (0.0, 0.0),
+            fade_curves: (0.0, 0.0),
             fade_handles: false,
         }
     }

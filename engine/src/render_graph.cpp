@@ -695,9 +695,8 @@ int32_t build_render_graph(const se_session_desc_v10& desc, const AssetLookup& l
     return build_render_graph(d11, lookup, out, err);
 }
 
-static int32_t build_graph(const se_session_desc_v11& desc11, const AssetLookup& lookup,
-                           std::unique_ptr<RenderGraph>& out, std::string& err, const se_plugin_input_desc* pins,
-                           uint32_t pin_count);
+static int32_t build_graph(const se_session_desc_v15& desc15, const AssetLookup& lookup,
+                           std::unique_ptr<RenderGraph>& out, std::string& err);
 
 // Validates a tempo map (se_session_publish_v12); nullptr when it is valid.
 static const char* validate_tempo(const se_session_desc_v12& d) noexcept {
@@ -738,13 +737,20 @@ static int32_t apply_controllers(RenderGraph& g, const se_controller_desc* in, u
 
 int32_t build_render_graph(const se_session_desc_v14& desc14, const AssetLookup& lookup,
                            std::unique_ptr<RenderGraph>& out, std::string& err) {
-    const se_session_desc_v13& desc13 = desc14.v13;
-    const se_session_desc_v12& desc12 = desc13.v12;
+    se_session_desc_v15 d15{};
+    d15.v14 = desc14;
+    return build_render_graph(d15, lookup, out, err);
+}
+
+int32_t build_render_graph(const se_session_desc_v15& desc15, const AssetLookup& lookup,
+                           std::unique_ptr<RenderGraph>& out, std::string& err) {
+    const se_session_desc_v14& desc14 = desc15.v14;
+    const se_session_desc_v12& desc12 = desc14.v13.v12;
     if (const char* why = validate_tempo(desc12)) {
         err = std::string("tempo map: ") + why;
         return SE_ERR_INVALID_ARG;
     }
-    const int32_t rc = build_graph(desc12.v11, lookup, out, err, desc13.plugin_inputs, desc13.plugin_input_count);
+    const int32_t rc = build_graph(desc15, lookup, out, err);
     if (rc != SE_OK) return rc;
     if (const int32_t crc = apply_controllers(*out, desc14.controllers, desc14.controller_count, err); crc != SE_OK)
         return crc;
@@ -862,12 +868,17 @@ static int32_t apply_plugin_inputs(RenderGraph& g, const se_plugin_input_desc* p
 
 int32_t build_render_graph(const se_session_desc_v11& desc11, const AssetLookup& lookup,
                            std::unique_ptr<RenderGraph>& out, std::string& err) {
-    return build_graph(desc11, lookup, out, err, nullptr, 0);
+    se_session_desc_v12 d12{};
+    d12.v11 = desc11;
+    return build_render_graph(d12, lookup, out, err);
 }
 
-static int32_t build_graph(const se_session_desc_v11& desc11, const AssetLookup& lookup,
-                           std::unique_ptr<RenderGraph>& out, std::string& err, const se_plugin_input_desc* pins,
-                           uint32_t pin_count) {
+static int32_t build_graph(const se_session_desc_v15& desc15, const AssetLookup& lookup,
+                           std::unique_ptr<RenderGraph>& out, std::string& err) {
+    const se_session_desc_v13& desc13 = desc15.v14.v13;
+    const se_plugin_input_desc* const pins = desc13.plugin_inputs;
+    const uint32_t pin_count = desc13.plugin_input_count;
+    const se_session_desc_v11& desc11 = desc13.v12.v11;
     const se_session_desc_v10& desc10 = desc11.v10;
     const se_session_desc_v9& desc9 = desc10.v9;
     const se_session_desc_v8& desc8 = desc9.v8;
@@ -920,6 +931,7 @@ static int32_t build_graph(const se_session_desc_v11& desc11, const AssetLookup&
     struct FadeEntry {
         const se_clip_fade_desc* desc;
         uint32_t hits;
+        const se_clip_fade_curve_desc* curve;
     };
     std::vector<FadeEntry> fade_of;
     fade_of.reserve(desc11.fade_count);
@@ -929,7 +941,7 @@ static int32_t build_graph(const se_session_desc_v11& desc11, const AssetLookup&
             err = "clip " + std::to_string(f.clip_id) + " fades: needs fade_in >= 0 and fade_out >= 0";
             return SE_ERR_INVALID_ARG;
         }
-        fade_of.push_back({&f, 0});
+        fade_of.push_back({&f, 0, nullptr});
     }
     std::sort(fade_of.begin(), fade_of.end(),
               [](const FadeEntry& x, const FadeEntry& y) { return x.desc->clip_id < y.desc->clip_id; });
@@ -938,6 +950,25 @@ static int32_t build_graph(const se_session_desc_v11& desc11, const AssetLookup&
             err = "clip " + std::to_string(fade_of[i].desc->clip_id) + " has fades more than once";
             return SE_ERR_INVALID_ARG;
         }
+    }
+    const auto find_fades = [&fade_of](uint64_t clip_id) -> FadeEntry* {
+        const auto at = std::lower_bound(fade_of.begin(), fade_of.end(), clip_id,
+                                         [](const FadeEntry& e, uint64_t id) { return e.desc->clip_id < id; });
+        return at != fade_of.end() && at->desc->clip_id == clip_id ? &*at : nullptr;
+    };
+    if (desc15.fade_curve_count > 0 && desc15.fade_curves == nullptr) {
+        err = "session has fade_curve_count > 0 but fade_curves == NULL";
+        return SE_ERR_INVALID_ARG;
+    }
+    for (uint32_t i = 0; i < desc15.fade_curve_count; ++i) {
+        const se_clip_fade_curve_desc& c = desc15.fade_curves[i];
+        FadeEntry* const e = find_fades(c.clip_id);
+        const bool in_range = std::fabs(c.curve_in) <= 1.0f && std::fabs(c.curve_out) <= 1.0f; // false for NaN
+        if (e == nullptr || e->curve != nullptr || !in_range) {
+            err = "clip " + std::to_string(c.clip_id) + " fade curves: need fades, one entry and curves within -1..1";
+            return SE_ERR_INVALID_ARG;
+        }
+        e->curve = &c;
     }
     if (desc.master_lane_count > 0 && desc.master_lanes == nullptr) {
         err = "session has master_lane_count > 0 but master_lanes == NULL";
@@ -1051,20 +1082,17 @@ static int32_t build_graph(const se_session_desc_v11& desc11, const AssetLookup&
             }
 
             // Fades (se_session_publish_v11), clamped to the clip's played range once it is known.
-            const se_clip_fade_desc* fade = nullptr;
-            if (!fade_of.empty()) {
-                const auto ft = std::lower_bound(fade_of.begin(), fade_of.end(), cd.clip_id,
-                                                 [](const FadeEntry& e, uint64_t id) { return e.desc->clip_id < id; });
-                if (ft != fade_of.end() && ft->desc->clip_id == cd.clip_id) {
-                    ++ft->hits;
-                    fade = ft->desc;
-                }
-            }
+            FadeEntry* const fade = fade_of.empty() ? nullptr : find_fades(cd.clip_id);
+            if (fade != nullptr) ++fade->hits;
             const auto set_fades = [fade](ClipNode& node_clip) {
                 if (fade == nullptr) return;
                 const int64_t len = node_clip.timeline_end - node_clip.timeline_start;
-                node_clip.fade_in = std::clamp<int64_t>(fade->fade_in, 0, len);
-                node_clip.fade_out = std::clamp<int64_t>(fade->fade_out, 0, len - node_clip.fade_in);
+                node_clip.fade_in = std::clamp<int64_t>(fade->desc->fade_in, 0, len);
+                node_clip.fade_out = std::clamp<int64_t>(fade->desc->fade_out, 0, len - node_clip.fade_in);
+                if (fade->curve != nullptr) {
+                    node_clip.curve_in = fade->curve->curve_in;
+                    node_clip.curve_out = fade->curve->curve_out;
+                }
             };
 
             AssetRef asset;

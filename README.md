@@ -67,7 +67,7 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   rows end the menu of an empty lane, which starts with Open <instrument> and Insert empty MIDI clip. Drag headers up
   and down to reorder the tracks. Shift-click clips, or drag a box over empty lane space, to select
   several and move, duplicate, copy, paste, disable or delete them together. Drag the square handles at an audio
-  clip's top corners to fade it in and out. Set the tempo in the
+  clip's top corners to fade it in and out, and the diamond on a fade to bend it; double-click a handle to remove its fade. Set the tempo in the
   transport bar by dragging, typing or tapping it, and pick the time signature and the project's key there too.
   For a song that changes tempo, pick Song › Tempo on the master row's lane: click the line to add a tempo change,
   drag it, and right-click a point to ramp smoothly to the next one. The ruler marks every change, and the transport
@@ -90,7 +90,8 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   Waveforms, clips and the playhead are drawn on the GPU, so the timeline stays at 60 fps with thousands of clips.
   Shortcuts cover the common moves: ⇧⌘T adds an instrument track, ⌘R reverses the selected clips, ⌘L loops the selected
   clips or marker, ⌘D duplicates the selected clips or marker. Click an effect's header to select it (⇧ or ⌘ for more);
-  ⌘D duplicates the selected effects, ⌘G puts them in a new chain and ⌘⇧G unpacks a selected chain. Settings › Shortcuts lists them all by section; click
+  ⌘C, ⌘X, ⌘V, ⌘D and Delete work on the selected effects, ⌘G puts them in a new chain and ⌘⇧G unpacks a selected chain.
+  Settings › Shortcuts lists them all by section; click
   one's keys to record new ones, search by name or key, and reset to the defaults at any time. Its Preset menu swaps in
   the keys of Ableton Live, Logic Pro, GarageBand, FL Studio, Fender Studio Pro, Bitwig, Pro Tools or BandLab. ↑/↓ select the track above
   or below, ⇧↑/⇧↓ (⌘⇧ for an octave) transpose the selected MIDI clips, U folds a group, A shows automation, I
@@ -100,7 +101,8 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   editor and the devices, O is the metronome, ⌘⌥P opens the instrument plugin's window and ⌘=/⌘-/⌘0 zoom the interface.
   To mix DAWs, hover a shortcut and click ⇄: it lists that shortcut in every preset, and picking one takes its keys.
   Moving clips to the track above or below and gluing notes have no key until you record one.
-  The mouse works with modifiers too: ⌥-drag copies clips, ⇧-drag on a clip's right edge time-stretches it, the
+  The mouse works with modifiers too: ⌥-drag copies clips (below the last track onto a new track with the same
+  instrument and effects), ⇧-drag on a clip's right edge time-stretches it, the
   top-right corner loops it, ⌥ + scroll sizes the track rows, a double-click deletes a note, and on knobs ⇧-drag
   fine-tunes and ⌥-click resets. Settings › Shortcuts lists them under Mouse & modifiers. Search settings, at the
   top of the Settings sidebar, finds any setting by name or by what it's for (⌘F), and hovering the (i) after a
@@ -130,7 +132,7 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   a standard MIDI file, and Send to Sampler puts an audio clip on a new track, played by a Sampler.
 - **Stems.** Split into stems in an audio clip's menu takes a mix apart into drums, bass, vocals and everything else, each on
   a track of its own. It runs on your computer; download the stem splitter once in Settings › Downloads (84 MB).
-- **Recording.** Arm tracks, pick inputs, monitor, and record takes that land where you played them: latency
+- **Recording.** Arm tracks (with several selected, R arms them all), pick inputs, monitor, and record takes that land where you played them: latency
   compensation is measured with an acoustic loopback test, not guessed, and an interface that reports its latency
   wrongly gets a recording offset of its own in Settings › Audio, which also sets the sample rate. The chevron beside the record button sets a one- or
   two-bar count-in: the click plays from that far back and the take starts where you pressed record. Record with the
@@ -155,7 +157,8 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   instrument plugin.
 - **Effects.** 44 built-in effects, from compression and saturation to modulation and audio restoration.
 - **Device chain.** A level meter after every device shows what it puts out, and the + between two devices
-  inserts another one right there, from your recent effects or any category.
+  inserts another one right there, from your recent effects or any category. Right-click a device to replace, copy or
+  remove it, and drag it onto another track to put a copy there.
 - **Modulation and chains.** An LFO and an Envelope Follower that move any device parameter, and Chains that group effects under eight
   macros. Save a chain to reuse it in any project, or start from one of 85 ready-made chains for vocals, drums, bass,
   guitar, keys and synths, pads and textures, FX and glitch, and mix and master.
@@ -253,9 +256,9 @@ Click the project name in the title bar to rename it: a saved project's folder i
 keeps the name for its first save.
 
 While a project has unsaved changes, Device writes a backup of it every 2 minutes to an `Autosave` folder beside its
-preferences (never into the project folder). If Device or a plugin crashes, the next launch opens the backup as unsaved
-changes to the same project: Save keeps them, closing without saving throws them away. A backup that can't be opened
-stays in that folder. A take that was being recorded
+preferences (never into the project folder). If Device or a plugin crashes, the next launch asks whether to restore the
+backup, as unsaved changes to the same project, or to open the project as it was last saved. Quit without answering and it
+asks again. A backup that can't be opened stays in that folder. A take that was being recorded
 when it crashed keeps everything that reached the disk, and the status line says where it is.
 
 ## Under the hood

@@ -349,6 +349,64 @@ impl Controller {
         }
     }
 
+    /// ⌥-drag release below the last track: copies of the selected clips, moved by `dt`, each on a
+    /// new track with the instrument, effects and mix settings of its own. Clips from one track
+    /// share one. One undo step; the copies become the selection.
+    pub(crate) fn copy_clips_to_new_tracks(&mut self, dt: Ticks) {
+        let places = self.selection_places();
+        let dt = dt.max(-places.iter().map(|p| p.2).min().unwrap_or(0));
+        let p = self.project();
+        let mut from: Vec<usize> = places.iter().map(|p| p.1).collect();
+        from.sort();
+        from.dedup();
+        let ids: Vec<TrackId> = from.iter().map(|&t| p.tracks[t].id).collect();
+        let mut new_of = std::collections::HashMap::new();
+        let mut commands = Vec::new();
+        for (t, mut copy) in from.into_iter().zip(p.track_copies(&ids, true)) {
+            // The copy's clips stand in the order of the originals.
+            let mut kept = |old: ClipId, new: ClipId, start: &mut Ticks| {
+                let chosen = places.iter().any(|p| p.0 == old);
+                if chosen {
+                    new_of.insert(old, new);
+                    *start += dt;
+                }
+                chosen
+            };
+            let mut old = p.tracks[t].clips.iter();
+            copy.clips.retain_mut(|c| old.next().is_some_and(|o| kept(o.id, c.id, &mut c.start)));
+            let mut old = p.tracks[t].midi_clips.iter();
+            copy.midi_clips.retain_mut(|c| old.next().is_some_and(|o| kept(o.id, c.id, &mut c.start)));
+            // The clips' own automation is offered as for any copy. Below the last track is outside every group.
+            copy.automation.clear();
+            copy.output = copy.output.filter(|&o| !p.track(o).is_some_and(|t| t.is_group()));
+            commands.push(Command::AddTrack { index: None, track: copy });
+        }
+        let copies: Vec<(ClipId, ClipId)> = places.iter().filter_map(|p| Some((p.0, *new_of.get(&p.0)?))).collect();
+        let carried = copies.iter().filter_map(|&(old, new)| Some((new, self.carried(old)?))).collect();
+        let label = if copies.len() == 1 {
+            "Duplicate Clip to New Track".into()
+        } else {
+            format!("Duplicate {} Clips to New Tracks", copies.len())
+        };
+        if self.execute(Command::Batch { label, commands }) {
+            self.set_clip_selection(copies.into_iter().map(|c| c.1).collect());
+            self.automation_copied(carried);
+        }
+    }
+
+    /// Where such a drag would put the dragged clip: its name and outline.
+    pub(crate) fn new_track_ghost(&self) -> Option<(String, crate::files::ClipGhost)> {
+        let (id, start) = self.new_track_drag()?;
+        let p = self.project();
+        let track = p.track(self.clip_track(id)?)?;
+        let (name, len) = match p.clip(id) {
+            Some(c) => (&c.name, p.clip_length_ticks(c)),
+            None => p.midi_clip(id).map(|c| (&c.name, c.length))?,
+        };
+        let (_, y, _, h) = self.new_track_rect()?;
+        Some((name.clone(), self.clip_ghost(start, len, (y, h.min(crate::timeline::TRACK_PITCH - 0.5)), track.color)?))
+    }
+
     /// Delete every selected clip in one undo step.
     pub(crate) fn delete_clips(&mut self) {
         let p = self.project();
@@ -504,6 +562,29 @@ mod tests {
     }
 
     #[test]
+    fn copies_below_the_last_track_get_tracks_like_their_own() {
+        use dstudio_core::{MidiClip, Project, Track};
+        let engine = std::sync::Arc::new(dstudio_engine::Engine::new(dstudio_engine::Config::default()).unwrap());
+        let mut c = Controller::new(engine, Project::empty("Song"));
+        let track = |id, name| Track::new(TrackId(id), Instrument, name, dstudio_core::ColorIndex::FIRST);
+        let mut keys = track(1, "Keys");
+        keys.gain = 0.5;
+        keys.midi_clips = [0, 4, 8].map(|b| MidiClip { id: ClipId(10 + b as u64), ..MidiClip::empty(b * PPQ, 4 * PPQ) }).to_vec();
+        for t in [keys, track(2, "Bass")] {
+            assert!(c.execute(Command::AddTrack { index: None, track: t }));
+        }
+        assert!(c.group_tracks(&[TrackId(1)]).is_some());
+        c.set_clip_selection(vec![ClipId(18), ClipId(10)]);
+        c.copy_clips_to_new_tracks(2 * PPQ);
+        let p = c.project();
+        let new = p.tracks.last().unwrap();
+        assert_eq!((new.name.as_str(), new.gain, new.output, p.tracks.len()), ("Keys", 0.5, None, 4));
+        assert_eq!(new.midi_clips.iter().map(|m| m.start / PPQ).collect::<Vec<_>>(), [2, 10], "the two selected ones, on one track");
+        assert_eq!(c.selected_clips(), [new.midi_clips[1].id, new.midi_clips[0].id]);
+        assert_eq!(c.doc.undo_label(), Some("Duplicate 2 Clips to New Tracks"));
+    }
+
+    #[test]
     fn the_box_takes_clips_it_touches() {
         let vis = |t: usize, s: f64, l: f64| ClipVis {
             track_index: t,
@@ -517,6 +598,7 @@ mod tests {
             midi: None,
             live: None,
             fades: (0.0, 0.0),
+            fade_curves: (0.0, 0.0),
             fade_handles: false,
         };
         let v = [vis(0, 0.0, 4.0), vis(0, 8.0, 4.0), vis(1, 2.0, 2.0)];

@@ -193,6 +193,8 @@ enum Drag {
         orig_start: Ticks,
         track: TrackId,
         start: Ticks,
+        /// ⌥-dragged below the last track: the copies go on new tracks (selection.rs).
+        new_track: bool,
     },
     TrimLeft {
         clip: ClipId,
@@ -282,6 +284,9 @@ pub enum MenuAction {
     Delete,
     Disable,
     Enable,
+    /// Turn the looping of the selected clips on or off, as the clip editor's Loop switch does.
+    LoopOn,
+    LoopOff,
     ShowInFinder,
     Rename,
     /// Audio clips: rendered to a new track below (the clip editor's Resample).
@@ -332,8 +337,8 @@ pub enum MenuAction {
     AddSamplerTrack,
     AddDrumTrack,
     AddReturnTrack,
-    /// Empty-lane menu on an instrument track: open its instrument in the Devices view.
-    LaneOpenInstrument,
+    /// An instrument track's instrument: its plugin window, or its card in the Devices view.
+    OpenInstrument,
     /// An expanded automation row's menu (src/automation.rs).
     AutoLaneDelete,
     AutoLaneClose,
@@ -549,6 +554,8 @@ pub struct Controller {
     pub section_clipboard: Option<(dstudio_core::Section, dstudio_core::section_follow::SectionContent)>,
     /// Track menu › Copy effects: the copied track's insert devices, in chain order.
     pub effects_clipboard: Vec<dstudio_core::Device>,
+    /// Whether effects were the last thing copied, so ⌘V pastes them.
+    pub effects_paste_next: bool,
     /// Counts presses on the lanes and the clip editors; the UI moves the keyboard focus back to
     /// the shortcuts on each, so an open name field commits (Studio.press-epoch).
     pub press_epoch: i32,
@@ -769,6 +776,7 @@ impl Controller {
             rename_section: None,
             section_clipboard: None,
             effects_clipboard: Vec::new(),
+            effects_paste_next: false,
             press_epoch: 0,
             lane_last_down: None,
             lane_playhead_before: None,
@@ -1014,6 +1022,7 @@ impl Controller {
             || self.updates_open
             || self.undo_history_open
             || self.key_change.is_some()
+            || self.autosave.crash.is_some()
             || self.mcp.asking.is_some()
             || self.feedback.open
     }
@@ -2176,8 +2185,9 @@ impl Controller {
         if self.over_takes(x, y) {
             return 0;
         }
-        if self.fade_drag.is_some() || timeline::fade_hit(&self.view, &self.clip_vis, x, y).is_some() {
-            return 1;
+        let grip = self.fade_drag.map(|d| d.grip).or_else(|| Some(timeline::fade_hit(&self.view, &self.clip_vis, x, y)?.1));
+        if let Some(grip) = grip {
+            return if grip.curve { 3 } else { 1 };
         }
         match timeline::hit_test(&self.view, self.lanes_size, self.lane_tracks(), &self.clip_vis, x, y) {
             Hit::Clip { zone: Zone::Left | Zone::Right, .. } => 1,
@@ -2269,7 +2279,7 @@ impl Controller {
         // Fade handles come first: they sit over the clip's edges and body.
         match kind {
             0 if self.drag.is_none() && !shift && self.fade_press(x, y) => return,
-            1 if self.fade_drag.is_some() => return self.fade_move(x),
+            1 if self.fade_drag.is_some() => return self.fade_move(x, y),
             2.. if self.fade_drag.is_some() => return self.fade_release(),
             _ => {}
         }
@@ -2321,6 +2331,7 @@ impl Controller {
                                     orig_start: start,
                                     track,
                                     start,
+                                    new_track: false,
                                 },
                                 Zone::Left => Drag::MidiLeft { clip: id, orig: (start, len), cur: (start, len) },
                                 Zone::Right => {
@@ -2353,6 +2364,7 @@ impl Controller {
                                 orig_start: start,
                                 track,
                                 start,
+                                new_track: false,
                             },
                             Zone::Left => Drag::TrimLeft { clip: id, orig: (start, off, len), cur: (start, off, len) },
                             Zone::Right => match self.project().clip(id).and_then(|c| c.clip_loop).filter(|l| l.on) {
@@ -2428,6 +2440,7 @@ impl Controller {
                         let want = beat - grab_beats;
                         let start = (if on { steps.snap_move(want, orig_start as f64 / PPQ as f64) } else { want.max(0.0) } * PPQ as f64)
                             .round() as Ticks;
+                        let new_track = self.drag_dup && self.view.below_tracks(y);
                         let p = self.project();
                         let kind = p.track(orig_track).map(|t| t.kind);
                         let track = self
@@ -2437,7 +2450,7 @@ impl Controller {
                             .filter(|t| Some(t.kind) == kind)
                             .map(|t| t.id)
                             .unwrap_or(orig_track);
-                        self.drag = Some(Drag::Move { clip, grab_beats, orig_track, orig_start, track, start });
+                        self.drag = Some(Drag::Move { clip, grab_beats, orig_track, orig_start, track, start, new_track });
                     }
                     Drag::TrimLeft { clip, orig, .. } => {
                         let p = self.project();
@@ -2518,6 +2531,7 @@ impl Controller {
                     return;
                 }
                 match self.drag.take() {
+                    Some(Drag::Move { orig_start, start, new_track: true, .. }) => self.copy_clips_to_new_tracks(start - orig_start),
                     Some(Drag::LoopRegion { orig, cur, .. }) if orig != cur => {
                         let enabled = self.project().transport.loop_enabled;
                         self.execute(Command::SetLoop { enabled, start: cur.0, end: cur.1 });
@@ -2679,7 +2693,7 @@ impl Controller {
                 let mut clip_loop = c.clip_loop;
                 match &self.drag {
                     _ if group.contains_key(&c.id) => (track_index, start) = group[&c.id],
-                    Some(Drag::Move { clip, track, start: s, .. }) if *clip == c.id => {
+                    Some(Drag::Move { clip, track, start: s, new_track: false, .. }) if *clip == c.id => {
                         track_index = p.track_index(*track).unwrap_or(ti);
                         start = *s;
                     }
@@ -2700,7 +2714,7 @@ impl Controller {
                 }
                 let len_beats = p.clip_length_ticks(&shown) as f64 / PPQ as f64;
                 let wave = self.clip_wave(&shown);
-                let fades = self.shown_fades(c.id, c.fades, p.clip_length_ticks(&shown));
+                let (fades, fade_curves) = self.shown_fades(c.id, c.fades, p.clip_length_ticks(&shown));
                 self.clip_vis.push(ClipVis {
                     track_index,
                     start_beats: start as f64 / PPQ as f64,
@@ -2717,6 +2731,7 @@ impl Controller {
                     midi: None,
                     live: None,
                     fades,
+                    fade_curves,
                     fade_handles: self.shows_fade_handles(c.id),
                 });
                 self.clip_ids.push(c.id);
@@ -2725,7 +2740,7 @@ impl Controller {
                 let (mut track_index, mut start, mut len) = (ti, c.start, c.length);
                 match &self.drag {
                     _ if group.contains_key(&c.id) => (track_index, start) = group[&c.id],
-                    Some(Drag::Move { clip, track, start: s, .. }) if *clip == c.id => {
+                    Some(Drag::Move { clip, track, start: s, new_track: false, .. }) if *clip == c.id => {
                         track_index = p.track_index(*track).unwrap_or(ti);
                         start = *s;
                     }
@@ -2763,6 +2778,7 @@ impl Controller {
                     midi: Some(mini_notes(&notes, shift, len)),
                     live: None,
                     fades: (0.0, 0.0),
+                    fade_curves: (0.0, 0.0),
                     fade_handles: false,
                 });
                 self.clip_ids.push(c.id);
@@ -2772,10 +2788,20 @@ impl Controller {
         self.rebuild_live();
     }
 
-    /// The clip move in progress: (original track, original start, track, start).
+    /// The clip move among the tracks in progress: (original track, original start, track, start).
     pub(crate) fn move_drag(&self) -> Option<(TrackId, Ticks, TrackId, Ticks)> {
         match &self.drag {
-            Some(Drag::Move { orig_track, orig_start, track, start, .. }) => Some((*orig_track, *orig_start, *track, *start)),
+            Some(Drag::Move { orig_track, orig_start, track, start, new_track: false, .. }) => {
+                Some((*orig_track, *orig_start, *track, *start))
+            }
+            _ => None,
+        }
+    }
+
+    /// The clip being ⌥-dragged below the last track, and the start its copy gets.
+    pub(crate) fn new_track_drag(&self) -> Option<(ClipId, Ticks)> {
+        match self.drag {
+            Some(Drag::Move { clip, start, new_track: true, .. }) => Some((clip, start)),
             _ => None,
         }
     }

@@ -12,10 +12,11 @@
 //! up to 0.5.3 did name backups by process id; those are still found ([`claim`]).
 //!
 //! So a backup that is still there at launch, and whose lock is free, is from a session that
-//! crashed (or was killed). The next launch opens it as an unsaved project, under the
-//! original project's folder when it had one, and says so in the status line: Save keeps it,
-//! closing without saving throws it away. Once open, the backup takes this session's name, so
-//! it is not lost if this session crashes too. A backup that does not open stays where it is.
+//! crashed (or was killed). The next launch asks what to do with it ([`Crash`]). Restoring it
+//! opens it as an unsaved project, under the original project's folder when it had one: Save
+//! keeps it, closing without saving throws it away. Once open, the backup takes this session's
+//! name, so it is not lost if this session crashes too. A backup that does not open stays where
+//! it is, and so does one whose question was never answered: the next launch asks again.
 //!
 //! A recording pass writes its takes straight to disk, and the WAV header gets its sizes
 //! only when the pass ends. So while audio is being recorded, `<session>.takes.json` says where
@@ -78,6 +79,38 @@ pub struct Autosave {
     pub takes_marked: bool,
     /// A backup being written on its own thread, and the revision it holds.
     pub pending: Option<((u64, u64), std::thread::JoinHandle<Result<(), String>>)>,
+    /// The question about a crashed session's backups, while it is open.
+    pub crash: Option<Crash>,
+}
+
+/// "Device quit unexpectedly": what to do with the backups that crashed sessions left. Until it
+/// is answered they stay on disk as they are, and no other launch gets them.
+#[derive(Debug)]
+pub struct Crash {
+    /// Newest first; never empty. The question is about the first.
+    found: Vec<Leftover>,
+    /// What the status line says about repaired takes, once the question is answered.
+    takes: Option<String>,
+}
+
+impl Crash {
+    /// The saved project the newest backup belongs to, if it is still there.
+    fn saved_project(&self) -> Option<&Path> {
+        let dir = Path::new(self.found[0].meta.project_dir.as_deref()?);
+        dir.join(persist::PROJECT_FILE).exists().then_some(dir)
+    }
+
+    pub fn message(&self) -> String {
+        let Meta { project_dir, written } = &self.found[0].meta;
+        let name = project_dir.as_deref().and_then(|d| Path::new(d).file_stem()).map(|n| n.to_string_lossy());
+        let project = name.map_or("a project that was never saved".into(), |n| format!("“{n}”"));
+        format!("The last autosave of {project} was made {}. Restore it to get your unsaved changes back.", ago(*written))
+    }
+
+    /// The button beside "Restore autosave".
+    pub fn decline_label(&self) -> &'static str {
+        if self.saved_project().is_some() { "Open saved project" } else { "Discard autosave" }
+    }
 }
 
 fn now_secs() -> u64 {
@@ -473,41 +506,61 @@ impl Controller {
         }
     }
 
-    /// At launch: repair the takes a crashed session was recording, and open the backup it
-    /// left as unsaved changes to its project. True when a project was recovered.
+    /// At launch: repair the takes a crashed session was recording, and ask about the backup it
+    /// left. True when there is one to ask about.
     pub fn autosave_recover(&mut self) -> bool {
         let Some((dir, session)) = self.autosave.session() else { return false };
-        let takes = recover_takes(&dir, &session);
-        let note = takes_note(&takes).map(|n| format!(" {n}")).unwrap_or_default();
-        let recovered = self.recover_backup(&dir, &session);
+        let takes = takes_note(&recover_takes(&dir, &session));
+        let found = leftovers(&dir, &session);
         remove_old_locks(&dir, &session);
-        let any = matches!(recovered, Some(Ok(_)));
-        let notice = match recovered {
-            Some(Ok(when)) => {
-                format!("Device quit unexpectedly. Recovered your unsaved changes from {when}: save to keep them.{note}")
-            }
-            Some(Err(kept)) => {
-                format!(
-                    "Device quit unexpectedly. The backup of your unsaved changes can't be opened; it is kept in {}.{note}",
-                    kept.display()
-                )
-            }
-            None if !takes.is_empty() => format!("Device quit while recording.{note}"),
-            None => return false,
-        };
-        self.set_notice(notice, 20);
-        self.ui_dirty = true;
-        any
+        if !found.is_empty() {
+            self.autosave.crash = Some(Crash { found, takes });
+            self.ui_dirty = true;
+            return true;
+        }
+        if let Some(takes) = takes {
+            self.set_notice(format!("Device quit while recording. {takes}"), 20);
+            self.ui_dirty = true;
+        }
+        false
     }
 
-    /// Opens the newest backup that opens, of those that sessions no longer running left: how
-    /// long ago it was written, in words. Err with the newest backup when none of them opens.
-    fn recover_backup(&mut self, dir: &Path, own: &str) -> Option<Result<String, PathBuf>> {
-        let found = leftovers(dir, own);
-        let newest = paths(dir, &found.first()?.session).0;
+    /// The answer to "Device quit unexpectedly": restore the autosave, or open the project as it
+    /// was last saved (a project never saved: start afresh) and throw the autosave away.
+    pub fn crash_answer(&mut self, restore: bool) {
+        let Some(crash) = self.autosave.crash.take() else { return };
+        self.ui_dirty = true;
+        let Some((dir, session)) = self.autosave.session() else { return };
+        let notice = if restore {
+            Some(match self.restore_backup(&dir, &session, crash.found) {
+                Ok(when) => format!("Restored your unsaved changes from {when}. Save to keep them."),
+                Err(kept) => format!("The autosave can't be opened. It is kept in {}.", kept.display()),
+            })
+        } else {
+            let saved = crash.saved_project().map(Path::to_path_buf);
+            if saved.is_some_and(|project| !self.open(&project)) {
+                // Neither is thrown away, and the status line says why the project didn't open.
+                return;
+            }
+            remove(&dir, &crash.found[0].session);
+            drop(crash.found);
+            None
+        };
+        // The crashed session's lock has nothing left to guard.
+        remove_old_locks(&dir, &session);
+        let notice: Vec<String> = notice.into_iter().chain(crash.takes).collect();
+        if !notice.is_empty() {
+            self.set_notice(notice.join(" "), 20);
+        }
+    }
+
+    /// Opens the newest of `found` that opens: how long ago it was written, in words. Err with
+    /// the newest one when none of them does.
+    fn restore_backup(&mut self, dir: &Path, own: &str, found: Vec<Leftover>) -> Result<String, PathBuf> {
+        let newest = paths(dir, &found[0].session).0;
         // Opened where it is: only a backup that opened becomes this session's, to remove.
         let Some(Leftover { session: from, meta, _claim }) = found.into_iter().find(|l| self.open(&paths(dir, &l.session).0)) else {
-            return Some(Err(newest));
+            return Err(newest);
         };
         let backup = paths(dir, &from).0;
         // open() remembered the backup as a recent project and made it the project's folder.
@@ -529,7 +582,7 @@ impl Controller {
             // The backup stays under its old name, and the next tick due writes one of our own.
             Err(e) => eprintln!("autosave: cannot take over the backup of {from}: {e}"),
         }
-        Some(Ok(ago(meta.written)))
+        Ok(ago(meta.written))
     }
 }
 
@@ -756,11 +809,16 @@ mod tests {
         let mut c = Controller::new(engine, dstudio_core::Project::default());
         c.autosave.dir = Some(dir.clone());
         assert!(c.autosave_recover());
+        let crash = c.autosave.crash.as_ref().unwrap();
+        assert!(crash.message().starts_with("The last autosave of “Song” was made 5 minutes ago."), "{}", crash.message());
+        assert_eq!(crash.decline_label(), "Discard autosave", "the project it belongs to is gone");
+        assert_ne!(c.project().transport.bpm, 133.0, "nothing opens before the answer");
+        c.crash_answer(true);
         assert_eq!(c.project().transport.bpm, 133.0, "the backup's changes are open");
         assert!(c.doc.is_dirty(), "as unsaved changes");
         assert_eq!(c.project_dir.as_deref(), Some(std::path::Path::new("/songs/Song.dsproj")), "Save goes to the original project");
         let status = c.status_text().unwrap_or_default().to_owned();
-        assert!(status.contains("Recovered your unsaved changes from 5 minutes ago"), "{status}");
+        assert!(status.contains("Restored your unsaved changes from 5 minutes ago"), "{status}");
         c.set_background_status("Plugins: 0 found", 4);
         assert_eq!(c.status_text(), Some(status.as_str()), "the launch plugin scan does not hide it");
         let mine = paths(&dir, &c.autosave.session().unwrap().1).0;
@@ -770,6 +828,31 @@ mod tests {
         tick(&mut c);
         assert!(!mine.exists());
         assert!(!c.autosave_recover(), "nothing left to recover");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_unanswered_crash_question_comes_back_and_the_saved_project_can_be_opened_instead() {
+        let dir = scratch("question");
+        let song = dir.join("Song.dsproj");
+        let mut first = controller(&dir);
+        first.execute(dstudio_core::Command::SetTempo { bpm: 90.0, at: None });
+        first.save_to(&song);
+        first.execute(dstudio_core::Command::SetTempo { bpm: 97.0, at: None });
+        tick(&mut first);
+        drop(first); // it crashed
+        let mut second = controller(&dir);
+        assert!(second.autosave_recover());
+        second.autosave_finish(); // quit without an answer
+        drop(second);
+        let mut third = controller(&dir);
+        assert!(third.autosave_recover(), "asked again");
+        assert_eq!(third.autosave.crash.as_ref().unwrap().decline_label(), "Open saved project");
+        third.crash_answer(false);
+        assert_eq!((third.project().transport.bpm, third.doc.is_dirty()), (90.0, false), "as it was last saved");
+        third.autosave_finish();
+        drop(third);
+        assert!(!controller(&dir).autosave_recover(), "the autosave is gone");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -795,6 +878,7 @@ mod tests {
         drop(first); // no autosave_finish: it crashed
         let mut next = controller(&dir);
         assert!(next.autosave_recover(), "the second session's quit left the backup alone");
+        next.crash_answer(true);
         assert_eq!(next.project().transport.bpm, 97.0);
         next.autosave_finish();
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "a normal quit leaves nothing behind");
@@ -813,6 +897,7 @@ mod tests {
         std::fs::write(dir.join(format!("{old}.json")), serde_json::to_vec(&meta).unwrap()).unwrap();
         let mut c = controller(&dir);
         assert!(c.autosave_recover());
+        c.crash_answer(true);
         assert_eq!(c.project().transport.bpm, 133.0);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -826,7 +911,9 @@ mod tests {
         let meta = Meta { project_dir: None, written: super::now_secs() - 300 };
         std::fs::write(dir.join("2000000006.json"), serde_json::to_vec(&meta).unwrap()).unwrap();
         let mut c = controller(&dir);
-        assert!(!c.autosave_recover());
+        assert!(c.autosave_recover());
+        c.crash_answer(true);
+        assert!(c.status_text().is_some_and(|s| s.contains("can't be opened")));
         c.autosave_finish();
         assert!(backup.join("project.json").exists() && dir.join("2000000006.json").exists());
         let _ = std::fs::remove_dir_all(&dir);

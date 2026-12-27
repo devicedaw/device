@@ -1201,3 +1201,24 @@ selected. Edits ask `tracks_with(id)` which tracks they change (`track_select.rs
 `Clip::comp` lists where a clip plays another of its takes, in frames of its file (`comp.rs`). A comped clip plays a copy of the
 asset with the parts in place (`se_asset_comp`), as a reversed clip plays a reversed one; `Clip::copy_key` names the copy and
 `ensure_asset_copies` makes and releases them. `takes.rs` in the app draws the lanes under the track and handles them.
+
+### 2026-12-27: a question after a crash (spec 026)
+
+`autosave_recover` no longer opens a crashed session's backup: it holds it in `Autosave::crash`, with the claim on its files, until
+`crash_answer`. `Alert` in `dialogs.slint` is the modal such questions share.
+
+### 2026-12-27: fade curves (spec 061)
+
+`ClipFades` has a curve per fade, in the terms of an automation segment's (`automation::shape`). `se_session_publish_v15` hands
+them to the engine, which evaluates a curve every 16 frames (`FadeCurve`). In the timeline a diamond halfway along the fade sets it.
+
+### 2026-12-27: fewer steps for common moves (spec 062)
+
+`Drag::Move::new_track` marks an ⌥-drag below the last track; `copy_clips_to_new_tracks` builds the tracks from `track_copies`.
+`arm_selected_tracks` runs before a take, and `loop_command` is the one place that turns a clip's loop on or off.
+
+### 2026-12-27: moving devices around (spec 063)
+
+`effect_edit::paste` is the one way copies of devices get onto a track: ⌘V, Paste effects in the track menu and a card dropped on
+another track. `effects_paste_next` says that effects were copied last. `Condition::ClipsOrEffectsSelected` lets the clip keys
+reach the selected effects, and `clip.delete` looks at those first.

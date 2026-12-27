@@ -40,6 +40,7 @@ pub(super) fn clip_fade_steps() -> Vec<Step> {
     let ids = Rc::new(Cell::new((0u64, 0u64)));
     let (i1, i2, i3, i4, i5, i6, i7, i8, i9, i10) =
         (ids.clone(), ids.clone(), ids.clone(), ids.clone(), ids.clone(), ids.clone(), ids.clone(), ids.clone(), ids.clone(), ids.clone());
+    let (i11, i12, i13, i14) = (ids.clone(), ids.clone(), ids.clone(), ids.clone());
     vec![
         DoC(
             "fades: import a 2 s sine at beat 4 on a new track and select it (its fade handles show)",
@@ -133,6 +134,48 @@ pub(super) fn clip_fade_steps() -> Vec<Step> {
             Box::new(move |c, _| {
                 let f = fades(c, i7.get().1);
                 (f.fade_out == 0 && f.fade_in > 0).then_some(()).ok_or(format!("{f:?}"))
+            }),
+        ),
+        DoC(
+            "fades: drag the diamond on the fade-in's curve up",
+            Box::new(move |a, ctl| {
+                let id = ClipId(i11.get().1);
+                {
+                    // Wide enough for a beat's fade to show its diamond.
+                    let mut c = ctl.borrow_mut();
+                    c.view.px_per_beat = 48.0;
+                    c.update_ui(a);
+                    c.rebuild_vis();
+                }
+                handle(a, ctl, id, false); // scrolls the clip's row into view
+                let c = ctl.borrow();
+                let vis = &c.clip_vis[c.clip_ids.iter().position(|&k| k == id).unwrap_or(0)];
+                let ((top, bottom), Some((x, y))) = (vis.fade_ys(&c.view), vis.fade_diamonds(&c.view)[0]) else { return };
+                drop(c);
+                drag(a, lane_x() + x, lane_y0() + y, lane_x() + x, lane_y0() + y - (bottom - top) / 4.0);
+            }),
+        ),
+        Check(
+            "fades: the fade-in is three quarters up halfway, the same length",
+            Box::new(move |c, _| {
+                let f = fades(c, i12.get().1);
+                let middle = dstudio_core::automation::shape(0.5, f.in_curve);
+                ((middle - 0.75).abs() < 0.03 && (f.fade_in - PPQ).abs() < PPQ / 8).then_some(()).ok_or(format!("{f:?} middle {middle}"))
+            }),
+        ),
+        DoC(
+            "fades: double-click the fade-in handle",
+            Box::new(move |a, ctl| {
+                let (x, y) = handle(a, ctl, ClipId(i13.get().1), false);
+                double_click(a, x, y);
+                ctl.borrow_mut().view.px_per_beat = crate::timeline::DEFAULT_PX_PER_BEAT;
+            }),
+        ),
+        Check(
+            "fades: the fade is gone",
+            Box::new(move |c, _| {
+                let f = fades(c, i14.get().1);
+                (f == ClipFades::default()).then_some(()).ok_or(format!("{f:?}"))
             }),
         ),
         DoC(
@@ -546,6 +589,65 @@ pub(super) fn clip_menu_steps() -> Vec<Step> {
                 (m.len() == 2 && m[0].length == 2 * PPQ && m[1].start == 6 * PPQ && m[1].length == 2 * PPQ)
                     .then_some(())
                     .ok_or(format!("{} clips", m.len()))
+            }),
+        ),
+        DoC("⌥-drag below the last track: the bottom panel out of the way", Box::new(|_, ctl| ctl.borrow_mut().toggle_bottom_collapse())),
+        DoC(
+            "⌥-drag: press the clip and let go below the tracks",
+            Box::new(|a, ctl| {
+                let (x, y, below) = {
+                    let c = ctl.borrow();
+                    let (x, y) = clip_xy(&c, c.project().tracks[1].midi_clips[0].id);
+                    (x, y, c.lanes_end_y() + 10.0)
+                };
+                dispatch(a.window(), WindowEvent::KeyPressed { text: slint::platform::Key::Alt.into() });
+                drag(a, x, y, x, below);
+                dispatch(a.window(), WindowEvent::KeyReleased { text: slint::platform::Key::Alt.into() });
+            }),
+        ),
+        Check(
+            "a new last track has the clip's copy and the name of its track; the clip itself stays",
+            Box::new(|c, _| {
+                let p = c.project();
+                let (from, new) = (&p.tracks[1], p.tracks.iter().rfind(|t| !t.is_return()).ok_or("no tracks")?);
+                (new.id != from.id
+                    && new.name == from.name
+                    && new.midi_clips.len() == 1
+                    && new.midi_clips[0].start == from.midi_clips[0].start
+                    && from.midi_clips.len() == 2
+                    && c.selected_clip == Some(new.midi_clips[0].id)
+                    && c.doc.undo_label() == Some("Duplicate Clip to New Track"))
+                .then_some(())
+                .ok_or(format!("{} with {} clips, {:?}", new.name, new.midi_clips.len(), c.doc.undo_label()))
+            }),
+        ),
+        Do("Cmd+Z", Box::new(|a| key(a, "z", true, false))),
+        DoC(
+            "click the instrument track's icon",
+            Box::new(|a, ctl| {
+                let (x, y, _, h) = {
+                    let c = ctl.borrow();
+                    c.track_rect(c.project().tracks[1].id).unwrap_or_default()
+                };
+                click(a, x + 34.0, y + h / 2.0 - 9.0);
+            }),
+        ),
+        Check(
+            "the bottom panel opens on its instrument",
+            Box::new(|c, _| {
+                (c.device_panel_shown() && !c.bottom_collapsed() && c.selected_track == Some(c.project().tracks[1].id))
+                    .then_some(())
+                    .ok_or(format!("shown {}, track {:?}", c.device_panel_shown(), c.selected_track))
+            }),
+        ),
+        DoC(
+            "⌥-drag below the last track: the clip editor's panel back",
+            Box::new(|_, ctl| {
+                let mut c = ctl.borrow_mut();
+                c.set_bottom_tab(crate::controller::BottomTab::Clip);
+                if c.bottom_collapsed() {
+                    c.toggle_bottom_collapse();
+                }
             }),
         ),
         DoC(

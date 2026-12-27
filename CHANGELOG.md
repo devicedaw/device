@@ -25,8 +25,15 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 - Take lanes: the chevron in the title of a clip recorded in a loop opens a lane for each take. Drag over a lane to use
   that take there, click it to use it between the nearest boundaries, or click its name to use all of it. Crossfades at
   the boundaries are made for you.
+- Fade curves: drag the diamond on a clip's fade to bend it. Double-click a fade handle to remove the fade.
 - Select several tracks: ⌘-click headers or mixer strips, or ⇧-click for all up to one. Group, duplicate, delete, fold,
   colour, mute, solo, arm and drag them together.
+- ⌥-drag a clip below the last track to copy it to a new track with the same instrument and effects.
+- **Loop** in a clip's menu loops the selected clips without opening the clip editor.
+- Click an instrument track's icon, or choose **Open** with the instrument's name in the track's menu, to open its
+  instrument.
+- Right-click a device to replace, cut, copy, paste, duplicate or remove it. ⌘C, ⌘X, ⌘V and Delete work on the selected
+  effects, on any track, and dragging a device onto another track copies it there.
 - Groups inside groups: ⌘G on a group, or on a track in one, puts a group around it there. Drag a track's header into a
   group or out of it; the line shows which group it lands in.
 - **File › Collect All and Save** copies every audio file a project uses into the project folder, so you can move the
@@ -85,6 +92,8 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 
 ### Changed
 
+- After a crash Device asks whether to restore the autosave or open the project as it was last saved. Quit without choosing
+  and the autosave is kept for next time.
 - Modulated dials show how far each source reaches as an arc around the dial, with a dot at the live value. LFO and Envelope
   Follower stand under Modulators in the browser and in Add device.
 - All effect cards have the same layout: menus and switches in a row on top, the picture with its Output level, and the
@@ -100,7 +109,8 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 - Steps of the Trance Gate that are on in a row now play as one long step instead of starting the gate again on each, so
   a pattern with neighbouring steps sounds smoother than before.
 - The selected track is ready to play and record: with no track armed, select an instrument track and its keyboard sounds.
-  Its R is tinted. Arm a track with R and only the tracks you armed record.
+  Its R is tinted. Arm a track with R and only the tracks you armed record. With several tracks selected, R on the keyboard
+  arms them all first.
 - Automation lines, their values and names have the colour of their track. A lane without points is a dashed line, and its
   first point keeps the song before it as it was. Clip titles stay bright above the lanes.
 - Return tracks stand beside the master in the mixer and stay there while you scroll.
@@ -116,6 +126,7 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 
 ### Fixed
 
+- Delete with an effect selected removes the effect. It used to delete the whole track.
 - Warped, reversed and step pattern clips can be split, and cut by a selected range. Before, only plain clips could, though
   imported audio is warped.
 - ⌘E, ⌘R, ⌘L and the clip menu's Remove silence, Transpose, Quantize and Humanize work on every selected clip, and

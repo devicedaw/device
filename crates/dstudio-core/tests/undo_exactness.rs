@@ -223,7 +223,7 @@ impl Rng {
                 let l = AudioLoop { on: self.flip(), start, end: start + 1 + self.time(), length: 1 + self.time() };
                 Command::SetClipLoop { clip, clip_loop: self.flip().then_some(l) }
             }
-            _ => Command::SetClipFades { clip, fades: ClipFades { fade_in: self.time(), fade_out: self.time() } },
+            _ => Command::SetClipFades { clip, fades: ClipFades { fade_in: self.time(), fade_out: self.time(), ..Default::default() } },
         })
     }
 

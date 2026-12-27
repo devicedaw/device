@@ -541,7 +541,13 @@ int32_t Engine::publish(const se_session_desc_v13& desc13, std::string& err) {
 }
 
 int32_t Engine::publish(const se_session_desc_v14& desc14, std::string& err) {
-    const se_session_desc_v13& desc13 = desc14.v13;
+    se_session_desc_v15 d15{};
+    d15.v14 = desc14;
+    return publish(d15, err);
+}
+
+int32_t Engine::publish(const se_session_desc_v15& desc15, std::string& err) {
+    const se_session_desc_v13& desc13 = desc15.v14.v13;
     const se_session_desc_v12& desc12 = desc13.v12;
     const se_session_desc_v11& desc11 = desc12.v11;
     const se_session_desc_v10& desc10 = desc11.v10;
@@ -550,7 +556,7 @@ int32_t Engine::publish(const se_session_desc_v14& desc14, std::string& err) {
     const se_session_desc_v6& desc = desc8.v7.v6;
     std::unique_ptr<RenderGraph> built;
     const AssetLookup lookup = [this](uint64_t id) { return find_asset(id); };
-    const int32_t rc = build_render_graph(desc14, lookup, built, err);
+    const int32_t rc = build_render_graph(desc15, lookup, built, err);
     if (rc != SE_OK) return rc;
     built->sample_rate = sample_rate_;
     warp_renderer_.resolve(*built);

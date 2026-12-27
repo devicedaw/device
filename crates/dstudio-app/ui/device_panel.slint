@@ -1360,7 +1360,10 @@ export component FoldedStrip inherits Rectangle {
     width: root.card.width; height: 265px;
     border-radius: 6px; background: PanelStyle.card; border-width: 0.5px; border-color: PanelStyle.edge;
     accessible-role: button; accessible-label: "Unfold " + root.card.name;
-    TouchArea { clicked => { Studio.device-fold(root.card.id); } }
+    TouchArea {
+        clicked => { Studio.device-fold(root.card.id); }
+        pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) { Studio.device-menu(root.card.id, self.absolute-position.x + self.mouse-x, (self.absolute-position.y - Studio.menu-dy) + self.mouse-y); } }
+    }
     Rectangle {
         x: (parent.width - 11px) / 2; y: 8px; width: 11px; height: 22px; border-radius: 5.5px;
         background: root.card.enabled ? root.card.accent : Tokens.ink(#4a4b4f);
@@ -1613,11 +1616,12 @@ export component CardHeader inherits Rectangle {
         pointer-event(e) => {
             if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
                 Studio.device-select(root.card.id, e.modifiers.shift || e.modifiers.control || e.modifiers.meta);
-                Studio.device-drag(root.card.id, 0, self.absolute-position.x + self.mouse-x);
+                Studio.device-drag(root.card.id, 0, self.absolute-position.x + self.mouse-x, (self.absolute-position.y - Studio.menu-dy) + self.mouse-y);
             }
-            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) { Studio.device-drag(root.card.id, 2, self.absolute-position.x + self.mouse-x); }
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) { Studio.device-menu(root.card.id, self.absolute-position.x + self.mouse-x, (self.absolute-position.y - Studio.menu-dy) + self.mouse-y); }
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) { Studio.device-drag(root.card.id, 2, self.absolute-position.x + self.mouse-x, (self.absolute-position.y - Studio.menu-dy) + self.mouse-y); }
         }
-        moved => { Studio.device-drag(root.card.id, 1, self.absolute-position.x + self.mouse-x); }
+        moved => { Studio.device-drag(root.card.id, 1, self.absolute-position.x + self.mouse-x, (self.absolute-position.y - Studio.menu-dy) + self.mouse-y); }
         double-clicked => { Studio.device-fold(root.card.id); }
     }
     // Power: a 24 x 12 track with a 10 pt thumb (dark on light track colours).
@@ -1654,6 +1658,7 @@ export component CardHeader inherits Rectangle {
         }
         name-ta := TouchArea {
             enabled: !root.renaming;
+            pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) { Studio.device-menu(root.card.id, self.absolute-position.x + self.mouse-x, (self.absolute-position.y - Studio.menu-dy) + self.mouse-y); } }
             clicked => {
                 if (!root.menu) { return; }
                 if (root.card.instrument && !root.chain) { Studio.open-inst-menu(self.absolute-position.x, (self.absolute-position.y - Studio.menu-dy) + self.height); }

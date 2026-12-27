@@ -213,6 +213,7 @@ impl Controller {
             return false;
         }
         self.song_rows.clipboard.clear();
+        self.effects_paste_next = false;
         self.tools.clipboard = Some((pieces, r.start));
         true
     }
