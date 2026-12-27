@@ -1973,6 +1973,7 @@ pub(super) fn steps() -> Vec<Step> {
             "track deleted (RemoveTrack)",
             Box::new(|c, _| (c.project().tracks.len() == 3).then_some(()).ok_or(format!("{} tracks", c.project().tracks.len()))),
         ),
+        lanes_to_top(),
         Do("click track 1 header", Box::new(|a| click(a, tracks_x() + 37.35, track0_y() + 10.0))),
         Do(
             "drag inspector pan knob up 30 pt",

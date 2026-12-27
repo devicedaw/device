@@ -280,6 +280,19 @@ pub(super) fn track_of(c: &Controller, kind: TrackKind) -> Option<usize> {
     c.project().tracks.iter().position(|t| t.kind == kind)
 }
 
+/// Put the lanes back at the top. A new track scrolls into view, so in a short window the steps
+/// that aim at the first tracks need this after one was added.
+pub(super) fn lanes_to_top() -> Step {
+    Step::DoC(
+        "the lanes back at the top",
+        Box::new(|_, ctl| {
+            let mut c = ctl.borrow_mut();
+            c.view.scroll_y = 0.0;
+            c.ui_dirty = true;
+        }),
+    )
+}
+
 /// Scroll the track list (wheel over the headers) so track `i` is fully visible, then click its header.
 pub(super) fn click_track_header(a: &AppWindow, ctl: &Ctl, i: usize) {
     let (sy, lanes_h) = {

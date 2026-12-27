@@ -833,7 +833,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     if args.self_test {
-        selftest::start(&app, ctl.clone(), args.self_test_part);
+        selftest::start(&app, ctl.clone(), args.self_test_part, args.window_height.unwrap_or(820.0));
     }
     // Fallback for --screenshot when the window never presents frames (occluded window
     // or locked screen: macOS stops redraws). `take_snapshot()` renders offscreen and

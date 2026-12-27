@@ -79,7 +79,6 @@ pub(super) fn recording_steps() -> Vec<Step> {
                 key(a, Key::Escape, false, false);
             }),
         ),
-        DoC("rec: the lanes back at the top (an added track scrolled into view)", Box::new(|_, ctl| ctl.borrow_mut().view.scroll_y = 0.0)),
         DoC(
             "rec: select audio track 1 (header), Devices tab",
             Box::new(|a, ctl| {
@@ -834,6 +833,21 @@ fn loop_take_steps() -> Vec<Step> {
                 (lit == [true, false, false] && c.view.track_span(0) > c.view.pitch(0) + 100.0)
                     .then_some(())
                     .ok_or(format!("lanes {lit:?} track {} high", c.view.track_span(0)))
+            }),
+        ),
+        DoC(
+            "takes: scroll the last lane into view (a short window hides it)",
+            Box::new(|_, ctl| {
+                let mut c = ctl.borrow_mut();
+                let bottom = c.takes.vis.last().map_or(0.0, |t| {
+                    let (_, y, _, h) = t.rect(&c.view);
+                    y + h
+                });
+                let over = bottom - c.view.pinned_top();
+                if over > 0.0 {
+                    c.view.scroll_y += f64::from(over);
+                    c.ui_dirty = true;
+                }
             }),
         ),
         DoC(

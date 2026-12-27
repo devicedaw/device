@@ -46,7 +46,7 @@ use devices::{
 };
 use files::{browser_drop_steps, files_steps, live_convert_steps, live_import_steps, rename_project_steps};
 use follow::follow_steps;
-use harness::{APP, Ctl, Step};
+use harness::{APP, Ctl, Step, lanes_to_top};
 use instruments::{sampler_steps, synth_steps};
 use mixer::{master_steps, return_send_steps, returns_steps, strip_steps};
 use modulation::modulation_steps;
@@ -218,8 +218,9 @@ pub const PARTS: usize = 3;
 
 /// Runs the self-test: every section, or with `part` (1..=[PARTS]) the shared setup (the window
 /// checks and [steps], which builds the project the other sections work on) and that part's
-/// sections only. The scripted steps run one per timer tick; the end prints a summary and quits.
-pub fn start(app: &AppWindow, ctl: Ctl, part: Option<usize>) {
+/// sections only. `height` is the window to test in, 820 pt unless `--window-height` says
+/// otherwise (677 is what GitHub's Mac gives). The scripted steps run one per timer tick; the end prints a summary and quits.
+pub fn start(app: &AppWindow, ctl: Ctl, part: Option<usize>, height: f32) {
     APP.with(|a| *a.borrow_mut() = Some(app.as_weak()));
     let mut all = steps();
     // Auto snap follows the ruler step (two beats at the default zoom); the sections below that
@@ -241,6 +242,7 @@ pub fn start(app: &AppWindow, ctl: Ctl, part: Option<usize>) {
                 s.len(),
                 s.iter().filter(|s| matches!(s, Step::Check(..))).count()
             );
+            all.push(lanes_to_top());
             all.extend(s);
             sections += 1;
         }
@@ -254,12 +256,12 @@ pub fn start(app: &AppWindow, ctl: Ctl, part: Option<usize>) {
     all.insert(
         0,
         Step::Do(
-            "window: ask for 1440×820 pt again now that it is shown",
-            Box::new(|a| {
+            "window: ask for the size again now that it is shown",
+            Box::new(move |a| {
                 let s = a.window().size().to_logical(a.window().scale_factor());
                 eprintln!("self-test: window {}×{} pt at scale {}", s.width, s.height, a.window().scale_factor());
-                if s.width < 1440.0 || s.height < 820.0 {
-                    a.window().set_size(slint::LogicalSize::new(s.width.max(1440.0), s.height.max(820.0)));
+                if s.width < 1440.0 || s.height < height {
+                    a.window().set_size(slint::LogicalSize::new(s.width.max(1440.0), s.height.max(height)));
                 }
             }),
         ),
