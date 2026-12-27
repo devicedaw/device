@@ -1179,3 +1179,8 @@ Downloads offers, now two models.
 
 An engine keeps the rate it is made with, so the sample rate setting makes a new one and moves the open project over to it
 (`sample_rate.rs`). At launch the engine is made at the saved rate.
+
+### 2026-12-27: splitting any clip (spec 057)
+
+`SplitClip` takes warped, reversed and pattern clips. A pattern's right part stays a pattern where its grid, started at the cut,
+plays the same notes. Clip edits work on the whole selection.

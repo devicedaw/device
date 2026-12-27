@@ -37,8 +37,8 @@ across several tracks and act on it (delete a bar from every track, duplicate a 
   - Switching tools or pressing Escape clears the range.
 - **Scissors**: hovering a clip shows a thin vertical line at the snapped position; clicking splits
   the clip under the pointer there, and the right part becomes the selected clip. One undo step,
-  "Split Clip". Clicking empty space does nothing. Clips that can't be split (warped or reversed
-  audio, pattern clips, a cut at the clip's edge) say why in the status bar, as ⌘E does.
+  "Split Clip". Clicking empty space does nothing. Every kind of clip can be split
+  ([057](../057-edit-any-clip/spec.md)); a cut that would leave a part empty says so in the status bar.
 - The tool is view state: it is not saved with the project and every launch starts with Selector.
 
 ## Requirements
@@ -51,8 +51,8 @@ across several tracks and act on it (delete a bar from every track, duplicate a 
 - R4. A Marquee drag selects a snapped time range over the tracks it covers, drawn over their lanes.
 - R5. Delete, Cut, Copy, Paste, Duplicate, Split and ⌘L act on the range as described, each as one
   undo step with the label given, and undo restores the project exactly.
-- R6. Clips that can't be split at a range edge (warped or reversed audio, pattern clips) are left
-  whole: a range operation never half-applies.
+- R6. A clip that can't be split at a range edge (too short there) is left whole: a range operation
+  never half-applies.
 - R7. Selector behaviour and existing shortcuts are unchanged when no range is selected.
 - R8. Drawing the tool state costs nothing measurable per frame.
 
