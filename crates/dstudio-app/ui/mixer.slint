@@ -77,7 +77,13 @@ component Strip inherits Rectangle {
     body-ta := TouchArea {
         property <bool> command;
         property <bool> shift;
-        pointer-event(e) => { self.command = e.modifiers.control; self.shift = e.modifiers.shift; }
+        pointer-event(e) => {
+            self.command = e.modifiers.control;
+            self.shift = e.modifiers.shift;
+            if (!root.master && e.button == PointerEventButton.right && e.kind == PointerEventKind.down) {
+                Studio.track-menu(root.s.id, self.absolute-position.x + self.mouse-x, (self.absolute-position.y - Studio.menu-dy) + self.mouse-y);
+            }
+        }
         clicked => { Studio.track-click(root.s.id, self.command, self.shift); }
     }
     // Name bar (track colour); a group's starts with its fold button.

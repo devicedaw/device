@@ -235,6 +235,10 @@ pub(super) fn track_menu_steps() -> Vec<Step> {
     fn row_xy(c: &Controller, i: usize) -> (f32, f32) {
         (tracks_x() + 15.0, track0_y() + c.view.track_offset(i) + c.view.pitch(i) / 2.0 - c.view.scroll_y as f32)
     }
+    // On track `i`'s name; its row is unscaled and in no group.
+    fn name_xy(c: &Controller, i: usize) -> (f32, f32) {
+        (tracks_x() + 55.0, row_xy(c, i).1 - c.view.pitch(i) / 2.0 + 28.0)
+    }
     fn ids(c: &Controller) -> Vec<u64> {
         c.project().tracks.iter().map(|t| t.id.0).collect()
     }
@@ -315,9 +319,9 @@ pub(super) fn track_menu_steps() -> Vec<Step> {
         ),
         Do("track menu: Cmd+Z the Sampler track", Box::new(|a| key(a, "z", true, false))),
         DoC(
-            "track menu: right-click track 1 again",
+            "track menu: right-click track 1's name",
             Box::new(|a, ctl| {
-                let (x, y) = row_xy(&ctl.borrow(), 0);
+                let (x, y) = name_xy(&ctl.borrow(), 0);
                 right_click(a, x, y);
             }),
         ),
@@ -479,11 +483,11 @@ pub(super) fn track_menu_steps() -> Vec<Step> {
             }),
         ),
         DoC(
-            "nested groups: drag it onto the lower half of the inner group's header",
+            "nested groups: drag it by its name onto the lower half of the inner group's header",
             Box::new(|a, ctl| {
                 let ((x, y0), (_, y1)) = {
                     let c = ctl.borrow();
-                    (row_xy(&c, 0), row_xy(&c, 2))
+                    (name_xy(&c, 0), row_xy(&c, 2))
                 };
                 drag(a, x, y0, x, y1 + crate::timeline::TRACK_PITCH * 0.3);
             }),

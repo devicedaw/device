@@ -118,6 +118,8 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 - ⌘E, ⌘R, ⌘L and the clip menu's Remove silence, Transpose, Quantize and Humanize work on every selected clip, and
   Consolidate joins the selected clips.
 - Remove silence keeps a looped recording's takes.
+- Right-click a track's name, or its mixer strip, for the track menu, and drag a track by its name. Before, only the rest of
+  the header did either.
 - Settings › Audio › Sample rate changes the rate Device works at. Before, it stayed at 48 kHz, and an interface set to
   another rate could not be recorded from.
 - Menus and tooltips show the keys you use, also with another shortcut preset or keys of your own.

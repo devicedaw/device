@@ -30,6 +30,8 @@ export component TrackName inherits Rectangle {
     changed open-epoch => { if (root.enabled && Studio.rename-open-id == root.track-id && !root.editing) { root.edit-id = root.track-id; root.edit-epoch = Studio.doc-epoch; root.editing = true; } }
     // With ⌘ or ⇧ held.
     callback clicked(bool, bool);
+    // Every press, move and release on the name (window coordinates), for what the name stands on.
+    callback pointer(PointerEvent, length, length);
     callback edit-done();
     property <bool> editing: root.review-edit;
     // The track being renamed (follows `track-id` until a field opens).
@@ -54,7 +56,11 @@ export component TrackName inherits Rectangle {
         enabled: root.enabled;
         property <bool> command;
         property <bool> shift;
-        pointer-event(e) => { self.command = e.modifiers.control; self.shift = e.modifiers.shift; }
+        pointer-event(e) => {
+            self.command = e.modifiers.control;
+            self.shift = e.modifiers.shift;
+            if (e.kind != PointerEventKind.move || self.pressed) { root.pointer(e, self.absolute-position.x + self.mouse-x, (self.absolute-position.y - Studio.menu-dy) + self.mouse-y); }
+        }
         clicked => { root.clicked(self.command, self.shift); }
         double-clicked => { root.edit-id = root.track-id; root.edit-epoch = Studio.doc-epoch; root.editing = true; }
     }
@@ -382,6 +388,14 @@ export component TrackHeaderRow inherits Rectangle {
     property <length> bottom-y: root.top-y + 18.7px;
     accessible-role: list-item;
     accessible-label: root.t.is-return ? "Return track " + root.t.letter + " " + root.t.name : (root.t.is-group ? "Group track " : "Track ") + root.t.number + " " + root.t.name;
+    // The menu on a right press; a drag moves the track.
+    function pointer(e: PointerEvent, x: length, y: length) {
+        if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) { Studio.track-menu(root.t.id, x, y); }
+        if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { Studio.track-drag(root.t.id, 0, y); }
+        if (e.kind == PointerEventKind.move) { Studio.track-drag(root.t.id, 1, y); }
+        if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) { Studio.track-drag(root.t.id, 2, y); }
+        if (e.kind == PointerEventKind.cancel) { Studio.track-drag(root.t.id, 3, 0); }
+    }
     ta := TouchArea {
         property <bool> command;
         property <bool> shift;
@@ -389,13 +403,7 @@ export component TrackHeaderRow inherits Rectangle {
         pointer-event(e) => {
             self.command = e.modifiers.control;
             self.shift = e.modifiers.shift;
-            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) {
-                Studio.track-menu(root.t.id, self.absolute-position.x + self.mouse-x, (self.absolute-position.y - Studio.menu-dy) + self.mouse-y);
-            }
-            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { Studio.track-drag(root.t.id, 0, (self.absolute-position.y - Studio.menu-dy) + self.mouse-y); }
-            if (e.kind == PointerEventKind.move && self.pressed) { Studio.track-drag(root.t.id, 1, (self.absolute-position.y - Studio.menu-dy) + self.mouse-y); }
-            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) { Studio.track-drag(root.t.id, 2, (self.absolute-position.y - Studio.menu-dy) + self.mouse-y); }
-            if (e.kind == PointerEventKind.cancel) { Studio.track-drag(root.t.id, 3, 0); }
+            if (e.kind != PointerEventKind.move || self.pressed) { root.pointer(e, self.absolute-position.x + self.mouse-x, (self.absolute-position.y - Studio.menu-dy) + self.mouse-y); }
         }
     }
     Rectangle {
@@ -441,6 +449,7 @@ export component TrackHeaderRow inherits Rectangle {
             x: 43.35px; y: root.top-y; width: content.width - self.x - 6.8px; height: 13.6px;
             track-id: root.t.id; text: root.t.name; keyboard-target: root.rename-target;
             clicked(command, shift) => { Studio.track-click(root.t.id, command, shift); }
+            pointer(e, x, y) => { root.pointer(e, x, y); }
             edit-done => { root.edit-done(); }
         }
         if !root.minimal: TrackButton {
