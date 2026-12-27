@@ -268,9 +268,8 @@ impl Controller {
             bar(f.end),
             f.text.trim()
         );
-        self.assistant.mode = dstudio_core::assistant::Mode::Assist;
         self.assistant_open = true;
-        if self.assistant_send(&prompt) {
+        if self.assistant_do(&prompt) {
             self.smart_close();
         }
         self.ui_dirty = true;

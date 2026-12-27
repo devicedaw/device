@@ -76,7 +76,7 @@ pub fn builtin_devices(args: &Value) -> Value {
 
 /// The tools an AI app sees (`tools/list`).
 pub fn tools() -> Value {
-    let actions = assistant::tool_schema()["properties"]["actions"].clone();
+    let actions = assistant::project_tool_schema()["properties"]["actions"].clone();
     let empty = json!({"type": "object", "properties": {}, "additionalProperties": false});
     json!([
         {
@@ -717,6 +717,9 @@ impl Controller {
                     e => format!("Nothing was changed: {e}"),
                 })?;
                 let mut plan = assistant::plan(&self.doc, Mode::Assist, &turn).map_err(|e| format!("Nothing was changed: {e}"))?;
+                if !plan.app.is_empty() {
+                    return Err("Nothing was changed: `app` actions are for Device's own assistant.".into());
+                }
                 if let Some(dstudio_core::Command::Batch { label, .. }) = &mut plan.batch {
                     *label = UNDO_LABEL.into();
                 }
@@ -728,7 +731,7 @@ impl Controller {
                 self.assistant.highlights = plan
                     .highlights
                     .iter()
-                    .map(|(t, n)| crate::assistant::panel::Highlight { target: t.clone(), note: n.clone(), until })
+                    .map(|h| crate::assistant::panel::Highlight { target: self.ui_target(&h.target), note: h.note.clone(), until })
                     .collect();
                 if !plan.summary.is_empty() {
                     self.set_status(plan.summary.join(" "), 4);

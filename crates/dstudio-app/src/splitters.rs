@@ -144,9 +144,9 @@ impl Controller {
             assistant: self.assistant_open,
             chat_w: self.chat_w_at(w, sounds),
             devices: self.device_panel_shown(),
-            scroll_y: self.view.scroll_y as f32,
             bottom: self.bottom_h(),
             stack: self.stack_h(),
+            full: self.settings.prefs.assistant_full,
         }
     }
 

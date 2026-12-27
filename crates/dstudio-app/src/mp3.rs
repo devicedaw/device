@@ -7,7 +7,7 @@ use mp3lame_encoder::{Bitrate, Builder, FlushGap, InterleavedPcm, Mode, Quality}
 use std::io::Write;
 
 /// The bitrates the Export dialog offers, in kbps.
-pub const BITRATES: [u32; 2] = [192, 320];
+pub const BITRATES: [u32; 5] = [128, 160, 192, 256, 320];
 /// Frames handed to LAME per call (a multiple of the 1152-frame MP3 frame).
 const CHUNK: usize = 1152 * 32;
 
@@ -16,7 +16,6 @@ fn bitrate(kbps: u32) -> Option<Bitrate> {
         128 => Bitrate::Kbps128,
         160 => Bitrate::Kbps160,
         192 => Bitrate::Kbps192,
-        224 => Bitrate::Kbps224,
         256 => Bitrate::Kbps256,
         320 => Bitrate::Kbps320,
         _ => return None,

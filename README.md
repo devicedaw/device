@@ -116,7 +116,7 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   name. Swing in the footer plays every second step late without moving the notes you wrote.
 - **Patterns.** Fill a MIDI clip with chords, a bassline, a lead or an arp from the clip's Patterns tab. Pick a type and genre, bend
   the result with eight controls (density, range, offbeat and more), or describe it in a few words. The Shape tab then
-  changes the chosen pattern without touching your notes.
+  changes the chosen pattern without touching your notes. ↑ and ↓ play one after another, and Keep makes one the clip's own.
 - **Warping audio.** Turn Warp on in the audio clip editor and the clip follows the song's tempo; pick its speed,
   original tempo and stretch mode in the toolbar, and its pitch in semitones and cents in the footer. Warp markers sit
   under the clip's handles, one at each end to start with: double-click the marker row to add one (it lands on a transient under the pointer), drag one to stretch
@@ -140,6 +140,7 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   lane to use that take there and build one performance, with crossfades made for you.
 - **MIDI input.** Plug in a MIDI keyboard and select an instrument track to play it, arm (R) or monitor (I) several, and record
   what you play into MIDI clips, looped passes included. Notes played over a clip join it, or replace what was there.
+  A beat played on a Drum Rack becomes a step pattern.
   Core MIDI, Windows MIDI and the ALSA sequencer. An Arpeggiator in front of the instrument turns the chords you hold or
   write into patterns, in the song's key if you like. Follow turns any keys into chords, melodies and bass lines that fit
   the chords of the song, and writes them into clips when you want to edit them.
@@ -174,14 +175,19 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   touch-write. Lanes read in the parameter's own units (Hz, dB, ms, choice names, On/Off), and mute, mono and device
   on/off lanes switch exactly on their points. Expand a track to show more lanes under it: + adds one for the next
   parameter, × closes one (its automation stays), and right-clicking a lane deletes its automation.
-- **Export.** Mix down the arrangement, or export each track as its own stem, as 16- or 24-bit WAV or 192 or 320 kbps
-  MP3 at 44.1 or 48 kHz (converted from the engine's rate), over the whole project or just the loop region (an exact-length file that loops
-  seamlessly), or export the project as an Ableton Live set that keeps its return tracks and sends. With Effects set to Convert to Live
-  devices, a track's Compressor, Utility and Channel EQ become Live devices with the same settings.
+- **Export.** Mix down the arrangement, or export stems of each track, the selected ones, a group or a return, as 16- or 24-bit
+  WAV or as MP3 from 128 to 320 kbps, at 44.1 or 48 kHz. Pick the whole project, a marker's section, some bars or the loop region
+  (an exact-length file that loops seamlessly). Or export the project as an Ableton Live set that keeps its return tracks and
+  sends. With Effects set to Convert to Live devices, a track's Compressor, Utility and Channel EQ become Live devices with the
+  same settings.
 - **Undo for everything.** Every edit is a validated, invertible command, so undo and redo cover the whole project.
-- **Assistant.** An optional side panel that can explain the app (Teach) or make edits for you (Assist), each turn as
-  one undo step. It knows each track's devices, sends and lanes, and can add built-in effects and instruments, set their
-  parameters, load samples into the Sampler and Drum Rack, and place audio clips. Ask in a clip's menu (or ⌘K with a
+- **Assistant.** An optional side panel that can show you how things are done (Point) or make edits for you (Assist), each
+  turn as one undo step. It knows each track's devices, sends and lanes and the song's sections, and can add built-in
+  effects and instruments, set their parameters, load samples into the Sampler and Drum Rack, and place audio clips. It
+  also plays, records, saves and opens the export window when you ask. An answer that explains something has a Show me
+  how button, and one that shows something has Do it for me. Point leads you through its steps one control at a time, and
+  can teach something with several parts as a lesson; four short lessons come with Device. Stop it at any time; messages sent while it works wait
+  their turn, and the chat is kept with the project. Ask in a clip's menu (or ⌘K with a
   clip selected) opens it about that clip, and its header button stretches it to the full window height, beside a
   narrower bottom panel. It uses your own Anthropic API key, pasted into the panel once and kept in the system keychain.
   A Getting started card at the top of the panel walks a new user through four steps (find a sound, drag it in, draw

@@ -103,6 +103,9 @@ pub(crate) struct Args {
     /// review-midi-recording: the Instrument track armed and a MIDI pass in progress
     /// (injected notes, offline engine).
     pub midi_recording_review: bool,
+    /// review-drum-take: two bars just recorded on a Drum Rack, open in the step sequencer
+    /// (injected hits, offline engine).
+    pub drum_take_review: bool,
     /// review-settings-midi: Settings › MIDI with a SCREENSHOT-ONLY fake input list.
     pub settings_midi_review: bool,
     /// Settings › MIDI › Default instrument: 1 = its menu open, 2 = a missing plugin chosen.
@@ -863,9 +866,14 @@ pub(crate) fn parse_args() -> Result<Args, String> {
                     a.recording_review = true;
                     a.audio = false;
                 }
-                "review-midi-recording" => {
+                "review-midi-recording, review-drum-take" => {
                     a.reference_default = true;
                     a.midi_recording_review = true;
+                    a.audio = false;
+                }
+                "review-drum-take" => {
+                    a.reference_default = true;
+                    a.drum_take_review = true;
                     a.audio = false;
                 }
                 "review-settings-midi" => {
@@ -928,7 +936,7 @@ pub(crate) fn parse_args() -> Result<Args, String> {
                 }
                 s => {
                     return Err(format!(
-                        "unknown state {s} (supported: reference-default, reference-mixer, reference-assistant, reference-midi-clip, reference-pianoroll, reference-synth, reference-input-menu, review-plugin-outputs-<in|menu>, reference-settings-audio, review-settings-audio-devices, review-settings-recording-offset, reference-devices-effects, reference-automation, reference-live, review-automation, review-automation-picker, review-recording, review-midi-recording, review-settings-midi, review-shortcuts, review-shortcuts-recording, review-shortcuts-unmapped, review-shortcuts-tracks, review-shortcuts-notes, review-shortcuts-transpose, review-shortcuts-strip, review-shortcuts-zoom, review-shortcuts-move, review-shortcuts-mouse, review-shortcuts-preset-menu, review-shortcuts-logic, review-shortcuts-compare, review-device-chain, review-meter-clip, review-effect-selection, review-devices-minimap, review-returns, review-returns-strip, review-returns-empty, review-returns-options, review-return-sends, review-return-sends-strip, review-master(-mixer), review-tool-menu, review-marquee-range, review-smart-fill, review-smart-fill-type, review-smart-fill-record, review-synth-presets, review-instrument-sounds, review-sound-preview, review-title-rename, review-snap-menu, review-count-in-menu, review-tempo-lane, review-song-rows, review-chord-editor(-builder), review-ask-automation, review-settings-files(-menu), review-settings-general, review-clip-takes, review-take-lanes, review-track-menu, review-add-track-menu, review-lane-menu, review-track-drag, review-clip-selection, review-transport-sig, review-transport-key, review-track-rename, review-audio-loop-drag, review-pr-zoom, review-pr-typing, review-pr-reverse, review-pr-velocity, review-pr-muted, review-pr-lane(-menu), review-stacked(-empty), reference-<built-in device id> e.g. reference-compressor, window-<id> and review-window-<id> (expanded window, review- with a test signal), review-window-spectrum-<2d|split>, reference-lfo, reference-envelope-follower, reference-chain, review-chain-presets, review-chain-add, review-settings-plugins, review-settings-search, review-settings-search-none, review-settings-help, review-strip-trim, review-plugin-folders, review-analyzers, review-assistant-<empty|key|turn|point|draft|steps|error|busy|highlight|narrow|full>)"
+                        "unknown state {s} (supported: reference-default, reference-mixer, reference-assistant, reference-midi-clip, reference-pianoroll, reference-synth, reference-input-menu, review-plugin-outputs-<in|menu>, reference-settings-audio, review-settings-audio-devices, review-settings-recording-offset, reference-devices-effects, reference-automation, reference-live, review-automation, review-automation-picker, review-recording, review-midi-recording, review-settings-midi, review-shortcuts, review-shortcuts-recording, review-shortcuts-unmapped, review-shortcuts-tracks, review-shortcuts-notes, review-shortcuts-transpose, review-shortcuts-strip, review-shortcuts-zoom, review-shortcuts-move, review-shortcuts-mouse, review-shortcuts-preset-menu, review-shortcuts-logic, review-shortcuts-compare, review-device-chain, review-meter-clip, review-effect-selection, review-devices-minimap, review-returns, review-returns-strip, review-returns-empty, review-returns-options, review-return-sends, review-return-sends-strip, review-master(-mixer), review-tool-menu, review-marquee-range, review-smart-fill, review-smart-fill-type, review-smart-fill-record, review-synth-presets, review-instrument-sounds, review-sound-preview, review-title-rename, review-snap-menu, review-count-in-menu, review-tempo-lane, review-song-rows, review-chord-editor(-builder), review-ask-automation, review-settings-files(-menu), review-settings-general, review-clip-takes, review-take-lanes, review-track-menu, review-add-track-menu, review-lane-menu, review-track-drag, review-clip-selection, review-transport-sig, review-transport-key, review-track-rename, review-audio-loop-drag, review-pr-zoom, review-pr-typing, review-pr-reverse, review-pr-velocity, review-pr-muted, review-pr-lane(-menu), review-stacked(-empty), reference-<built-in device id> e.g. reference-compressor, window-<id> and review-window-<id> (expanded window, review- with a test signal), review-window-spectrum-<2d|split>, reference-lfo, reference-envelope-follower, reference-chain, review-chain-presets, review-chain-add, review-settings-plugins, review-settings-search, review-settings-search-none, review-settings-help, review-strip-trim, review-plugin-folders, review-analyzers, review-assistant-<empty|key|turn|point|draft|steps|error|busy|queue|how|rate|rate-card|highlight|walk|walk-behind|lesson|lesson-next|basics|narrow|full>)"
                     ));
                 }
             },

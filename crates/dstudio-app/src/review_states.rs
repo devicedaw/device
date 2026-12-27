@@ -2,6 +2,7 @@
 
 use crate::cli::Args;
 use crate::controller::{self, BottomTab, Controller, ImportTarget};
+use crate::dialogs::{ExportMenu, ExportRange};
 use crate::downloads::Download;
 use crate::{
     AppWindow, Ctl, Studio, clip_editor, devices, devices_ui, files, midi_in, prefs, recording, relink, shortcuts, smart_fill, tools,
@@ -1612,6 +1613,41 @@ fn recording(args: &Args, ctl: &Ctl) {
             c.midi_tick();
         }
     }
+    if args.drum_take_review {
+        let mut c = ctl.borrow_mut();
+        c.rec.policy = recording::InputPolicy::InjectedOnly;
+        let track = c.project().tracks.iter().find(|t| t.kind == dstudio_core::TrackKind::Instrument).map(|t| t.id);
+        if let (Some(t), Some(rack)) = (track, dstudio_core::builtin::find("drum-rack")) {
+            c.select_track(t);
+            c.execute(dstudio_core::Command::SetInstrumentPlugin { track: t, device: Some(rack.instantiate()) });
+            c.execute(dstudio_core::Command::SetTrackArm { track: t, arm: true });
+        }
+        c.midi_tick();
+        c.start_recording();
+        // Kick, snare and hats a little behind the sixteenths, as played: (step, pad, velocity).
+        let late = 700usize;
+        let mut out = vec![0f32; 2 * 6000];
+        let _ = c.engine.render_offline(&mut out[..2 * late]);
+        for step in 0..32u8 {
+            for (pad, vel, on) in [
+                (36u8, 112u8, matches!(step % 16, 0 | 7 | 10)),
+                (38, 100, step % 8 == 4),
+                (42, if step % 4 == 0 { 90 } else { 60 }, step % 2 == 0),
+                (46, 80, step == 30),
+            ] {
+                if on {
+                    let _ = c.engine.midi_inject(0x90, pad, vel);
+                    let _ = c.engine.midi_inject(0x80, pad, 0);
+                }
+            }
+            let frames = if step == 31 { 6000 - 2 * late } else { 6000 };
+            let _ = c.engine.render_offline(&mut out[..2 * frames]);
+        }
+        c.midi_tick();
+        c.stop_recording();
+        let clip = track.and_then(|t| c.project().track(t)?.midi_clips.last().map(|m| m.id));
+        c.select_clip(clip);
+    }
 }
 
 /// Settings › Shortcuts, Privacy, search, help and MIDI.
@@ -1772,11 +1808,11 @@ pub(crate) fn dialog(args: &Args, ctl: &Ctl) -> Result<slint::Timer, Box<dyn std
                         c.export_pick_recipe(if state == 4 || state == 3 { 1 } else { 2 });
                     }
                     if state == 11 {
-                        c.export_pick_fx(1);
-                        c.export_toggle_fx_menu();
+                        c.export.convert_fx = true;
+                        c.export_toggle_menu(ExportMenu::Effects);
                     }
                     if state == 4 {
-                        c.export_toggle_tracks_menu();
+                        c.export_toggle_menu(ExportMenu::Tracks);
                     }
                     if state == 8 {
                         c.export_set_rate(false);
@@ -1791,8 +1827,8 @@ pub(crate) fn dialog(args: &Args, ctl: &Ctl) -> Result<slint::Timer, Box<dyn std
                             dstudio_core::Origin::User,
                         );
                         c.after_change();
-                        c.export_pick_range(1);
-                        c.export_toggle_range_menu();
+                        c.export.range = ExportRange::Loop;
+                        c.export_toggle_menu(ExportMenu::Range);
                     }
                 } else {
                     c.new_project_request();

@@ -9,8 +9,10 @@
 //! pass is one undo step.
 
 use crate::Command;
+use crate::builtin::drum_rack::is_drum_rack;
 use crate::midi::{MidiClip, Note};
 use crate::model::{Project, Ticks, TrackId, TrackKind};
+use crate::steps::{self, STEP_LIMIT, StepPattern, StepRows};
 
 /// One captured note event at a timeline frame (engine rate).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -208,21 +210,39 @@ fn merged(clip: &MidiClip, notes: &[Note], span: (Ticks, Ticks), mode: RecordMod
     out
 }
 
+/// A new clip recorded on a Drum Rack: a step pattern as long as the clip with every hit on its
+/// step. Notes that no pad answers stay as they were played.
+fn on_the_grid(clip: MidiClip) -> MidiClip {
+    let empty = StepPattern::new(StepRows::Pads);
+    let steps = (clip.length + empty.rate.ticks() - 1) / empty.rate.ticks();
+    let pattern = StepPattern { steps: steps.clamp(1, STEP_LIMIT as Ticks) as u16, ..empty }.played(&clip.notes);
+    MidiClip { notes: steps::bake_into(&pattern, &clip.notes), pattern: Some(pattern), ..clip }
+}
+
 /// The commands that put recordings into the project: notes played over a clip go into it, the
-/// others into new clips that end where the next clip starts. A recording whose track is gone (it
+/// others into new clips that end where the next clip starts. On a Drum Rack new clips are step
+/// patterns, and what is played over a pattern of its pads goes on that pattern's steps. A recording whose track is gone (it
 /// can be deleted while the pass's audio takes load) is dropped. New clips have id 0, so a batch
 /// assigns them when it runs.
 pub fn land(project: &Project, recorded: Vec<Recorded>, mode: RecordMode) -> Vec<Command> {
     let mut out = Vec::new();
     for r in recorded {
         let Some(track) = project.track(r.track).filter(|t| t.kind == TrackKind::Instrument) else { continue };
+        let rack = track.instrument_plugin.as_ref().is_some_and(is_drum_rack);
         let mut rest: Vec<Note> = r.clip.notes.iter().map(|n| Note { start: n.start + r.clip.start, ..*n }).collect();
         for c in &track.midi_clips {
             let over = |n: &Note| n.start >= c.start && n.start < c.end();
             let here: Vec<Note> = rest.iter().filter(|n| over(n)).map(|n| Note { start: n.start - c.start, ..*n }).collect();
             rest.retain(|n| !over(n));
-            let notes = merged(c, &here, (r.span.0 - c.start, r.span.1 - c.start), mode);
-            if notes != c.notes {
+            let span = (r.span.0 - c.start, r.span.1 - c.start);
+            let notes = merged(c, &here, span, mode);
+            if let Some(pattern) = c.pattern.as_ref().filter(|p| rack && p.rows == StepRows::Pads) {
+                let kept = steps::rederive(pattern, &c.notes, &merged(c, &[], span, mode)).played(&here);
+                if kept != *pattern || notes != c.notes {
+                    let notes = steps::bake_into(&kept, &notes);
+                    out.push(Command::SetMidiContent { clip: c.id, notes, pattern: Some(kept) });
+                }
+            } else if notes != c.notes {
                 out.push(Command::SetMidiNotes { clip: c.id, notes });
             }
         }
@@ -232,7 +252,8 @@ pub fn land(project: &Project, recorded: Vec<Recorded>, mode: RecordMode) -> Vec
             let to = track.midi_clips.iter().map(|c| c.start).filter(|&s| s > first).min().unwrap_or(Ticks::MAX).min(r.clip.end());
             let (here, later): (Vec<Note>, Vec<Note>) = rest.into_iter().partition(|n| n.start < to);
             let notes = here.iter().map(|n| Note { start: n.start - from, length: n.length.min(to - n.start).max(1), ..*n }).collect();
-            out.push(Command::AddMidiClip { track: r.track, clip: MidiClip { start: from, length: to - from, notes, ..r.clip.clone() } });
+            let clip = MidiClip { start: from, length: to - from, notes, ..r.clip.clone() };
+            out.push(Command::AddMidiClip { track: r.track, clip: if rack { on_the_grid(clip) } else { clip } });
             rest = later;
         }
     }
@@ -382,5 +403,39 @@ mod tests {
         let pa = pass(2 * BAR + BEAT, 2 * BAR + 2 * BEAT);
         let got = recordings(doc.project(), RATE, &[inst], &ev[2..], &pa);
         assert_eq!(written(&land(doc.project(), got, RecordMode::Replace)), [(40, 0), (62, 1), (40, 2), (40, 3)]);
+    }
+    #[test]
+    fn a_drum_rack_records_hits_on_steps() {
+        use crate::{ClipId, Document, Origin, builtin};
+        let mut doc = Document::new(Project::default());
+        let inst = doc.project().tracks.iter().find(|t| t.kind == TrackKind::Instrument).unwrap().id;
+        let rack = builtin::find("drum-rack").unwrap().instantiate();
+        doc.execute(Command::SetInstrumentPlugin { track: inst, device: Some(rack) }, Origin::User).unwrap();
+        let run = |doc: &mut Document, ev: &[CapturedEvent], pa: &Pass, mode: RecordMode| {
+            let commands = land(doc.project(), recordings(doc.project(), RATE, &[inst], ev, pa), mode);
+            doc.execute(Command::Batch { label: "Record".into(), commands }, Origin::User).unwrap();
+        };
+        let cells = |doc: &Document| -> Vec<(u8, u16, u8)> {
+            let c = doc.project().track(inst).unwrap().midi_clips.last().unwrap();
+            assert!(c.notes.iter().filter(|n| n.pitch < 60).all(|n| n.start % (PPQ / 4) == 0), "{:?}", c.notes);
+            c.pattern.as_ref().unwrap().cells.iter().map(|c| (c.key, c.step, c.velocity)).collect()
+        };
+        // A kick a little late on beat 1, a snare a little early on beat 2, and a note no pad has.
+        let hits =
+            [on(900, 36, 110), off(4000, 36), on(BEAT - 800, 38, 90), off(BEAT + 9000, 38), on(BEAT + 777, 80, 60), off(BEAT + 9000, 80)];
+        run(&mut doc, &hits, &pass(0, BAR), RecordMode::Overdub);
+        assert_eq!(cells(&doc), [(36, 0, 110), (38, 4, 90)]);
+        let c = doc.project().track(inst).unwrap().midi_clips[0].clone();
+        assert_eq!((c.length, c.pattern.as_ref().unwrap().steps), (4 * PPQ, 16));
+        assert!(c.notes.iter().any(|n| n.pitch == 80 && n.start % (PPQ / 4) != 0), "as it was played");
+        // Another round on it: a hat, the snare again but harder, and a kick early for the next bar.
+        let more = [on(BEAT + 100, 38, 120), off(BEAT + 200, 38), on(2 * BEAT, 42, 70), off(2 * BEAT + 10, 42), on(BAR - 300, 37, 50)];
+        run(&mut doc, &more, &pass(0, BAR), RecordMode::Overdub);
+        assert_eq!(cells(&doc), [(36, 0, 110), (37, 0, 50), (38, 4, 120), (42, 8, 70)]);
+        // Replacing the second half of the bar takes the hat.
+        run(&mut doc, &[on(3 * BEAT, 36, 80), off(3 * BEAT + 10, 36)], &pass(2 * BEAT, BAR), RecordMode::Replace);
+        assert_eq!(cells(&doc), [(36, 0, 110), (36, 12, 80), (37, 0, 50), (38, 4, 120)]);
+        assert_eq!(doc.project().track(inst).unwrap().midi_clips.len(), 1);
+        assert_ne!(c.id, ClipId(0));
     }
 }

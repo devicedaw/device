@@ -386,10 +386,17 @@ export struct SendRow { track: int, row: int, target: int, letter: string, name:
 
 // ---- assistant panel ----
 // kind: 0 user, 1 assistant reply, 2 error, 3 pending
-// kind: 0 user, 1 reply, 2 error, 3 live row. point: sent in Point mode. fresh: added since the last rebuild (entry pop).
-export struct ChatEntry { kind: int, text: string, lines: [string], worked: string, expanded: bool, point: bool, fresh: bool }
+// kind: 0 user, 1 reply, 2 error, 3 live row, 4 note. tag: 1 Point, 2 Assist. offer: 1 Show me how,
+// 2 Do it for me. rated: 1 good, 2 bad. fresh: added since the last rebuild (entry pop).
+export struct ChatEntry { kind: int, text: string, lines: [string], steps: [string], worked: string, expanded: bool, tag: int, offer: int, rated: int, fresh: bool }
 // Point ring (x, y, w, h, corner radius r) and its bubble anchor (bx; by is the bubble's top, or its bottom when above).
 export struct HighlightRect { x: length, y: length, w: length, h: length, r: length, bx: length, by: length, above: bool, title: string, note: string }
+// A walkthrough's current step (src/assistant/walkthrough.rs): its place and words, whether there is
+// a control to ring, and what its bubble offers (next: "Next", "Skip" or "Done").
+export struct WalkMark { place: HighlightRect, ringed: bool, counter: string, back: bool, next: string, show: bool, do-it: bool }
+// The lesson being taken (src/assistant/lesson.rs); button is empty while a walkthrough leads.
+export struct LessonCard { shown: bool, title: string, counter: string, progress: float, part: string, button: string }
+export struct BasicLesson { title: string, done: bool }
 
 // ---- clip editor / piano roll / context menu ----
 export struct YLabel { y: length, text: string }
@@ -800,7 +807,32 @@ export global Studio {
     in property <HighlightRect> coach;
     // "continue", "next", "back", "close-coach", "close", "collapse", "restart"
     callback tour-action(string);
+    in property <bool> walk-visible;
+    in property <WalkMark> walk;
+    callback walk-action(string);            // "back", "next", "show", "do", "close"
+    in property <LessonCard> lesson;
+    callback lesson-go-on();
+    callback lesson-close();
+    in property <[BasicLesson]> basics;      // Device's own lessons, while their row shows
+    callback basics-start(int);              // one of them, or -1 for all that are left
+    callback basics-close();
     callback chat-send(string);
+    callback chat-stop();
+    in property <[string]> chat-queue;       // messages waiting for their turn
+    callback chat-unqueue(int);
+    callback chat-offer();                   // the newest answer's Show me how / Do it for me
+    // Good or Bad response (src/assistant/rating.rs): the answer whose choices show (-1 none), and the card.
+    in property <int> chat-rate-entry: -1;
+    in property <bool> chat-rate-card;
+    in property <bool> chat-rate-good;
+    in property <[string]> chat-rate-reasons;
+    in-out property <int> chat-rate-shown: -1;   // whose reasons are in the list: 1 good, 0 bad
+    in property <int> chat-rate-reason: -1;
+    callback chat-rate-open(int);
+    callback chat-rate-pick(bool);
+    callback chat-rate-pick-reason(int);
+    callback chat-rate-submit(string);
+    callback chat-rate-close();
     callback chat-new();
     callback chat-set-mode(bool);          // true = Point (Mode::Teach)
     callback chat-dismiss-notice();
@@ -929,11 +961,13 @@ export global Studio {
     in property <string> composer-part-text: "Chords";
     in property <string> composer-genre-text: "Any";
     in property <[PatternRow]> composer-rows;
+    in property <int> composer-playing: -1;  // the row that plays
     in property <bool> composer-original;    // a pattern plays in place of the kept notes
     in property <string> composer-create-text: "Create chords";
     callback composer-create();
     callback composer-load(int);
     callback composer-original-pick();
+    callback composer-keep();               // the pattern that plays becomes the clip's own notes
     in property <bool> composer-ask;         // the arrow sends the words to the Assistant
     in property <string> composer-ask-text;  // the way's name in the strip, and its hint
     in property <string> composer-ask-hint;
@@ -1131,7 +1165,7 @@ export global Studio {
     in property <bool> export-bits24: true;
     in property <bool> export-rate48: true;      // the file's rate: 48 kHz (true) or 44.1 kHz
     in property <bool> export-mp3;               // Format: MP3 (true) or WAV
-    in property <bool> export-kbps-high: true;   // MP3 bitrate: 320 kbps (true) or 192 kbps
+    in property <string> export-kbps-label: "320 kbps";  // MP3 bitrate
     in property <string> export-recipe-text: "WAV 24-bit";
     in property <string> export-bars-text: "Bars 1–1";
     in property <string> export-name: "Untitled.wav";
@@ -1142,17 +1176,15 @@ export global Studio {
     in property <string> export-files-text: "0 files";   // footer label on Stems
     in property <string> export-name-label: "Name"; // "Folder" when stems go into a folder
     in property <string> export-tracks-label: "All individual tracks";
-    in property <bool> export-tracks-menu-open;
-    in property <length> export-tracks-menu-h;
-    in property <[ChoiceItem]> export-tracks-items;
     in property <string> export-range-label: "Full project";
-    in property <bool> export-range-menu-open;
-    in property <length> export-range-menu-h;
-    in property <[ChoiceItem]> export-range-items;
     in property <string> export-fx-label: "Render";
-    in property <bool> export-fx-menu-open;
-    in property <length> export-fx-menu-h;
-    in property <[ChoiceItem]> export-fx-items;
+    in property <int> export-first-bar;         // "Custom bars": the two fields; 0 = another range
+    in property <int> export-last-bar;
+    in property <int> export-menu;              // the open menu: 1 Tracks, 2 Range, 3 Effects, 4 Bitrate; 0 = none
+    in property <length> export-menu-h;
+    in property <[ChoiceItem]> export-menu-items;
+    in property <bool> export-replace-open;     // asks what to do with a file that is there already
+    in property <string> export-replace-text;
     // Smart Fill (src/smart_fill.rs): the mode, and the box under the marked range (lane coordinates:
     // the range's centre x and its track's bottom y).
     in property <bool> smart-on;
@@ -1182,19 +1214,16 @@ export global Studio {
     callback smart-create();
     callback smart-record();
     callback export-pick-recipe(int);
-    callback export-toggle-tracks();
-    callback export-pick-tracks(int);
-    callback export-toggle-range();
-    callback export-toggle-fx();
-    callback export-pick-fx(int);                // 0 render, 1 convert to Live devices (Project)
-    callback export-pick-range(int);             // 0 full project, 1 loop region
+    callback export-toggle-menu(int);           // numbered like export-menu
+    callback export-pick(int);                  // a row of the open menu
+    callback export-set-bar(bool, string);      // "Custom bars": true = the last one
+    callback export-replace-answer(int);        // 0 Cancel, 1 Keep both, 2 Replace
     callback export-close();
     callback export-run();
     callback export-choose-dir();
     callback export-bits(bool);                 // true = 24-bit
     callback export-rate(bool);                 // true = 48 kHz, false = 44.1 kHz
     callback export-format(bool);               // true = MP3, false = WAV
-    callback export-kbps(bool);                 // true = 320 kbps, false = 192 kbps
     callback export-name-edited(string);
     in property <bool> unsaved-open;
     // Settings › General (src/settings.rs general_toggle): Always load last session, Auto-show

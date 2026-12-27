@@ -22,7 +22,9 @@ global Chat {
     out property <color> accent: Tokens.ink(#2752f5);
     out property <color> accent-hover: Tokens.ink(#608df7);
     out property <color> point: Tokens.ink(#d9fe65);         // Point mode lime
-    out property <color> on-point: Tokens.ink(#1c2601);      // dark text on lime
+    out property <color> on-point: #1c2601;                  // dark text on lime, in both themes
+    out property <color> point-text: Tokens.text-ink(#d9fe65); // lime as text, and as a thin line
+    out property <color> accent-text: Tokens.text-ink(#608df7);
     out property <color> alarm: Tokens.ink(#e57666);
     out property <color> step-done: Tokens.ink(#77db89);
     // Type: 12 px / 500, line 18 (x 0.85).
@@ -34,6 +36,8 @@ global Chat {
 // Point glyph: a pointer arrow (16 box).
 global ChatIcons {
     out property <string> pointer: "M3.2 2.6L13.2 7.1L8.9 8.5L7.4 12.9Z";
+    // A thumb up: the cuff, then the hand. Bad response turns it over.
+    out property <string> thumb: "M2.5 7.2h2.3v6H2.5z M4.8 7.6L7.6 2.4c1.1 0 1.8.8 1.6 1.9L8.8 6.6h3.6c.8 0 1.4.8 1.2 1.6l-1 4c-.1.6-.6 1-1.2 1H4.8";
 }
 
 // Disclosure chevron, 10 px compact (points down at rest, up when open).
@@ -85,6 +89,44 @@ component Shimmer inherits Rectangle {
     }
 }
 
+// Pill under an answer (Show me how, Do it for me, Good response…): a glyph and a few words.
+component AnswerPill inherits Rectangle {
+    in property <string> label;
+    in property <string> glyph;
+    in property <bool> glyph-filled;
+    in property <bool> turned;
+    in property <color> ink: Chat.gray-30;
+    callback clicked;
+    width: label-t.preferred-width + 6.8px + 10.2px + 4.25px + 8.5px; height: 20.4px; border-radius: 10.2px;
+    border-width: 0.85px; border-color: ta.has-hover ? Tokens.ink(#ffffff38) : Tokens.ink(#ffffff1f);
+    background: ta.has-hover ? Tokens.ink(#ffffff0f) : transparent;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    Icon {
+        x: 6.8px; y: (parent.height - self.height) / 2; width: 10.2px; height: 10.2px; d: root.glyph; filled: root.glyph-filled;
+        stroke-width: 1.1px; ink: root.ink;
+        transform-rotation: root.turned ? 180deg : 0deg;
+    }
+    label-t := Text {
+        x: 6.8px + 10.2px + 4.25px; height: parent.height; text: root.label; color: ta.has-hover ? Chat.menu-text : root.ink;
+        font-size: 8.5px; font-weight: 600; letter-spacing: -0.2px; vertical-alignment: center;
+    }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+// Text as high as its lines are at the width it gets. A Text of its own in the chat's layouts counts as
+// one line there, which left the end of a long answer out of the transcript.
+component Paragraph inherits Rectangle {
+    in property <string> text;
+    in property <color> ink;
+    min-height: t.preferred-height;
+    t := Text {
+        x: 0; y: 0; width: parent.width; text: root.text; color: root.ink; font-size: Chat.fs; font-weight: 500;
+        letter-spacing: Chat.ls; wrap: word-wrap;
+    }
+}
+
 component ChatItem inherits Rectangle {
     in property <ChatEntry> e;
     in property <int> index;
@@ -115,13 +157,16 @@ component ChatItem inherits Rectangle {
                 }
             }
         }
-        if root.e.kind == 0 && root.e.point: HorizontalLayout {
+        if root.e.kind == 0 && root.e.tag != 0: HorizontalLayout {
             alignment: end;
             padding-right: 3.4px;
             spacing: 3.4px;
             height: 11.9px;
-            Icon { y: 1.7px; width: 8.5px; height: 8.5px; d: ChatIcons.pointer; filled: true; ink: Chat.point; }
-            Text { text: "Point"; color: Chat.text-dim; font-size: 8.5px; font-weight: 600; vertical-alignment: center; }
+            Icon {
+                y: 1.7px; width: 8.5px; height: 8.5px; filled: true;
+                d: root.e.tag == 2 ? Icons.assistant : ChatIcons.pointer; ink: root.e.tag == 2 ? Chat.accent-text : Chat.point-text;
+            }
+            Text { text: root.e.tag == 2 ? "Assist" : "Point"; color: Chat.text-dim; font-size: 8.5px; font-weight: 600; vertical-alignment: center; }
         }
         // Assistant turn: step log ("Worked for …", collapsed), then the reply.
         if root.e.kind == 1 && root.e.lines.length > 0: VerticalLayout {
@@ -159,16 +204,56 @@ component ChatItem inherits Rectangle {
             padding-left: 3.4px;
             padding-right: 3.4px;
             padding-bottom: 3.4px;
-            Text {
-                text: root.e.text;
-                color: Chat.menu-text; font-size: Chat.fs; font-weight: 500; letter-spacing: Chat.ls; wrap: word-wrap;
+            spacing: 5.1px;
+            if root.e.text != "": Paragraph { text: root.e.text; ink: Chat.menu-text; }
+            for step[i] in root.e.steps: Rectangle {
+                min-height: step-t.min-height;
+                Text {
+                    x: 0; y: 0; width: 11.9px; height: Chat.line; text: i + 1; color: Chat.point-text; font-size: Chat.fs; font-weight: 600;
+                    vertical-alignment: center;
+                }
+                step-t := Paragraph { x: 13.6px; y: 0; width: parent.width - 13.6px; text: step; ink: Chat.menu-text; }
             }
+        }
+        // Under a finished answer: what it leads on to, and the thumbs button with its two choices.
+        if root.e.kind == 1: HorizontalLayout {
+            padding-left: 3.4px;
+            spacing: 3.4px;
+            alignment: start;
+            if root.e.offer != 0 && !Studio.chat-busy: AnswerPill {
+                label: root.e.offer == 1 ? "Show me how" : "Do it for me";
+                glyph: root.e.offer == 1 ? ChatIcons.pointer : Icons.assistant; glyph-filled: true;
+                ink: root.e.offer == 1 ? Chat.point-text : Chat.accent-text;
+                clicked => { Studio.chat-offer(); }
+            }
+            if root.e.rated == 0 && Studio.chat-rate-entry == root.index: AnswerPill {
+                label: "Good response"; glyph: ChatIcons.thumb; clicked => { Studio.chat-rate-pick(true); }
+            }
+            if root.e.rated == 0 && Studio.chat-rate-entry == root.index: AnswerPill {
+                label: "Bad response"; glyph: ChatIcons.thumb; turned: true; clicked => { Studio.chat-rate-pick(false); }
+            }
+            if root.e.rated != 0 || Studio.chat-rate-entry != root.index: Rectangle {
+                width: 20.4px; height: 20.4px;
+                accessible-role: button;
+                accessible-label: root.e.rated == 0 ? "Rate this response" : root.e.rated == 1 ? "Rated good" : "Rated bad";
+                Icon {
+                    width: 11.9px; height: 11.9px; d: ChatIcons.thumb; stroke-width: 1.1px; filled: root.e.rated != 0;
+                    ink: rate-ta.has-hover && root.e.rated == 0 ? Chat.menu-text : Chat.text-dim;
+                    transform-rotation: root.e.rated == 2 ? 180deg : 0deg;
+                }
+                rate-ta := TouchArea { enabled: root.e.rated == 0; clicked => { Studio.chat-rate-open(root.index); } }
+            }
+        }
+        // What the panel says about the chat itself ("Stopped.").
+        if root.e.kind == 4: HorizontalLayout {
+            padding-left: 3.4px;
+            Text { text: root.e.text; color: Chat.text; font-size: Chat.fs; font-weight: 500; letter-spacing: Chat.ls; }
         }
         // Error (plan rejected, network error...). Nothing was executed.
         if root.e.kind == 2: HorizontalLayout {
             padding-left: 3.4px;
             padding-right: 3.4px;
-            Text { text: root.e.text; color: Chat.alarm; font-size: Chat.fs; font-weight: 500; letter-spacing: Chat.ls; wrap: word-wrap; }
+            Paragraph { text: root.e.text; ink: Chat.alarm; }
         }
         // Live row while a request runs: spinning sparkle + shimmering label (28 px).
         if root.e.kind == 3: Rectangle {
@@ -235,7 +320,7 @@ component ModeSwitch inherits Raised {
         x: 2.125px; y: 0.425px; width: root.ow; height: root.height - 0.85px;
         label: "Assist"; glyph: Icons.assistant; glyph-filled: true;
         chosen: !Studio.teach-mode;
-        fill: Chat.accent; fill-hover: Tokens.ink(#4167f6); rim: Tokens.raised-rim-accent; on-fill: Tokens.ink(#fffffff5);
+        fill: Chat.accent; fill-hover: Tokens.ink(#4167f6); rim: Tokens.raised-rim-accent; on-fill: Tokens.on-accent;
         picked => { Studio.chat-set-mode(false); }
     }
     ModeOption {
@@ -277,50 +362,191 @@ component TourIcon inherits Rectangle {
     ta := TouchArea { clicked => { root.clicked(); } }
 }
 
-// Getting started card: title row (counter, collapse, close), progress bar, then the step
-// and Continue (hidden while collapsed).
-component TourCard inherits Rectangle {
+// The accent button of a card.
+component CardButton inherits Rectangle {
+    in property <string> label;
+    out property <length> label-w: label-t.preferred-width;
+    callback clicked;
+    height: 23.8px; border-radius: 5.1px;
+    background: ta.has-hover ? Tokens.ink(#3a6cff) : Tokens.accent;
+    accessible-role: button; accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    label-t := Text { text: root.label; color: #ffffff; font-size: 9.35px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+// A card with progress: title row (counter, collapse, close), progress bar, then what comes next and
+// a button for it (hidden while collapsed). A low card has the two side by side.
+component ProgressCard inherits Rectangle {
+    in property <string> title;
+    in property <string> counter;
+    in property <float> progress;
+    in property <string> line;
+    in property <string> action;
+    in property <bool> low;
+    in property <bool> can-collapse;
+    in property <bool> collapsed;
+    callback collapse();
+    callback close();
+    callback go-on();
+    height: root.collapsed ? 34px : root.low ? 61.2px : 93.5px;
     border-radius: 8.5px; background: Chat.card; clip: true;
     border-width: 0.425px; border-color: Tokens.ink(#ffffff0e);
+    property <length> tools-w: 6.8px + 17px + (root.can-collapse ? 1.7px + 17px : 0px);
     Text {
-        x: 10.2px; y: 0; height: 27.2px; text: "Getting started"; color: Chat.menu-text;
-        font-size: Chat.fs; font-weight: 600; letter-spacing: Chat.ls; vertical-alignment: center;
+        x: 10.2px; y: 0; width: parent.width - self.x - root.tools-w - 3.4px - 40px; height: 27.2px; text: root.title; color: Chat.menu-text;
+        font-size: Chat.fs; font-weight: 600; letter-spacing: Chat.ls; vertical-alignment: center; overflow: elide;
     }
     Text {
-        x: parent.width - 10.2px - 17px - 1.7px - 17px - 3.4px - 40px; y: 0; width: 40px; height: 27.2px;
-        text: Studio.tour-counter; color: Chat.text; font-size: 8.5px; font-weight: 600; letter-spacing: -0.34px;
+        x: parent.width - root.tools-w - 3.4px - 40px; y: 0; width: 40px; height: 27.2px;
+        text: root.counter; color: Chat.text; font-size: 8.5px; font-weight: 600; letter-spacing: -0.34px;
         horizontal-alignment: right; vertical-alignment: center;
     }
-    Rectangle {
-        x: parent.width - 6.8px - 17px - 1.7px - 17px; y: 5.1px; width: 17px; height: 17px;
-        accessible-role: button; accessible-label: Studio.tour-collapsed ? "Expand" : "Collapse";
-        Chevron { open: !Studio.tour-collapsed; ink: collapse-ta.has-hover ? Chat.menu-text : Chat.icon-hover; }
-        collapse-ta := TouchArea { clicked => { Studio.tour-action("collapse"); } }
+    if root.can-collapse: Rectangle {
+        x: parent.width - root.tools-w; y: 5.1px; width: 17px; height: 17px;
+        accessible-role: button; accessible-label: root.collapsed ? "Expand" : "Collapse";
+        Chevron { open: !root.collapsed; ink: collapse-ta.has-hover ? Chat.menu-text : Chat.icon-hover; }
+        collapse-ta := TouchArea { clicked => { root.collapse(); } }
     }
     TourIcon {
         x: parent.width - 6.8px - 17px; y: 5.1px; d: Icons.close; ink: Chat.icon-hover; ink-hover: Chat.menu-text;
-        label: "Close Getting started"; clicked => { Studio.tour-action("close"); }
+        label: "Close " + root.title; clicked => { root.close(); }
     }
     // Progress: 3 px track, accent fill for the steps reached.
     Rectangle {
         x: 10.2px; y: 25.5px; width: parent.width - 20.4px; height: 2.55px; border-radius: 1.275px; background: Tokens.ink(#ffffff14);
         Rectangle {
-            x: 0; width: parent.width * Studio.tour-progress; height: parent.height; border-radius: parent.border-radius;
+            x: 0; width: parent.width * root.progress; height: parent.height; border-radius: parent.border-radius;
             background: Chat.accent;
             animate width { duration: 260ms; easing: ease-out; }
         }
     }
-    if !Studio.tour-collapsed: Text {
-        x: 10.2px; y: 37.4px; width: parent.width - 20.4px; height: Chat.line;
-        text: Studio.tour-title; color: Chat.gray-30; font-size: Chat.fs; font-weight: 500; letter-spacing: Chat.ls;
+    if !root.collapsed: Text {
+        x: 10.2px; y: 37.4px; height: Chat.line;
+        width: parent.width - 20.4px - (root.low && root.action != "" ? go.width + 6.8px : 0px);
+        text: root.line; color: Chat.gray-30; font-size: Chat.fs; font-weight: 500; letter-spacing: Chat.ls;
         vertical-alignment: center; overflow: elide;
     }
-    if !Studio.tour-collapsed: Rectangle {
-        x: 10.2px; y: parent.height - 10.2px - 23.8px; width: parent.width - 20.4px; height: 23.8px; border-radius: 5.1px;
-        background: continue-ta.has-hover ? Tokens.ink(#3a6cff) : Tokens.accent;
-        accessible-role: button; accessible-label: "Continue";
-        Text { text: "Continue"; color: #ffffff; font-size: 9.35px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
-        continue-ta := TouchArea { clicked => { Studio.tour-action("continue"); } }
+    go := CardButton {
+        visible: !root.collapsed && root.action != "";
+        x: parent.width - 10.2px - self.width; y: parent.height - (root.low ? 6.8px : 10.2px) - self.height;
+        width: root.low ? self.label-w + 20.4px : parent.width - 20.4px; height: root.low ? 20.4px : 23.8px;
+        label: root.action; clicked => { root.go-on(); }
+    }
+}
+
+// Device's own lessons: a row each, ticked once taken, and Start for the ones that are left.
+component BasicsCard inherits Rectangle {
+    border-radius: 8.5px; background: Chat.card; border-width: 0.425px; border-color: Tokens.ink(#ffffff0e);
+    height: 30.6px + Studio.basics.length * 20.4px + 5.1px;
+    Text {
+        x: 10.2px; y: 0; height: 27.2px; text: "Learn the basics"; color: Chat.menu-text;
+        font-size: Chat.fs; font-weight: 600; letter-spacing: Chat.ls; vertical-alignment: center;
+    }
+    TourIcon {
+        x: parent.width - 6.8px - 17px; y: 5.1px; d: Icons.close; ink: Chat.icon-hover; ink-hover: Chat.menu-text;
+        label: "Close Learn the basics"; clicked => { Studio.basics-close(); }
+    }
+    for basic[i] in Studio.basics: Rectangle {
+        x: 5.1px; y: 30.6px + i * 20.4px; width: parent.width - 10.2px; height: 20.4px; border-radius: 5.1px;
+        background: basic-ta.has-hover ? Tokens.ink(#ffffff0f) : transparent;
+        accessible-role: button; accessible-label: basic.title + (basic.done ? ", taken" : "");
+        accessible-action-default => { Studio.basics-start(i); }
+        Rectangle {
+            x: 5.1px; width: 10.2px; height: 10.2px; border-radius: 5.1px;
+            background: basic.done ? Chat.step-done : transparent;
+            border-width: basic.done ? 0px : 0.85px; border-color: Chat.text-dim;
+            if basic.done: Icon { width: 6.8px; height: 6.8px; d: Icons.check; ink: Chat.card; stroke-width: 1.7px; }
+        }
+        Text {
+            x: 20.4px; width: parent.width - 25.5px; height: parent.height; text: basic.title;
+            color: basic-ta.has-hover ? Chat.menu-text : Chat.gray-30; font-size: Chat.fs; font-weight: 500; letter-spacing: Chat.ls;
+            vertical-alignment: center; overflow: elide;
+        }
+        basic-ta := TouchArea { clicked => { Studio.basics-start(i); } }
+    }
+    CardButton {
+        x: parent.width - 6.8px - 17px - 3.4px - self.width; y: 5.1px; width: self.label-w + 17px; height: 18.7px;
+        label: "Start"; clicked => { Studio.basics-start(-1); }
+    }
+}
+
+// A quiet line on an empty panel that does something.
+component EmptyLink inherits Rectangle {
+    in property <string> text;
+    in property <string> label;
+    callback clicked;
+    x: 3.4px; width: t.preferred-width; height: t.preferred-height;
+    accessible-role: button; accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    t := Text { text: root.text; color: ta.has-hover ? Chat.menu-text : Chat.gray-30; font-size: 8.5px; font-weight: 500; }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+// A message waiting for its turn, with × to take it out.
+component QueueRow inherits Rectangle {
+    in property <string> text;
+    in property <int> index;
+    height: 23.8px; border-radius: 6.8px; background: Chat.card;
+    border-width: 0.425px; border-color: Tokens.ink(#ffffff0e);
+    accessible-role: list-item;
+    accessible-label: "Waiting: " + root.text;
+    Text {
+        x: 8.5px; width: parent.width - 8.5px - 23.8px; height: parent.height; text: root.text; color: Chat.gray-30;
+        font-size: 9.35px; font-weight: 500; letter-spacing: Chat.ls; vertical-alignment: center; overflow: elide;
+    }
+    TourIcon {
+        x: parent.width - 3.4px - 17px; y: 3.4px; size: 8.5px; d: Icons.close; ink: Chat.icon-hover; ink-hover: Chat.menu-text;
+        label: "Remove this message"; clicked => { Studio.chat-unqueue(root.index); }
+    }
+}
+
+// After Good or Bad response: a reason, details, Submit.
+component RatingCard inherits Rectangle {
+    border-radius: 8.5px; background: Chat.card; border-width: 0.425px; border-color: Tokens.ink(#ffffff0e);
+    height: col.preferred-height;
+    callback focus-main();
+    property <bool> open: Studio.chat-rate-card;
+    changed open => { details.text = ""; }
+    col := VerticalLayout {
+        padding: 10.2px;
+        spacing: 6.8px;
+        Text {
+            text: Studio.chat-rate-good ? "What was good about it?" : "What went wrong?"; color: Chat.menu-text;
+            font-size: Chat.fs; font-weight: 600; letter-spacing: Chat.ls;
+        }
+        for reason[i] in Studio.chat-rate-reasons: Rectangle {
+            height: 20.4px; border-radius: 5.1px;
+            background: Studio.chat-rate-reason == i ? Tokens.ink(#ffffff1f) : reason-ta.has-hover ? Tokens.ink(#ffffff0f) : transparent;
+            accessible-role: radio-button; accessible-label: reason; accessible-checked: Studio.chat-rate-reason == i;
+            Text { x: 6.8px; height: parent.height; text: reason; color: Chat.menu-text; font-size: 9.35px; font-weight: 500; vertical-alignment: center; }
+            if Studio.chat-rate-reason == i: Icon { x: parent.width - 6.8px - 10.2px; width: 10.2px; height: 10.2px; d: Icons.check; ink: Chat.menu-text; stroke-width: 1.275px; }
+            reason-ta := TouchArea { clicked => { Studio.chat-rate-pick-reason(i); } }
+        }
+        Rectangle {
+            height: 40.8px; border-radius: 5.1px; background: Tokens.ink(#ffffff0a); clip: true;
+            border-width: 0.85px; border-color: details.has-focus ? Tokens.ink(#ffffff38) : Tokens.ink(#ffffff14);
+            details := TextInput {
+                x: 6.8px; y: 5.1px; width: parent.width - 13.6px; height: parent.height - 10.2px; single-line: false; wrap: word-wrap;
+                color: Chat.menu-text; font-size: 9.35px; font-weight: 500; accessible-label: "Details";
+                changed has-focus => { Studio.chat-focused = self.has-focus; }
+            }
+            if details.text == "": Text { x: 6.8px; y: 5.1px; text: "Details (optional)"; color: Chat.text; font-size: 9.35px; font-weight: 500; }
+        }
+        Text { text: "Only your rating and what you write here is sent."; color: Chat.text; font-size: 8.5px; font-weight: 500; wrap: word-wrap; }
+        HorizontalLayout {
+            alignment: end;
+            submit := Rectangle {
+                width: 54.4px; height: 20.4px; border-radius: 5.1px; background: submit-ta.has-hover ? Tokens.ink(#3a6cff) : Tokens.accent;
+                accessible-role: button; accessible-label: "Submit rating";
+                Text { text: "Submit"; color: #ffffff; font-size: 9.35px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                submit-ta := TouchArea { clicked => { Studio.chat-rate-submit(details.text); root.focus-main(); } }
+            }
+        }
+    }
+    TourIcon {
+        x: parent.width - 5.1px - 17px; y: 6.8px; d: Icons.close; ink: Chat.icon-hover; ink-hover: Chat.menu-text;
+        label: "Close rating"; clicked => { Studio.chat-rate-close(); root.focus-main(); }
     }
 }
 
@@ -348,17 +574,21 @@ export component AssistantPanel inherits Panel {
     property <length> text-h: max(Chat.line, min(input.preferred-height, 115.6px - 11.9px));
     property <length> text-row-h: 8.5px + 11.9px + root.text-h + 3.4px; // margins 10 / 4, padding 7 / 7
     property <length> card-h: root.notice-h + root.chips-h + root.text-row-h + 27.2px;
-    property <bool> can-send: Studio.chat-available && !Studio.chat-busy && Studio.chat-draft != "";
-    // Getting started card (src/tour.rs): the transcript's first item, so it scrolls away with
-    // a long chat. On an empty panel the greeting sits under it.
-    property <length> tour-h: !Studio.tour-visible ? 0px : Studio.tour-collapsed ? 34px : 93.5px;
-    property <length> top: 27.2px + (Studio.tour-visible ? 13.6px + root.tour-h : 0px);
+    // The rating card takes the composer's place: a low panel has no room for both.
+    property <length> foot-h: Studio.chat-rate-card ? rating.height : root.card-h;
+    // The lesson being taken and the waiting messages stand between the transcript and the composer.
+    property <length> dock-h: dock.preferred-height > 0px ? dock.preferred-height + 5.1px : 0px;
+    // While an answer is on its way a message joins the queue; with nothing written the button is Stop.
+    property <bool> can-send: Studio.chat-available && Studio.chat-draft != "";
+    property <bool> stops: Studio.chat-busy && Studio.chat-draft == "";
 
     // ---- transcript (padding 16 / 0 + 8 px gutter / 8, 8 px between items) ----
     flick := Flickable {
-        x: 0; y: 27.2px; width: root.width; height: root.height - 27.2px - root.card-h - 13.6px;
+        x: 0; y: 27.2px; width: root.width; height: root.height - 27.2px - root.foot-h - root.dock-h - 13.6px;
         content-height: max(self.height, col.preferred-height);
-        changed content-height => { self.content-y = min(0px, self.height - self.content-height); }
+        // The newest message stays in view as answers arrive and as what is under the transcript grows.
+        property <length> end: Studio.chat.length == 0 ? 0px : min(0px, self.height - self.content-height);
+        changed end => { self.content-y = self.end; }
         col := VerticalLayout {
             width: flick.width;
             padding-left: 6.8px;
@@ -366,75 +596,97 @@ export component AssistantPanel inherits Panel {
             padding-top: 13.6px;
             spacing: 6.8px;
             alignment: start;
-            if Studio.tour-visible: TourCard { height: root.tour-h; }
+            // Getting started (src/tour.rs), then Device's own lessons: they scroll away with a long chat.
+            if Studio.tour-visible: ProgressCard {
+                title: "Getting started"; counter: Studio.tour-counter; progress: Studio.tour-progress; line: Studio.tour-title;
+                action: "Continue"; can-collapse: true; collapsed: Studio.tour-collapsed;
+                collapse => { Studio.tour-action("collapse"); }
+                close => { Studio.tour-action("close"); }
+                go-on => { Studio.tour-action("continue"); }
+            }
+            if Studio.basics.length > 0: BasicsCard { }
+            // No key yet: paste an Anthropic API key, kept in the system keychain (src/api_key.rs).
+            if !Studio.chat-available: Rectangle {
+                height: 112.2px;
+                border-radius: 8.5px; background: Chat.card; border-width: 0.425px; border-color: Tokens.ink(#ffffff0e);
+                Text {
+                    x: 10.2px; y: 10.2px; width: parent.width - 20.4px;
+                    text: "Use your Anthropic API key"; color: Chat.menu-text; font-size: Chat.fs; font-weight: 600; letter-spacing: Chat.ls;
+                }
+                Text {
+                    x: 10.2px; y: 27.2px; width: parent.width - 20.4px;
+                    text: "It is kept in your system keychain and sent only to Anthropic."; color: Chat.text;
+                    font-size: 9.35px; font-weight: 500; letter-spacing: -0.204px; wrap: word-wrap;
+                }
+                key-box := Rectangle {
+                    x: 10.2px; y: 57.8px; width: parent.width - 20.4px - 47.6px - 6.8px; height: 23.8px; border-radius: 5.1px;
+                    background: Tokens.ink(#ffffff0a); border-width: 0.85px; border-color: key-input.has-focus ? Tokens.ink(#ffffff38) : Tokens.ink(#ffffff14);
+                    key-input := TextInput {
+                        x: 6.8px; width: parent.width - 13.6px; height: parent.height;
+                        input-type: password; single-line: true; vertical-alignment: center;
+                        color: Chat.menu-text; font-size: 9.35px; font-weight: 500;
+                        accessible-label: "Anthropic API key";
+                        changed has-focus => { Studio.chat-focused = self.has-focus; }
+                        accepted => { Studio.chat-save-key(self.text); self.text = ""; root.focus-main(); }
+                    }
+                    if key-input.text == "": Text {
+                        x: 8.5px; height: parent.height; text: "sk-ant-…"; color: Tokens.ink(#ffffff4d); font-size: 9.35px; font-weight: 500; vertical-alignment: center;
+                    }
+                }
+                Rectangle {
+                    x: parent.width - 10.2px - 47.6px; y: 57.8px; width: 47.6px; height: 23.8px; border-radius: 5.1px;
+                    background: key-input.text == "" ? Tokens.ink(#ffffff14) : save-ta.has-hover ? Tokens.ink(#3a6cff) : Tokens.accent;
+                    accessible-role: button; accessible-label: "Save API key";
+                    Text { text: "Save"; color: key-input.text == "" ? Chat.text : #ffffff; font-size: 9.35px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                    save-ta := TouchArea { enabled: key-input.text != ""; clicked => { Studio.chat-save-key(key-input.text); key-input.text = ""; root.focus-main(); } }
+                }
+                Text {
+                    x: 10.2px; y: 88.4px; width: parent.width - 20.4px;
+                    text: "Create one at console.anthropic.com."; color: Chat.gray-30; font-size: 8.5px; font-weight: 500; wrap: word-wrap;
+                }
+            }
+            // Empty state: the greeting, a way back to the tour once it was closed, and a quiet one to
+            // take the key out of the keychain.
+            if Studio.chat.length == 0: Rectangle {
+                height: greeting.height + 40.8px;
+                greeting := Text {
+                    x: 3.4px; y: 3.4px; width: parent.width - 6.8px; height: Studio.chat-available ? self.preferred-height : 0px;
+                    text: "Hi there. What would you like to make?"; color: Chat.menu-text; visible: Studio.chat-available;
+                    font-size: Chat.fs; font-weight: 500; letter-spacing: Chat.ls; wrap: word-wrap;
+                }
+                if !Studio.tour-visible: EmptyLink {
+                    y: greeting.y + greeting.height + 8.5px; text: "Getting started"; label: "Start the Getting started tour";
+                    clicked => { Studio.tour-action("restart"); }
+                }
+                if Studio.chat-available && Studio.chat-key-saved: EmptyLink {
+                    y: greeting.y + greeting.height + (Studio.tour-visible ? 8.5px : 25.5px); text: "Remove API key"; label: self.text;
+                    clicked => { Studio.chat-remove-key(); }
+                }
+            }
             for entry[i] in Studio.chat: ChatItem { e: entry; index: i; }
         }
-    }
-    // Empty state: the greeting (12 px / 500, 16 px in from the panel edge's content box).
-    if Studio.chat.length == 0 && Studio.chat-available: Text {
-        x: 10.2px; y: root.top + 17px; width: root.width - 20.4px;
-        text: "Hi there. What would you like to make?"; color: Chat.menu-text;
-        font-size: Chat.fs; font-weight: 500; letter-spacing: Chat.ls; wrap: word-wrap;
-    }
-    // No key yet: paste an Anthropic API key, kept in the system keychain (src/api_key.rs).
-    if !Studio.chat-available: Rectangle {
-        x: 6.8px; y: 27.2px + 10.2px; width: root.width - 13.6px; height: 112.2px;
-        border-radius: 8.5px; background: Chat.card; border-width: 0.425px; border-color: Tokens.ink(#ffffff0e);
-        Text {
-            x: 10.2px; y: 10.2px; width: parent.width - 20.4px;
-            text: "Use your Anthropic API key"; color: Chat.menu-text; font-size: Chat.fs; font-weight: 600; letter-spacing: Chat.ls;
-        }
-        Text {
-            x: 10.2px; y: 27.2px; width: parent.width - 20.4px;
-            text: "It is kept in your system keychain and sent only to Anthropic."; color: Chat.text;
-            font-size: 9.35px; font-weight: 500; letter-spacing: -0.204px; wrap: word-wrap;
-        }
-        key-box := Rectangle {
-            x: 10.2px; y: 57.8px; width: parent.width - 20.4px - 47.6px - 6.8px; height: 23.8px; border-radius: 5.1px;
-            background: Tokens.ink(#ffffff0a); border-width: 0.85px; border-color: key-input.has-focus ? Tokens.ink(#ffffff38) : Tokens.ink(#ffffff14);
-            key-input := TextInput {
-                x: 6.8px; width: parent.width - 13.6px; height: parent.height;
-                input-type: password; single-line: true; vertical-alignment: center;
-                color: Chat.menu-text; font-size: 9.35px; font-weight: 500;
-                accessible-label: "Anthropic API key";
-                changed has-focus => { Studio.chat-focused = self.has-focus; }
-                accepted => { Studio.chat-save-key(self.text); self.text = ""; root.focus-main(); }
-            }
-            if key-input.text == "": Text {
-                x: 8.5px; height: parent.height; text: "sk-ant-…"; color: Tokens.ink(#ffffff4d); font-size: 9.35px; font-weight: 500; vertical-alignment: center;
-            }
-        }
-        Rectangle {
-            x: parent.width - 10.2px - 47.6px; y: 57.8px; width: 47.6px; height: 23.8px; border-radius: 5.1px;
-            background: key-input.text == "" ? Tokens.ink(#ffffff14) : save-ta.has-hover ? Tokens.ink(#3a6cff) : Tokens.accent;
-            accessible-role: button; accessible-label: "Save API key";
-            Text { text: "Save"; color: key-input.text == "" ? Chat.text : #ffffff; font-size: 9.35px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
-            save-ta := TouchArea { enabled: key-input.text != ""; clicked => { Studio.chat-save-key(key-input.text); key-input.text = ""; root.focus-main(); } }
-        }
-        Text {
-            x: 10.2px; y: 88.4px; width: parent.width - 20.4px;
-            text: "Create one at console.anthropic.com."; color: Chat.gray-30; font-size: 8.5px; font-weight: 500; wrap: word-wrap;
-        }
-    }
-    // A key from the keychain: a quiet way to remove it, under the greeting.
-    // The tour was closed: start it again from here.
-    if Studio.chat.length == 0 && !Studio.tour-visible: Text {
-        x: 10.2px; y: root.top + 40.8px; text: "Getting started"; font-size: 8.5px; font-weight: 500;
-        color: tour-ta.has-hover ? Chat.menu-text : Chat.gray-30;
-        accessible-role: button; accessible-label: "Start the Getting started tour";
-        tour-ta := TouchArea { clicked => { Studio.tour-action("restart"); } }
-    }
-    if Studio.chat.length == 0 && Studio.chat-available && Studio.chat-key-saved: Text {
-        x: 10.2px; y: root.top + (Studio.tour-visible ? 40.8px : 57.8px); text: "Remove API key"; font-size: 8.5px; font-weight: 500;
-        color: remove-ta.has-hover ? Chat.menu-text : Chat.gray-30;
-        accessible-role: button; accessible-label: "Remove API key";
-        remove-ta := TouchArea { clicked => { Studio.chat-remove-key(); } }
     }
     // Scroll shade under the header once the transcript is scrolled.
     Rectangle {
         x: 0; y: 27.2px; width: root.width; height: 11.05px;
         opacity: min(1, -flick.content-y / 13.6px);
         background: @linear-gradient(180deg, Tokens.ink(#10111480) 0%, Tokens.ink(#10111400) 100%);
+    }
+
+    rating := RatingCard {
+        x: 6.8px; y: root.height - 6.8px - self.height; width: root.width - 13.6px; visible: Studio.chat-rate-card;
+        focus-main => { root.focus-main(); }
+    }
+    dock := VerticalLayout {
+        x: 6.8px; y: root.height - 6.8px - root.foot-h - root.dock-h; width: root.width - 13.6px; height: self.preferred-height;
+        spacing: 3.4px;
+        if Studio.lesson.shown: ProgressCard {
+            title: Studio.lesson.title; counter: Studio.lesson.counter; progress: Studio.lesson.progress; line: Studio.lesson.part;
+            action: Studio.lesson.button; low: true;
+            close => { Studio.lesson-close(); }
+            go-on => { Studio.lesson-go-on(); }
+        }
+        for waiting[i] in Studio.chat-queue: QueueRow { text: waiting; index: i; }
     }
 
     Rectangle {
@@ -444,6 +696,7 @@ export component AssistantPanel inherits Panel {
         border-color: input.has-focus ? Tokens.ink(#ffffff38) : Tokens.ink(#ffffff0e);
         animate border-color { duration: 200ms; easing: ease-out; }
         opacity: Studio.chat-available ? 1 : 0.4;
+        visible: !Studio.chat-rate-card;
 
         // AI notice (11 px / 500, padding 6 x 10, 1 px rule under it)
         if Studio.chat-notice: Rectangle {
@@ -533,16 +786,26 @@ export component AssistantPanel inherits Panel {
                 ink: Studio.voice-state == 1 ? #ffffff : Studio.voice-state == 2 ? Chat.text : Chat.menu-text;
             }
         }
-        // Send (accent when there is text), or a bare stop square while busy.
+        // Send (accent when there is text), or Stop while an answer is on its way.
         Disc {
             x: parent.width - 6.8px - 20.4px; y: parent.height - 6.8px - 20.4px;
-            enabled: root.can-send;
-            fill: Studio.chat-busy ? transparent : (root.can-send ? Chat.accent : Chat.disc);
-            fill-hover: Chat.accent-hover;
-            tooltip: Studio.chat-busy ? "Working" : "Send";
-            clicked => { Studio.chat-send(Studio.chat-draft); Studio.chat-draft = ""; root.focus-main(); }
-            if !Studio.chat-busy: Icon { width: 11.9px; height: 11.9px; d: Icons.arrow-up; ink: Chat.menu-text; stroke-width: 1.275px; }
-            if Studio.chat-busy: Rectangle { width: 8.5px; height: 8.5px; border-radius: 0.85px; background: Chat.menu-text; }
+            enabled: root.can-send || root.stops;
+            fill: root.can-send ? Chat.accent : Chat.disc;
+            fill-hover: root.stops ? Chat.disc-hover : Chat.accent-hover;
+            tooltip: root.stops ? "Stop" : "Send";
+            clicked => {
+                if (root.stops) {
+                    Studio.chat-stop();
+                } else {
+                    Studio.chat-send(Studio.chat-draft);
+                    Studio.chat-draft = "";
+                }
+                root.focus-main();
+            }
+            // Shown and hidden rather than made anew: the card is drawn from a kept picture, which a
+            // new element doesn't renew.
+            Icon { visible: !root.stops; width: 11.9px; height: 11.9px; d: Icons.arrow-up; ink: root.can-send ? #ffffff : Chat.menu-text; stroke-width: 1.275px; }
+            Rectangle { visible: root.stops; width: 7.65px; height: 7.65px; border-radius: 1.7px; background: Chat.menu-text; }
         }
     }
 }
@@ -562,7 +825,7 @@ export component HighlightOverlay inherits Rectangle {
             drop-shadow-blur: 17px; drop-shadow-color: Chat.point.with-alpha(0.18 + 0.1 * parent.breathe);
         }
         Rectangle {
-            border-radius: h.r; border-width: 1.275px; border-color: Chat.point.with-alpha(0.9);
+            border-radius: h.r; border-width: 1.275px; border-color: Chat.point-text.with-alpha(0.9);
             background: Chat.point.with-alpha(0.03 + 0.03 * parent.breathe);
         }
     }
@@ -585,58 +848,92 @@ export component HighlightOverlay inherits Rectangle {
     }
 }
 
-// Getting started coach mark (src/tour.rs): an accent ring around the step's area, with a
-// light popover beside it (title, one line of help, the step counter, Back, Next or Done, close).
-export component CoachMark inherits Rectangle {
-    if Studio.coach-visible: Rectangle {
-        x: Studio.coach.x; y: Studio.coach.y; width: Studio.coach.w; height: Studio.coach.h;
-        property <float> breathe: 0.5 - 0.5 * cos(animation-tick() / 1ms * 360deg / 2600);
-        Rectangle {
-            x: -3.4px; y: -3.4px; width: parent.width + 6.8px; height: parent.height + 6.8px;
-            border-radius: Studio.coach.r + 3.4px; border-width: 3.4px; border-color: Chat.accent.with-alpha(0.12 + 0.12 * parent.breathe);
-        }
-        Rectangle {
-            border-radius: Studio.coach.r; border-width: 1.275px; border-color: Chat.accent-hover;
-        }
+// The ring of a coach mark or a walkthrough's step.
+component GuideRing inherits Rectangle {
+    in property <HighlightRect> place;
+    in property <color> band;
+    in property <color> line;
+    property <float> breathe: 0.5 - 0.5 * cos(animation-tick() / 1ms * 360deg / 2600);
+    x: root.place.x; y: root.place.y; width: root.place.w; height: root.place.h;
+    Rectangle {
+        x: -3.4px; y: -3.4px; width: parent.width + 6.8px; height: parent.height + 6.8px;
+        border-radius: root.place.r + 3.4px; border-width: 3.4px; border-color: root.band.with-alpha(0.12 + 0.12 * root.breathe);
     }
-    // 238 x 108.8 (tour::POPOVER_W / POPOVER_H), radius 12, padding 12 x 14.
-    if Studio.coach-visible: Rectangle {
-        width: 238px; height: 108.8px;
-        x: max(6.8px, min(Studio.coach.bx, root.width - self.width - 6.8px));
-        y: Studio.coach.above ? Studio.coach.by - self.height : Studio.coach.by;
-        border-radius: 10.2px; background: Tokens.ink(#f4f5f6);
-        border-width: 0.425px; border-color: Tokens.ink(#00000014);
-        drop-shadow-offset-y: 6.8px; drop-shadow-blur: 21.25px; drop-shadow-color: Tokens.ink(#00000080);
-        accessible-role: groupbox; accessible-label: Studio.coach.title;
-        Text {
-            x: 11.9px; y: 10.2px; width: parent.width - 11.9px - 23.8px;
-            text: Studio.coach.title; color: Tokens.ink(#16171a); font-size: 11.9px; font-weight: 600; letter-spacing: -0.12px; overflow: elide;
-        }
-        TourIcon {
-            x: parent.width - 6.8px - 17px; y: 6.8px; d: Icons.close; ink: Tokens.ink(#8a8d94); ink-hover: Tokens.ink(#16171a);
-            label: "Close tip"; clicked => { Studio.tour-action("close-coach"); }
-        }
-        Text {
-            x: 11.9px; y: 28.9px; width: parent.width - 23.8px; height: 34px;
-            text: Studio.coach.note; color: Tokens.ink(#4a4e57); font-size: 10.2px; font-weight: 400; wrap: word-wrap;
-        }
-        Text {
-            x: 11.9px; y: parent.height - 10.2px - 20.4px; height: 20.4px;
-            text: Studio.tour-counter; color: Tokens.ink(#8a8d94); font-size: 8.5px; font-weight: 600; vertical-alignment: center;
-        }
-        if !Studio.tour-first: Rectangle {
-            x: parent.width - 11.9px - 47.6px - 5.1px - 42.5px; y: parent.height - 10.2px - 20.4px; width: 42.5px; height: 20.4px;
-            border-radius: 10.2px; background: back-ta.has-hover ? Tokens.ink(#e3e5e8) : transparent;
-            accessible-role: button; accessible-label: "Back";
-            Text { text: "Back"; color: Tokens.ink(#16171a); font-size: 9.35px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
-            back-ta := TouchArea { clicked => { Studio.tour-action("back"); } }
-        }
-        Rectangle {
-            x: parent.width - 11.9px - 47.6px; y: parent.height - 10.2px - 20.4px; width: 47.6px; height: 20.4px;
-            border-radius: 10.2px; background: next-ta.has-hover ? Tokens.ink(#2c2e33) : Tokens.ink(#16171a);
-            accessible-role: button; accessible-label: Studio.tour-last ? "Done" : "Next";
-            Text { text: Studio.tour-last ? "Done" : "Next"; color: Tokens.ink(#ffffff); font-size: 9.35px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
-            next-ta := TouchArea { clicked => { Studio.tour-action("next"); } }
-        }
+    Rectangle { border-radius: root.place.r; border-width: 1.275px; border-color: root.line; }
+}
+
+component GuideButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> primary;
+    callback clicked;
+    width: max(root.primary ? 47.6px : 42.5px, label-t.preferred-width + 13.6px); height: 20.4px; border-radius: 10.2px;
+    background: root.primary ? (ta.has-hover ? Tokens.ink(#2c2e33) : Tokens.ink(#16171a)) : ta.has-hover ? Tokens.ink(#e3e5e8) : transparent;
+    accessible-role: button; accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    label-t := Text {
+        width: parent.width; height: parent.height; text: root.label; color: root.primary ? Tokens.ink(#ffffff) : Tokens.ink(#16171a);
+        font-size: 9.35px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center;
+    }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+// The light popover beside a ring: title, a few lines of help, the step counter and its buttons.
+// 238 wide and at least 108.8 high (tour::POPOVER_W, POPOVER_H), radius 12, padding 12 x 14.
+component GuideBubble inherits Rectangle {
+    in property <HighlightRect> place;
+    in property <length> win-w;
+    in property <string> counter;
+    callback close();
+    width: 238px; height: 74.8px + max(34px, note-t.preferred-height);
+    x: max(6.8px, min(root.place.bx, root.win-w - self.width - 6.8px));
+    y: root.place.above ? root.place.by - self.height : root.place.by;
+    border-radius: 10.2px; background: Tokens.ink(#f4f5f6);
+    border-width: 0.425px; border-color: Tokens.ink(#00000014);
+    drop-shadow-offset-y: 6.8px; drop-shadow-blur: 21.25px; drop-shadow-color: Tokens.ink(#00000080);
+    TouchArea { }
+    Text {
+        x: 11.9px; y: 10.2px; width: parent.width - 11.9px - 23.8px;
+        text: root.place.title; color: Tokens.ink(#16171a); font-size: 11.9px; font-weight: 600; letter-spacing: -0.12px; overflow: elide;
+    }
+    TourIcon {
+        x: parent.width - 6.8px - 17px; y: 6.8px; d: Icons.close; ink: Tokens.ink(#8a8d94); ink-hover: Tokens.ink(#16171a);
+        label: "Close tip"; clicked => { root.close(); }
+    }
+    note-t := Text {
+        x: 11.9px; y: 28.9px; width: parent.width - 23.8px;
+        text: root.place.note; color: Tokens.ink(#4c4e52); font-size: 10.2px; font-weight: 400; wrap: word-wrap;
+    }
+    Text {
+        x: 11.9px; y: parent.height - 10.2px - 20.4px; height: 20.4px;
+        text: root.counter; color: Tokens.ink(#8a8d94); font-size: 8.5px; font-weight: 600; vertical-alignment: center;
+    }
+    HorizontalLayout {
+        x: 0; y: parent.height - 10.2px - 20.4px; width: parent.width - 11.9px; height: 20.4px;
+        alignment: end; spacing: 5.1px;
+        @children
+    }
+}
+
+// Getting started coach mark (src/tour.rs): an accent ring around the step's area, with its popover.
+export component CoachMark inherits Rectangle {
+    if Studio.coach-visible: GuideRing { place: Studio.coach; band: Chat.accent; line: Chat.accent-hover; }
+    if Studio.coach-visible: GuideBubble {
+        place: Studio.coach; win-w: root.width; counter: Studio.tour-counter;
+        close => { Studio.tour-action("close-coach"); }
+        if !Studio.tour-first: GuideButton { label: "Back"; clicked => { Studio.tour-action("back"); } }
+        GuideButton { label: Studio.tour-last ? "Done" : "Next"; primary: true; clicked => { Studio.tour-action("next"); } }
+    }
+}
+
+// A walkthrough's step (src/assistant/walkthrough.rs): a lime ring around the control to use.
+export component WalkOverlay inherits Rectangle {
+    if Studio.walk-visible && Studio.walk.ringed: GuideRing { place: Studio.walk.place; band: Chat.point; line: Chat.point-text.with-alpha(0.9); }
+    if Studio.walk-visible: GuideBubble {
+        place: Studio.walk.place; win-w: root.width; counter: Studio.walk.counter;
+        close => { Studio.walk-action("close"); }
+        if Studio.walk.back: GuideButton { label: "Back"; clicked => { Studio.walk-action("back"); } }
+        if Studio.walk.do-it: GuideButton { label: "Do it for me"; clicked => { Studio.walk-action("do"); } }
+        if Studio.walk.show: GuideButton { label: "Show me"; clicked => { Studio.walk-action("show"); } }
+        GuideButton { label: Studio.walk.next; primary: true; clicked => { Studio.walk-action("next"); } }
     }
 }

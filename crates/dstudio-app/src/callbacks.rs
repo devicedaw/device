@@ -4,8 +4,8 @@ use crate::controller::{BottomTab, content_size, gain_from_slider};
 use crate::keys::{app_text_focused, pick_project_dir};
 use crate::track_select::Switch;
 use crate::{
-    AppWindow, Ctl, Studio, clip_editor, controller, devices, feedback, keys, midi_export, settings_search, tools, transport_fields,
-    window_buttons, zoom,
+    AppWindow, Ctl, Studio, clip_editor, controller, devices, dialogs, feedback, keys, midi_export, settings_search, tools,
+    transport_fields, window_buttons, zoom,
 };
 use dstudio_core::{TrackId, db_to_gain};
 use slint::ComponentHandle;
@@ -102,12 +102,12 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
     on!(on_export_bits, |c, b: bool| c.export_set_bits(b));
     on!(on_export_rate, |c, b: bool| c.export_set_rate(b));
     on!(on_export_format, |c, b: bool| c.export_set_mp3(b));
-    on!(on_export_kbps, |c, b: bool| c.export_set_kbps(b));
     on!(on_export_pick_recipe, |c, i: i32| c.export_pick_recipe(i));
-    on!(on_export_toggle_tracks, |c| c.export_toggle_tracks_menu());
-    on!(on_export_toggle_range, |c| c.export_toggle_range_menu());
-    on!(on_export_toggle_fx, |c| c.export_toggle_fx_menu());
-    on!(on_export_pick_fx, |c, row: i32| c.export_pick_fx(row));
+    on!(on_export_toggle_menu, |c, menu: i32| if let Some(menu) = dialogs::ExportMenu::from_index(menu) {
+        c.export_toggle_menu(menu)
+    });
+    on!(on_export_set_bar, |c, last: bool, t: slint::SharedString| c.export_set_bar(last, t.as_str()));
+    on!(on_export_replace_answer, |c, answer: i32| c.export_replace_answer(answer));
     on!(on_smart_toggle, |c| c.smart_fill_toggle());
     on!(on_smart_close, |c| {
         c.smart_close();
@@ -122,8 +122,7 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
     on!(on_smart_switch, |c, which: i32| c.smart_switch(which as u8));
     on!(on_smart_create, |c| c.smart_create());
     on!(on_smart_record, |c| c.smart_record());
-    on!(on_export_pick_range, |c, row: i32| c.export_pick_range(row));
-    on!(on_export_pick_tracks, |c, i: i32| c.export_pick_tracks(i));
+    on!(on_export_pick, |c, row: i32| c.export_pick(row));
     on!(on_export_name_edited, |c, t: slint::SharedString| c.export_set_name(t.as_str()));
     on!(on_unsaved_cancel, |c| c.dialogs_close());
     {
@@ -419,6 +418,14 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
     on!(on_chat_send, |c, text: slint::SharedString| {
         c.assistant_send(text.as_str());
     });
+    on!(on_chat_stop, |c| c.assistant_stop());
+    on!(on_chat_unqueue, |c, i: i32| c.assistant_unqueue(i.max(0) as usize));
+    on!(on_chat_offer, |c| c.assistant_offer());
+    on!(on_chat_rate_open, |c, i: i32| c.rate_open(i.max(0) as usize));
+    on!(on_chat_rate_pick, |c, good: bool| c.rate_pick(good));
+    on!(on_chat_rate_pick_reason, |c, i: i32| c.rate_reason(i.max(0) as usize));
+    on!(on_chat_rate_submit, |c, details: slint::SharedString| c.rate_submit(details.as_str()));
+    on!(on_chat_rate_close, |c| c.rate_close());
     on!(on_chat_new, |c| c.assistant_new_chat());
     on!(on_chat_set_mode, |c, teach: bool| c.assistant_set_mode(teach));
     on!(on_chat_save_key, |c, key: slint::SharedString| {
@@ -430,6 +437,11 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
         c.rename_project(name.as_str());
     });
     on!(on_chat_dismiss_notice, |c| c.assistant_dismiss_notice());
+    on!(on_walk_action, |c, a: slint::SharedString| c.walk_action(a.as_str()));
+    on!(on_lesson_go_on, |c| c.lesson_go_on());
+    on!(on_lesson_close, |c| c.lesson_close());
+    on!(on_basics_start, |c, i: i32| c.basics_start(usize::try_from(i).ok()));
+    on!(on_basics_close, |c| c.basics_close());
     on!(on_tour_action, |c, a: slint::SharedString| c.tour_action(a.as_str()));
     on!(on_chat_toggle_entry, |c, i: i32| c.assistant_toggle_entry(i.max(0) as usize));
     on!(on_chat_remove_context, |c| c.assistant_remove_context());
@@ -611,6 +623,7 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
     on!(on_composer_control, |c, i: i32, op: i32, value: f32| c.composer_control(i, op, value));
     on!(on_composer_load, |c, i: i32| c.composer_load(i.max(0) as usize));
     on!(on_composer_original_pick, |c| c.composer_original());
+    on!(on_composer_keep, |c| c.composer_keep());
     // Export audio and Export MIDI ask for a file with the controller NOT borrowed.
     {
         let ctl = ctl.clone();

@@ -86,7 +86,7 @@ fn state_description_and_schema_are_well_formed() {
     assert_eq!(s["tracks"].as_array().unwrap().len(), 2);
     assert_eq!(s["tracks"][0]["volume_db"], 0.0);
     assert_eq!(s["tempo_bpm"], 120.0);
-    let schema = tool_schema();
+    let schema = project_tool_schema();
     assert_eq!(schema["properties"]["actions"]["items"]["oneOf"].as_array().unwrap().len(), 6);
     // The model sees each track's chain and the built-ins it may add, with their parameters.
     assert!(s["tracks"][1]["instrument"]["builtin"].is_string());
@@ -202,18 +202,21 @@ fn every_documented_action_and_command_is_accepted() {
     run(Command::AddMidiClip { track: TrackId(2), clip: MidiClip { id: ClipId(7), ..MidiClip::empty(0, 4 * PPQ) } });
     let compressor = Device { id: DeviceId(8), ..builtin::find("compressor").unwrap().instantiate() };
     run(Command::AddDevice { track: TrackId(1), index: None, device: compressor });
+    let section = Section { id: SectionId(9), name: "Intro".into(), color: 0, length: 16 * PPQ };
+    run(Command::InsertSection { index: None, section });
 
     let schema = tool_schema();
-    let mut edits = 0;
+    let mut examples = 0;
     for action in schema["properties"]["actions"]["items"]["oneOf"].as_array().unwrap() {
         let props = action["properties"].as_object().unwrap();
-        if props["type"]["const"] == "edit" {
-            for line in props["command"]["description"].as_str().unwrap().lines().filter(|l| l.starts_with('{')) {
-                let command = serde_json::Deserializer::from_str(line).into_iter::<serde_json::Value>().next().unwrap().unwrap();
-                let turn = serde_json::json!({"actions": [{"type": "edit", "command": command}]});
+        if let Some((kind, field)) = [("edit", "command"), ("app", "action")].into_iter().find(|(kind, _)| props["type"]["const"] == *kind)
+        {
+            for line in props[field]["description"].as_str().unwrap().lines().filter(|l| l.starts_with('{')) {
+                let example = serde_json::Deserializer::from_str(line).into_iter::<serde_json::Value>().next().unwrap().unwrap();
+                let turn = serde_json::json!({"actions": [{"type": kind, field: example}]});
                 let turn = parse_turn(&turn.to_string()).unwrap_or_else(|e| panic!("{e}: {line}"));
                 plan(&d, Mode::Assist, &turn).unwrap_or_else(|e| panic!("{e}: {line}"));
-                edits += 1;
+                examples += 1;
             }
             continue;
         }
@@ -222,12 +225,54 @@ fn every_documented_action_and_command_is_accepted() {
             None => p["const"].clone(),
             Some("string") => "x".into(),
             Some("object") => serde_json::json!({}),
+            Some("array") => serde_json::json!([]),
             Some(_) => 1.into(),
         };
         let action: serde_json::Map<_, _> = props.iter().map(|(k, p)| (k.clone(), value(p))).collect();
         parse_turn(&serde_json::json!({"actions": [action]}).to_string()).unwrap_or_else(|e| panic!("{e}: {action:?}"));
     }
-    assert!(edits > 25, "only {edits} edit examples found in the schema");
+    assert!(examples > 35, "only {examples} examples found in the schema");
+}
+
+#[test]
+fn a_lesson_is_for_point_mode_and_points_at_real_controls() {
+    let d = doc();
+    let run = |mode, steps: &str| {
+        let turn =
+            parse_turn(&format!(r#"{{"actions":[{{"type":"lesson","title":"Beat","parts":[{{"title":"Tempo","steps":[{steps}]}}]}}]}}"#));
+        plan(&d, mode, &turn.unwrap()).map(|p| p.lesson.map(|l| l.parts.len()))
+    };
+    let tempo = r#"{"target":"transport.bpm","note":"Type 84."}"#;
+    assert_eq!(run(Mode::Teach, tempo), Ok(Some(1)));
+    assert_eq!(run(Mode::Teach, r#"{"target":"track:selected:lane","note":"Draw a clip."}"#), Ok(Some(1)));
+    assert_eq!(run(Mode::Assist, tempo), Ok(None));
+    assert_eq!(run(Mode::Teach, ""), Err(AssistantError::EmptyLesson));
+    let wrong = |s| matches!(run(Mode::Teach, s), Err(AssistantError::UnknownTarget(_)));
+    assert!(wrong(r#"{"target":"transport.magic","note":""}"#) && wrong(r#"{"target":"inspector.pan","note":"","track":99}"#));
+}
+
+#[test]
+fn what_the_assistant_does_to_the_app_is_checked_like_its_edits() {
+    let mut d = doc();
+    let section = Section { id: SectionId(40), name: "Chorus".into(), color: 0, length: 16 * PPQ };
+    d.execute(Command::InsertSection { index: None, section }, Origin::User).unwrap();
+    let run = |mode, action: &str| {
+        let turn = parse_turn(&format!(r#"{{"actions":[{{"type":"app","action":{action}}}]}}"#)).unwrap();
+        plan(&d, mode, &turn).map(|p| p.app)
+    };
+    let mp3 = AppAction::Export { format: Some(ExportFormat::Mp3), section: Some(SectionId(40)), bars: None };
+    assert_eq!(run(Mode::Assist, r#"{"do":"export","format":"mp3","section":40}"#), Ok(vec![mp3]));
+    for wrong in
+        [r#"{"do":"export","section":41}"#, r#"{"do":"export","bars":[5,4]}"#, r#"{"do":"play","bar":0}"#, r#"{"do":"record","track":99}"#]
+    {
+        assert!(matches!(run(Mode::Assist, wrong), Err(AssistantError::InvalidEdit { index: 0, .. })), "{wrong}");
+    }
+    // Point leaves the work to the user, but may play and change the mode.
+    assert_eq!(run(Mode::Teach, r#"{"do":"save"}"#), Err(AssistantError::EditInTeachMode { index: 0 }));
+    assert!(run(Mode::Teach, r#"{"do":"play"}"#).is_ok() && run(Mode::Teach, r#"{"do":"set_mode","mode":"assist"}"#).is_ok());
+    // Other apps that control Device are not told about any of it.
+    let theirs = project_tool_schema().to_string();
+    assert!(!theirs.contains(r#""const":"app""#) && tool_schema().to_string().contains(r#""const":"app""#));
 }
 
 #[test]

@@ -836,6 +836,21 @@ fn loop_take_steps() -> Vec<Step> {
             }),
         ),
         DoC(
+            "takes: scroll the last lane into view (a short window hides it)",
+            Box::new(|_, ctl| {
+                let mut c = ctl.borrow_mut();
+                let bottom = c.takes.vis.last().map_or(0.0, |t| {
+                    let (_, y, _, h) = t.rect(&c.view);
+                    y + h
+                });
+                let over = bottom - c.view.pinned_top();
+                if over > 0.0 {
+                    c.view.scroll_y += f64::from(over);
+                    c.ui_dirty = true;
+                }
+            }),
+        ),
+        DoC(
             "takes: drag over Take 3 from beat 6 to 7",
             Box::new(|a, ctl| {
                 if let (Some((x0, y)), Some((x1, _))) = (take_xy(ctl, 2, 6.0), take_xy(ctl, 2, 7.0)) {

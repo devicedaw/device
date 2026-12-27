@@ -120,6 +120,12 @@ pub struct Preferences {
     /// (its header button), instead of the timeline row only.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub assistant_full: bool,
+    /// The assistant panel was open when the app was last used.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub assistant_open: bool,
+    /// The assistant answers in Point mode. A new user starts there (main.rs).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub assistant_point: bool,
     /// Settings › General › Let AI apps control Device (spec 023): the MCP server is on.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ai_apps: bool,
@@ -133,6 +139,9 @@ pub struct Preferences {
     /// so de-duplication never touches the disk. Empty for entries saved before this field.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recent_resolved: Vec<String>,
+    /// The Export dialog's choices of the last export.
+    #[serde(default, skip_serializing_if = "crate::dialogs::ExportPrefs::is_default")]
+    pub export: crate::dialogs::ExportPrefs,
     #[serde(default)]
     pub general: GeneralPrefs,
     /// Settings › General › Voice (spec 024).
@@ -170,6 +179,9 @@ pub struct Preferences {
     /// Assistant › Getting started tour: its step, and whether the card was closed.
     #[serde(default, skip_serializing_if = "crate::tour::TourPrefs::is_default")]
     pub assistant_tour: crate::tour::TourPrefs,
+    /// The lessons that come with Device: the ones taken, and whether their row was closed.
+    #[serde(default, skip_serializing_if = "crate::assistant::lesson::LessonPrefs::is_default")]
+    pub lessons: crate::assistant::lesson::LessonPrefs,
 }
 
 fn is_zero_u8(v: &u8) -> bool {
@@ -424,10 +436,13 @@ mod tests {
             panels_stacked: true,
             recent_devices: vec![dstudio_core::builtin::find("delay").unwrap().plugin_ref()],
             assistant_full: true,
+            assistant_open: true,
+            assistant_point: true,
             ai_apps: true,
             ai_apps_allowed: vec!["Claude Desktop".into()],
             recent_projects: vec!["/tmp/Song.dsproj".into()],
             recent_resolved: vec!["/private/tmp/Song.dsproj".into()],
+            export: crate::dialogs::ExportPrefs { mp3: true, kbps: 256, rate: 48_000, dir: Some("/tmp/Mixes".into()), bits16: true },
             general: GeneralPrefs {
                 load_last_session: true,
                 stop_in_place: true,
@@ -457,6 +472,7 @@ mod tests {
             shortcut_preset: "Logic Pro".into(),
             crash_reports_off: true,
             assistant_tour: crate::tour::TourPrefs { step: 2, closed: false },
+            lessons: crate::assistant::lesson::LessonPrefs { done: vec!["Use a sound".into()], closed: true },
         };
         save(&path, &p).unwrap();
         assert_eq!(load(&path).unwrap(), Some(p.clone()));

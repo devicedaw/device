@@ -26,10 +26,10 @@ import { ClipSidebar, PianoRoll, ClipEmpty, ContextMenu, DropMenu, LaneToolMenu 
 import { StepSequencer } from "stepseq.slint";
 import { MixerPanel } from "mixer.slint";
 import { StripMetrics, StripCanvas, StripReadout, StripButton } from "channel_strip.slint";
-import { AssistantPanel, HighlightOverlay, CoachMark } from "assistant.slint";
+import { AssistantPanel, HighlightOverlay, CoachMark, WalkOverlay } from "assistant.slint";
 import { SynthDevice, SynthMenuList } from "synth.slint";
 import { SettingsPanel, ChoiceList } from "settings.slint";
-import { AskPopup, ExportModal, UnsavedPrompt, UpdatesModal, UndoHistoryModal, KeyChangeModal, CrashModal, FeedbackModal, McpAskModal, RelinkModal } from "dialogs.slint";
+import { AskPopup, ExportModal, ExportReplaceModal, UnsavedPrompt, UpdatesModal, UndoHistoryModal, KeyChangeModal, CrashModal, FeedbackModal, McpAskModal, RelinkModal } from "dialogs.slint";
 import { PluginCard, AddDeviceCard, AddDeviceOver, DevMenuList } from "devices.slint";
 import { BuiltinCard, FoldedStrip } from "device_panel.slint";
 import { DeviceWindowFace } from "device_window.slint";
@@ -1730,6 +1730,7 @@ export component AppWindow inherits Window {
         }
         HighlightOverlay { x: 0; y: 0; width: root.width; height: root.height; }
         CoachMark { x: 0; y: 0; width: root.width; height: root.height; }
+        WalkOverlay { x: 0; y: 0; width: root.width; height: root.height; }
         // Device windows: a built-in device opened from its card's header arrow floats above
         // the arrangement (the card stays in the chain too) and stays up across track changes.
         // Devices with an expanded view (card.win) draw it (ui/device_window.slint); the rest
@@ -2064,6 +2065,10 @@ export component AppWindow inherits Window {
             x: 0; y: 0; width: root.width; height: root.height;
             TouchArea { }
             ExportModal { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
+            if Studio.export-replace-open: Rectangle {
+                TouchArea { }
+                ExportReplaceModal { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
+            }
         }
         if Studio.unsaved-open: Rectangle {
             x: 0; y: 0; width: root.width; height: root.height;

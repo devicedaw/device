@@ -211,10 +211,10 @@ export component DevMenuList inherits Rectangle {
             property <bool> action: it.enabled || it.shortcut != "";
             Text {
                 x: action ? 10px : 8px; width: parent.width - 70px; text: it.label;
-                color: it.enabled ? Tokens.ink(#f0f0f2) : Tokens.ink(#808186); font-size: action ? 9.5px : 8.5px; font-weight: action ? 600 : 700;
+                color: !it.enabled ? Tokens.ink(#808186) : ta.has-hover ? Tokens.on-accent : Tokens.ink(#f0f0f2); font-size: action ? 9.5px : 8.5px; font-weight: action ? 600 : 700;
                 vertical-alignment: center; overflow: elide;
             }
-            Text { x: parent.width - 10px - self.preferred-width; text: it.shortcut; color: it.enabled ? Tokens.ink(#a9aaae) : Tokens.ink(#808186); font-size: 8.75px; font-weight: 500; vertical-alignment: center; }
+            Text { x: parent.width - 10px - self.preferred-width; text: it.shortcut; color: !it.enabled ? Tokens.ink(#808186) : ta.has-hover ? Tokens.on-accent.with-alpha(0.7) : Tokens.ink(#a9aaae); font-size: 8.75px; font-weight: 500; vertical-alignment: center; }
             ta := TouchArea { enabled: it.enabled; clicked => { root.picked(i); } }
         }
     }

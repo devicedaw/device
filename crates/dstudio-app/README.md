@@ -37,7 +37,7 @@ renders) runs on worker threads and comes back as a `JobResult` in `poll_jobs`.
 | `src/devices_ui/` | Device cards: the generic card (`panel.rs`), plotted fields and custom views, modulation |
 | `src/devices_ui/window/`, `src/devices_ui/window_*.rs` | Expanded device windows: layout and actions; the larger displays' drawings |
 | `src/devices_ui/synth/` | The Synth's card: layout, pictures, edits |
-| `src/assistant/` | The assistant's panel, provider, listening and voice input |
+| `src/assistant/` | The assistant's panel, the chat kept with the project, provider, Point's walkthroughs and lessons, what it does to the app, ratings, listening and voice input |
 | `src/live/` | Ableton Live sets: import, export, device mapping |
 | `src/mcp.rs` | Control from AI apps over the Model Context Protocol |
 | `src/selftest/` | `--self-test`: `harness.rs` (steps and input events), `setup.rs` (shared start), one file per area, the list in `SECTIONS` (`mod.rs`) |

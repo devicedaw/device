@@ -239,7 +239,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(path) = &prefs_path {
         match prefs::load(path) {
             Ok(Some(p)) => saved_prefs = p,
-            Ok(None) => {}
+            // A new user: the assistant starts by showing how things are done.
+            Ok(None) => saved_prefs.assistant_point = true,
             Err(e) => prefs_error = Some(format!("Preferences ignored: {e}")),
         }
     }
@@ -340,7 +341,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         c.settings.prefs = saved_prefs;
         if args.self_test {
             c.settings.prefs.general = prefs::GeneralPrefs::self_test();
+            c.settings.prefs.export = Default::default();
         }
+        let last_export = c.settings.prefs.export.clone();
+        c.export.restore(&last_export);
         c.settings.theme_override = args.theme_light;
         if let Some(dir) = prefs_path.as_ref().and_then(|p| p.parent()) {
             c.devices.chains.open(dir.join("Chains"));
@@ -374,7 +378,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         if args.panel_collapsed {
             c.toggle_bottom_collapse();
         }
-        c.assistant_open = args.open_assistant;
+        c.assistant_open = args.open_assistant || (use_prefs && c.settings.prefs.assistant_open);
+        let point = c.settings.prefs.assistant_point;
+        c.assistant_set_mode(point);
         if let Some(kind) = args.feedback_demo {
             c.feedback_open(kind);
             let draft = match kind {
@@ -570,7 +576,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 // and Slint redraws only if one did.
                 c.update_ui(&a);
             }
+            let save_as = c.take_save_as();
             drop(c);
+            if save_as {
+                run_action(&ctl, "file.save_as");
+            }
             if let Some(a) = aw.upgrade() {
                 let cur = LANE_CURSOR.with(|lc| lc.get());
                 let s = a.global::<Studio>();
@@ -750,6 +760,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                 || c.engine.transport().playing
                                 || c.files.audition.animating
                                 || !c.assistant.highlights.is_empty()
+                                || c.assistant.walk.is_some()
                                 || c.rec.recording
                                 || c.devmm_animating(),
                             c.pending_jobs == 0 && want_menu.is_none_or(|m| c.pr.menu == m),
@@ -822,7 +833,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     if args.self_test {
-        selftest::start(&app, ctl.clone(), args.self_test_part);
+        selftest::start(&app, ctl.clone(), args.self_test_part, args.window_height.unwrap_or(820.0));
     }
     // Fallback for --screenshot when the window never presents frames (occluded window
     // or locked screen: macOS stops redraws). `take_snapshot()` renders offscreen and

@@ -291,22 +291,34 @@ export component ClipSidebar inherits Rectangle {
             Text { x: 0; y: 169px; width: root.width; height: 14px; text: "Create some with the button below."; color: Tokens.ink(#6c6e74); font-size: 8.75px; horizontal-alignment: center; vertical-alignment: center; }
         }
         // Pattern list: six rows, each named, with its notes in miniature; the playing one is lit.
-        if !Studio.composer-shape-tab: Flickable {
+        if !Studio.composer-shape-tab: patterns := Flickable {
             x: 0; y: prv.fy + 25px; width: prv.width; height: max(0px, prv.height - self.y - 4px - (Studio.composer-controls-open ? 59.5px + PatternLook.controls-h : 59.5px));
             content-height: Studio.composer-rows.length * 35px;
+            // The row that ↑ or ↓ reached comes into view.
+            property <int> playing: Studio.composer-playing;
+            changed playing => {
+                if (self.playing >= 0) { self.content-y = max(self.height - (self.playing + 1) * 35px, min(-self.playing * 35px, self.content-y)); }
+            }
             for row[i] in Studio.composer-rows: Rectangle {
                 x: 10.5px; y: i * 35px; width: 234px; height: 32px; border-radius: 6px;
                 background: row.playing ? Tokens.ink(#2c2d32) : rta.has-hover ? Tokens.ink(#222328) : transparent;
                 border-width: row.playing ? 1px : 0; border-color: Studio.clip-color;
                 Text { x: 10px; width: 112px; text: row.name; overflow: elide; color: row.playing ? Tokens.ink(#ffffff) : Tokens.ink(#c9c9cc); font-size: 9.5px; font-weight: 600; vertical-alignment: center; }
                 Rectangle {
-                    x: 126px; y: 6px; width: 100px; height: 20px; border-radius: 3px; background: Tokens.ink(#1a1b1e); clip: true;
+                    x: 126px; y: 6px; width: row.playing ? 56px : 100px; height: 20px; border-radius: 3px; background: Tokens.ink(#1a1b1e); clip: true;
                     for n in row.notes: Rectangle {
                         x: n.x * parent.width; y: 2px + n.y * (parent.height - 6px); width: max(1.5px, n.w * parent.width - 0.5px); height: 2px;
                         background: row.playing ? Studio.clip-color : Tokens.ink(#6b6c70);
                     }
                 }
                 rta := TouchArea { clicked => { Studio.composer-load(i); } }
+                if row.playing: Rectangle {
+                    x: 187px; y: 7.75px; width: 39px; height: 16.5px; border-radius: 8.25px; background: kta.has-hover ? Tokens.accent.brighter(15%) : Tokens.accent;
+                    accessible-role: button; accessible-label: "Keep " + row.name;
+                    accessible-action-default => { Studio.composer-keep(); }
+                    Text { text: "Keep"; color: #ffffff; font-size: 8.5px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                    kta := TouchArea { clicked => { Studio.composer-keep(); } }
+                }
             }
         }
         // Below the tabs' row, whatever the panel's height.

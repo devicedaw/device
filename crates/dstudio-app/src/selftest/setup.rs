@@ -172,7 +172,7 @@ pub(super) fn steps() -> Vec<Step> {
                 let (rate, ch, s) = crate::wavgen::read_wav(&path)?;
                 let peak = s.iter().fold(0f32, |m, v| m.max(v.abs()));
                 let frames = s.len() / 2;
-                (rate == c.export_rate()
+                (rate == c.export.rate
                     && ch == 2
                     && frames as u64 == c.export_out_frames()
                     && peak > 0.01
@@ -183,9 +183,9 @@ pub(super) fn steps() -> Vec<Step> {
         ),
         Do("⇧⌘E for an export at the other sample rate", Box::new(|a| key(a, "E", true, true))),
         DoC(
-            "click the other rate (44.1 kHz when the engine runs at 48)",
+            "click the other rate",
             Box::new(|a, ctl| {
-                let to48 = ctl.borrow().export_rate() != 48_000;
+                let to48 = ctl.borrow().export.rate != 48_000;
                 // Rate segments: 71.4 + 197.7 from the window's left, 136.85 from its top, 56.3 wide each.
                 let x = 71.4 + 197.7 + 1.7 + if to48 { 56.3 + 28.8 } else { 28.15 };
                 click(a, (win().0 - 442.0) / 2.0 + x, (win().1 - 340.4) / 2.0 + 136.85 + 9.35);
@@ -195,11 +195,11 @@ pub(super) fn steps() -> Vec<Step> {
             "the other rate is picked; the size estimate follows it",
             Box::new(|c, a| {
                 let s = a.global::<Studio>();
-                let other = if c.engine.sample_rate() >= 47_000.0 { 44_100 } else { 48_000 };
+                let other = 48_000;
                 let est = crate::dialogs::estimate_text(c.export_out_frames(), other as f64, if c.export.bits24 { 24 } else { 16 }, 1);
-                (c.export_rate() == other && s.get_export_rate48() == (other == 48_000) && s.get_export_estimate() == est.as_str())
+                (c.export.rate == other && s.get_export_rate48() == (other == 48_000) && s.get_export_estimate() == est.as_str())
                     .then_some(())
-                    .ok_or(format!("rate {} est {} vs {est}", c.export_rate(), s.get_export_estimate()))
+                    .ok_or(format!("rate {} est {} vs {est}", c.export.rate, s.get_export_estimate()))
             }),
         ),
         DoC(
@@ -217,7 +217,7 @@ pub(super) fn steps() -> Vec<Step> {
                 let rms = |v: &[f32]| (v.iter().map(|x| x * x).sum::<f32>() / v.len().max(1) as f32).sqrt();
                 let secs = |n: usize, r: u32| n as f64 / 2.0 / r as f64;
                 let (a, b) = (rms(&s), rms(&mix));
-                let ok = rate == c.export_rate()
+                let ok = rate == c.export.rate
                     && rate != mix_rate
                     && ch == 2
                     && (s.len() / 2) as u64 == c.export_out_frames()
@@ -231,7 +231,7 @@ pub(super) fn steps() -> Vec<Step> {
             "back to the default rate for the next exports",
             Box::new(|_, ctl| {
                 let _ = std::fs::remove_file(ctl.borrow().export.dir.join("mix-other.wav"));
-                ctl.borrow_mut().export.rate = None;
+                ctl.borrow_mut().export.rate = 44_100;
             }),
         ),
         DoC(
@@ -247,18 +247,19 @@ pub(super) fn steps() -> Vec<Step> {
         Do("⇧⌘E for a loop-region export", Box::new(|a| key(a, "E", true, true))),
         Do("click the Range picker", Box::new(|a| click(a, (win().0 - 442.0) / 2.0 + 71.4 + 30.0, (win().1 - 340.4) / 2.0 + 105.4 + 10.2))),
         Check(
-            "Range menu: Full project (checked) and Loop region",
+            "Range menu: Full project (checked), Loop region, the markers and Custom bars",
             Box::new(|c, a| {
                 let s = a.global::<Studio>();
+                let markers = c.project().sections.len();
                 let rows: Vec<_> =
-                    (0..s.get_export_range_items().row_count()).filter_map(|i| s.get_export_range_items().row_data(i)).collect();
-                let ok = s.get_export_range_menu_open()
-                    && rows.len() == 2
+                    (0..s.get_export_menu_items().row_count()).filter_map(|i| s.get_export_menu_items().row_data(i)).collect();
+                let ok = s.get_export_menu() == 2
+                    && rows.len() == 4 + if markers > 0 { markers + 1 } else { 0 }
                     && rows[0].checked
                     && !rows[1].checked
                     && !rows[1].hint
                     && c.export_range() == crate::dialogs::ExportRange::Project;
-                ok.then_some(()).ok_or(format!("open {} rows {}", s.get_export_range_menu_open(), rows.len()))
+                ok.then_some(()).ok_or(format!("menu {} rows {}", s.get_export_menu(), rows.len()))
             }),
         ),
         // The menu sits 3.4 below the picker; rows are 21 tall after 3 of padding.
@@ -271,11 +272,11 @@ pub(super) fn steps() -> Vec<Step> {
             Box::new(|c, a| {
                 let s = a.global::<Studio>();
                 let est =
-                    crate::dialogs::estimate_text(c.export_out_frames(), c.export_rate() as f64, if c.export.bits24 { 24 } else { 16 }, 1);
+                    crate::dialogs::estimate_text(c.export_out_frames(), c.export.rate as f64, if c.export.bits24 { 24 } else { 16 }, 1);
                 let p = c.project();
                 let two_bars = p.ticks_to_seconds(2 * p.ticks_per_bar());
-                let secs = c.export_out_frames() as f64 / c.export_rate() as f64;
-                let ok = !s.get_export_range_menu_open()
+                let secs = c.export_out_frames() as f64 / c.export.rate as f64;
+                let ok = s.get_export_menu() == 0
                     && s.get_export_range_label() == "Loop region"
                     && s.get_export_bars_text() == "Bars 2–3"
                     && s.get_export_estimate() == est.as_str()
@@ -304,7 +305,7 @@ pub(super) fn steps() -> Vec<Step> {
                 let start = (p.ticks_to_seconds(p.ticks_per_bar()) * rate as f64).round() as usize * 2;
                 let peak = |v: &[f32]| v.iter().fold(0f32, |m, x| m.max(x.abs()));
                 let mix_peak = peak(mix.get(start..(start + s.len()).min(mix.len())).unwrap_or(&[]));
-                let ok = rate == c.export_rate()
+                let ok = rate == c.export.rate
                     && ch == 2
                     && (s.len() / 2) as u64 == c.export_out_frames()
                     && (mix_peak < 0.01 || peak(&s) > 0.001)
@@ -326,6 +327,35 @@ pub(super) fn steps() -> Vec<Step> {
                 c.undo();
             }),
         ),
+        Do("⇧⌘E for an export over mix.wav", Box::new(|a| key(a, "E", true, true))),
+        DoC(
+            "export it as mix again: click Export",
+            Box::new(|a, ctl| {
+                ctl.borrow_mut().export.name = "mix".into();
+                click(a, (win().0 - 442.0) / 2.0 + 442.0 - 17.0 - 26.1, (win().1 - 340.4) / 2.0 + 340.4 - 57.8 + 16.15 + 11.05);
+            }),
+        ),
+        Check(
+            "the dialog asks before it touches mix.wav",
+            Box::new(|_, a| {
+                let s = a.global::<Studio>();
+                (s.get_export_open() && s.get_export_replace_open() && s.get_export_replace_text().contains("“mix.wav”"))
+                    .then_some(())
+                    .ok_or(format!("open {} asks {}", s.get_export_open(), s.get_export_replace_open()))
+            }),
+        ),
+        // The question is 340 x 132.6, centred; Replace is its button at the right.
+        Do("click Replace", Box::new(|a| click(a, win().0 / 2.0 + 170.0 - 17.0 - 25.0, win().1 / 2.0 + 66.3 - 17.0 - 13.6))),
+        Check(
+            "mix.wav was written again and nothing was put beside it",
+            Box::new(|c, a| {
+                let (_, _, s) = crate::wavgen::read_wav(&c.export.dir.join("mix.wav"))?;
+                let files = std::fs::read_dir(&c.export.dir).map_or(0, |d| d.count());
+                (files == 1 && (s.len() / 2) as u64 == c.export_out_frames() && !a.global::<Studio>().get_export_open())
+                    .then_some(())
+                    .ok_or(format!("{files} files, {} frames", s.len() / 2))
+            }),
+        ),
         Do("⇧⌘E again", Box::new(|a| key(a, "E", true, true))),
         Check("export dialog open again", Box::new(|_c, a| a.global::<Studio>().get_export_open().then_some(()).ok_or("not open".into()))),
         Do(
@@ -336,7 +366,7 @@ pub(super) fn steps() -> Vec<Step> {
             "Stems picked: Tracks row, one file per heard track with clips, Folder label",
             Box::new(|c, a| {
                 let s = a.global::<Studio>();
-                let n = crate::dialogs::stem_tracks(c.project(), crate::dialogs::StemsPick::AllTracks, None).len();
+                let n = crate::dialogs::stem_tracks(c.project(), crate::dialogs::StemsPick::AllTracks, &[]).len();
                 (s.get_export_recipe() == 1
                     && n > 0
                     && s.get_export_stems_text() == format!("{n} WAV file{}", if n == 1 { "" } else { "s" })
@@ -359,10 +389,10 @@ pub(super) fn steps() -> Vec<Step> {
             "Tracks menu lists both choices, a gap and every track",
             Box::new(|c, a| {
                 let s = a.global::<Studio>();
-                let rows = s.get_export_tracks_items().row_count();
-                (s.get_export_tracks_menu_open() && rows == 3 + c.project().tracks.len())
+                let rows = s.get_export_menu_items().row_count();
+                (s.get_export_menu() == 1 && rows == 3 + c.project().tracks.len())
                     .then_some(())
-                    .ok_or(format!("open {} rows {rows}", s.get_export_tracks_menu_open()))
+                    .ok_or(format!("menu {} rows {rows}", s.get_export_menu()))
             }),
         ),
         Do("Escape", Box::new(|a| key(a, Key::Escape, false, false))),
@@ -370,7 +400,7 @@ pub(super) fn steps() -> Vec<Step> {
             "Escape closed the menu, not the dialog",
             Box::new(|_c, a| {
                 let s = a.global::<Studio>();
-                (s.get_export_open() && !s.get_export_tracks_menu_open()).then_some(()).ok_or("menu or dialog state".into())
+                (s.get_export_open() && s.get_export_menu() == 0).then_some(()).ok_or("menu or dialog state".into())
             }),
         ),
         DoC(
@@ -384,14 +414,14 @@ pub(super) fn steps() -> Vec<Step> {
             "'mix Stems' holds one 'NN Name.wav' per track, full length, summing to the mixdown",
             Box::new(|c, a| {
                 let p = c.project();
-                let tracks = crate::dialogs::stem_tracks(p, crate::dialogs::StemsPick::AllTracks, None);
+                let tracks = crate::dialogs::stem_tracks(p, crate::dialogs::StemsPick::AllTracks, &[]);
                 let folder = c.export.dir.join("mix Stems");
                 let (_, _, mix) = crate::wavgen::read_wav(&c.export.dir.join("mix.wav"))?;
                 let mut sum = vec![0f32; mix.len()];
                 for (i, id) in tracks.iter().enumerate() {
                     let name = crate::dialogs::stem_file_name(i, &p.track(*id).map_or(String::new(), |t| t.name.clone()));
                     let (rate, ch, s) = crate::wavgen::read_wav(&folder.join(&name))?;
-                    if rate as f64 != c.engine.sample_rate() || ch != 2 || s.len() != mix.len() {
+                    if rate != c.export.rate || ch != 2 || s.len() != mix.len() {
                         return Err(format!("{name}: rate {rate} ch {ch} len {} vs {}", s.len(), mix.len()));
                     }
                     sum.iter_mut().zip(&s).for_each(|(a, b)| *a += b);
@@ -1943,6 +1973,7 @@ pub(super) fn steps() -> Vec<Step> {
             "track deleted (RemoveTrack)",
             Box::new(|c, _| (c.project().tracks.len() == 3).then_some(()).ok_or(format!("{} tracks", c.project().tracks.len()))),
         ),
+        lanes_to_top(),
         Do("click track 1 header", Box::new(|a| click(a, tracks_x() + 37.35, track0_y() + 10.0))),
         Do(
             "drag inspector pan knob up 30 pt",
@@ -2215,11 +2246,10 @@ pub(super) fn steps() -> Vec<Step> {
             }),
         ),
         Check(
-            "highlight active on transport.bpm, overlay rect mapped",
+            "the walkthrough's step is transport.bpm, its ring mapped",
             Box::new(|c, a| {
-                let hl = c.assistant.highlights.iter().any(|h| h.target == "transport.bpm");
-                let rects = a.global::<Studio>().get_highlights();
-                let r = slint::Model::row_data(&rects, 0);
+                let s = a.global::<Studio>();
+                let r = s.get_walk_visible().then(|| s.get_walk().place);
                 // Point ring around the tempo box (700, 42, 57 x 20): padded 6 px (CSS), radius 14
                 let mapped = r.as_ref().is_some_and(|r| {
                     (r.x - (transport_x() + 694.9)).abs() < 0.01
@@ -2227,10 +2257,8 @@ pub(super) fn steps() -> Vec<Step> {
                         && (r.r - 11.9).abs() < 0.01
                         && r.title == "Tempo (BPM)"
                 });
-                let note = c.assistant.last().is_some_and(|e| e.lines.iter().any(|l| l.starts_with("Tempo (BPM)")));
-                (hl && mapped && note && slint::Model::row_count(&rects) == 1)
-                    .then_some(())
-                    .ok_or(format!("hl {hl} rect {r:?} note {note}"))
+                let note = c.assistant.last().is_some_and(|e| e.steps.iter().any(|l| l.starts_with("Tempo (BPM)")));
+                (mapped && note).then_some(()).ok_or(format!("ring {r:?} note {note}"))
             }),
         ),
         // ---------------- assistant: listen to audio (src/assistant/listen.rs) ----------------
@@ -2257,6 +2285,7 @@ pub(super) fn steps() -> Vec<Step> {
             Box::new(|_, ctl| {
                 let mut c = ctl.borrow_mut();
                 c.settings.prefs.general.assistant_listen = false;
+                c.walk_close();
             }),
         ),
         // ---------------- assistant: voice input (src/assistant/voice.rs, spec 024) ----------------

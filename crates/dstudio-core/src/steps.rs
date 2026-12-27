@@ -387,6 +387,21 @@ impl StepPattern {
         p
     }
 
+    /// The pattern with a hit for each of `notes` on its nearest step, at the note's velocity. A hit
+    /// past the last step is an early one of the next round, so it goes on the first. A step that
+    /// has a hit keeps it and takes the velocity. Keys that aren't rows are left out.
+    pub fn played(&self, notes: &[Note]) -> StepPattern {
+        let mut p = self.clone();
+        for n in notes.iter().filter(|n| self.rows.contains(n.pitch)) {
+            let step = crate::tempo::nearest(n.start as f64 / self.rate.ticks() as f64).rem_euclid(self.steps as Ticks) as u16;
+            if p.cell(n.pitch, step).is_none() {
+                p = p.toggled(n.pitch, step);
+            }
+            p = p.with_lane(n.pitch, step, StepLane::Velocity, n.velocity as i32);
+        }
+        p
+    }
+
     /// Change the length: cells past the new end are dropped, new steps are empty.
     pub fn resized(&self, steps: u16) -> StepPattern {
         let steps = steps.clamp(1, STEP_LIMIT);

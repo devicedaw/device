@@ -9,7 +9,8 @@
 
 use crate::Studio;
 use crate::controller::Controller;
-use dstudio_core::builtin::{self, drum_rack, pad_sampler};
+use dstudio_core::builtin::drum_rack::{self, is_drum_rack};
+use dstudio_core::builtin::pad_sampler;
 use dstudio_core::midi::{self, MidiClip};
 use dstudio_core::steps::{STEP_COUNTS, StepLane, StepPattern, StepRate, StepRows};
 use dstudio_core::{ClipId, Command, PPQ};
@@ -553,10 +554,6 @@ impl Controller {
         let rack = p.find_midi_clip(clip.id).and_then(|(t, _)| p.tracks[t].instrument_plugin.as_ref()).is_some_and(is_drum_rack);
         if rack { StepRows::Pads } else { StepRows::Pitches }
     }
-}
-
-pub fn is_drum_rack(d: &dstudio_core::Device) -> bool {
-    builtin::def_of(d).is_some_and(|def| def.id == "drum-rack")
 }
 
 /// First pitch row on screen when a pitch pattern opens: the highest key in use, else C5.

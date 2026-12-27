@@ -143,12 +143,20 @@ pub fn system_prompt(mode: Mode) -> String {
             "MODE: ASSIST. You may change the project with `edit`, `set_track_volume_db`, `add_builtin_device` and `load_sample` actions. \
              All edits in one turn are validated together and applied as ONE undo step; if any edit is invalid, nothing is applied. \
              Use real ids from the project state. To refer to a track you create in the same turn, give it an explicit id equal to \
-             `next_id_hint` (then +1 for each further new object) instead of 0. You may also highlight controls and explain."
+             `next_id_hint` (then +1 for each further new object) instead of 0. You may also highlight controls and explain. \
+             `app` actions play, stop, record, save, open the export window and switch the mode: use them when the user asks for that, \
+             and never save unasked. When the user asks how something is done rather than for it to be done, change nothing: explain it \
+             in words and add `offer_to_show`."
         }
         Mode::Teach => {
             "MODE: TEACH. You must NEVER change the project: do not emit `edit`, `set_track_volume_db`, `add_builtin_device` or `load_sample` actions (they are rejected and \
-             the whole turn fails). Only `highlight` the controls the user should use (each with a short note on what to do) and \
-             `explain` the steps in plain language, so the user learns to do it themselves."
+             the whole turn fails). Of the `app` actions only `play`, `stop` and `set_mode` are allowed, when the user asks for them. Only `highlight` the controls the user should use (each with a short note on what to do) and \
+             `explain` the steps in plain language, so the user learns to do it themselves. \
+             The highlights of a turn are the steps of a walkthrough: the app rings one control at a time, in your order, and goes on \
+             when the user has used it, so give one instruction per highlight. It leads the user to a closed panel by itself: no step \
+             for that. Give inspector and device steps the `track` they are about. After a step that adds a track, \
+             `track:selected:<part>` is that new track; `clip.editor` is the note grid of the selected MIDI clip. When the user wants to \
+             learn to make something with several parts, answer with a `lesson` instead of highlights."
         }
     };
     format!(
@@ -452,6 +460,11 @@ mod live_api {
         let mut doc = Document::new(Project::default());
         let plan = turn(&p, &mut doc, Mode::Teach, "How do I change the tempo?");
         assert!(plan.batch.is_none(), "Point mode never edits");
-        assert!(!plan.highlights.is_empty() || !plan.explanations.is_empty(), "Point mode shows or explains something");
+        assert!(!plan.highlights.is_empty(), "Point mode shows it");
+
+        let plan = turn(&p, &mut doc, Mode::Teach, "Teach me to make a slow beat with a bass line.");
+        let lesson = plan.lesson.expect("something with several parts is a lesson");
+        assert!(plan.batch.is_none() && lesson.parts.len() > 1, "{} parts", lesson.parts.len());
+        eprintln!("  lesson: {lesson:#?}");
     }
 }

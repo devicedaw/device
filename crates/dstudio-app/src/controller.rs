@@ -61,6 +61,8 @@ pub enum ImportTarget {
 
 pub enum JobResult {
     /// A call from an AI app over MCP (src/mcp.rs), answered on the UI thread.
+    /// A rating of an answer reached the feedback service, or didn't.
+    Rated(Result<(), String>),
     Mcp(crate::mcp::McpCall),
     /// A file import finished. `doc_epoch` is the project it was started in: a
     /// result from a project that has since been closed is dropped.
@@ -621,6 +623,8 @@ pub struct Controller {
     strip_meters_model: Rc<VecModel<StripMeter>>,
     track_levels_model: Rc<VecModel<TrackLevel>>,
     chat_model: Rc<VecModel<ChatEntry>>,
+    chat_queue_model: Rc<VecModel<SharedString>>,
+    basics_model: Rc<VecModel<crate::BasicLesson>>,
     chat_rev: Option<u64>,
     highlights_model: Rc<VecModel<HighlightRect>>,
     // ---- synth device (src/devices_ui/synth/) ----
@@ -634,9 +638,7 @@ pub struct Controller {
     pub routing: crate::routing::RoutingUi,
     pub settings: crate::settings::SettingsState,
     pub(crate) input_menu_model: Rc<VecModel<ChoiceItem>>,
-    pub(crate) export_tracks_model: Rc<VecModel<ChoiceItem>>,
-    pub(crate) export_range_model: Rc<VecModel<ChoiceItem>>,
-    pub(crate) export_fx_model: Rc<VecModel<ChoiceItem>>,
+    pub(crate) export_menu_model: Rc<VecModel<ChoiceItem>>,
     pub(crate) settings_menu_model: Rc<VecModel<ChoiceItem>>,
     // ---- MIDI input (src/midi_in.rs) ----
     pub midi_in: crate::midi_in::MidiInState,
@@ -821,6 +823,8 @@ impl Controller {
             strip_meters_model: Rc::new(VecModel::default()),
             track_levels_model: Rc::new(VecModel::default()),
             chat_model: Rc::new(VecModel::default()),
+            chat_queue_model: Rc::new(VecModel::default()),
+            basics_model: Rc::new(VecModel::default()),
             chat_rev: None,
             highlights_model: Rc::new(VecModel::default()),
             synth: SynthUi::default(),
@@ -831,9 +835,7 @@ impl Controller {
             routing: Default::default(),
             settings: Default::default(),
             input_menu_model: Rc::new(VecModel::default()),
-            export_tracks_model: Rc::new(VecModel::default()),
-            export_range_model: Rc::new(VecModel::default()),
-            export_fx_model: Rc::new(VecModel::default()),
+            export_menu_model: Rc::new(VecModel::default()),
             settings_menu_model: Rc::new(VecModel::default()),
             midi_in: Default::default(),
             midi_inputs_model: Rc::new(VecModel::default()),
@@ -882,6 +884,8 @@ impl Controller {
         s.set_strip_meters(ModelRc::from(self.strip_meters_model.clone()));
         s.set_track_levels(ModelRc::from(self.track_levels_model.clone()));
         s.set_chat(ModelRc::from(self.chat_model.clone()));
+        s.set_chat_queue(ModelRc::from(self.chat_queue_model.clone()));
+        s.set_basics(ModelRc::from(self.basics_model.clone()));
         s.set_highlights(ModelRc::from(self.highlights_model.clone()));
         s.set_pr_bar_labels(ModelRc::from(self.pr_bar_model.clone()));
         s.set_pr_key_labels(ModelRc::from(self.pr_key_model.clone()));
@@ -907,9 +911,7 @@ impl Controller {
         s.set_route_menu_items(ModelRc::from(self.routing.menu_model.clone()));
         s.set_strip_sends(ModelRc::from(self.routing.strip_sends_model.clone()));
         s.set_sel_sends(ModelRc::from(self.routing.sel_sends_model.clone()));
-        s.set_export_tracks_items(ModelRc::from(self.export_tracks_model.clone()));
-        s.set_export_range_items(ModelRc::from(self.export_range_model.clone()));
-        s.set_export_fx_items(ModelRc::from(self.export_fx_model.clone()));
+        s.set_export_menu_items(ModelRc::from(self.export_menu_model.clone()));
         s.set_undo_history_rows(ModelRc::from(self.undo_history_model.clone()));
         s.set_settings_menu_items(ModelRc::from(self.settings_menu_model.clone()));
         s.set_midi_inputs(ModelRc::from(self.midi_inputs_model.clone()));
@@ -1389,14 +1391,8 @@ impl Controller {
     }
 
     pub fn add_audio_track(&mut self) -> Option<TrackId> {
-        // The new track goes after the ordinary tracks, before any return tracks.
-        let id = TrackId(self.project().next_id);
-        let track = Track::new(id, TrackKind::Audio, "Audio", next_track_color(self.project()));
-        if self.execute(Command::AddTrack { index: None, track }) {
-            self.select_track(id);
-            return Some(id);
-        }
-        None
+        // After the ordinary tracks, before any return tracks.
+        self.add_audio_track_at(None)
     }
 
     /// ⌘L with clips or a section selected: loop exactly that span and turn the loop on.
@@ -1485,7 +1481,7 @@ impl Controller {
 
     /// Scroll the timeline vertically so track `id`'s row (or, for a row taller than the lanes,
     /// its middle) is in view.
-    fn reveal_track(&mut self, id: TrackId) {
+    pub(crate) fn reveal_track(&mut self, id: TrackId) {
         let Some(i) = self.project().track_index(id) else { return };
         if self.view.is_pinned(i) {
             return; // A pinned return row is always in view.
@@ -1756,6 +1752,7 @@ impl Controller {
                     }
                 }
                 JobResult::Assistant { started, mode, result } => self.finish_assistant(started, mode, result),
+                JobResult::Rated(result) => self.finish_rating(result),
                 JobResult::Mcp(call) => self.mcp_call(call),
                 JobResult::Feedback(result) => self.finish_feedback(result),
                 JobResult::UpdateChecked(result) => self.finish_update_check(result),
@@ -1944,6 +1941,7 @@ impl Controller {
         self.rename_draft = None;
         self.bottom_restore.clear();
         self.doc = Document::new(project);
+        self.assistant_set_chat(Default::default());
         self.devices.modu.bases_pending = true;
         self.selected_track = self.project().tracks.first().map(|t| t.id);
         self.selected_clip = None;
@@ -1994,6 +1992,7 @@ impl Controller {
                 self.autosave_saved();
                 self.project_dir = Some(dir.to_path_buf());
                 self.remember_recent(dir);
+                self.chat_save(dir);
                 match (moved.len(), failed.first()) {
                     (_, Some(why)) => {
                         self.set_status(format!("Saved {}, but a recording stayed in the temp folder: {why}", dir.display()), 8)
@@ -2085,6 +2084,7 @@ impl Controller {
         self.rename_draft = None;
         self.bottom_restore.clear();
         self.doc = Document::new(loaded.project);
+        self.assistant_set_chat(crate::assistant::chat_file::load(dir));
         self.devices.modu.bases_pending = true;
         if crate::collect::is_template(self.templates.dir.as_deref(), dir) {
             self.detach_template();
@@ -2991,6 +2991,16 @@ impl Controller {
             s.set_coach(c);
         }
 
+        // A Point walkthrough's step, moving on when it is done.
+        if self.assistant.walk.is_some() || s.get_walk_visible() {
+            let (w, h) = content_size(app);
+            let mark = self.walk_mark(&self.layout_at(w, h, s.get_sounds_visible()));
+            s.set_walk_visible(mark.is_some());
+            if let Some(m) = mark.filter(|m| s.get_walk() != *m) {
+                s.set_walk(m);
+            }
+        }
+
         // Assistant highlights (pulse for HIGHLIGHT_SECS, then expire).
         let highlighting = !self.assistant.highlights.is_empty();
         if highlighting || self.highlights_model.row_count() > 0 {
@@ -3182,6 +3192,9 @@ impl Controller {
         s.set_chat_available(self.provider.available());
         s.set_chat_key_saved(self.assistant.key_saved);
         s.set_chat_busy(self.assistant.busy.is_some());
+        let waiting: Vec<SharedString> = self.assistant.queue.iter().map(|a| a.prompt.as_str().into()).collect();
+        sync_model(&self.chat_queue_model, waiting);
+        self.push_rating(&s);
         // Voice input (spec 024): the mic's look, and recognised text into the composer.
         s.set_voice_state(self.voice.ui_state());
         s.set_voice_level(self.voice.level);
@@ -3202,6 +3215,9 @@ impl Controller {
         s.set_tour_title(crate::tour::STEPS[crate::tour::Tour::step_index(tp)].title.into());
         s.set_tour_first(crate::tour::Tour::step_index(tp) == 0);
         s.set_tour_last(crate::tour::Tour::step_index(tp) + 1 == crate::tour::STEPS.len());
+        s.set_lesson(self.lesson_card());
+        let basics = self.basics_rows().into_iter().map(|(title, done)| crate::BasicLesson { title: title.into(), done }).collect();
+        sync_model(&self.basics_model, basics);
         // Ask focuses the composer once the panel exists (an update after it opened).
         if self.assistant.focus_pending && self.assistant.shown && self.assistant_open {
             self.assistant.focus_pending = false;
@@ -3210,6 +3226,7 @@ impl Controller {
             self.ui_dirty = true;
         }
         self.assistant.shown = self.assistant_open;
+        self.assistant_remember_open();
         s.set_chat_focus_epoch(self.assistant.focus_epoch);
         s.set_assistant_full(self.settings.prefs.assistant_full);
         s.set_teach_mode(self.assistant.mode == dstudio_core::assistant::Mode::Teach);
@@ -3219,12 +3236,12 @@ impl Controller {
             self.assistant.fresh_from = self.assistant.entries.len();
         }
         match self.assistant_context() {
-            Some((name, scope, color, instrument)) => {
+            Some(sel) => {
                 s.set_chat_context_visible(true);
-                s.set_chat_context_name(name.into());
-                s.set_chat_context_scope(scope.into());
-                s.set_chat_context_color(slint_color(track_color(color)));
-                s.set_chat_context_instrument(instrument);
+                s.set_chat_context_name(sel.name.into());
+                s.set_chat_context_scope(sel.scope.into());
+                s.set_chat_context_color(slint_color(track_color(sel.color)));
+                s.set_chat_context_instrument(sel.instrument);
             }
             None => s.set_chat_context_visible(false),
         }

@@ -25,6 +25,23 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 - Take lanes: the chevron in the title of a clip recorded in a loop opens a lane for each take. Drag over a lane to use
   that take there, click it to use it between the nearest boundaries, or click its name to use all of it. Crossfades at
   the boundaries are made for you.
+- Recording on a Drum Rack makes a step pattern: every hit lands on its step, as loud as you played it, ready for the step
+  sequencer.
+- In a clip's Patterns, ↑ and ↓ play the pattern above or below, and **Keep** on a pattern makes it the clip's own notes.
+- The assistant can be stopped: press Stop, or send "stop" or "never mind". Messages sent while it works wait in a list
+  above the message box, and × takes one out.
+- The assistant's chat is saved with the project and is there when you open it again.
+- Ask the assistant to play from a bar, stop, record, save, open the export window ("export the chorus as an MP3") or
+  switch between Assist and Point. It knows the song's sections and can add, rename, resize and move them.
+- Point walks you through its answer: it rings one control at a time and moves on when you have used it. It opens the panel or
+  finds the track a control is in, and Back, Show me and Escape are there when you need them.
+- Ask the assistant to teach you something with several parts, such as a beat with a bass line, and it plans a lesson. Each
+  part plays in a loop once it is in place, and a lesson is kept with the project, where you left it.
+- Four short lessons come with Device, after Getting started: use a sound, fill a range, write a MIDI part, open the devices.
+- **Show me how** under an explanation shows the same thing in Point mode, and **Do it for me** under what Point showed
+  has it done. In Point mode, "do it for me" does just that one thing.
+- Rate an answer with the thumbs button under it.
+- The assistant's message box names a selected section or effect, and says how many clips or tracks are selected.
 - Fade curves: drag the diamond on a clip's fade to bend it. Double-click a fade handle to remove the fade.
 - Select several tracks: ⌘-click headers or mixer strips, or ⇧-click for all up to one. Group, duplicate, delete, fold,
   colour, mute, solo, arm and drag them together.
@@ -34,6 +51,8 @@ Fixed or Removed. Write it for people who use Device, not for developers.
   instrument.
 - Right-click a device to replace, cut, copy, paste, duplicate or remove it. ⌘C, ⌘X, ⌘V and Delete work on the selected
   effects, on any track, and dragging a device onto another track copies it there.
+- Export a marker's section or the bars you type, MP3 at 128 to 320 kbps, and stems of all selected tracks, a group or a
+  return. Export asks before it replaces a file, and remembers your format and folder.
 - Groups inside groups: ⌘G on a group, or on a track in one, puts a group around it there. Drag a track's header into a
   group or out of it; the line shows which group it lands in.
 - **File › Collect All and Save** copies every audio file a project uses into the project folder, so you can move the
@@ -92,6 +111,7 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 
 ### Changed
 
+- The assistant panel stays open or closed, and in Assist or Point, from one launch to the next. New users start in Point.
 - After a crash Device asks whether to restore the autosave or open the project as it was last saved. Quit without choosing
   and the autosave is kept for next time.
 - Modulated dials show how far each source reaches as an arc around the dial, with a dot at the live value. LFO and Envelope
@@ -126,6 +146,8 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 
 ### Fixed
 
+- The end of a long assistant answer is no longer left out of the chat.
+- A new track scrolls into view. Before, one added at the end of a longer song stayed out of sight.
 - Delete with an effect selected removes the effect. It used to delete the whole track.
 - Warped, reversed and step pattern clips can be split, and cut by a selected range. Before, only plain clips could, though
   imported audio is warped.

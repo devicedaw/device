@@ -1313,10 +1313,9 @@ impl Controller {
 
     /// Window y where the tracks end (the top of the empty area below them).
     pub(crate) fn lanes_end_y(&self) -> f32 {
-        let l = self.layout();
         let n = self.project().tracks.len();
         let end = if n == 0 { 0.0 } else { self.view.track_offset(n - 1) + self.view.pitch(n - 1) };
-        78.0 + 66.5 + end - l.scroll_y
+        78.0 + 66.5 + end - self.view.scroll_y as f32
     }
 
     /// The empty area below the tracks, where a drop adds a new track.
@@ -1340,7 +1339,7 @@ impl Controller {
         }
         let l = self.layout();
         let i = self.project().track_index(t)?;
-        let y = 78.0 + 66.5 + self.view.track_offset(i) - l.scroll_y;
+        let y = 78.0 + 66.5 + self.view.track_offset(i) - self.view.scroll_y as f32;
         let (top, bottom) = (78.0 + 66.5, 78.0 + l.top_h() - crate::timeline::MASTER_H);
         let (y0, y1) = (y.max(top), (y + self.view.pitch(i) - 0.5).min(bottom));
         (y1 > y0).then_some((l.timeline_x(), y0, l.timeline_w(), y1 - y0))

@@ -206,6 +206,9 @@ jobs that run side by side:
   the label and push a commit to request it on a PR. Run one part locally with
   `device-studio --self-test --no-audio --self-test-part 2`.
 
+GitHub's Mac has a small screen, so the self-test gets a 1440×677 pt window there.
+`device-studio --self-test --no-audio --window-height 677` runs it in the same size.
+
 A scheduled CI run (and the weekly Security run) that fails opens an issue
 labelled `ci-nightly`, or comments on the open one, and the next passing
 scheduled run closes it (`tools/ci/scheduled-run-issue.sh`).

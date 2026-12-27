@@ -1,14 +1,13 @@
 //! Export dialog (mixdown or stems to WAV or MP3) and the unsaved-changes prompt shown before
-//! File › New Project. DStudio renders with the engine's offline
-//! render at the engine sample rate. A stem is one track played alone: DStudio has no
-//! returns, groups or master devices, so that is the post-effects track
-//! render.
+//! File › New Project. DStudio renders with the engine's offline render at the engine sample rate
+//! and converts to the file's. A stem is one track, group or return played alone, after its own
+//! effects and before the master's.
 use crate::ChoiceItem;
 use crate::Studio;
 use crate::controller::{Controller, sync_model};
 use crate::resample::Resampler;
 use crate::wavgen;
-use dstudio_core::{AutomationTarget, Project, Ticks, TrackId};
+use dstudio_core::{AutomationTarget, Project, SectionId, Ticks, TrackId};
 use dstudio_engine::offline::{self, OfflineError};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -19,6 +18,10 @@ pub const TAIL_S: f64 = 2.0;
 const MENU_ROW: f32 = 21.0;
 const MENU_GAP: f32 = 7.0;
 const MENU_PAD: f32 = 3.0;
+/// The line between two groups of a menu.
+fn menu_line() -> ChoiceItem {
+    ChoiceItem { hint: true, ..Default::default() }
+}
 
 /// File › Open Recent shows a project by its folder name without the extension.
 fn recent_name(path: &str) -> String {
@@ -48,7 +51,7 @@ pub enum StemsPick {
     /// One file per heard track that has clips.
     #[default]
     AllTracks,
-    /// The selected track (DStudio selects one track at a time).
+    /// One file per selected track, group or return, muted or not.
     Selected,
     Track(TrackId),
 }
@@ -61,26 +64,69 @@ pub enum ExportRange {
     Project,
     /// The loop region exactly (no tail), so the file loops seamlessly.
     Loop,
+    /// A marker's bars, plus the tail.
+    Section(SectionId),
+    /// The bars from one to the other (counted from 1, in either order), plus the tail.
+    Bars(i64, i64),
+}
+
+/// The dialog's open menu. `Studio.export-menu` counts them from 1, 0 = none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExportMenu {
+    Tracks,
+    Range,
+    Effects,
+    Bitrate,
+}
+
+impl ExportMenu {
+    pub fn from_index(i: i32) -> Option<ExportMenu> {
+        [ExportMenu::Tracks, ExportMenu::Range, ExportMenu::Effects, ExportMenu::Bitrate].into_iter().find(|m| *m as i32 + 1 == i)
+    }
+}
+
+/// What the dialog starts with: the choices of the last export.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct ExportPrefs {
+    pub mp3: bool,
+    pub bits16: bool,
+    /// The MP3 bitrate and the sample rate; 0 = none chosen yet.
+    pub kbps: u32,
+    pub rate: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dir: Option<String>,
+}
+
+impl ExportPrefs {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// How an export goes about a file, or a stems folder, that is there already.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Existing {
+    /// Leave it and add a number to the new one's name.
+    KeepBoth,
+    Replace,
 }
 
 pub struct ExportUi {
     pub open: bool,
     pub recipe: Recipe,
     pub stems: StemsPick,
-    pub tracks_menu: bool,
     pub range: ExportRange,
-    pub range_menu: bool,
+    pub menu: Option<ExportMenu>,
     /// Project (Live set): effects with a Live device stay as Live devices (spec 019) instead of
     /// being rendered.
     pub convert_fx: bool,
-    pub fx_menu: bool,
     pub bits24: bool,
     /// Mixdown and Stems write MP3 (at `kbps`) instead of WAV.
     pub mp3: bool,
     pub kbps: u32,
-    /// The file's sample rate as picked in the dialog (44.1 or 48 kHz); None until then, which
-    /// means the one nearest the engine's.
-    pub rate: Option<u32>,
+    /// The file's sample rate: 44.1 or 48 kHz.
+    pub rate: u32,
     /// The Name field: "<name>.wav" (or ".mp3") when one file is written, the stems folder base otherwise.
     pub name: String,
     pub dir: PathBuf,
@@ -88,6 +134,8 @@ pub struct ExportUi {
     /// renames it after that track.
     auto_name: String,
     default_name: String,
+    /// The dialog asks what to do with this file or folder, which is there already.
+    pub replace: Option<PathBuf>,
 }
 
 /// "Device Exports" in the Music folder, or the "DStudio Exports" older versions made there while
@@ -98,30 +146,51 @@ fn default_export_dir(home: &Path) -> PathBuf {
     if old.is_dir() { old } else { music.join("Device Exports") }
 }
 
+/// The bitrate until another one is chosen.
+const MP3_KBPS: u32 = 320;
+
 impl Default for ExportUi {
     fn default() -> Self {
         ExportUi {
             open: false,
             recipe: Recipe::Mixdown,
             stems: StemsPick::AllTracks,
-            tracks_menu: false,
             range: ExportRange::Project,
-            range_menu: false,
+            menu: None,
             convert_fx: false,
-            fx_menu: false,
             bits24: true,
             mp3: false,
-            kbps: crate::mp3::BITRATES[1],
-            rate: None,
+            kbps: MP3_KBPS,
+            rate: 44_100,
             name: "Untitled.wav".into(),
             dir: default_export_dir(&crate::prefs::home_dir().unwrap_or_else(std::env::temp_dir)),
             auto_name: "Untitled".into(),
             default_name: "Untitled".into(),
+            replace: None,
         }
     }
 }
 
 impl ExportUi {
+    /// Start with the choices of the last export.
+    pub fn restore(&mut self, last: &ExportPrefs) {
+        self.mp3 = last.mp3;
+        self.bits24 = !last.bits16;
+        if crate::mp3::BITRATES.contains(&last.kbps) {
+            self.kbps = last.kbps;
+        }
+        if [44_100, 48_000].contains(&last.rate) {
+            self.rate = last.rate;
+        }
+        if let Some(dir) = &last.dir {
+            self.dir = PathBuf::from(dir);
+        }
+    }
+
+    fn prefs(&self) -> ExportPrefs {
+        ExportPrefs { mp3: self.mp3, bits16: !self.bits24, kbps: self.kbps, rate: self.rate, dir: self.dir.to_str().map(str::to_string) }
+    }
+
     /// Stems written into a folder (all tracks, selected tracks) rather than as one file.
     pub fn writes_folder(&self) -> bool {
         self.recipe == Recipe::Stems && !matches!(self.stems, StemsPick::Track(_))
@@ -221,32 +290,56 @@ pub fn loop_region(p: &Project) -> Option<(Ticks, Ticks)> {
     (tr.loop_end > tr.loop_start && tr.loop_start >= 0).then_some((tr.loop_start, tr.loop_end))
 }
 
+/// Where a range starts and ends, without the tail. A loop or marker that isn't there any more
+/// is the whole project.
+pub fn range_ticks(p: &Project, range: ExportRange) -> (Ticks, Ticks) {
+    let tpb = p.ticks_per_bar();
+    let picked = match range {
+        ExportRange::Project => None,
+        ExportRange::Loop => loop_region(p),
+        ExportRange::Section(id) => p.section_index(id).map(|i| (p.section_start(i), p.section_start(i) + p.sections[i].length)),
+        ExportRange::Bars(a, b) => Some(((a.min(b) - 1) * tpb, a.max(b) * tpb)),
+    };
+    picked.filter(|(a, b)| b > a).unwrap_or((0, export_bars(p) * tpb))
+}
+
+/// A marker's name as the dialog shows it.
+fn section_name(s: &dstudio_core::Section) -> &str {
+    Some(s.name.trim()).filter(|n| !n.is_empty()).unwrap_or("Marker")
+}
+
 /// The bars a range covers, as the dialog shows them: "Bars 1–6", or "Bars 3–4" for a loop
 /// from bar 3 to the start of bar 5 (a loop that ends inside a bar counts that bar).
 pub fn range_bars_text(p: &Project, range: ExportRange) -> String {
     let tpb = p.ticks_per_bar();
-    let (first, last) = match (range, loop_region(p)) {
-        (ExportRange::Loop, Some((a, b))) => (a / tpb + 1, (b + tpb - 1) / tpb),
-        _ => (1, export_bars(p)),
-    };
+    let (a, b) = range_ticks(p, range);
+    let (first, last) = (a / tpb + 1, (b + tpb - 1) / tpb);
     format!("Bars {first}–{}", last.max(first))
 }
 
 /// Tracks the stems export renders, in track order. All tracks: every track that is heard
 /// ([Project::heard]) and has a clip that plays; soloed returns don't count, since they don't
-/// silence the tracks' stems, which are dry. Selected or one track: that track when it has clips.
-pub fn stem_tracks(p: &Project, pick: StemsPick, selected: Option<TrackId>) -> Vec<TrackId> {
-    let one = match pick {
+/// silence the tracks' stems, which are dry. Selected or one track: those with clips, groups with
+/// a track that has some, and returns, whether they are muted or not.
+pub fn stem_tracks(p: &Project, pick: StemsPick, selected: &[TrackId]) -> Vec<TrackId> {
+    let one;
+    let picked = match pick {
         StemsPick::AllTracks => {
             let plays = |t: &&dstudio_core::Track| t.clips.iter().any(|c| !c.disabled) || t.midi_clips.iter().any(|c| !c.disabled);
             let heard = p.heard(false);
             return p.tracks.iter().filter(|t| heard(t)).filter(plays).map(|t| t.id).collect();
         }
         StemsPick::Selected => selected,
-        StemsPick::Track(id) => Some(id),
+        StemsPick::Track(id) => {
+            one = [id];
+            &one
+        }
     };
-    let has_clips = |t: &&dstudio_core::Track| !t.clips.is_empty() || !t.midi_clips.is_empty();
-    one.and_then(|id| p.track(id)).filter(|t| !t.is_return()).filter(has_clips).map(|t| t.id).into_iter().collect()
+    let has_clips = |t: &dstudio_core::Track| !t.clips.is_empty() || !t.midi_clips.is_empty();
+    let sounds = |t: &&dstudio_core::Track| {
+        has_clips(t) || p.tracks.iter().any(|c| has_clips(c) && (t.is_return() || p.groups_around(c).any(|g| g.id == t.id)))
+    };
+    p.tracks.iter().filter(|t| picked.contains(&t.id)).filter(sounds).map(|t| t.id).collect()
 }
 
 /// Silences a track of a stem snapshot. Its mute lane goes too: the lane replaces the mute, so
@@ -259,12 +352,15 @@ fn silence(t: &mut dstudio_core::snapshot::TrackSnapshot) {
 /// The mix with only track `id` sounding, dry: every other track muted and no track routed
 /// through a return (no sends, every output on the master), so a stem whose output goes to a
 /// return, which is muted here, still plays.
-/// For a return track: that return alone (soloed, even when muted in the mix), fed by the sends
-/// and outputs of every unmuted track as in the mix, upstream returns and groups included (they
-/// keep their mix mutes, and the engine doesn't play a bus feeding a soloed one). Every other
-/// bus is muted, so the returns it feeds stay out of its render (spec 016).
+/// For a return track or a group: that bus alone (soloed, even when muted in the mix) and straight
+/// into the master, fed by the sends and outputs of every unmuted track as in the mix, upstream
+/// returns and groups included (they keep their mix mutes, and the engine doesn't play a bus
+/// feeding a soloed one). Every other bus is muted, so the returns it feeds stay out of its render
+/// (spec 016).
+/// The master's effects are left out: a stem goes back into a mix that has its own.
 pub(crate) fn stem_snapshot(mix: &dstudio_core::snapshot::SessionSnapshot, id: TrackId) -> dstudio_core::snapshot::SessionSnapshot {
     let mut snap = mix.clone();
+    snap.tracks.retain(|t| !t.is_master);
     if snap.tracks.iter().any(|t| t.track_id == id.0 && t.is_return) {
         // The buses that reach this return through other buses.
         let mut feeds = vec![id.0];
@@ -288,6 +384,8 @@ pub(crate) fn stem_snapshot(mix: &dstudio_core::snapshot::SessionSnapshot, id: T
             t.solo = t.track_id == id.0;
             if t.solo {
                 t.mute = false;
+                t.output = None;
+                t.sends.clear();
             } else if t.is_return && !feeds.contains(&t.track_id) {
                 silence(t);
             }
@@ -402,13 +500,16 @@ struct Pass {
 }
 
 impl Controller {
-    /// The range Mixdown and Stems render: the one picked, unless it is the loop region and
-    /// there is none any more. A Project export (Live set) always covers the whole arrangement:
+    /// The range Mixdown and Stems render: the one picked, unless it is a loop region or a marker
+    /// that isn't there any more. A Project export (Live set) always covers the whole arrangement:
     /// its audio has to line up with the clips it places from bar 1.
     pub fn export_range(&self) -> ExportRange {
+        let p = self.project();
         match self.export.range {
-            ExportRange::Loop if self.export.recipe != Recipe::Project && loop_region(self.project()).is_some() => ExportRange::Loop,
-            _ => ExportRange::Project,
+            _ if self.export.recipe == Recipe::Project => ExportRange::Project,
+            ExportRange::Loop if loop_region(p).is_none() => ExportRange::Project,
+            ExportRange::Section(id) if p.section_index(id).is_none() => ExportRange::Project,
+            range => range,
         }
     }
 
@@ -416,16 +517,14 @@ impl Controller {
     pub fn export_span(&self) -> (i64, u64) {
         let p = self.project();
         let rate = self.engine.sample_rate();
-        match (self.export_range(), loop_region(p)) {
-            (ExportRange::Loop, Some((a, b))) => {
-                let start = p.ticks_to_frames(a, rate);
-                (start, (p.ticks_to_frames(b, rate) - start).max(1) as u64)
-            }
-            _ => {
-                let secs = p.ticks_to_seconds(export_bars(p) * p.ticks_per_bar()) + TAIL_S;
-                (0, (secs * rate).round() as u64)
-            }
+        let range = self.export_range();
+        let (a, b) = range_ticks(p, range);
+        let start = p.ticks_to_frames(a, rate);
+        if range == ExportRange::Loop {
+            return (start, (p.ticks_to_frames(b, rate) - start).max(1) as u64);
         }
+        let secs = p.ticks_to_seconds(b) - p.ticks_to_seconds(a) + TAIL_S;
+        (start, (secs * rate).round() as u64)
     }
 
     /// Engine frames in each render.
@@ -433,27 +532,20 @@ impl Controller {
         self.export_span().1
     }
 
-    /// The sample rate Mixdown and Stems write: the one picked in the dialog, else 48 kHz when
-    /// the engine runs at 47 kHz or more and 44.1 kHz otherwise. Project renders stay at the
-    /// engine rate.
-    pub fn export_rate(&self) -> u32 {
-        self.export.rate.unwrap_or(if self.engine.sample_rate() >= 47_000.0 { 48_000 } else { 44_100 })
-    }
-
     /// Frames in each Mixdown or Stems file, at `export_rate`.
     pub fn export_out_frames(&self) -> u64 {
         let rate = self.engine.sample_rate().round() as u32;
         let frames = self.export_frames() as usize;
-        Resampler::new(rate, self.export_rate()).map_or(frames, |r| r.out_frames(frames)) as u64
+        Resampler::new(rate, self.export.rate).map_or(frames, |r| r.out_frames(frames)) as u64
     }
 
     pub fn export_set_rate(&mut self, rate48: bool) {
-        self.export.rate = Some(if rate48 { 48_000 } else { 44_100 });
+        self.export.rate = if rate48 { 48_000 } else { 44_100 };
         self.ui_dirty = true;
     }
 
     fn export_stem_tracks(&self) -> Vec<TrackId> {
-        stem_tracks(self.project(), self.export.stems, self.selected_track)
+        stem_tracks(self.project(), self.export.stems, &self.selected_tracks())
     }
 
     /// Whether a recording pass is running, with a status that says to stop it: a render plays
@@ -475,8 +567,7 @@ impl Controller {
         self.export.auto_name = base.clone();
         self.export.name = base;
         self.export.recipe = Recipe::Mixdown;
-        self.export.tracks_menu = false;
-        self.export.range_menu = false;
+        self.export.menu = None;
         if let StemsPick::Track(id) = self.export.stems
             && self.project().track(id).is_none()
         {
@@ -491,8 +582,8 @@ impl Controller {
     /// Cancel, OK, Escape).
     pub fn dialogs_close(&mut self) {
         self.export.open = false;
-        self.export.tracks_menu = false;
-        self.export.range_menu = false;
+        self.export.menu = None;
+        self.export.replace = None;
         self.unsaved_open = false;
         self.after_unsaved = None;
         if let Some(crate::live::import::PendingImport::Loaded(job)) = self.pending_import.take() {
@@ -512,78 +603,126 @@ impl Controller {
             2 => Recipe::Project,
             _ => Recipe::Mixdown,
         };
-        self.export.tracks_menu = false;
-        self.export.range_menu = false;
-        self.export.fx_menu = false;
+        self.export.menu = None;
         self.export_follow_auto_name();
         self.ui_dirty = true;
     }
 
-    pub fn export_toggle_tracks_menu(&mut self) {
-        self.export.tracks_menu = !self.export.tracks_menu;
-        self.export.range_menu = false;
-        self.export.fx_menu = false;
+    /// A press on a menu's pill: opens it in place of another, or closes it.
+    pub fn export_toggle_menu(&mut self, menu: ExportMenu) {
+        self.export.menu = (self.export.menu != Some(menu)).then_some(menu);
         self.ui_dirty = true;
     }
 
-    pub fn export_toggle_range_menu(&mut self) {
-        self.export.range_menu = !self.export.range_menu;
-        self.export.tracks_menu = false;
-        self.export.fx_menu = false;
-        self.ui_dirty = true;
-    }
-
-    pub fn export_toggle_fx_menu(&mut self) {
-        self.export.fx_menu = !self.export.fx_menu;
-        self.export.tracks_menu = false;
-        self.export.range_menu = false;
-        self.ui_dirty = true;
-    }
-
-    /// Effects menu rows (Project): 0 Render, 1 Convert to Live devices.
-    pub fn export_pick_fx(&mut self, row: i32) {
-        self.export.convert_fx = row == 1;
-        self.export.fx_menu = false;
-        self.ui_dirty = true;
-    }
-
-    /// Escape inside the dialog: closes an open menu and reports whether there was one.
+    /// Escape inside the dialog: closes the question about an existing file, or an open menu, and
+    /// reports whether there was one.
     pub fn export_close_menu(&mut self) -> bool {
-        let open = self.export.tracks_menu || self.export.range_menu || self.export.fx_menu;
-        self.export.tracks_menu = false;
-        self.export.range_menu = false;
-        self.export.fx_menu = false;
+        let open = self.export.replace.take().is_some() || self.export.menu.take().is_some();
         self.ui_dirty |= open;
         open
     }
 
-    /// Range menu rows: 0 the full project, 1 the loop region (only when there is one).
-    pub fn export_pick_range(&mut self, row: i32) {
-        match row {
-            0 => self.export.range = ExportRange::Project,
-            1 if loop_region(self.project()).is_some() => self.export.range = ExportRange::Loop,
-            _ => {}
+    /// The open menu's rows.
+    fn export_menu_rows(&self, menu: ExportMenu) -> Vec<ChoiceItem> {
+        let ui = &self.export;
+        let mut rows: Vec<ChoiceItem> = match menu {
+            ExportMenu::Tracks => {
+                let named = |t: &dstudio_core::Track| if t.name.trim().is_empty() { "Track".into() } else { t.name.trim().into() };
+                let tracks = self.project().tracks.iter();
+                [
+                    ChoiceItem { label: "All individual tracks".into(), checked: ui.stems == StemsPick::AllTracks, ..Default::default() },
+                    ChoiceItem {
+                        label: "Selected tracks only".into(),
+                        checked: ui.stems == StemsPick::Selected,
+                        hint: self.selected_track.is_none(),
+                        ..Default::default()
+                    },
+                    menu_line(),
+                ]
+                .into_iter()
+                .chain(tracks.map(|t| ChoiceItem { label: named(t), checked: ui.stems == StemsPick::Track(t.id), ..Default::default() }))
+                .collect()
+            }
+            ExportMenu::Range => self.export_range_rows().into_iter().map(|(row, _)| row).collect(),
+            ExportMenu::Effects => [("Render", false), ("Convert to Live devices", true)]
+                .map(|(label, convert)| ChoiceItem { label: label.into(), checked: ui.convert_fx == convert, ..Default::default() })
+                .to_vec(),
+            ExportMenu::Bitrate => crate::mp3::BITRATES
+                .map(|kbps| ChoiceItem { label: format!("{kbps} kbps").into(), checked: ui.kbps == kbps, ..Default::default() })
+                .to_vec(),
+        };
+        let mut y = MENU_PAD;
+        for row in &mut rows {
+            row.y = y;
+            row.h = if row.label.is_empty() { MENU_GAP } else { MENU_ROW };
+            y += row.h;
         }
-        self.export.range_menu = false;
-        self.ui_dirty = true;
+        rows
     }
 
-    /// Tracks menu rows: 0 all individual tracks, 1 selected track, then one per track (the
-    /// separator row between them is not clickable).
-    pub fn export_pick_tracks(&mut self, row: i32) {
+    /// The Range menu's rows, and what each picks (nothing: a line between two groups, or the loop
+    /// region while there is none).
+    fn export_range_rows(&self) -> Vec<(ChoiceItem, Option<ExportRange>)> {
         let p = self.project();
-        let pick = match row {
-            0 => Some(StemsPick::AllTracks),
-            1 => self.selected_track.map(|_| StemsPick::Selected),
-            r => p.tracks.iter().filter(|t| !t.is_bus()).nth((r - 3).max(0) as usize).filter(|_| r >= 3).map(|t| StemsPick::Track(t.id)),
+        let now = self.export_range();
+        let item = |label: &str, pick: Option<ExportRange>| {
+            let row = ChoiceItem { label: label.into(), checked: pick == Some(now), hint: pick.is_none(), ..Default::default() };
+            (row, pick)
         };
-        if let Some(pick) = pick {
-            self.export.stems = pick;
+        let mut rows = vec![
+            item("Full project", Some(ExportRange::Project)),
+            item("Loop region", loop_region(p).map(|_| ExportRange::Loop)),
+            (menu_line(), None),
+        ];
+        for s in &p.sections {
+            let range = ExportRange::Section(s.id);
+            let (mut row, pick) = item(section_name(s), Some(range));
+            if !row.checked {
+                row.detail = range_bars_text(p, range).into();
+            }
+            rows.push((row, pick));
         }
-        self.export.tracks_menu = false;
-        self.export.range_menu = false;
-        self.export_follow_auto_name();
+        if !p.sections.is_empty() {
+            rows.push((menu_line(), None));
+        }
+        let bars = if matches!(now, ExportRange::Bars(..)) { now } else { ExportRange::Bars(1, export_bars(p)) };
+        rows.push(item("Custom bars", Some(bars)));
+        rows
+    }
+
+    /// A click on row `row` of the open menu.
+    pub fn export_pick(&mut self, row: i32) {
+        let Some(menu) = self.export.menu.take() else { return };
         self.ui_dirty = true;
+        let Ok(row) = usize::try_from(row) else { return };
+        match menu {
+            ExportMenu::Tracks => {
+                let picked = match row {
+                    0 => Some(StemsPick::AllTracks),
+                    1 => self.selected_track.map(|_| StemsPick::Selected),
+                    2 => None,
+                    r => self.project().tracks.get(r - 3).map(|t| StemsPick::Track(t.id)),
+                };
+                self.export.stems = picked.unwrap_or(self.export.stems);
+                self.export_follow_auto_name();
+            }
+            ExportMenu::Range => {
+                if let Some((_, Some(range))) = self.export_range_rows().get(row) {
+                    self.export.range = *range;
+                }
+            }
+            ExportMenu::Effects => self.export.convert_fx = row == 1,
+            ExportMenu::Bitrate => self.export.kbps = crate::mp3::BITRATES.get(row).copied().unwrap_or(self.export.kbps),
+        }
+    }
+
+    /// The first or the last bar as typed beside "Custom bars".
+    pub fn export_set_bar(&mut self, last: bool, text: &str) {
+        if let (ExportRange::Bars(a, b), Ok(bar)) = (self.export.range, text.trim().parse::<i64>()) {
+            let bar = bar.clamp(1, 9_999);
+            self.export.range = if last { ExportRange::Bars(a, bar) } else { ExportRange::Bars(bar, b) };
+            self.ui_dirty = true;
+        }
     }
 
     /// Keep the Name field's form in step with what is written ("name.wav" or a folder base),
@@ -616,12 +755,6 @@ impl Controller {
         self.ui_dirty = true;
     }
 
-    /// The bitrate segments shown for MP3: the higher (320 kbps) or the lower (192 kbps).
-    pub fn export_set_kbps(&mut self, high: bool) {
-        self.export.kbps = crate::mp3::BITRATES[usize::from(high)];
-        self.ui_dirty = true;
-    }
-
     pub fn export_set_name(&mut self, name: &str) {
         self.export.name = name.to_string();
         self.ui_dirty = true;
@@ -645,10 +778,42 @@ impl Controller {
             self.set_status("The last recording is still loading: export again in a moment", 5);
             return;
         }
+        let base = self.export_base();
+        let there = match self.export.recipe {
+            // Work done on a Live set stays: another one goes beside it.
+            Recipe::Project => None,
+            _ if self.export.writes_folder() => {
+                let dir = self.export.dir.join(format!("{base} Stems"));
+                std::fs::read_dir(&dir).is_ok_and(|mut d| d.next().is_some()).then_some(dir)
+            }
+            _ => Some(self.export.dir.join(format!("{base}.{}", self.export.format().ext()))).filter(|p| p.exists()),
+        };
+        if there.is_some() {
+            self.export.menu = None;
+            self.export.replace = there;
+        } else {
+            self.export_write(Existing::KeepBoth);
+        }
+    }
+
+    /// The question about a file or folder that is there already: 0 Cancel, 1 Keep both, 2 Replace.
+    pub fn export_replace_answer(&mut self, answer: i32) {
+        self.ui_dirty = true;
+        if self.export.replace.take().is_some() && answer > 0 && !self.export_blocked() {
+            self.export_write(if answer == 2 { Existing::Replace } else { Existing::KeepBoth });
+        }
+    }
+
+    fn export_base(&self) -> String {
         let base = self.export.base_name();
-        let base = if base.is_empty() { "Untitled".to_string() } else { base };
+        if base.is_empty() { "Untitled".to_string() } else { base }
+    }
+
+    fn export_write(&mut self, existing: Existing) {
+        let base = self.export_base();
+        let (rate, format) = (self.export.rate, self.export.format());
         let result = match self.export.recipe {
-            Recipe::Mixdown => self.export_plan(&self.export.dir.clone(), &[(None, base)], self.export_rate(), self.export.format()),
+            Recipe::Mixdown => self.export_plan(&self.export.dir.clone(), &[(None, base)], rate, format, existing),
             Recipe::Stems => {
                 let tracks = self.export_stem_tracks();
                 if tracks.is_empty() {
@@ -667,10 +832,14 @@ impl Controller {
                             )
                         })
                         .collect();
-                    free_folder(&self.export.dir, &format!("{base} Stems"))
-                        .and_then(|dir| self.export_plan(&dir, &names, self.export_rate(), self.export.format()))
+                    let folder = format!("{base} Stems");
+                    match existing {
+                        Existing::Replace => Ok(self.export.dir.join(folder)),
+                        Existing::KeepBoth => free_folder(&self.export.dir, &folder),
+                    }
+                    .and_then(|dir| self.export_plan(&dir, &names, rate, format, existing))
                 } else {
-                    self.export_plan(&self.export.dir.clone(), &[(Some(tracks[0]), base)], self.export_rate(), self.export.format())
+                    self.export_plan(&self.export.dir.clone(), &[(Some(tracks[0]), base)], rate, format, existing)
                 }
             }
             Recipe::Project => self.export_project(&base),
@@ -678,8 +847,9 @@ impl Controller {
         match result {
             Ok((written, restart)) => {
                 self.export.open = false;
-                self.export.tracks_menu = false;
-                self.export.range_menu = false;
+                self.export.menu = None;
+                self.settings.prefs.export = self.export.prefs();
+                self.save_prefs();
                 let what = match written.as_slice() {
                     [one] => one.display().to_string(),
                     many => format!("{} files to {}", many.len(), many[0].parent().map_or(String::new(), |d| d.display().to_string())),
@@ -1047,8 +1217,8 @@ impl Controller {
         Ok((vec![als], restart))
     }
 
-    /// Opens every destination file first (never an existing one), then renders and writes each
-    /// pass at `rate` Hz. Returns the written files and the device restart result, which does not
+    /// Opens every destination file first (never an existing one: `existing` says what happens to
+    /// those), then renders and writes each pass at `rate` Hz. Returns the written files and the device restart result, which does not
     /// undo them.
     fn export_plan(
         &mut self,
@@ -1056,8 +1226,22 @@ impl Controller {
         files: &[(Option<TrackId>, String)],
         rate: u32,
         format: FileFormat,
+        existing: Existing,
     ) -> Result<(Vec<PathBuf>, Result<(), String>), String> {
-        self.export_plan_dry(dir, files, &[], rate, format)
+        let (written, restarted) = self.export_plan_dry(dir, files, &[], rate, format)?;
+        if existing == Existing::KeepBoth {
+            return Ok((written, restarted));
+        }
+        // The render went into a new file beside the old one, so a failed one leaves that as it was.
+        let mut paths = Vec::with_capacity(written.len());
+        for (new, (_, stem)) in written.into_iter().zip(files) {
+            let path = dir.join(format!("{stem}.{}", format.ext()));
+            if new != path {
+                std::fs::rename(&new, &path).map_err(|e| format!("{}: {e}", path.display()))?;
+            }
+            paths.push(path);
+        }
+        Ok((paths, restarted))
     }
 
     /// [Self::export_plan], with the tracks in `dry` rendered before their effects, at unity
@@ -1327,20 +1511,20 @@ impl Controller {
         let (frames, rate) = if self.export.recipe == Recipe::Project {
             (self.export_frames(), self.engine.sample_rate())
         } else {
-            (self.export_out_frames(), self.export_rate() as f64)
+            (self.export_out_frames(), self.export.rate as f64)
         };
         let p = self.project();
         let stems = self.export.recipe == Recipe::Stems;
-        let files = if stems { self.export_stem_tracks().len() } else { stem_tracks(p, StemsPick::AllTracks, None).len() };
+        let files = if stems { self.export_stem_tracks().len() } else { stem_tracks(p, StemsPick::AllTracks, &[]).len() };
         s.set_export_recipe(match self.export.recipe {
             Recipe::Mixdown => 0,
             Recipe::Stems => 1,
             Recipe::Project => 2,
         });
         s.set_export_bits24(self.export.bits24);
-        s.set_export_rate48(self.export_rate() == 48_000);
+        s.set_export_rate48(self.export.rate == 48_000);
         s.set_export_mp3(self.export.mp3);
-        s.set_export_kbps_high(self.export.kbps == crate::mp3::BITRATES[1]);
+        s.set_export_kbps_label(format!("{} kbps", self.export.kbps).into());
         s.set_export_recipe_text(self.export.format().label().into());
         let plural = if files == 1 { "file" } else { "files" };
         let kind = if self.export.mp3 { "MP3" } else { "WAV" };
@@ -1348,53 +1532,28 @@ impl Controller {
         s.set_export_files_text(format!("{files} {plural}").into());
         let range = self.export_range();
         s.set_export_bars_text(range_bars_text(p, range).into());
-        s.set_export_range_label(
-            match range {
-                ExportRange::Project => "Full project",
-                ExportRange::Loop => "Loop region",
-            }
-            .into(),
-        );
+        s.set_export_range_label(match range {
+            ExportRange::Project => "Full project".into(),
+            ExportRange::Loop => "Loop region".into(),
+            ExportRange::Section(id) => p.section_index(id).map_or("Marker", |i| section_name(&p.sections[i])).into(),
+            ExportRange::Bars(..) => "Custom bars".into(),
+        });
+        let (first, last) = if let ExportRange::Bars(a, b) = range { (a, b) } else { (0, 0) };
+        s.set_export_first_bar(first as i32);
+        s.set_export_last_bar(last as i32);
         s.set_export_fx_label(if self.export.convert_fx { "Convert to Live devices" } else { "Render" }.into());
-        s.set_export_fx_menu_open(self.export.fx_menu);
-        if self.export.fx_menu {
-            let convert = self.export.convert_fx;
-            let rows = vec![
-                ChoiceItem { label: "Render".into(), checked: !convert, hint: false, y: MENU_PAD, h: MENU_ROW, ..Default::default() },
-                ChoiceItem {
-                    label: "Convert to Live devices".into(),
-                    checked: convert,
-                    hint: false,
-                    y: MENU_PAD + MENU_ROW,
-                    h: MENU_ROW,
-                    ..Default::default()
-                },
-            ];
-            s.set_export_fx_menu_h(MENU_PAD * 2.0 + MENU_ROW * 2.0);
-            sync_model(&self.export_fx_model, rows);
+        s.set_export_menu(self.export.menu.map_or(0, |m| m as i32 + 1));
+        if let Some(menu) = self.export.menu {
+            let rows = self.export_menu_rows(menu);
+            s.set_export_menu_h(rows.last().map_or(0.0, |r| r.y + r.h) + MENU_PAD);
+            sync_model(&self.export_menu_model, rows);
         }
-        s.set_export_range_menu_open(self.export.range_menu);
-        if self.export.range_menu {
-            let rows = vec![
-                ChoiceItem {
-                    label: "Full project".into(),
-                    checked: range == ExportRange::Project,
-                    hint: false,
-                    y: MENU_PAD,
-                    h: MENU_ROW,
-                    ..Default::default()
-                },
-                ChoiceItem {
-                    label: "Loop region".into(),
-                    checked: range == ExportRange::Loop,
-                    hint: loop_region(p).is_none(),
-                    y: MENU_PAD + MENU_ROW,
-                    h: MENU_ROW,
-                    ..Default::default()
-                },
-            ];
-            s.set_export_range_menu_h(MENU_PAD * 2.0 + MENU_ROW * 2.0);
-            sync_model(&self.export_range_model, rows);
+        s.set_export_replace_open(self.export.replace.is_some());
+        if let Some(path) = &self.export.replace {
+            let name = |p: &Path| p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into_owned());
+            let more = if self.export.writes_folder() { " Replacing overwrites the stems with the same names." } else { "" };
+            let text = format!("“{}” is already in “{}”.{more}", name(path), name(&self.export.dir));
+            s.set_export_replace_text(text.into());
         }
         s.set_export_name(self.export.name.clone().into());
         s.set_export_name_label(if self.export.writes_folder() { "Folder" } else { "Name" }.into());
@@ -1406,37 +1565,6 @@ impl Controller {
             StemsPick::Track(id) => p.track(id).map(|t| t.name.trim()).filter(|n| !n.is_empty()).unwrap_or("Track").to_string(),
         };
         s.set_export_tracks_label(tracks_label.into());
-        s.set_export_tracks_menu_open(self.export.tracks_menu);
-        if self.export.tracks_menu {
-            let mut y = MENU_PAD;
-            let mut rows = Vec::new();
-            let mut row = |label: String, checked: bool, hint: bool, h: f32, rows: &mut Vec<ChoiceItem>| {
-                rows.push(ChoiceItem { label: label.into(), checked, hint, y, h, ..Default::default() });
-                y += h;
-            };
-            row("All individual tracks".into(), self.export.stems == StemsPick::AllTracks, false, MENU_ROW, &mut rows);
-            row(
-                "Selected tracks only".into(),
-                self.export.stems == StemsPick::Selected,
-                self.selected_track.is_none(),
-                MENU_ROW,
-                &mut rows,
-            );
-            row(String::new(), false, true, MENU_GAP, &mut rows);
-            // Returns and groups hold no clips of their own, so they are never a stem.
-            for t in p.tracks.iter().filter(|t| !t.is_bus()) {
-                let name = t.name.trim();
-                row(
-                    if name.is_empty() { "Track".into() } else { name.into() },
-                    self.export.stems == StemsPick::Track(t.id),
-                    false,
-                    MENU_ROW,
-                    &mut rows,
-                );
-            }
-            s.set_export_tracks_menu_h(y + MENU_PAD);
-            sync_model(&self.export_tracks_model, rows);
-        }
     }
 }
 
@@ -1526,18 +1654,43 @@ mod tests {
     }
 
     #[test]
-    fn the_export_rate_follows_the_engine_until_one_is_picked() {
+    fn the_file_length_follows_the_picked_rate() {
         let engine = std::sync::Arc::new(dstudio_engine::Engine::new(dstudio_engine::Config::default()).unwrap());
         let mut c = Controller::new(engine, Project::default());
-        let engine_rate = c.engine.sample_rate();
-        assert_eq!(c.export_rate(), if engine_rate >= 47_000.0 { 48_000 } else { 44_100 });
-        c.export_set_rate(false);
-        assert_eq!(c.export_rate(), 44_100);
+        let engine_rate = c.engine.sample_rate().round() as usize;
+        assert_eq!(c.export.rate, 44_100, "until another one is picked");
         let frames = c.export_frames() as usize;
-        let expect = (frames * 44_100).div_ceil(engine_rate.round() as usize);
-        assert_eq!(c.export_out_frames() as usize, expect, "{frames} frames at {engine_rate} Hz");
+        assert_eq!(c.export_out_frames() as usize, (frames * 44_100).div_ceil(engine_rate), "{frames} frames at {engine_rate} Hz");
         c.export_set_rate(true);
-        assert_eq!(c.export_rate(), 48_000);
+        assert_eq!(c.export_out_frames() as usize, (frames * 48_000).div_ceil(engine_rate));
+    }
+
+    /// An export over a file that is there asks first; the choices come back in the next session.
+    #[test]
+    fn an_existing_file_is_replaced_only_when_told_to_and_the_choices_are_kept() {
+        let engine = std::sync::Arc::new(dstudio_engine::Engine::new(dstudio_engine::Config::default()).unwrap());
+        let mut c = Controller::new(engine, Project::default());
+        let dir = std::env::temp_dir().join(format!("dstudio-export-replace-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("Untitled.wav");
+        std::fs::write(&path, b"mine").unwrap();
+        let mine = || std::fs::read(&path).unwrap() == b"mine";
+        let files = || std::fs::read_dir(&dir).unwrap().count();
+        c.export.restore(&ExportPrefs { bits16: true, rate: 48_000, kbps: 7, dir: dir.to_str().map(str::to_string), ..Default::default() });
+        assert_eq!((c.export.bits24, c.export.rate, c.export.kbps), (false, 48_000, MP3_KBPS), "a bitrate that isn't offered is left out");
+        c.export_open();
+        c.export_run();
+        assert!(c.export.replace.is_some() && mine());
+        assert!(c.export_close_menu() && c.export.open, "Escape leaves the dialog open");
+        c.export_run();
+        c.export_replace_answer(1);
+        assert!(!c.export.open && mine() && files() == 2, "{:?}", c.status_message());
+        c.export_open();
+        c.export_run();
+        c.export_replace_answer(2);
+        assert!(!mine() && files() == 2, "{:?}", c.status_message());
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(c.settings.prefs.export, c.export.prefs());
     }
 
     #[test]
@@ -1549,7 +1702,8 @@ mod tests {
         c.export_set_dir(dir.clone());
         c.export_set_mp3(true);
         assert_eq!((c.export.name.as_str(), c.export.format()), ("Untitled.mp3", FileFormat::Mp3 { kbps: 320 }));
-        c.export_set_kbps(false);
+        c.export_toggle_menu(ExportMenu::Bitrate);
+        c.export_pick(2);
         assert_eq!(c.export.format().label(), "MP3 192 kbps");
         c.export_set_rate(false);
         let frames = c.export_out_frames();
@@ -1591,14 +1745,14 @@ mod tests {
     fn all_tracks_skips_unheard_and_empty_tracks() {
         let mut p = Project::default();
         let (a, b) = (p.tracks[0].id, p.tracks[1].id);
-        assert!(stem_tracks(&p, StemsPick::AllTracks, None).is_empty(), "no clips, no stems");
+        assert!(stem_tracks(&p, StemsPick::AllTracks, &[]).is_empty(), "no clips, no stems");
         p.tracks[1].midi_clips.push(dstudio_core::MidiClip::empty(0, 4 * dstudio_core::PPQ));
-        assert_eq!(stem_tracks(&p, StemsPick::AllTracks, None), vec![b]);
-        assert_eq!(stem_tracks(&p, StemsPick::Selected, Some(a)), vec![]);
-        assert_eq!(stem_tracks(&p, StemsPick::Track(b), None), vec![b]);
+        assert_eq!(stem_tracks(&p, StemsPick::AllTracks, &[]), vec![b]);
+        assert_eq!(stem_tracks(&p, StemsPick::Selected, &[a]), vec![]);
+        assert_eq!(stem_tracks(&p, StemsPick::Track(b), &[]), vec![b]);
         p.tracks[1].mute = true;
-        assert!(stem_tracks(&p, StemsPick::AllTracks, None).is_empty(), "muted tracks are not heard");
-        assert_eq!(stem_tracks(&p, StemsPick::Track(b), None), vec![b], "a picked track renders even when muted");
+        assert!(stem_tracks(&p, StemsPick::AllTracks, &[]).is_empty(), "muted tracks are not heard");
+        assert_eq!(stem_tracks(&p, StemsPick::Track(b), &[]), vec![b], "a picked track renders even when muted");
     }
 
     #[test]
@@ -1611,8 +1765,10 @@ mod tests {
         let mut ret = Track::new(r, TrackKind::Return, "Return A", ColorIndex(9));
         ret.solo = true;
         p.tracks.push(ret);
-        assert_eq!(stem_tracks(&p, StemsPick::AllTracks, None), vec![b]);
-        assert!(stem_tracks(&p, StemsPick::Track(r), None).is_empty());
+        assert_eq!(stem_tracks(&p, StemsPick::AllTracks, &[]), vec![b]);
+        assert_eq!(stem_tracks(&p, StemsPick::Selected, &[r, b]), vec![b, r], "picked with the tracks, in track order");
+        p.tracks[1].midi_clips.clear();
+        assert!(stem_tracks(&p, StemsPick::Track(r), &[]).is_empty(), "nothing can reach it");
     }
 
     /// The tracks of a project with one note each, a group with two members, a loose track, one
@@ -1709,7 +1865,7 @@ mod tests {
                 sounds(&dstudio_core::snapshot::build(&one, 48_000.0, &Default::default()).0)
             });
             assert_eq!(ids(played.collect()), expect, "{what}: the engine");
-            assert_eq!(ids(stem_tracks(&p, StemsPick::AllTracks, None)), expect, "{what}: the stems");
+            assert_eq!(ids(stem_tracks(&p, StemsPick::AllTracks, &[])), expect, "{what}: the stems");
         }
     }
 
@@ -1724,6 +1880,25 @@ mod tests {
         let mix = dstudio_core::snapshot::build(&p, 48_000.0, &Default::default()).0;
         assert!(sounds(&stem_snapshot(&mix, TrackId(4))), "its own stem");
         assert!(!sounds(&stem_snapshot(&mix, TrackId(2))), "an empty track's stem");
+    }
+
+    /// Stems go back into a mix that has the master's effects, and a group's stem is the group.
+    #[test]
+    fn a_stem_leaves_out_the_master_and_a_group_can_be_one() {
+        let mut p = grouped_project();
+        nest(&mut p);
+        let fx = dstudio_core::builtin::find("compressor").unwrap().instantiate();
+        p.master.devices.push(fx);
+        let mix = dstudio_core::snapshot::build(&p, 48_000.0, &Default::default()).0;
+        assert!(mix.tracks.iter().any(|t| t.is_master));
+        for id in [4, 1, 7] {
+            let stem = stem_snapshot(&mix, TrackId(id));
+            assert!(sounds(&stem) && stem.tracks.iter().all(|t| !t.is_master), "track {id}");
+        }
+        assert_eq!(stem_tracks(&p, StemsPick::Selected, &[TrackId(7), TrackId(1), TrackId(6)]), [1, 7, 6].map(TrackId));
+        p.tracks[1].midi_clips.clear();
+        p.tracks[2].midi_clips.clear();
+        assert!(stem_tracks(&p, StemsPick::Track(TrackId(7)), &[]).is_empty(), "no clips inside");
     }
 
     /// Exporting renders on the live engine: it must not run into a pass, and a take that is
@@ -1812,10 +1987,9 @@ mod tests {
         let rate = c.engine.sample_rate();
         let full = c.export_span();
         assert_eq!(full.0, 0);
-        c.export_toggle_range_menu();
-        assert!(c.export.range_menu);
-        c.export_pick_range(1);
-        assert!(!c.export.range_menu, "picking closes the menu");
+        c.export_toggle_menu(ExportMenu::Range);
+        c.export_pick(1);
+        assert!(c.export.menu.is_none(), "picking closes the menu");
         assert_eq!(c.export_range(), ExportRange::Loop);
         c.export_pick_recipe(2);
         assert_eq!((c.export_range(), c.export_span()), (ExportRange::Project, full), "a Live set always covers the whole project");
@@ -1825,14 +1999,42 @@ mod tests {
         let (start, frames) = c.export_span();
         assert_eq!(start, p.ticks_to_frames(2 * tpb, rate));
         assert_eq!(frames as i64, p.ticks_to_frames(4 * tpb, rate) - start, "no tail on a loop");
-        c.export_toggle_range_menu();
-        assert!(c.export_close_menu() && !c.export.range_menu);
+        c.export_toggle_menu(ExportMenu::Range);
+        assert!(c.export_close_menu() && c.export.menu.is_none());
         assert!(!c.export_close_menu(), "nothing left to close");
         // A project without a loop region (an old file, say) renders the full project.
         let mut p = c.project().clone();
         p.transport.loop_end = p.transport.loop_start;
         let mut c = Controller::new(c.engine.clone(), p);
-        c.export_pick_range(1);
+        c.export_toggle_menu(ExportMenu::Range);
+        c.export_pick(1);
         assert_eq!((c.export_range(), c.export_span()), (ExportRange::Project, full));
+    }
+
+    #[test]
+    fn a_marker_or_typed_bars_can_be_exported() {
+        let engine = std::sync::Arc::new(dstudio_engine::Engine::new(dstudio_engine::Config::default()).unwrap());
+        let mut p = Project::default();
+        let tpb = p.ticks_per_bar();
+        let section =
+            |id: u64, name: &str, bars: i64| dstudio_core::Section { id: SectionId(id), name: name.into(), color: 0, length: bars * tpb };
+        p.sections = vec![section(900, "Intro", 4), section(901, " ", 8)];
+        let mut c = Controller::new(engine, p);
+        let rate = c.engine.sample_rate();
+        // Full project, Loop region, a line, the two markers, a line, Custom bars.
+        c.export_toggle_menu(ExportMenu::Range);
+        let rows = c.export_menu_rows(ExportMenu::Range);
+        assert_eq!((rows[4].label.as_str(), rows[4].detail.as_str()), ("Marker", "Bars 5–12"));
+        c.export_pick(4);
+        assert_eq!(c.export_range(), ExportRange::Section(SectionId(901)));
+        let bars = |c: &Controller, n: i64| ((c.project().ticks_to_seconds(n * tpb) + TAIL_S) * rate).round() as u64;
+        assert_eq!(c.export_span(), (c.project().ticks_to_frames(4 * tpb, rate), bars(&c, 8)), "its bars and the tail");
+        c.export_toggle_menu(ExportMenu::Range);
+        c.export_pick(6);
+        c.export_set_bar(true, "2");
+        c.export_set_bar(false, "3");
+        c.export_set_bar(false, "x");
+        assert_eq!(range_bars_text(c.project(), c.export_range()), "Bars 2–3", "in either order");
+        assert_eq!(c.export_span(), (c.project().ticks_to_frames(tpb, rate), bars(&c, 2)));
     }
 }
