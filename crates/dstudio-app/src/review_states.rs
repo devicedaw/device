@@ -1932,7 +1932,7 @@ pub(crate) fn clip_imported(c: &mut Controller) {
         let found = c.project().tracks.iter().find_map(|t| t.clips.first().map(|k| (t.id, k.id, c.project().clip_length_ticks(k))));
         if let Some((track, id, len)) = found {
             CLIP_FADES_REVIEW.store(false, std::sync::atomic::Ordering::Relaxed);
-            let fades = dstudio_core::ClipFades { fade_in: len / 5, fade_out: len / 3 };
+            let fades = dstudio_core::ClipFades { fade_in: len / 5, fade_out: len / 3, ..Default::default() };
             c.execute(dstudio_core::Command::SetClipFades { clip: id, fades });
             c.select_track(track);
             c.select_clip(Some(id));

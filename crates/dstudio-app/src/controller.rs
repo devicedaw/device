@@ -2177,8 +2177,9 @@ impl Controller {
         if self.over_takes(x, y) {
             return 0;
         }
-        if self.fade_drag.is_some() || timeline::fade_hit(&self.view, &self.clip_vis, x, y).is_some() {
-            return 1;
+        let grip = self.fade_drag.map(|d| d.grip).or_else(|| Some(timeline::fade_hit(&self.view, &self.clip_vis, x, y)?.1));
+        if let Some(grip) = grip {
+            return if grip.curve { 3 } else { 1 };
         }
         match timeline::hit_test(&self.view, self.lanes_size, self.lane_tracks(), &self.clip_vis, x, y) {
             Hit::Clip { zone: Zone::Left | Zone::Right, .. } => 1,
@@ -2270,7 +2271,7 @@ impl Controller {
         // Fade handles come first: they sit over the clip's edges and body.
         match kind {
             0 if self.drag.is_none() && !shift && self.fade_press(x, y) => return,
-            1 if self.fade_drag.is_some() => return self.fade_move(x),
+            1 if self.fade_drag.is_some() => return self.fade_move(x, y),
             2.. if self.fade_drag.is_some() => return self.fade_release(),
             _ => {}
         }
@@ -2701,7 +2702,7 @@ impl Controller {
                 }
                 let len_beats = p.clip_length_ticks(&shown) as f64 / PPQ as f64;
                 let wave = self.clip_wave(&shown);
-                let fades = self.shown_fades(c.id, c.fades, p.clip_length_ticks(&shown));
+                let (fades, fade_curves) = self.shown_fades(c.id, c.fades, p.clip_length_ticks(&shown));
                 self.clip_vis.push(ClipVis {
                     track_index,
                     start_beats: start as f64 / PPQ as f64,
@@ -2718,6 +2719,7 @@ impl Controller {
                     midi: None,
                     live: None,
                     fades,
+                    fade_curves,
                     fade_handles: self.shows_fade_handles(c.id),
                 });
                 self.clip_ids.push(c.id);
@@ -2764,6 +2766,7 @@ impl Controller {
                     midi: Some(mini_notes(&notes, shift, len)),
                     live: None,
                     fades: (0.0, 0.0),
+                    fade_curves: (0.0, 0.0),
                     fade_handles: false,
                 });
                 self.clip_ids.push(c.id);

@@ -67,7 +67,7 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   rows end the menu of an empty lane, which starts with Open <instrument> and Insert empty MIDI clip. Drag headers up
   and down to reorder the tracks. Shift-click clips, or drag a box over empty lane space, to select
   several and move, duplicate, copy, paste, disable or delete them together. Drag the square handles at an audio
-  clip's top corners to fade it in and out. Set the tempo in the
+  clip's top corners to fade it in and out, and the diamond on a fade to bend it; double-click a handle to remove its fade. Set the tempo in the
   transport bar by dragging, typing or tapping it, and pick the time signature and the project's key there too.
   For a song that changes tempo, pick Song › Tempo on the master row's lane: click the line to add a tempo change,
   drag it, and right-click a point to ramp smoothly to the next one. The ruler marks every change, and the transport

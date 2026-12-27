@@ -811,7 +811,7 @@ component Timeline inherits Panel {
             background: Tokens.ink(#ffffff0f); border-width: 1px; border-color: Tokens.ink(#ffffff59);
         }
         TouchArea {
-            mouse-cursor: Studio.lane-cursor == 1 ? MouseCursor.ew-resize : Studio.lane-cursor == 2 ? MouseCursor.move : MouseCursor.default;
+            mouse-cursor: Studio.lane-cursor == 1 ? MouseCursor.ew-resize : Studio.lane-cursor == 2 ? MouseCursor.move : Studio.lane-cursor == 3 ? MouseCursor.ns-resize : MouseCursor.default;
             pointer-event(e) => {
                 if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
                     Studio.lane-pointer(0, self.mouse-x, self.mouse-y, e.modifiers.shift, e.modifiers.control, e.modifiers.alt);

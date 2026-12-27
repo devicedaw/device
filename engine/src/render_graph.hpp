@@ -25,6 +25,7 @@
 #include "tempo_map.hpp"
 #include "warp.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <functional>
@@ -134,16 +135,43 @@ struct ClipNode {
     // and back from timeline_end; 0 = none. fade_in + fade_out <= the clip.
     int64_t fade_in = 0;
     int64_t fade_out = 0;
+    float curve_in = 0.0f; // se_session_publish_v15; 0 = straight
+    float curve_out = 0.0f;
 };
 
-// A clip's fade gain at clip-relative frame r (see se_session_publish_v11).
-inline float clip_fade_gain(const ClipNode& c, int64_t r) noexcept {
-    float g = 1.0f;
-    if (r < c.fade_in) g = static_cast<float>(r) / static_cast<float>(c.fade_in);
-    const int64_t left = c.timeline_end - c.timeline_start - r;
-    if (left < c.fade_out) g *= static_cast<float>(left) / static_cast<float>(c.fade_out);
-    return g;
-}
+// The gain along one curved fade (see se_session_publish_v15): its curve at every kStep-th
+// frame from the silent end, straight in between. Reads that move along the fade evaluate the
+// curve once per step.
+class FadeCurve {
+public:
+    static constexpr int64_t kStep = 16;
+
+    FadeCurve(int64_t frames, float curve) noexcept : frames_(frames), curve_(curve) {}
+
+    // d: frames from the silent end, >= 0; 1 from the end of the fade on.
+    float gain(int64_t d) noexcept {
+        if (d >= frames_) return 1.0f;
+        const int64_t step = d / kStep;
+        if (step != step_) {
+            step_ = step;
+            from_ = point(step * kStep);
+            const int64_t next = std::min((step + 1) * kStep, frames_);
+            slope_ = (point(next) - from_) / static_cast<float>(next - step * kStep);
+        }
+        return from_ + slope_ * static_cast<float>(d - step * kStep);
+    }
+
+private:
+    float point(int64_t d) const noexcept {
+        return auto_shape(static_cast<float>(d) / static_cast<float>(frames_), curve_);
+    }
+
+    int64_t frames_;
+    float curve_;
+    int64_t step_ = -1;
+    float from_ = 0.0f;
+    float slope_ = 0.0f;
+};
 
 // Whether a clip's fades touch the timeline frames [from, to).
 inline bool clip_fades_in(const ClipNode& c, int64_t from, int64_t to) noexcept {
@@ -425,6 +453,8 @@ void strip_matrix(float trim, float width, bool mono, float& a, float& b) noexce
 // Synth states are not assigned here (see RenderGraph::synth_refs); `synths`
 // is sized and null. Plugin slots are created with null instances (the
 // engine resolves them in the same track/device order).
+int32_t build_render_graph(const se_session_desc_v15& desc, const AssetLookup& lookup,
+                           std::unique_ptr<RenderGraph>& out, std::string& err);
 int32_t build_render_graph(const se_session_desc_v14& desc, const AssetLookup& lookup,
                            std::unique_ptr<RenderGraph>& out, std::string& err);
 int32_t build_render_graph(const se_session_desc_v13& desc, const AssetLookup& lookup,

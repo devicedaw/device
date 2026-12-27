@@ -79,7 +79,7 @@ impl DeviceStore {
 
 impl Engine {
     /// Publish an immutable session snapshot to the audio thread
-    /// (`se_session_publish_v14`: controllers in MIDI clips (spec 039); plugin outputs played by audio tracks (spec 033); the tempo map (spec 015); audio clip fades; channel-strip trim, width and mono (spec 005); return tracks, sends and outputs (spec 002); audio clips, warped ones with their map, looped ones with their loop, plus, on instrument tracks,
+    /// (`se_session_publish_v15`: curved clip fades (spec 061); controllers in MIDI clips (spec 039); plugin outputs played by audio tracks (spec 033); the tempo map (spec 015); audio clip fades; channel-strip trim, width and mono (spec 005); return tracks, sends and outputs (spec 002); audio clips, warped ones with their map, looped ones with their loop, plus, on instrument tracks,
     /// MIDI notes rendered by the engine's built-in synth with the track's
     /// [`SynthParams`](dstudio_core::instrument::SynthParams) (`synth: None` uses the engine defaults, which equal
     /// `SynthParams::default()`) or by the track's instrument plugin; each
@@ -326,6 +326,13 @@ impl Engine {
             .filter(|c| c.fades != (0, 0))
             .map(|c| ffi::se_clip_fade_desc { clip_id: c.clip_id, fade_in: c.fades.0, fade_out: c.fades.1 })
             .collect();
+        let fade_curves: Vec<ffi::se_clip_fade_curve_desc> = s
+            .tracks
+            .iter()
+            .flat_map(|t| t.clips.iter())
+            .filter(|c| c.fades != (0, 0) && c.fade_curves != (0.0, 0.0))
+            .map(|c| ffi::se_clip_fade_curve_desc { clip_id: c.clip_id, curve_in: c.fade_curves.0, curve_out: c.fade_curves.1 })
+            .collect();
         let v11 = ffi::se_session_desc_v11 { v10, fades: fades.as_ptr(), fade_count: fades.len() as u32, _pad: 0 };
         // Tempo map (spec 015): none when the song has one tempo.
         let tempo: Vec<ffi::se_tempo_segment> = s
@@ -379,9 +386,10 @@ impl Engine {
             })
             .collect();
         let v13 = ffi::se_session_desc_v13 { v12, plugin_inputs: pins.as_ptr(), plugin_input_count: pins.len() as u32, _pad: 0 };
-        let desc = ffi::se_session_desc_v14 { v13, controllers: controllers.as_ptr(), controller_count: controllers.len() as u32, _pad: 0 };
+        let v14 = ffi::se_session_desc_v14 { v13, controllers: controllers.as_ptr(), controller_count: controllers.len() as u32, _pad: 0 };
+        let desc = ffi::se_session_desc_v15 { v14, fade_curves: fade_curves.as_ptr(), fade_curve_count: fade_curves.len() as u32, _pad: 0 };
         // SAFETY: all pointers stay valid for the duration of the call; the engine copies.
-        check(unsafe { ffi::se_session_publish_v14(self.raw, &desc) })?;
+        check(unsafe { ffi::se_session_publish_v15(self.raw, &desc) })?;
         *self.catalog_errors.lock().unwrap_or_else(|e| e.into_inner()) = new_catalog_errors;
         Ok(())
     }

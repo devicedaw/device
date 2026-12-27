@@ -2620,7 +2620,7 @@ fn split_audio_clip(p: &mut Project, ti: usize, ci: usize, at: Ticks, new_id: Cl
                 p.next_id = p.next_id.max(id.0.saturating_add(1));
                 ids.push(id);
             }
-            let fades = ClipFades { fade_in: if i == 0 { fades.fade_in } else { 0 }, fade_out: if i == last { fades.fade_out } else { 0 } };
+            let fades = fades.of_piece(i == 0, i == last);
             Clip { id, start, source_offset, source_length, clip_loop, fades, ..c.clone() }
         })
         .collect();

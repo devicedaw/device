@@ -734,6 +734,7 @@ impl Controller {
                 midi: None,
                 live: Some((peaks, (fpp as f64 / frames_per_pt) as f32)),
                 fades: (0.0, 0.0),
+                fade_curves: (0.0, 0.0),
                 fade_handles: false,
             });
         }
@@ -794,6 +795,7 @@ impl Controller {
                 midi: Some(mini.clone()),
                 live: None,
                 fades: (0.0, 0.0),
+                fade_curves: (0.0, 0.0),
                 fade_handles: false,
             });
         }

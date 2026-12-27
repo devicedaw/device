@@ -1754,6 +1754,33 @@ typedef struct se_session_desc_v14 {
 /* MAIN THREAD (like se_session_publish_v5). */
 int32_t se_session_publish_v14(se_engine* engine, const se_session_desc_v14* session);
 
+/* ---- curved clip fades (ABI v1 addition, specs/061-fade-curves) ------------
+ * se_session_publish_v15 is se_session_publish_v14 plus `fade_curves`: the
+ * shape of the fades of a clip in `fades`. With d the timeline frames from the
+ * silent end of a fade `n` frames long, the clip is scaled by s(d / n), the
+ * curve of an automation segment: s(t) = t for curve 0, t^(1 + 3c) for c > 0
+ * (quiet for longer) and 1 - (1 - t)^(1 - 3c) for c < 0 (loud sooner). It is
+ * computed every 16 frames and straight in between. Clips not listed fade in
+ * straight lines, exactly as with se_session_publish_v14.
+ *
+ * Validation (else SE_ERR_INVALID_ARG): fade_curves non-NULL when counted;
+ * clip ids in `fades`, each at most once; curves within -1..1. */
+typedef struct se_clip_fade_curve_desc {
+    uint64_t clip_id;
+    float curve_in;
+    float curve_out;
+} se_clip_fade_curve_desc; /* 16 bytes, align 8 */
+
+typedef struct se_session_desc_v15 {
+    se_session_desc_v14 v14;
+    const se_clip_fade_curve_desc* fade_curves;
+    uint32_t fade_curve_count;
+    uint32_t _pad;
+} se_session_desc_v15; /* 192 bytes, align 8 */
+
+/* MAIN THREAD (like se_session_publish_v5). */
+int32_t se_session_publish_v15(se_engine* engine, const se_session_desc_v15* session);
+
 /* Extra outputs of a live instrument plugin (MAIN THREAD), in bus order:
  * entry i is output i + 1. Writes up to `capacity`; *out_count = total (0
  * for a plugin with one output, an insert, or a built-in device). Unknown

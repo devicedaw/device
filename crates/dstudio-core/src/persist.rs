@@ -322,6 +322,9 @@ fn repair_audio_clips(clips: &mut [crate::model::Clip], asset_frames: &std::coll
         }
         c.fades.fade_in = c.fades.fade_in.clamp(0, MAX_TICKS);
         c.fades.fade_out = c.fades.fade_out.clamp(0, MAX_TICKS);
+        for curve in [&mut c.fades.in_curve, &mut c.fades.out_curve] {
+            *curve = if curve.is_finite() { curve.clamp(-1.0, 1.0) } else { 0.0 };
+        }
         if let Some(mut l) = c.clip_loop {
             l.start = l.start.clamp(0, MAX_TICKS);
             l.end = l.end.clamp(0, MAX_TICKS);
@@ -689,7 +692,7 @@ mod tests {
             },
             disabled: false,
             clip_loop: Some(AudioLoop { on: true, start: 500, end: 100, length: -10 }),
-            fades: ClipFades { fade_in: -20, fade_out: MAX_TICKS + 1 },
+            fades: ClipFades { fade_in: -20, fade_out: MAX_TICKS + 1, ..Default::default() },
             takes: Vec::new(),
             comp: Vec::new(),
         });
@@ -738,7 +741,7 @@ mod tests {
         assert_eq!(c.source_offset, MAX_ASSET_FRAMES);
         assert_eq!(c.source_length, 0);
         assert!(c.clip_loop.is_none());
-        assert_eq!(c.fades, ClipFades { fade_in: 0, fade_out: MAX_TICKS });
+        assert_eq!(c.fades, ClipFades { fade_in: 0, fade_out: MAX_TICKS, ..Default::default() });
         assert!(c.warp.validate(&p.assets[0]).is_ok());
 
         assert_eq!(p.tracks[0].automation.len(), 2);

@@ -6,7 +6,7 @@
 //! stretches of the same file, so any of them can be dragged longer to get the silence back.
 
 use crate::command::Command;
-use crate::model::{Clip, ClipFades, ClipId, Project, Ticks};
+use crate::model::{Clip, ClipId, Project, Ticks};
 
 /// Peak level (0..1) under which audio is silent: -50 dBFS.
 pub const THRESHOLD: f32 = 0.003_162_3;
@@ -94,10 +94,7 @@ pub fn remove(p: &Project, clip: &Clip, peaks: &[[f32; 2]], step: f64) -> Result
             start,
             source_offset: part.0,
             source_length: part.1 - part.0,
-            fades: ClipFades {
-                fade_in: if i == 0 && start == clip.start { fades.fade_in } else { 0 },
-                fade_out: if i + 1 == n { fades.fade_out } else { 0 },
-            },
+            fades: fades.of_piece(i == 0 && start == clip.start, i + 1 == n),
             ..clip.clone()
         };
         ids.push(piece.id);

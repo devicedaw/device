@@ -986,8 +986,8 @@ fn commands_reject_max_id_invalid_nested_tracks_and_overlong_loops() {
             clip: clip_id,
             clip_loop: Some(AudioLoop { on: true, start: 0, end: 1000, length: command::MAX_TICKS + 1 }),
         },
-        Command::SetClipFades { clip: clip_id, fades: ClipFades { fade_in: -1, fade_out: 0 } },
-        Command::SetClipFades { clip: clip_id, fades: ClipFades { fade_in: 0, fade_out: command::MAX_TICKS + 1 } },
+        Command::SetClipFades { clip: clip_id, fades: ClipFades { fade_in: -1, fade_out: 0, ..Default::default() } },
+        Command::SetClipFades { clip: clip_id, fades: ClipFades { fade_in: 0, fade_out: command::MAX_TICKS + 1, ..Default::default() } },
         Command::SetMidiLoop {
             clip: midi_id,
             clip_loop: Some(ClipLoop { on: true, start: 0, end: command::MAX_TICKS + 1, span: 0 }),

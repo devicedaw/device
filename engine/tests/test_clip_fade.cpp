@@ -1,5 +1,5 @@
-// Audio clip fades (se_session_publish_v11): the gain ramps, fades on looped
-// and warped clips, clamping, validation, and no allocations on the render path.
+// Audio clip fades (se_session_publish_v11, curves v15): the gain ramps, fades on
+// looped and warped clips, clamping, validation, and no allocations on the render path.
 #include "test_harness.hpp"
 #include "test_util.hpp"
 
@@ -21,6 +21,7 @@ struct FadeSession {
     std::vector<se_clip_warp_desc> warps;
     std::vector<se_clip_loop_desc> loops;
     std::vector<se_clip_fade_desc> fades;
+    std::vector<se_clip_fade_curve_desc> curves;
 
     void add(uint64_t id, uint64_t asset, int64_t start, int64_t offset, int64_t length) {
         clips.push_back(clip(id, asset, start, offset, length));
@@ -38,7 +39,8 @@ struct FadeSession {
             w.points = points.data();
             w.point_count = static_cast<uint32_t>(points.size());
         }
-        se_session_desc_v11 d{};
+        se_session_desc_v15 d15{};
+        se_session_desc_v11& d = d15.v14.v13.v12.v11;
         d.v10.v9.v8.v7.v6.tracks = tracks.data();
         d.v10.v9.v8.v7.v6.track_count = static_cast<uint32_t>(tracks.size());
         d.v10.v9.v8.v7.v6.master_gain = 1.0f;
@@ -48,7 +50,9 @@ struct FadeSession {
         d.v10.v9.v8.loop_count = static_cast<uint32_t>(loops.size());
         d.fades = fades.empty() ? nullptr : fades.data();
         d.fade_count = static_cast<uint32_t>(fades.size());
-        return se_session_publish_v11(e, &d);
+        d15.fade_curves = curves.empty() ? nullptr : curves.data();
+        d15.fade_curve_count = static_cast<uint32_t>(curves.size());
+        return se_session_publish_v15(e, &d15);
     }
 };
 
@@ -85,6 +89,32 @@ TEST_CASE(clip_fade_ramps_in_and_out) {
     CHECK(std::fabs(got[5000] - 0.5f * kCentre) < 1e-6f); // full level between the fades
     CHECK(std::fabs(got[8999] - 0.5f * kCentre / 2000.0f) < 1e-6f); // last frame: 1/2000
     CHECK_EQ(got[9000], 0.0f);
+}
+
+TEST_CASE(clip_fade_curves_bend_the_ramps) {
+    EngineHandle e;
+    const uint64_t a = load_asset(e, {constant(10000, 1.0f)});
+    FadeSession s;
+    s.add(1, a, 100, 0, 8000);
+    s.fade(1, 3000, 2005);
+    s.curves.push_back({1, 0.5f, -1.0f});
+    REQUIRE(s.publish(e) == SE_OK);
+    REQUIRE(se_transport_play(e) == SE_OK);
+    const std::vector<float> got = left(render(e, 9000, 333));
+    float diff = 0.0f, step = 0.0f;
+    for (int64_t r = 0; r < 8000; ++r) {
+        const float in = r < 3000 ? std::pow(static_cast<float>(r) / 3000.0f, 2.5f) : 1.0f;
+        const int64_t left_over = 8000 - r;
+        const float out = left_over < 2005 ? 1.0f - std::pow(1.0f - static_cast<float>(left_over) / 2005.0f, 4.0f) : 1.0f;
+        diff = std::max(diff, std::fabs(got[100 + r] - kCentre * in * out));
+        step = std::max(step, std::fabs(got[100 + r] - got[99 + r]));
+    }
+    CHECK(diff < 2e-4f);
+    CHECK(step < 4.1f / 2005.0f); // no jump between the evaluated points
+    s.curves[0].curve_in = 1.5f;
+    CHECK_EQ(s.publish(e), SE_ERR_INVALID_ARG);
+    s.curves[0] = {7, 0.5f, 0.5f}; // no such faded clip
+    CHECK_EQ(s.publish(e), SE_ERR_INVALID_ARG);
 }
 
 TEST_CASE(clip_fade_follows_the_timeline_of_a_looped_clip) {
@@ -180,6 +210,7 @@ TEST_CASE(clip_fade_render_path_does_not_allocate) {
         const auto t0 = static_cast<int64_t>(i) * 700;
         s.add(i + 1, a, t0, 0, 20000 + static_cast<int64_t>(i) * 100);
         s.fade(i + 1, 300 + static_cast<int64_t>(i) * 211, 900 + static_cast<int64_t>(i) * 97);
+        if (i % 2 == 1) s.curves.push_back({i + 1, 0.4f, -0.4f});
     }
     REQUIRE(s.publish(e) == SE_OK);
     std::vector<float> buf(2 * 8192);

@@ -533,7 +533,7 @@ export global Studio {
     callback minimap-pointer(int, length, length, length, length, length);
     callback minimap-double();
     callback minimap-scroll(float, float, length, length, bool);
-    in property <int> lane-cursor; // 0 default, 1 ew-resize (trim), 2 move (clip body)
+    in property <int> lane-cursor; // 0 default, 1 ew-resize (trim), 2 move (clip body), 3 ns-resize (a fade's curve)
     // ---- inspector (selected track) ----
     in property <bool> has-selection;
     in property <int> sel-id;

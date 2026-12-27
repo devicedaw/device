@@ -40,6 +40,7 @@ pub(super) fn clip_fade_steps() -> Vec<Step> {
     let ids = Rc::new(Cell::new((0u64, 0u64)));
     let (i1, i2, i3, i4, i5, i6, i7, i8, i9, i10) =
         (ids.clone(), ids.clone(), ids.clone(), ids.clone(), ids.clone(), ids.clone(), ids.clone(), ids.clone(), ids.clone(), ids.clone());
+    let (i11, i12, i13, i14) = (ids.clone(), ids.clone(), ids.clone(), ids.clone());
     vec![
         DoC(
             "fades: import a 2 s sine at beat 4 on a new track and select it (its fade handles show)",
@@ -133,6 +134,48 @@ pub(super) fn clip_fade_steps() -> Vec<Step> {
             Box::new(move |c, _| {
                 let f = fades(c, i7.get().1);
                 (f.fade_out == 0 && f.fade_in > 0).then_some(()).ok_or(format!("{f:?}"))
+            }),
+        ),
+        DoC(
+            "fades: drag the diamond on the fade-in's curve up",
+            Box::new(move |a, ctl| {
+                let id = ClipId(i11.get().1);
+                {
+                    // Wide enough for a beat's fade to show its diamond.
+                    let mut c = ctl.borrow_mut();
+                    c.view.px_per_beat = 48.0;
+                    c.update_ui(a);
+                    c.rebuild_vis();
+                }
+                handle(a, ctl, id, false); // scrolls the clip's row into view
+                let c = ctl.borrow();
+                let vis = &c.clip_vis[c.clip_ids.iter().position(|&k| k == id).unwrap_or(0)];
+                let ((top, bottom), Some((x, y))) = (vis.fade_ys(&c.view), vis.fade_diamonds(&c.view)[0]) else { return };
+                drop(c);
+                drag(a, lane_x() + x, lane_y0() + y, lane_x() + x, lane_y0() + y - (bottom - top) / 4.0);
+            }),
+        ),
+        Check(
+            "fades: the fade-in is three quarters up halfway, the same length",
+            Box::new(move |c, _| {
+                let f = fades(c, i12.get().1);
+                let middle = dstudio_core::automation::shape(0.5, f.in_curve);
+                ((middle - 0.75).abs() < 0.03 && (f.fade_in - PPQ).abs() < PPQ / 8).then_some(()).ok_or(format!("{f:?} middle {middle}"))
+            }),
+        ),
+        DoC(
+            "fades: double-click the fade-in handle",
+            Box::new(move |a, ctl| {
+                let (x, y) = handle(a, ctl, ClipId(i13.get().1), false);
+                double_click(a, x, y);
+                ctl.borrow_mut().view.px_per_beat = crate::timeline::DEFAULT_PX_PER_BEAT;
+            }),
+        ),
+        Check(
+            "fades: the fade is gone",
+            Box::new(move |c, _| {
+                let f = fades(c, i14.get().1);
+                (f == ClipFades::default()).then_some(()).ok_or(format!("{f:?}"))
             }),
         ),
         DoC(

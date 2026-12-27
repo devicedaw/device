@@ -599,7 +599,7 @@ fn split_looped_audio_clip_keeps_what_plays() {
         d.execute(Command::SetClipWarp { clip: c, warp, label: "Reverse".into() }, Origin::User).unwrap();
         let l = AudioLoop { on: true, start: PPQ, end: 3 * PPQ, length: 16 * PPQ };
         d.execute(Command::SetClipLoop { clip: c, clip_loop: Some(l) }, Origin::User).unwrap();
-        let fades = ClipFades { fade_in: PPQ / 4, fade_out: PPQ / 4 };
+        let fades = ClipFades { fade_in: PPQ / 4, fade_out: PPQ / 4, ..Default::default() };
         d.execute(Command::SetClipFades { clip: c, fades }, Origin::User).unwrap();
         let before = d.project().clone();
         let orig = before.tracks[0].clips[0].clone();

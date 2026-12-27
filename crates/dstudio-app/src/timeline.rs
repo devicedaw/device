@@ -8,6 +8,7 @@ use crate::gpu::{DrawList, RectInst};
 use crate::peaks::{self, Slot, WaveSeg};
 use crate::takes::{TAKE_NAME_H, TakeVis};
 pub(crate) use crate::ui_helpers::rgb;
+use dstudio_core::automation::shape;
 
 pub const RULER_H: f32 = 39.0;
 /// Track rows are 88 px at the default zoom (88 × 0.85), including a 0.5 pt rule.
@@ -444,12 +445,16 @@ pub struct ClipVis {
     pub live: Option<(Vec<[f32; 2]>, f32)>,
     /// Audio clip fades (in, out) in beats, clamped to the clip.
     pub fades: (f64, f64),
+    pub fade_curves: (f32, f32),
     /// Draw (and hit-test) the fade handles: the clip is hovered or selected.
     pub fade_handles: bool,
 }
 
 /// Half the side of a fade handle's square (its outline is one more).
 pub const FADE_HANDLE: f32 = 2.0;
+/// Half the width of the diamond on a fade's curve, and the shortest fade (px) that shows one.
+const FADE_DIAMOND: f32 = 4.0;
+const FADE_CURVE_MIN: f32 = 24.0;
 /// How far from a fade handle's centre a press still takes it.
 pub const FADE_GRAB: f32 = 6.0;
 
@@ -475,21 +480,47 @@ impl ClipVis {
         let hy = y + CLIP_HEADER + FADE_HANDLE + 2.0;
         [((x + fi).clamp(lo, hi), hy), ((x + w - fo).clamp(lo, hi), hy)]
     }
+
+    /// Top and bottom of the body, where the fades go from full to silent.
+    pub fn fade_ys(&self, v: &View) -> (f32, f32) {
+        let (_, y, _, h) = self.rect(v);
+        (y + CLIP_HEADER + 1.0, y + h)
+    }
+
+    /// The diamonds halfway along the fade-in's and the fade-out's curve; None on a short fade.
+    pub fn fade_diamonds(&self, v: &View) -> [Option<(f32, f32)>; 2] {
+        let (x, _, w, _) = self.rect(v);
+        let (fi, fo) = self.fade_px(v);
+        let (top, bottom) = self.fade_ys(v);
+        let on = |len: f32, at: f32, curve: f32| (len >= FADE_CURVE_MIN).then(|| (at, bottom - shape(0.5, curve) * (bottom - top)));
+        [on(fi, x + fi / 2.0, self.fade_curves.0), on(fo, x + w - fo / 2.0, self.fade_curves.1)]
+    }
 }
 
-/// The fade handle under (x, y): (clip index, fade-out). Only clips that show their handles
-/// take part; the nearer handle wins when both are in reach.
-pub fn fade_hit(v: &View, clips: &[ClipVis], x: f32, y: f32) -> Option<(usize, bool)> {
-    let mut best: Option<(f32, usize, bool)> = None;
+/// What a press on a clip's fades takes hold of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FadeGrip {
+    /// Of the fade-out (else the fade-in).
+    pub out: bool,
+    /// The diamond on its curve (else the handle at its end).
+    pub curve: bool,
+}
+
+/// The fade handle or diamond under (x, y), with the clip's index. Only clips that show their
+/// handles take part; the nearest wins when several are in reach.
+pub fn fade_hit(v: &View, clips: &[ClipVis], x: f32, y: f32) -> Option<(usize, FadeGrip)> {
+    let mut best: Option<(f32, usize, FadeGrip)> = None;
     for (i, c) in clips.iter().enumerate().filter(|(_, c)| c.fade_handles && c.midi.is_none()) {
-        for (out, (hx, hy)) in c.fade_handle_centres(v).into_iter().enumerate() {
+        let grips = [c.fade_handle_centres(v).map(Some), c.fade_diamonds(v)];
+        for (n, at) in grips.into_iter().flatten().enumerate() {
+            let Some((hx, hy)) = at else { continue };
             let d = (x - hx).abs().max((y - hy).abs());
             if d <= FADE_GRAB && best.is_none_or(|b| d < b.0) {
-                best = Some((d, i, out == 1));
+                best = Some((d, i, FadeGrip { out: n % 2 == 1, curve: n >= 2 }));
             }
         }
     }
-    best.map(|(_, i, out)| (i, out))
+    best.map(|(_, i, grip)| (i, grip))
 }
 
 /// One clip of a group's track, drawn as a thin bar in the group's own lane: one row per
@@ -803,7 +834,7 @@ pub fn build(dl: &mut DrawList, sc: &Scene) {
                 wave,
             );
         }
-        fade_overlay(&mut dl.base, sc, &px, c, body, (x, y, cw, ch));
+        fade_overlay(dl, sc, &px, c, body);
     }
 
     // ---- open take lanes ----
@@ -988,8 +1019,7 @@ fn automation_row(out: &mut Vec<RectInst>, px: &Px, w: f32, row: &crate::automat
     }
 }
 
-/// An audio clip's fades: the body above each fade line darkened, the line itself, and the
-/// two square handles while the clip shows them.
+/// A take's lane under the track's row (src/takes.rs).
 fn take_lane(dl: &mut DrawList, sc: &Scene, px: &Px, t: &TakeVis) {
     let v = &sc.view;
     let w = sc.size.0;
@@ -1027,24 +1057,26 @@ fn take_lane(dl: &mut DrawList, sc: &Scene, px: &Px, t: &TakeVis) {
     }
 }
 
-fn fade_overlay(out: &mut Vec<RectInst>, sc: &Scene, px: &Px, c: &ClipVis, body: [f32; 3], (x, y, cw, ch): (f32, f32, f32, f32)) {
+/// An audio clip's fades: the body above each fade line darkened, and over the waveform the line
+/// itself, with the square handles and the diamonds on the curves while the clip shows them.
+fn fade_overlay(dl: &mut DrawList, sc: &Scene, px: &Px, c: &ClipVis, body: [f32; 3]) {
     let v = &sc.view;
     let w = sc.size.0;
+    let (x, _, cw, _) = c.rect(v);
     let (fi, fo) = c.fade_px(v);
-    let top = y + CLIP_HEADER + 1.0;
-    let bottom = y + ch;
+    let (top, bottom) = c.fade_ys(v);
     let shade = rgba(BLACK, 0.32);
     let line = rgba(BLACK, 0.7);
     let lw = 1.0f32.max(1.0 / sc.scale);
     // A fade from x0 to x1 whose line rises (fade-in) or falls (fade-out), in 1 px columns.
-    let mut fade = |x0: f32, x1: f32, rising: bool| {
+    let mut fade = |x0: f32, x1: f32, rising: bool, curve: f32| {
         let span = x1 - x0;
         if span < 1.0 {
             return;
         }
         let line_y = |gx: f32| {
             let t = ((gx - x0) / span).clamp(0.0, 1.0);
-            let g = if rising { t } else { 1.0 - t };
+            let g = shape(if rising { t } else { 1.0 - t }, curve);
             bottom - g * (bottom - top)
         };
         let mut gx = x0.max(0.0);
@@ -1054,20 +1086,34 @@ fn fade_overlay(out: &mut Vec<RectInst>, sc: &Scene, px: &Px, c: &ClipVis, body:
             let (ya, yb) = (line_y(gx), line_y(nx));
             let (lo, hi) = (ya.min(yb), ya.max(yb));
             if lo > top {
-                out.push(px.rect(gx, top, nx - gx, lo - top, shade));
+                dl.base.push(px.rect(gx, top, nx - gx, lo - top, shade));
             }
-            out.push(px.rect(gx, lo - 0.5 * lw, nx - gx, hi - lo + lw, line));
+            dl.top.push(px.rect(gx, lo - 0.5 * lw, nx - gx, hi - lo + lw, line));
             gx = nx;
         }
     };
-    fade(x, x + fi, true);
-    fade(x + cw - fo, x + cw, false);
+    fade(x, x + fi, true, c.fade_curves.0);
+    fade(x + cw - fo, x + cw, false, c.fade_curves.1);
     if c.fade_handles {
         let o = 1.0;
         for (hx, hy) in c.fade_handle_centres(v) {
             let s = FADE_HANDLE;
-            out.push(px.rect(hx - s - o, hy - s - o, 2.0 * (s + o), 2.0 * (s + o), rgba(BLACK, 0.85)));
-            out.push(px.rect(hx - s, hy - s, 2.0 * s, 2.0 * s, rgba(mix(body, WHITE, 0.6), 1.0)));
+            dl.top.push(px.rect(hx - s - o, hy - s - o, 2.0 * (s + o), 2.0 * (s + o), rgba(BLACK, 0.85)));
+            dl.top.push(px.rect(hx - s, hy - s, 2.0 * s, 2.0 * s, rgba(mix(body, WHITE, 0.6), 1.0)));
+        }
+        // One row of pixels at a time: the outline, then the light inside.
+        let row = 1.0 / sc.scale;
+        for (hx, hy) in c.fade_diamonds(v).into_iter().flatten() {
+            for (half, ink) in [(FADE_DIAMOND + o, rgba(BLACK, 0.85)), (FADE_DIAMOND, rgba(mix(body, WHITE, 0.6), 1.0))] {
+                let rows = (half / row).round() as i32;
+                for k in -rows..=rows {
+                    let dy = k as f32 * row;
+                    let dx = half - dy.abs();
+                    if dx > 0.0 {
+                        dl.top.push(px.rect(hx - dx, hy + dy - row / 2.0, 2.0 * dx, row, ink));
+                    }
+                }
+            }
         }
     }
 }
@@ -1436,6 +1482,7 @@ mod tests {
             midi: None,
             live: None,
             fades: (0.0, 0.0),
+            fade_curves: (0.0, 0.0),
             fade_handles: false,
         }];
         let size = (900.0, 400.0);

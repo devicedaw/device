@@ -1206,3 +1206,8 @@ asset with the parts in place (`se_asset_comp`), as a reversed clip plays a reve
 
 `autosave_recover` no longer opens a crashed session's backup: it holds it in `Autosave::crash`, with the claim on its files, until
 `crash_answer`. `Alert` in `dialogs.slint` is the modal such questions share.
+
+### 2026-12-27: fade curves (spec 061)
+
+`ClipFades` has a curve per fade, in the terms of an automation segment's (`automation::shape`). `se_session_publish_v15` hands
+them to the engine, which evaluates a curve every 16 frames (`FadeCurve`). In the timeline a diamond halfway along the fade sets it.

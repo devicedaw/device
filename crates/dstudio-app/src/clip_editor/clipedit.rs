@@ -347,7 +347,8 @@ impl Controller {
 
     /// Double-click in the arrangement. In the section lane it renames or inserts a section;
     /// on an empty spot of an instrument track's lane it makes a new one-bar MIDI clip there
-    /// (`create_midi_clip_at`); on a clip it opens that clip in the Clip tab. Returns whether
+    /// (`create_midi_clip_at`); on a clip's fade handle it removes
+    /// the fade; elsewhere on a clip it opens that clip in the Clip tab. Returns whether
     /// the double-click did something.
     pub fn lane_double(&mut self, x: f32, y: f32) -> bool {
         use crate::timeline::{Hit, hit_test};
@@ -360,6 +361,9 @@ impl Controller {
         }
         if self.auto.shown {
             return false;
+        }
+        if self.fade_double(x, y) {
+            return true;
         }
         match hit_test(&self.view, self.lanes_size, self.lane_tracks(), &self.clip_vis, x, y) {
             Hit::Track(i) => {

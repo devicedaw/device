@@ -765,6 +765,7 @@ impl Controller {
                     warp: None,
                     clip_loop: None,
                     fades: Default::default(),
+                    fade_curves: Default::default(),
                 }],
                 instrument: false,
                 notes: vec![],

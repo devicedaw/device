@@ -720,6 +720,25 @@ pub struct se_session_desc_v14 {
     pub _pad: u32,
 }
 
+// ---- curved clip fades (se_session_publish_v15, spec 061)
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct se_clip_fade_curve_desc {
+    pub clip_id: u64,
+    pub curve_in: f32,
+    pub curve_out: f32,
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct se_session_desc_v15 {
+    pub v14: se_session_desc_v14,
+    pub fade_curves: *const se_clip_fade_curve_desc,
+    pub fade_curve_count: u32,
+    pub _pad: u32,
+}
+
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct se_plugin_output_info {
@@ -1083,6 +1102,7 @@ unsafe extern "C" {
     pub fn se_session_publish_v12(engine: *mut se_engine, session: *const se_session_desc_v12) -> i32;
     pub fn se_session_publish_v13(engine: *mut se_engine, session: *const se_session_desc_v13) -> i32;
     pub fn se_session_publish_v14(engine: *mut se_engine, session: *const se_session_desc_v14) -> i32;
+    pub fn se_session_publish_v15(engine: *mut se_engine, session: *const se_session_desc_v15) -> i32;
     pub fn se_plugin_outputs(
         engine: *mut se_engine,
         device_id: u64,
@@ -1586,6 +1606,10 @@ mod abi_layout {
         assert_eq!([offset_of!(se_controller_desc, value), offset_of!(se_controller_desc, controller)], [16, 18]);
         assert_eq!((size_of::<se_session_desc_v14>(), align_of::<se_session_desc_v14>()), (176, 8));
         assert_eq!([offset_of!(se_session_desc_v14, controllers), offset_of!(se_session_desc_v14, controller_count)], [160, 168]);
+        assert_eq!((size_of::<se_clip_fade_curve_desc>(), align_of::<se_clip_fade_curve_desc>()), (16, 8));
+        assert_eq!([offset_of!(se_clip_fade_curve_desc, curve_in), offset_of!(se_clip_fade_curve_desc, curve_out)], [8, 12]);
+        assert_eq!((size_of::<se_session_desc_v15>(), align_of::<se_session_desc_v15>()), (192, 8));
+        assert_eq!([offset_of!(se_session_desc_v15, fade_curves), offset_of!(se_session_desc_v15, fade_curve_count)], [176, 184]);
         assert_eq!((size_of::<se_plugin_output_info>(), align_of::<se_plugin_output_info>()), (136, 4));
         assert_eq!(offset_of!(se_plugin_output_info, name), 8);
         assert_eq!([offset_of!(se_onset, strength), offset_of!(se_onset, percussive)], [8, 12]);

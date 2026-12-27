@@ -32,6 +32,8 @@ pub struct ClipSnapshot {
     /// (fade-in, fade-out) in timeline frames from the clip's start and back from its end
     /// (`se_clip_fade_desc`); (0, 0) plays without fades.
     pub fades: (i64, i64),
+    /// The curve of the fade-in and of the fade-out (`se_clip_fade_curve_desc`).
+    pub fade_curves: (f32, f32),
 }
 
 /// A warped clip in engine frames.
@@ -277,6 +279,7 @@ pub fn build_full(
                         },
                         clip_loop: None,
                         fades: Default::default(),
+                        fade_curves: Default::default(),
                     };
                     let frames = asset.frames as f64 * ratio;
                     let mut cs =
@@ -303,6 +306,7 @@ pub fn build_full(
                         let fade_in = frames_at(f.fade_in).clamp(0, cs.length);
                         let fade_out = (frames_at(len_ticks) - frames_at(len_ticks - f.fade_out)).clamp(0, cs.length - fade_in);
                         cs.fades = (fade_in, fade_out);
+                        cs.fade_curves = (f.in_curve, f.out_curve);
                     }
                     Some(cs)
                 })
@@ -511,7 +515,7 @@ mod tests {
             warp: ClipWarp::default(),
             disabled: false,
             clip_loop: Some(AudioLoop { on: true, start: 0, end: 1920, length: -100 }),
-            fades: ClipFades { fade_in: 480, fade_out: 480 },
+            fades: ClipFades { fade_in: 480, fade_out: 480, ..Default::default() },
             takes: Vec::new(),
             comp: Vec::new(),
         });

@@ -331,7 +331,8 @@ fn notes_automation_loop_and_fades_land_on_the_map() {
     d.execute(Command::SetAutomationLane { track: Some(inst), target: AutomationTarget::Volume, lane: Some(lane) }, Origin::User).unwrap();
     let a = asset(&mut d);
     let c = add_clip(&mut d, a, 3 * BAR, ClipWarp { enabled: true, original_bpm: 100.0, ..ClipWarp::default() });
-    d.execute(Command::SetClipFades { clip: c, fades: ClipFades { fade_in: PPQ, fade_out: 0 } }, Origin::User).unwrap();
+    d.execute(Command::SetClipFades { clip: c, fades: ClipFades { fade_in: PPQ, fade_out: 0, ..Default::default() } }, Origin::User)
+        .unwrap();
     let p = d.project();
     let f = |t: Ticks| p.ticks_to_frames(t, RATE);
     let s = snap(&d);
