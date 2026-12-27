@@ -276,7 +276,10 @@ pub(super) fn track_menu_steps() -> Vec<Step> {
         Check(
             "track menu: Rename… to Delete track and the five add-track rows, in order; track 1 selected",
             Box::new(|c, a| {
-                let want = [
+                // An instrument track (what track 1 is after the sections before) has its instrument first.
+                let first = c.project().tracks.first().ok_or("no tracks")?;
+                let open = (first.kind == TrackKind::Instrument).then(|| c.menu_label(crate::controller::MenuAction::OpenInstrument));
+                let rows = [
                     "Rename…",
                     "Duplicate track",
                     "Duplicate with clips",
@@ -291,8 +294,9 @@ pub(super) fn track_menu_steps() -> Vec<Step> {
                     "Drum track",
                     "Return track",
                 ];
+                let want: Vec<String> = open.into_iter().chain(rows.map(String::from)).collect();
                 let l = menu_labels(a);
-                let ok = a.global::<Studio>().get_menu_open() && l == want && c.selected_track == c.project().tracks.first().map(|t| t.id);
+                let ok = a.global::<Studio>().get_menu_open() && l == want && c.selected_track == Some(first.id);
                 ok.then_some(()).ok_or(format!("open {} {l:?} selected {:?}", a.global::<Studio>().get_menu_open(), c.selected_track))
             }),
         ),

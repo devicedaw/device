@@ -641,6 +641,16 @@ pub(super) fn clip_menu_steps() -> Vec<Step> {
             }),
         ),
         DoC(
+            "⌥-drag below the last track: the clip editor's panel back",
+            Box::new(|_, ctl| {
+                let mut c = ctl.borrow_mut();
+                c.set_bottom_tab(crate::controller::BottomTab::Clip);
+                if c.bottom_collapsed() {
+                    c.toggle_bottom_collapse();
+                }
+            }),
+        ),
+        DoC(
             "clip menu: remove the test tracks and clips",
             Box::new(move |_, ctl| {
                 let mut c = ctl.borrow_mut();
