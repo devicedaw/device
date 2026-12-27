@@ -1174,3 +1174,8 @@ is `composer.rs`; with **Assistant** picked, the request goes the same way as Sm
 `crates/dstudio-stems` runs Hybrid Transformer Demucs on the processor without a runtime library; its output matches the original's to
 81 dB or better. **Split into stems** is a clip render with one more step (`clip_render.rs`). `downloads.rs` keeps what Settings ›
 Downloads offers, now two models.
+
+### 2026-12-27: sample rate (spec 056)
+
+An engine keeps the rate it is made with, so the sample rate setting makes a new one and moves the open project over to it
+(`sample_rate.rs`). At launch the engine is made at the saved rate.
