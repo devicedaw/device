@@ -1,6 +1,5 @@
 //! Settings window (in-app modal panel with a window's geometry) and its
-//! Audio page. Audio and Plugins (src/devices.rs) are real; the other sidebar pages
-//! are PLACEHOLDERS.
+//! Audio page.
 //!
 //! Why a panel and not a second OS window: a second Slint window would not
 //! be part of `take_snapshot()`

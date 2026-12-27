@@ -214,7 +214,7 @@ export component MixerPanel inherits Panel {
     // Collapse the bottom panel to its tab row (or reopen it).
     IconButton { x: root.width - 29px; y: 3px; width: 21px; height: 21px; icon: Studio.bottom-collapsed ? Icons.upload : Icons.download; ink: Tokens.ink(#6b6c70); icon-size: 14px;
         tooltip: Studio.bottom-collapsed ? "Expand the bottom panel" : "Collapse the bottom panel"; clicked => { Studio.bottom-collapse-toggle(); } }
-    Rectangle { x: 0; y: 26.5px; width: root.width; height: 0.5px; background: Tokens.line-separator; }
+    Rectangle { x: 0; y: 26.5px; width: root.width; height: max(0.5px, 1phx); background: Tokens.line-separator; }
 
     // Strips, then the "Add track" column, scrolled horizontally when they don't fit. The return
     // strips stand beside the master, over the scrolled ones; in a panel too narrow to leave room

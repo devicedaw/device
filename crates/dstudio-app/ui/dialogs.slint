@@ -132,7 +132,7 @@ export component ExportModal inherits Rectangle {
         x: 71.4px + 197.7px; y: 136.85px + root.dy; width: 117.3px; a: "44.1 kHz"; b: "48 kHz"; a-w: 56.3px; index: Studio.export-rate48 ? 1 : 0;
         picked(i) => { Studio.export-rate(i == 1); }
     }
-    Rectangle { x: 17px; y: 170px + root.dy; width: root.width - 34px; height: 0.45px; background: DialogTokens.rule; }
+    Rectangle { x: 17px; y: 170px + root.dy; width: root.width - 34px; height: max(0.45px, 1phx); background: DialogTokens.rule; }
     RowLabel { x: 17px; y: 184.2px + root.dy; text: Studio.export-name-label; }
     Rectangle {
         x: 71.4px; y: 184.2px + root.dy; width: root.width - 17px - 71.4px; height: 20.4px; border-radius: 6.8px; background: DialogTokens.pill;
@@ -151,7 +151,7 @@ export component ExportModal inherits Rectangle {
     }
     PillButton { x: root.width - 17px - 65.1px; y: 214.8px + root.dy; width: 65.1px; height: 20.4px; text: "Choose..."; clicked => { Studio.export-choose-dir(); } }
     // ---- footer ----
-    Rectangle { x: 0; y: root.height - 57.8px; width: root.width; height: 0.45px; background: DialogTokens.rule; }
+    Rectangle { x: 0; y: root.height - 57.8px; width: root.width; height: max(0.45px, 1phx); background: DialogTokens.rule; }
     size-label := Text { visible: Studio.export-recipe != 2; x: 17px; y: root.height - 57.8px + 13.6px + 4.25px; height: 13.6px; text: Studio.export-recipe == 1 ? Studio.export-files-text : "Size"; color: DialogTokens.label; font-size: 10.2px; font-weight: 600; letter-spacing: -0.4px; vertical-alignment: center; }
     Text { visible: Studio.export-recipe != 2; x: 17px + max(25.5px, size-label.preferred-width + 6.8px); y: root.height - 57.8px + 13.6px + 4.25px; height: 13.6px; text: Studio.export-estimate; color: Tokens.ink(#e5e5e8); font-size: 10.2px; font-weight: 600; letter-spacing: -0.4px; vertical-alignment: center; }
     PillButton { x: root.width - 17px - 52.2px - 6.8px - 46.75px; y: root.height - 57.8px + 16.15px; width: 46.75px; height: 22.1px; text: "Close"; clicked => { Studio.export-close(); } }
@@ -517,7 +517,7 @@ export component RelinkModal inherits Rectangle {
         content-height: Studio.relink-rows.length * root.row-h;
         for r[i] in Studio.relink-rows: Rectangle {
             y: i * root.row-h; height: root.row-h; width: parent.width;
-            Rectangle { y: 0; height: 0.45px; background: DialogTokens.rule; }
+            Rectangle { y: 0; height: max(0.45px, 1phx); background: DialogTokens.rule; }
             Text { x: 0; y: 4.25px; width: parent.width; height: 12.75px; text: r.name; color: Tokens.ink(#e5e5e8); font-size: 10.2px; font-weight: 600; letter-spacing: -0.2px; overflow: elide; vertical-alignment: center; accessible-role: text; accessible-label: r.name; }
             Text { x: 0; y: 17px; width: parent.width; height: 11px; text: r.was; color: DialogTokens.label; font-size: 8.5px; font-weight: 500; overflow: elide; vertical-alignment: center; }
         }

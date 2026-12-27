@@ -111,6 +111,9 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 
 - Settings › Audio › Sample rate changes the rate Device works at. Before, it stayed at 48 kHz, and an interface set to
   another rate could not be recorded from.
+- Menus and tooltips show the keys you use, also with another shortcut preset or keys of your own.
+- Thin lines in menus, tables and panels no longer go missing on ordinary (non-Retina) screens.
+- The assistant's microphone opens the page where its speech model is downloaded, when there is none yet.
 - Unsaved work is offered again after a crash even when the system gives Device the same process number as before, as in
   a Flatpak or after a restart. A backup that can't be opened is now kept instead of deleted.
 - Holding Ctrl (⌘) and pressing Z several times undoes each time. Before, the second press zoomed to fit instead.

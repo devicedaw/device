@@ -167,7 +167,7 @@ component PatternComposer inherits Rectangle {
             accessible-role: button; accessible-label: "How patterns are made: " + Studio.composer-ask-text;
             accessible-action-default => { Studio.clip-menu-open(13); }
         }
-        divider := Rectangle { x: 152px; y: 5.5px; width: 0.75px; height: 13px; background: Tokens.ink(#46474d); }
+        divider := Rectangle { x: 152px; y: 5.5px; width: max(0.75px, 1phx); height: 13px; background: Tokens.ink(#46474d); }
         property <color> controls-ink: Studio.composer-controls-open ? Tokens.text-ink(Studio.clip-color) : controls-ta.has-hover ? Tokens.ink(#ffffff) : Tokens.ink(#c9c9cc);
         Icon { x: 159px; y: 7px; width: 10px; height: 10px; d: Icons.sliders; ink: parent.controls-ink; stroke-width: 1.4px; }
         Text { x: 172px; y: 0; height: 24px; text: "Controls"; color: parent.controls-ink; font-size: 9.25px; font-weight: 600; vertical-alignment: center; }
@@ -216,8 +216,7 @@ export component ClipSidebar inherits Rectangle {
         Text { x: 0; y: parent.top + 17px; width: root.width; height: 14px; text: "Select a clip to create some patterns."; color: Tokens.ink(#6c6e74); font-size: 8.75px; horizontal-alignment: center; vertical-alignment: center; }
     }
     // Audio clip: Resample in the title row (renders the clip through its track's devices to a
-    // new track, as Bounce to new track), clip chip with Fits / Similar / Variations
-    // (PLACEHOLDERS: no sample search behind them).
+    // new track, as Bounce to new track), and the clip chip.
     if Studio.ac-visible: Rectangle {
         Rectangle {
             x: 191.25px; y: 4.85px; width: 53.5px; height: 17.85px; border-radius: 8.9px; background: Tokens.ink(#292a2f);
@@ -225,16 +224,12 @@ export component ClipSidebar inherits Rectangle {
             TouchArea { clicked => { Studio.ac-resample(); } }
         }
         Rectangle {
-            x: 10.5px; y: 38px; width: 234px; height: 60.5px; border-radius: 8px; background: Tokens.ink(#212227);
+            x: 10.5px; y: 38px; width: 234px; height: 30.5px; border-radius: 8px; background: Tokens.ink(#212227);
             Rectangle {
                 x: 0; y: 0; width: parent.width; height: 30.5px; border-radius: 8px; background: Studio.clip-color;
                 Rectangle { y: parent.height - 8px; height: 8px; background: Studio.clip-color; }
                 Icon { x: 11px; y: 9px; width: 13px; height: 13px; d: Icons.wave; ink: Studio.clip-ink; stroke-width: 1.4px; }
                 Text { x: 42px; text: Studio.clip-name; color: Studio.clip-ink; font-size: 10px; font-weight: 500; vertical-alignment: center; }
-            }
-            for t[i] in ["Fits", "Similar", "Variations"]: Text {
-                x: [4.8px, 79.6px, 155.25px][i]; y: 35.7px; width: 73.5px; height: 20.4px; text: t;
-                color: Tokens.ink(#a6a8ac); font-size: 9.5px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center;
             }
         }
     }
@@ -322,16 +317,15 @@ export component ClipSidebar inherits Rectangle {
     }
 }
 
-// Toolbar text button (real unless `placeholder`).
+// Toolbar text button.
 component ToolText inherits Rectangle {
     in property <string> text;
     in property <string> action;
-    in property <bool> placeholder: false;
     height: 14px;
     width: t.preferred-width;
     t := Text {
         x: 0; text: root.text;
-        color: (!root.placeholder && Studio.pr-has-notes) ? (ta.has-hover ? Tokens.ink(#e5e5e8) : Tokens.ink(#a6a8ac)) : Tokens.ink(#63656c);
+        color: Studio.pr-has-notes ? (ta.has-hover ? Tokens.ink(#e5e5e8) : Tokens.ink(#a6a8ac)) : Tokens.ink(#63656c);
         font-size: 9.75px; font-weight: 500; vertical-alignment: center;
     }
     ta := TouchArea { clicked => { Studio.pr-action(root.action); } }
@@ -504,7 +498,7 @@ export component DropMenu inherits Rectangle {
         for it[i] in Studio.clip-menu-items: Rectangle {
             x: 0; width: root.width; height: root.row-h;
             y: i * root.row-h + (root.section >= 0 && i >= root.section ? root.gap : 0);
-            if i == root.section: Rectangle { x: 0; y: -root.gap / 2 - 0.25px; width: parent.width; height: 0.5px; background: Tokens.ink(#ffffff1c); }
+            if i == root.section: Rectangle { x: 0; y: -root.gap / 2 - 0.25px; width: parent.width; height: max(0.5px, 1phx); background: Tokens.ink(#ffffff1c); }
             Rectangle { background: ta.has-hover || (!root.check && i == Studio.clip-menu-active) ? Tokens.ink(#ffffff12) : transparent; }
             Text {
                 x: 10.2px; text: it; color: i == Studio.clip-menu-active ? Tokens.ink(#ffffff) : Tokens.ink(#d6d6d9);
@@ -652,7 +646,7 @@ export component PianoRoll inherits Rectangle {
             x: 0; y: Studio.pr-lane-y; width: parent.width; height: 27.2px;
             Rectangle { background: Tokens.ink(#1e2024); }
             Rectangle { y: 0; height: 0.85px; background: Tokens.ink(#2c2d30); }
-            Rectangle { y: parent.height - 0.5px; height: 0.5px; background: Tokens.ink(#292b2e); }
+            Rectangle { y: parent.height - 0.5px; height: max(0.5px, 1phx); background: Tokens.ink(#292b2e); }
             Rectangle {
                 x: 0; y: 3px; width: name.x + name.preferred-width + 22px; height: 24px;
                 accessible-role: button; accessible-label: "Lane: " + Studio.pr-lane-name;
@@ -693,7 +687,7 @@ export component PianoRoll inherits Rectangle {
     }
 
     // ---- footer (y height-54.5 ..) ----
-    Rectangle { x: 0; y: root.height - 54.5px; width: root.width; height: 0.5px; background: Tokens.line-separator; }
+    Rectangle { x: 0; y: root.height - 54.5px; width: root.width; height: max(0.5px, 1phx); background: Tokens.line-separator; }
     property <length> r1: root.height - 54.5px + 13px;   // title row top
     property <length> r2: root.height - 54.5px + 30px;   // value row top
     FooterTitle { x: 13.5px; y: root.r1; text: "Clip"; }
@@ -796,7 +790,7 @@ export component ContextMenu inherits Rectangle {
     drop-shadow-color: Tokens.ink(#00000066);
     for it[i] in root.items: Rectangle {
         x: 0; y: it.y; width: root.width; height: 20.4px;
-        if it.separator: Rectangle { x: 0; y: -5.3px - 0.2125px; width: parent.width; height: 0.425px; background: Tokens.ink(#ffffff1f); }
+        if it.separator: Rectangle { x: 0; y: -5.3px - 0.2125px; width: parent.width; height: max(0.425px, 1phx); background: Tokens.ink(#ffffff1f); }
         Rectangle { background: ta.has-hover && it.enabled ? Tokens.ink(#ffffff12) : transparent; }
         Rectangle {
             opacity: it.enabled ? 1 : 0.4;
@@ -809,7 +803,7 @@ export component ContextMenu inherits Rectangle {
         }
         ta := TouchArea { clicked => { if (it.enabled) { root.activated(i); } } }
     }
-    if root.swatches.length > 0: Rectangle { x: 0; y: root.swatch-y - 7.65px - 0.2125px; width: root.width; height: 0.425px; background: Tokens.ink(#ffffff1f); }
+    if root.swatches.length > 0: Rectangle { x: 0; y: root.swatch-y - 7.65px - 0.2125px; width: root.width; height: max(0.425px, 1phx); background: Tokens.ink(#ffffff1f); }
     for sw[i] in root.swatches: Rectangle {
         x: 11.9px + mod(i, 14) * 15.24px; y: root.swatch-y + floor(i / 14) * 15.3px;
         width: 11.9px; height: 11.9px; border-radius: 2.1px;

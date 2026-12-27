@@ -194,7 +194,7 @@ component GeneralPage inherits Rectangle {
     for s in [
         { t: "Startup", y: 72.9px }, { t: "Transport", y: 155.35px }, { t: "Appearance", y: 215.7px }, { t: "Automation", y: 276.05px }, { t: "Timeline annotations", y: 380.6px }, { t: "Assistant", y: 440.95px }, { t: "AI apps", y: 589.7px },
     ]: FieldLabel { x: 20.5px; y: s.y; text: s.t; }
-    for y in [142.8px, 203.15px, 263.5px, 368.05px, 428.4px, 577.15px]: Rectangle { x: 20.5px; y: y; width: root.width - 41px; height: 0.75px; background: Tokens.ink(#2c2d30); }
+    for y in [142.8px, 203.15px, 263.5px, 368.05px, 428.4px, 577.15px]: Rectangle { x: 20.5px; y: y; width: root.width - 41px; height: max(0.75px, 1phx); background: Tokens.ink(#2c2d30); }
     // k: index into Studio.general-on.
     for r in [
         { t: "Always load last session", y: 92.45px, k: 0 },
@@ -256,7 +256,7 @@ component FilesPage inherits Rectangle {
     for s in [
         { t: "Projects", y: 72.9px }, { t: "Files and clips", y: 133.25px },
     ]: FieldLabel { x: 20.5px; y: s.y; text: s.t; }
-    for y in [120.7px]: Rectangle { x: 20.5px; y: y; width: root.width - 41px; height: 0.75px; background: Tokens.ink(#2c2d30); }
+    for y in [120.7px]: Rectangle { x: 20.5px; y: y; width: root.width - 41px; height: max(0.75px, 1phx); background: Tokens.ink(#2c2d30); }
     // Projects folder: where Save starts and what the browser's Projects tab lists.
     SearchHit { y: 86.45px; width: root.width - 24px; height: 26px; label: "Projects folder"; }
     RowLabel { x: 20.5px; y: 92.45px; text: "Projects folder"; }
@@ -324,10 +324,10 @@ component Unmapped inherits Rectangle {
     property <length> step: 4.4px;
     property <int> nx: floor((self.width - 2px) / self.step);
     property <int> ny: floor((self.height - 2px) / self.step);
-    for i in root.nx: Rectangle { x: 1px + i * root.step; y: 0; width: root.dash; height: 0.75px; background: Tokens.ink(#3e3f43); }
-    for i in root.nx: Rectangle { x: 1px + i * root.step; y: root.height - 0.75px; width: root.dash; height: 0.75px; background: Tokens.ink(#3e3f43); }
-    for i in root.ny: Rectangle { x: 0; y: 1.5px + i * root.step; width: 0.75px; height: root.dash; background: Tokens.ink(#3e3f43); }
-    for i in root.ny: Rectangle { x: root.width - 0.75px; y: 1.5px + i * root.step; width: 0.75px; height: root.dash; background: Tokens.ink(#3e3f43); }
+    for i in root.nx: Rectangle { x: 1px + i * root.step; y: 0; width: root.dash; height: max(0.75px, 1phx); background: Tokens.ink(#3e3f43); }
+    for i in root.nx: Rectangle { x: 1px + i * root.step; y: root.height - 0.75px; width: root.dash; height: max(0.75px, 1phx); background: Tokens.ink(#3e3f43); }
+    for i in root.ny: Rectangle { x: 0; y: 1.5px + i * root.step; width: max(0.75px, 1phx); height: root.dash; background: Tokens.ink(#3e3f43); }
+    for i in root.ny: Rectangle { x: root.width - 0.75px; y: 1.5px + i * root.step; width: max(0.75px, 1phx); height: root.dash; background: Tokens.ink(#3e3f43); }
     Text { text: "Unmapped"; color: Tokens.ink(#6e6f74); font-size: 9.5px; font-weight: 500; horizontal-alignment: center; vertical-alignment: center; }
 }
 
@@ -396,7 +396,7 @@ component ShortcutsPage inherits Rectangle {
         accessible-role: button; accessible-label: "Reset to defaults"; accessible-enabled: Studio.shortcut-reset-enabled;
         reset-ta := TouchArea { enabled: Studio.shortcut-reset-enabled; clicked => { Studio.shortcuts-reset(); } }
     }
-    Rectangle { x: 10.5px; y: root.list-y - 1px; width: root.width - 21px; height: 0.75px; background: Tokens.ink(#25262a); }
+    Rectangle { x: 10.5px; y: root.list-y - 1px; width: root.width - 21px; height: max(0.75px, 1phx); background: Tokens.ink(#25262a); }
     if Studio.shortcut-empty: Text {
         x: 20.5px; y: root.list-y + 14px; height: 14px; text: "No shortcuts match your search";
         color: Tokens.text-tertiary; font-size: 10px; vertical-alignment: center;
@@ -508,7 +508,7 @@ component MidiPage inherits Rectangle {
         x: instrument.x + instrument.width - 32px - self.width; y: instrument.y + (instrument.height - self.height) / 2;
         text: "Missing"; warn: true;
     }
-    Rectangle { x: 20.5px; y: 143.65px; width: root.width - 41px; height: 0.75px; background: Tokens.ink(#2c2d30); }
+    Rectangle { x: 20.5px; y: 143.65px; width: root.width - 41px; height: max(0.75px, 1phx); background: Tokens.ink(#2c2d30); }
     RowLabel { x: 20.5px; y: 156.2px; heading: true; setting: "MIDI inputs"; text: "MIDI inputs" + (Studio.midi-inputs.length * root.row-h > root.list-h ? " (" + Studio.midi-inputs.length + ", scroll for more)" : ""); }
     Flickable {
         x: 20.5px; y: root.list-y; width: root.width - 41px; height: root.list-h;
@@ -527,7 +527,7 @@ component MidiPage inherits Rectangle {
                 font-size: 10.25px; vertical-alignment: center; overflow: elide;
             }
             Switch { x: parent.width - self.width - 2px; y: (parent.height - self.height) / 2; on: r.on; label: r.name; toggled => { Studio.settings-midi-toggle(i); } }
-            if i > 0: Rectangle { x: 15px; y: 0; width: parent.width - 15px; height: 0.5px; background: Tokens.ink(#26272a); }
+            if i > 0: Rectangle { x: 15px; y: 0; width: parent.width - 15px; height: max(0.5px, 1phx); background: Tokens.ink(#26272a); }
         }
     }
     if Studio.midi-inputs.length == 0: Text {
@@ -673,7 +673,7 @@ component PluginsPage inherits Rectangle {
                 x: 9px; width: min(self.preferred-width, parent.width - 9px - 8px - b1.width - (d.warn ? 6px + 52px : 0) - (parent.custom ? 22px : 0) - 9px);
                 text: d.name; overflow: elide; color: d.warn ? Tokens.ink(#6f7074) : Tokens.ink(#d9d9dc); font-size: 10px; vertical-alignment: center;
             }
-            if d.warn: Rectangle { x: 9px; y: parent.height / 2; width: path.width; height: 0.75px; background: Tokens.ink(#6f7074); }
+            if d.warn: Rectangle { x: 9px; y: parent.height / 2; width: path.width; height: max(0.75px, 1phx); background: Tokens.ink(#6f7074); }
             b1 := Badge { x: 9px + path.width + 8px; y: 5.6px; text: d.badge; }
             if d.warn: Badge { x: b1.x + b1.width + 6px; y: 5.6px; text: "Missing"; warn: true; }
             if self.custom: Rectangle {
@@ -692,7 +692,7 @@ component PluginsPage inherits Rectangle {
     property <length> windows-y: root.scanner-y + 129.2px;
     // Add folder: a folder picker; the folder is kept in the preferences and scanned with the others.
     PageButton { x: 20.5px; y: root.after-dirs + 10.2px; text: "Add folder"; clicked => { Studio.plugins-add-folder(); } }
-    Rectangle { x: 20.5px; y: root.scanner-y - 26px; width: root.width - 41px; height: 0.5px; background: Tokens.ink(#313134); }
+    Rectangle { x: 20.5px; y: root.scanner-y - 26px; width: root.width - 41px; height: max(0.5px, 1phx); background: Tokens.ink(#313134); }
     RowLabel { x: 20.5px; y: root.scanner-y - 7px; text: "Plugin scanner"; heading: true; }
     for c[i] in [{ t: "Check for new plugins", rescan: false }, { t: "Rescan all plugins", rescan: true }]: Rectangle {
         x: 20.5px + i * ((root.width - 41px) / 2 + 4.5px); y: root.scanner-y + 13.6px;
@@ -702,7 +702,7 @@ component PluginsPage inherits Rectangle {
         PageButton { x: 11px; y: 32.5px; text: c.t; enabled: !Studio.plugins-scanning; clicked => { Studio.plugins-rescan(c.rescan); } }
     }
     // Plugin windows (prefs.general): k is the index into Studio.general-on.
-    Rectangle { x: 20.5px; y: root.windows-y - 26px; width: root.width - 41px; height: 0.5px; background: Tokens.ink(#313134); }
+    Rectangle { x: 20.5px; y: root.windows-y - 26px; width: root.width - 41px; height: max(0.5px, 1phx); background: Tokens.ink(#313134); }
     FieldLabel { x: 20.5px; y: root.windows-y - 7px; text: "Plugin windows"; }
     for r[i] in [
         { t: "Auto-show third-party effect windows", k: 1 }, { t: "Auto-show built-in effect windows", k: 2 }, { t: "Keep plugin windows on top", k: 3 },
@@ -716,7 +716,7 @@ component PluginsPage inherits Rectangle {
     property <length> rows-h: 22px + Studio.plugin-rows.length * 21px + 30px + 22px + Studio.plugin-failed.length * 21px;
     // The whole page scrolls (SettingsPanel).
     out property <length> content-h: root.list-y + 22px + root.rows-h + 20.5px;
-    Rectangle { x: 20.5px; y: root.list-y - 11px; width: root.width - 41px; height: 0.5px; background: Tokens.ink(#313134); }
+    Rectangle { x: 20.5px; y: root.list-y - 11px; width: root.width - 41px; height: max(0.5px, 1phx); background: Tokens.ink(#313134); }
     Text {
         x: 20.5px; y: root.list-y; width: root.width - 41px; height: 14px;
         text: Studio.plugins-status; color: Tokens.text-secondary; font-size: 9.5px; vertical-alignment: center; overflow: elide;
@@ -776,7 +776,7 @@ component DownloadItem inherits Rectangle {
         Text { text: root.item.button; color: root.item.state == 0 ? #ffffff : Tokens.ink(#ffffff); font-size: 10px; font-weight: 500; horizontal-alignment: center; vertical-alignment: center; }
         ta := TouchArea { mouse-cursor: pointer; clicked => { root.action(); } }
     }
-    Rectangle { x: 20.5px; y: 67px; width: root.width - 41px; height: 0.75px; background: Tokens.ink(#2c2d30); }
+    Rectangle { x: 20.5px; y: 67px; width: root.width - 41px; height: max(0.75px, 1phx); background: Tokens.ink(#2c2d30); }
 }
 
 // Settings › Downloads (roadmap G15): optional content to download, one row each.
@@ -827,7 +827,7 @@ export component SettingsPanel inherits Rectangle {
     TouchArea { }   // swallow clicks so they don't reach the main window
     // ---- sidebar ----
     Rectangle { x: 0; y: 0; width: 152.5px; height: root.height; background: Tokens.ink(#1f2023); }
-    Rectangle { x: 152.5px; y: 0; width: 0.5px; height: root.height; background: Tokens.ink(#313134); }
+    Rectangle { x: 152.5px; y: 0; width: max(0.5px, 1phx); height: root.height; background: Tokens.ink(#313134); }
     // Traffic lights: red = close (real); minimise/zoom drawn inactive (a panel, not an OS window).
     Rectangle {
         x: 16.15px - 6px; y: 17px - 6px; width: 12px; height: 12px; border-radius: 6px; background: Tokens.ink(#e15f51);

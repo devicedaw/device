@@ -343,13 +343,10 @@ impl Controller {
             Some(t) => {
                 self.assistant.highlights = vec![Highlight {
                     target: format!("track:{}:arm", t.id.0),
-                    note: "Select this track, or click its R button (⇧R) to arm it, then press Record.".into(),
+                    note: "Select this track, or click its R button to arm it, then press Record.".into(),
                     until,
                 }];
-                self.set_status(
-                    "Nothing to record: select an audio or instrument track, or click R on its header (or press ⇧R) to arm it",
-                    7,
-                );
+                self.set_status("Nothing to record: select an audio or instrument track, or click R on its header to arm it", 7);
             }
             None => self.set_status("Nothing to record: add an audio or instrument track", 7),
         }
