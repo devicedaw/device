@@ -221,7 +221,6 @@ pub fn apply_startup_prefs(engine: &dstudio_engine::Engine, p: &Preferences) -> 
     if p.audio.pdc_off {
         engine.set_delay_compensation(false);
     }
-    // The engine's rate is fixed when it is created, so the frames are right before the device starts.
     let _ = engine.set_recording_offset(p.audio.recording_offset_frames(engine.sample_rate()));
     if p.audio.is_custom() {
         engine.configure_device(&p.audio.device_config()).map_err(|e| format!("saved audio settings not applied: {e}"))?;
@@ -245,15 +244,6 @@ impl Controller {
             && let Err(e) = prefs::save(&path, &self.settings.prefs)
         {
             self.set_status(format!("Preferences not saved: {e}"), 6);
-        }
-    }
-
-    /// The engine's sample rate may change after `configure_device`.
-    fn refresh_engine_rate(&mut self) {
-        let r = self.engine.sample_rate();
-        if r > 0.0 && (r - self.rate).abs() > 1e-6 {
-            self.rate = r;
-            self.publish();
         }
     }
 
@@ -359,22 +349,6 @@ impl Controller {
             Ok(_) => self.engine.input_error().map(|e| format!("Input not open: {e}")).unwrap_or_default(),
             Err(e) => format!("Device list unavailable: {e}"),
         };
-        // The engine's processing rate is fixed when it is created (assets are
-        // resampled to it on import); a different device rate is converted by
-        // the OS for output and is rejected with an input. Say so instead of
-        // implying the session rate changed. Changing the session rate needs an
-        // engine rebuild + asset reload (not implemented yet).
-        let want = self.settings.prefs.audio.sample_rate;
-        let engine_rate = self.engine.sample_rate();
-        if !self.settings.fake_devices && want > 0.0 && (want - engine_rate).abs() > 0.5 {
-            let msg = format!(
-                "The session runs at {} kHz. The device at {} kHz is converted for output; recording needs {} kHz.",
-                engine_rate / 1000.0,
-                want / 1000.0,
-                engine_rate / 1000.0
-            );
-            note = if note.is_empty() { msg } else { format!("{note} {msg}") };
-        }
         if !self.settings.fake_devices {
             let st = self.engine.device_status();
             if let Some(msg) = buffer_note(self.settings.prefs.audio.buffer_size, st.running, st.buffer_size, st.sample_rate) {
@@ -607,11 +581,15 @@ impl Controller {
             self.set_status("Stop recording before changing the audio device", 4);
             return;
         }
-        match self.engine.configure_device(&next.audio.device_config()) {
+        let applied = if crate::sample_rate::wanted(&next) == self.rate {
+            self.engine.configure_device(&next.audio.device_config()).map_err(|e| e.to_string())
+        } else {
+            self.change_rate(&next)
+        };
+        match applied {
             Ok(()) => {
                 self.settings.prefs = next;
                 self.save_prefs();
-                self.refresh_engine_rate();
                 self.apply_recording_offset(); // the input device, and so its offset, may have changed
                 self.set_status("Audio settings applied", 2);
                 self.refresh_settings_note();

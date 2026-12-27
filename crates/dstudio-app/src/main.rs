@@ -58,6 +58,7 @@ mod relink;
 mod resample;
 mod review_states;
 mod routing;
+mod sample_rate;
 mod sections;
 mod selection;
 mod selftest;
@@ -94,7 +95,7 @@ use callbacks::LANE_CURSOR;
 use cli::parse_args;
 use controller::{Controller, ImportTarget};
 use dstudio_core::Project;
-use dstudio_engine::{Config, Engine};
+use dstudio_engine::Engine;
 use keys::{app_keymap, app_text_focused, run_action};
 use slint::ComponentHandle;
 use std::cell::RefCell;
@@ -230,8 +231,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         crash::crash_test_from_env();
     }
 
-    // ---- engine (48 kHz) ----
-    let engine = Arc::new(Engine::new(Config { sample_rate: 48_000.0, ..Config::default() })?);
+    // ---- engine ----
     let mut device_error = None;
     let mut saved_prefs = prefs::Preferences::default();
     let mut prefs_error = None;
@@ -242,6 +242,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             Err(e) => prefs_error = Some(format!("Preferences ignored: {e}")),
         }
     }
+    let engine = Arc::new(sample_rate::engine_for(&saved_prefs)?);
     if args.audio {
         if let Err(e) = settings::apply_startup_prefs(&engine, &saved_prefs) {
             prefs_error = Some(e);
@@ -284,7 +285,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let app = AppWindow::new()?;
 
-    let ctl: Ctl = Rc::new(RefCell::new(Controller::new(engine.clone(), Project::default())));
+    let ctl: Ctl = Rc::new(RefCell::new(Controller::new(engine, Project::default())));
     // Interface zoom: --zoom, else the saved level, else 100 %. Self-tests keep the
     // design units (85 %) so their scripted geometry is unchanged.
     let zoom_percent = args.zoom.unwrap_or(if args.self_test {
@@ -914,7 +915,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     if args.frame_stats && exit_after.is_none() {
         println!("{}", stats_json(&frame.borrow(), &app));
     }
-    let _ = engine.stop_device();
+    let _ = ctl.borrow().engine.stop_device();
     Ok(())
 }
 

@@ -92,6 +92,11 @@ impl PeakStore {
     pub fn channel_slots(&self, engine_asset: u64) -> Option<[Slot; 2]> {
         self.channels.get(&engine_asset).copied()
     }
+
+    /// Forgets every asset's peaks: another engine numbers its assets anew.
+    pub fn clear(&mut self) {
+        *self = Self { generation: self.generation + 1, ..Self::default() };
+    }
 }
 
 /// One linear piece of a clip's waveform: clip-relative `beats` show the

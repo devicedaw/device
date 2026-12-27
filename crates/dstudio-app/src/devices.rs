@@ -575,7 +575,7 @@ fn fmt_latency(frames: u32, rate: f64) -> String {
 // ------------------------------------------------------------------ controller glue
 
 impl Controller {
-    fn sync_engine_catalog(&self) {
+    pub(crate) fn sync_engine_catalog(&self) {
         if self.devices.catalog.test_plugins.is_empty() {
             self.engine.set_plugin_catalog(&self.devices.catalog.plugins);
         } else {

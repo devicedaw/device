@@ -59,7 +59,7 @@ pub struct MidiPass {
 pub struct MidiInState {
     pub ports: Vec<PortRow>,
     /// Port ids the engine last opened (None = never, or the last open failed).
-    opened: Option<Vec<String>>,
+    pub(crate) opened: Option<Vec<String>>,
     /// After a failed open: no new attempt before this (unless the wanted set changes).
     retry_at: Option<(Vec<String>, Instant)>,
     last_scan: Option<Instant>,
