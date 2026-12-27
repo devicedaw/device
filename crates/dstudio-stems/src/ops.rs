@@ -9,7 +9,12 @@ use rayon::prelude::*;
 struct Stride(usize, usize);
 
 /// Adds `a` (rows x inner) times `b` (inner x cols) to `c`.
-fn add_product((rows, inner, cols): (usize, usize, usize), (a, sa): (&[f32], Stride), (b, sb): (&[f32], Stride), (c, sc): (&mut [f32], Stride)) {
+fn add_product(
+    (rows, inner, cols): (usize, usize, usize),
+    (a, sa): (&[f32], Stride),
+    (b, sb): (&[f32], Stride),
+    (c, sc): (&mut [f32], Stride),
+) {
     if rows == 0 || inner == 0 || cols == 0 {
         return;
     }
@@ -212,12 +217,27 @@ pub fn normalize_each(x: &mut [f32], weight: &Tensor, bias: &Tensor) {
 
 /// e to the `x`, to about 7 digits, in a form that compilers turn into vector code.
 fn exp(x: f32) -> f32 {
-    let x = x.clamp(-87.0, 88.0);
-    let n = (x * std::f32::consts::LOG2_E + 0.5).floor();
+    // Adding this leaves no room for a fraction, so it rounds, and the whole number is in the last bits.
+    const ROUND: f32 = 12_582_912.0;
+    // Smaller results would end up as numbers too small for the processor's fast path.
+    let x = x.clamp(-60.0, 88.0);
+    let n = x * std::f32::consts::LOG2_E + ROUND;
+    let power = f32::from_bits(n.to_bits().wrapping_add(127) << 23);
+    let n = n - ROUND;
     // ln 2 in two parts, so the remainder keeps its digits.
     let r = (x - n * 0.693_359_4) + n * 2.121_944_4e-4;
-    let p = 1.0 + r * (1.0 + r * (0.5 + r * (0.166_666_67 + r * (0.041_666_67 + r * (0.008_333_33 + r * 0.001_388_89)))));
-    p * f32::from_bits(((n as i32 + 127) << 23) as u32)
+    power * (1.0 + r * (1.0 + r * (0.5 + r * (0.166_666_67 + r * (0.041_666_67 + r * (0.008_333_33 + r * 0.001_388_89))))))
+}
+
+/// `with` over all of `x`, in lanes that compilers turn into vector code.
+fn over_all(x: &[f32], start: f32, with: impl Fn(f32, f32) -> f32) -> f32 {
+    let mut lanes = [start; 16];
+    let parts = x.chunks_exact(lanes.len());
+    let rest = parts.remainder().iter().fold(start, |a, &b| with(a, b));
+    for part in parts {
+        lanes.iter_mut().zip(part).for_each(|(a, &b)| *a = with(*a, b));
+    }
+    lanes.into_iter().fold(rest, with)
 }
 
 /// The soft gate of the network: `x` times the share of a bell curve below it.
@@ -260,31 +280,48 @@ pub fn dense(x: &[f32], weight: &[f32], bias: &[f32]) -> Vec<f32> {
     y
 }
 
+/// One head's part of what `attend` has put side by side.
+fn of_head(x: &[f32], head: usize, heads: usize) -> &[f32] {
+    &x[x.len() / heads * head..][..x.len() / heads]
+}
+
 /// What each token of `q` finds in `v` by comparing itself with `k`, in `heads` parts of the features.
 pub fn attend(q: &[f32], k: &[f32], v: &[f32], size: usize, heads: usize) -> Vec<f32> {
     let part = size / heads;
     let there = k.len() / size;
     let by = 1.0 / (part as f32).sqrt();
+    // Each head's part of every token side by side: far quicker to read than tokens apart.
+    let by_head = |x: &[f32]| -> Vec<f32> {
+        (0..heads)
+            .into_par_iter()
+            .flat_map_iter(|h| x.chunks_exact(size).flat_map(move |token| &token[h * part..(h + 1) * part]))
+            .copied()
+            .collect()
+    };
+    let (q, k, v) = (by_head(q), by_head(k), by_head(v));
     let mut out = vec![0.0; q.len()];
     // Some tokens at a time: every one of them looks at every other.
-    out.par_chunks_mut(64 * size).enumerate().for_each(|(i, out)| {
+    const SOME: usize = 96;
+    out.par_chunks_mut(SOME * size).enumerate().for_each(|(i, out)| {
         let here = out.len() / size;
         let mut match_ = vec![0.0; here * there];
         for head in 0..heads {
-            let at = head * part;
             match_.fill(0.0);
-            let q = &q[i * 64 * size + at..];
-            add_product((here, part, there), (q, Stride(size, 1)), (&k[at..], Stride(1, size)), (&mut match_, Stride(there, 1)));
+            let q = &of_head(&q, head, heads)[i * SOME * part..];
+            add_product(
+                (here, part, there),
+                (q, Stride(part, 1)),
+                (of_head(&k, head, heads), Stride(1, part)),
+                (&mut match_, Stride(there, 1)),
+            );
             for row in match_.chunks_exact_mut(there) {
-                let top = row.iter().fold(f32::MIN, |a, &b| a.max(b));
-                let mut sum = 0.0;
-                for m in row.iter_mut() {
-                    *m = exp((*m - top) * by);
-                    sum += *m;
-                }
-                row.iter_mut().for_each(|m| *m /= sum);
+                let top = over_all(row, f32::MIN, |a, b| if a > b { a } else { b });
+                row.iter_mut().for_each(|m| *m = exp((*m - top) * by));
+                let share = 1.0 / over_all(row, 0.0, |a, b| a + b);
+                row.iter_mut().for_each(|m| *m *= share);
             }
-            add_product((here, there, part), (&match_, Stride(there, 1)), (&v[at..], Stride(size, 1)), (&mut out[at..], Stride(size, 1)));
+            let found = (&mut out[head * part..], Stride(size, 1));
+            add_product((here, there, part), (&match_, Stride(there, 1)), (of_head(&v, head, heads), Stride(part, 1)), found);
         }
     });
     out

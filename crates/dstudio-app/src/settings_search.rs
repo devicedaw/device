@@ -202,12 +202,7 @@ pub const ENTRIES: &[Entry] = &[
     ),
     // Downloads
     e(DOWNLOADS_PAGE, "Speech recognition", &["download", "voice", "speech", "dictation", "model", "install", "microphone"], ""),
-    e(
-        DOWNLOADS_PAGE,
-        "Stem splitter",
-        &["download", "stems", "split", "separate", "drums", "bass", "vocals", "model", "install"],
-        "",
-    ),
+    e(DOWNLOADS_PAGE, "Stem splitter", &["download", "stems", "split", "separate", "drums", "bass", "vocals", "model", "install"], ""),
     // Privacy
     e(
         PRIVACY_PAGE,

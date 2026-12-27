@@ -165,10 +165,7 @@ impl Net {
                 wave: t.affine("channel_downsampler_t", &[1, f, deep], deep)?,
                 bands: t.affine("channel_downsampler", &[1, f, deep], deep)?,
             },
-            norm_in: Both {
-                wave: t.affine("crosstransformer.norm_in_t", &[f], f)?,
-                bands: t.affine("crosstransformer.norm_in", &[f], f)?,
-            },
+            norm_in: Both { wave: t.affine("crosstransformer.norm_in_t", &[f], f)?, bands: t.affine("crosstransformer.norm_in", &[f], f)? },
             layers,
         })
     }
