@@ -143,8 +143,8 @@ pub enum JobResult {
     },
     /// A Consolidate, Bounce or Export render written and loaded (src/clip_render.rs).
     ClipRendered(Box<crate::clip_render::ClipRendered>),
-    /// The chords heard in an audio clip (src/song_rows.rs).
-    AudioChords(crate::song_rows::HeardChords),
+    /// The chords or notes heard in an audio clip (src/hear.rs).
+    Heard(crate::hear::HeardClip),
     /// Voice input: the recognised text of a take (spec 024).
     Voice(Result<String, String>),
     /// Settings › Downloads: the speech model download finished.
@@ -353,6 +353,8 @@ pub enum MenuAction {
     ClipChords,
     /// The same for an audio clip: its submenu picks where the chords go.
     AudioChords,
+    /// The notes an audio clip plays, on a new track.
+    Transcribe,
 }
 
 #[derive(Debug, Default)]
@@ -474,6 +476,8 @@ pub struct Controller {
     pub templates: crate::collect::Templates,
     jobs_rx: Receiver<JobResult>,
     pub pending_jobs: usize,
+    /// A clip is being listened to (src/hear.rs).
+    pub(crate) listening: bool,
     pub(crate) doc_epoch: u64,
     published_rev: Option<u64>,
     ui_rev: Option<u64>,
@@ -642,6 +646,12 @@ pub struct Controller {
     pub(crate) picker_sub_model: Rc<VecModel<MenuItem>>,
 }
 
+/// The window's inside, in design units, below the in-window menu bar (Linux, Windows).
+pub(crate) fn content_size(app: &AppWindow) -> (f32, f32) {
+    let size = app.window().size().to_logical(app.window().scale_factor());
+    (size.width, size.height - app.global::<Studio>().get_menu_dy())
+}
+
 impl Controller {
     pub fn new(engine: Arc<Engine>, project: Project) -> Self {
         let (jobs_tx, jobs_rx) = channel();
@@ -700,6 +710,7 @@ impl Controller {
             templates: Default::default(),
             jobs_rx,
             pending_jobs: 0,
+            listening: false,
             doc_epoch: 0,
             published_rev: None,
             ui_rev: None,
@@ -1728,7 +1739,7 @@ impl Controller {
                 JobResult::Collected { dir, doc_epoch, result } => self.finish_collect(&dir, doc_epoch, result),
                 JobResult::TemplateSaved { name, result } => self.finish_template(&name, result),
                 JobResult::ClipRendered(r) => self.finish_clip_render(*r),
-                JobResult::AudioChords(r) => self.finish_audio_chords(r),
+                JobResult::Heard(r) => self.finish_listening(r),
                 JobResult::Voice(r) => self.finish_voice(r),
                 JobResult::SpeechModel(r) => self.finish_speech_model(r),
                 JobResult::LiveSet(job) => self.finish_live_set(*job),
@@ -2766,9 +2777,7 @@ impl Controller {
         let s = app.global::<Studio>();
         self.push_theme(app);
         {
-            let scale = app.window().scale_factor();
-            let sz = app.window().size();
-            let win = (sz.width as f32 / scale, sz.height as f32 / scale);
+            let win = content_size(app);
             let sounds = s.get_sounds_visible();
             if win != self.devices.win || sounds != self.devices.sounds {
                 self.devices.win = win;
@@ -2880,9 +2889,8 @@ impl Controller {
             s.set_sounds_visible(true);
         }
         let coach = if self.tour.coach && !self.settings.prefs.assistant_tour.closed {
-            let scale = app.window().scale_factor();
-            let size = app.window().size();
-            let layout = self.layout_at(size.width as f32 / scale, size.height as f32 / scale - s.get_menu_dy(), s.get_sounds_visible());
+            let (w, h) = content_size(app);
+            let layout = self.layout_at(w, h, s.get_sounds_visible());
             crate::tour::coach_rect(&layout, &self.settings.prefs.assistant_tour)
         } else {
             None
@@ -2899,10 +2907,8 @@ impl Controller {
         // Assistant highlights (pulse for HIGHLIGHT_SECS, then expire).
         let highlighting = !self.assistant.highlights.is_empty();
         if highlighting || self.highlights_model.row_count() > 0 {
-            let scale = app.window().scale_factor();
-            let size = app.window().size();
-            // The in-window menu bar (Linux, Windows) sits above the layout highlight.rs mirrors.
-            let layout = self.layout_at(size.width as f32 / scale, size.height as f32 / scale - s.get_menu_dy(), s.get_sounds_visible());
+            let (w, h) = content_size(app);
+            let layout = self.layout_at(w, h, s.get_sounds_visible());
             let rects = self.highlight_rects(&layout);
             sync_model(&self.highlights_model, rects);
         }

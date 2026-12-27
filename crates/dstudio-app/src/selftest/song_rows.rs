@@ -34,7 +34,7 @@ pub(super) fn song_row_steps() -> Vec<Step> {
         let same = got.len() == want.len() && got.iter().zip(want).all(|(g, w)| (g.0, g.1, g.2.as_str()) == *w);
         same.then_some(()).ok_or(format!("chords {got:?}, undo {:?}", c.doc.undo_label()))
     }
-    fn write_from_menu(a: &AppWindow, ctl: &Ctl, to: &str) {
+    fn from_clip_menu(a: &AppWindow, ctl: &Ctl, row: &str) {
         {
             let mut c = ctl.borrow_mut();
             let Some(id) = c.project().tracks.iter().flat_map(|t| &t.clips).find(|k| k.name == "audio-chords").map(|k| k.id) else {
@@ -43,9 +43,12 @@ pub(super) fn song_row_steps() -> Vec<Step> {
             c.open_clip_menu(id, 500.0, 150.0, win());
             c.update_ui(a);
         }
-        if let Some((x, y)) = menu_row_xy(a, "Write chords") {
+        if let Some((x, y)) = menu_row_xy(a, row) {
             click(a, x, y);
         }
+    }
+    fn write_from_menu(a: &AppWindow, ctl: &Ctl, to: &str) {
+        from_clip_menu(a, ctl, "Write chords");
         click_submenu(a, to);
     }
     vec![
@@ -240,6 +243,22 @@ pub(super) fn song_row_steps() -> Vec<Step> {
                     new.midi_clips.iter().flat_map(|k| &k.notes).map(|n| (n.start / PPQ, n.length / PPQ, n.pitch % 12)).collect();
                 let want = [(0, 0), (0, 4), (0, 7), (2, 5), (2, 9), (2, 0), (4, 9), (4, 0), (4, 4)].map(|(at, class)| (at, 2, class));
                 (notes == want && c.selected_track == Some(new.id) && c.doc.undo_label() == Some("Write Chords"))
+                    .then_some(())
+                    .ok_or(format!("{} {notes:?} undo {:?}", new.name, c.doc.undo_label()))
+            }),
+        ),
+        DoC("transcribe: the clip's menu, Transcribe to new track", Box::new(|a, ctl| from_clip_menu(a, ctl, "Transcribe to new track"))),
+        Check(
+            "transcribe: a new track under the clip's plays the notes; what sounds through two chords is one note",
+            Box::new(|c, _| {
+                let p = c.project();
+                let t = p.tracks.iter().position(|t| t.clips.iter().any(|k| k.name == "audio-chords")).ok_or("clip gone")?;
+                let new = p.tracks.get(t + 1).ok_or("no track")?;
+                let beats = |t: i64| (t + PPQ / 2) / PPQ;
+                let notes: Vec<_> =
+                    new.midi_clips.iter().flat_map(|k| &k.notes).map(|n| (beats(n.start), beats(n.length), n.pitch)).collect();
+                let want = [(0, 2, 36), (0, 6, 60), (0, 2, 64), (0, 2, 67), (2, 2, 41), (2, 2, 65), (2, 4, 69), (4, 2, 45), (4, 2, 64)];
+                (notes == want && c.selected_track == Some(new.id) && c.doc.undo_label() == Some("Transcribe to New Track"))
                     .then_some(())
                     .ok_or(format!("{} {notes:?} undo {:?}", new.name, c.doc.undo_label()))
             }),

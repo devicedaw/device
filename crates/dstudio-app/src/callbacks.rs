@@ -1,6 +1,6 @@
 //! Slint callbacks: every edit becomes a Command or a transport call.
 
-use crate::controller::{BottomTab, gain_from_slider};
+use crate::controller::{BottomTab, content_size, gain_from_slider};
 use crate::keys::{app_text_focused, pick_project_dir};
 use crate::{
     AppWindow, Ctl, Studio, clip_editor, controller, devices, feedback, keys, midi_export, settings_search, tools, transport_fields,
@@ -679,9 +679,7 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
         let aw = app.as_weak();
         studio.on_lane_context(move |x, y, wx, wy| {
             let Some(a) = aw.upgrade() else { return };
-            let scale = a.window().scale_factor();
-            let sz = a.window().size();
-            ctl.borrow_mut().lane_context(x, y, wx, wy, (sz.width as f32 / scale, sz.height as f32 / scale));
+            ctl.borrow_mut().lane_context(x, y, wx, wy, content_size(&a));
             ctl.borrow_mut().update_ui(&a);
             a.window().request_redraw();
         });
@@ -691,9 +689,7 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
         let aw = app.as_weak();
         studio.on_ac_context(move |x, y, wx, wy| {
             let Some(a) = aw.upgrade() else { return };
-            let scale = a.window().scale_factor();
-            let sz = a.window().size();
-            ctl.borrow_mut().ac_context(x, y, wx, wy, (sz.width as f32 / scale, sz.height as f32 / scale));
+            ctl.borrow_mut().ac_context(x, y, wx, wy, content_size(&a));
             ctl.borrow_mut().update_ui(&a);
             a.window().request_redraw();
         });

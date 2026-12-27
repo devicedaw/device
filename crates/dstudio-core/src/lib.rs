@@ -9,6 +9,7 @@
 //! * [`clip_automation`]: automation that goes along with a moved, copied or deleted clip
 //! * [`chord`]: chord symbols along the song (the chord track)
 //! * [`tempo`]: the tempo map (tempo changes during a song) and every time conversion
+//! * [`transcribe`]: the notes a recording plays (audio to MIDI)
 //! * [`warp`]: audio clip warping (tempo following, speed, markers, transients)
 
 pub mod assistant;
@@ -45,6 +46,7 @@ pub mod snapshot;
 pub mod steer;
 pub mod steps;
 pub mod tempo;
+pub mod transcribe;
 pub mod warp;
 
 pub use automation::{AutoPoint, AutomationLane, AutomationTarget, SynthParam};

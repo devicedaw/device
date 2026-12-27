@@ -1155,10 +1155,16 @@ R button. The engine gets the result in the snapshot (`auto_arm_tick`). Automati
 ### 2026-12-24: chords from audio clips (spec 052)
 
 `listen::pitches` hears the notes in a stretch of audio, `chord::chords_in_audio` makes chords of them, on the same path as
-notes from MIDI clips. The clip is rendered as Consolidate renders it, on a worker (`write_audio_chords` in `song_rows.rs`).
+notes from MIDI clips. The clip is rendered as Consolidate renders it, on a worker (`hear.rs`).
 
 ### 2026-12-24: pattern controls and descriptions (spec 053)
 
 `steer.rs` in the core bends the notes a pattern style has written: eight Controls, and `read_wish` turns a description into
 Controls, a genre and a style. A made set stores them, so its patterns come out the same when the project opens. The app's part
 is `composer.rs`; with **Assistant** picked, the request goes the same way as Smart Fill's.
+
+### 2026-12-27: audio to MIDI (spec 054)
+
+`transcribe::notes` in the core turns a recording into notes. It stands on `listen::Tones`, the peaks of a spectrum, which
+`listen::pitches` uses too. The instrument's overtones are measured first, so a clarinet's or a horn's aren't written as notes.
+`hear.rs` in the app renders and listens for it and for Write chords.
