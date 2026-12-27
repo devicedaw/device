@@ -746,34 +746,34 @@ component PluginsPage inherits Rectangle {
 // One optional download (src/downloads.rs): its name and what it is for, a status line (size,
 // progress or the last error), a progress bar while it downloads, and Download / Cancel / Remove.
 component DownloadItem inherits Rectangle {
-    in property <DownloadRow> row;
+    in property <DownloadRow> item;
     in property <string> icon;
     callback action();
     property <length> text-w: root.width - 41px - 17px - 90px;
     height: 70px;
-    SearchHit { y: 0; width: root.width - 24px; height: 58px; label: root.row.name; }
+    SearchHit { y: 0; width: root.width - 24px; height: 58px; label: root.item.name; }
     Icon { x: 21.5px; y: 6px; width: 12px; height: 12px; d: root.icon; ink: Tokens.ink(#e5e5e8); stroke-width: 1.2px; }
     Text {
         x: 37.5px; y: 5px; width: root.text-w; height: 14px;
-        text: root.row.name; color: Tokens.ink(#e5e5e8); font-size: 10.25px; font-weight: 600; letter-spacing: 0.15px; vertical-alignment: center;
+        text: root.item.name; color: Tokens.ink(#e5e5e8); font-size: 10.25px; font-weight: 600; letter-spacing: 0.15px; vertical-alignment: center;
     }
     Text {
         x: 37.5px; y: 21px; width: root.text-w; height: 13px;
-        text: root.row.purpose; color: Tokens.text-tertiary; font-size: 9.5px; vertical-alignment: center; overflow: elide;
+        text: root.item.purpose; color: Tokens.text-tertiary; font-size: 9.5px; vertical-alignment: center; overflow: elide;
     }
     Text {
         x: 37.5px; y: 36px; width: root.text-w; height: 13px;
-        text: root.row.line; color: Tokens.ink(#a6a8ac); font-size: 9.35px; font-weight: 500; vertical-alignment: center; overflow: elide;
+        text: root.item.line; color: Tokens.ink(#a6a8ac); font-size: 9.35px; font-weight: 500; vertical-alignment: center; overflow: elide;
     }
-    if root.row.state == 1: Rectangle {
+    if root.item.state == 1: Rectangle {
         x: 37.5px; y: 53px; width: root.text-w; height: 3px; border-radius: 1.5px; background: Tokens.ink(#292a2f);
-        Rectangle { x: 0; width: parent.width * root.row.progress; height: parent.height; border-radius: 1.5px; background: Tokens.ink(#2752f5); }
+        Rectangle { x: 0; width: parent.width * root.item.progress; height: parent.height; border-radius: 1.5px; background: Tokens.ink(#2752f5); }
     }
     Rectangle {
         x: root.width - 20.5px - 76px; y: 6px; width: 76px; height: 17.25px; border-radius: 8.6px;
-        background: root.row.state == 0 ? (ta.has-hover ? Tokens.ink(#4167f6) : Tokens.ink(#2752f5)) : (ta.has-hover ? Tokens.ink(#34353b) : Tokens.ink(#292a2f));
-        accessible-role: button; accessible-label: root.row.button + " " + root.row.name;
-        Text { text: root.row.button; color: root.row.state == 0 ? #ffffff : Tokens.ink(#ffffff); font-size: 10px; font-weight: 500; horizontal-alignment: center; vertical-alignment: center; }
+        background: root.item.state == 0 ? (ta.has-hover ? Tokens.ink(#4167f6) : Tokens.ink(#2752f5)) : (ta.has-hover ? Tokens.ink(#34353b) : Tokens.ink(#292a2f));
+        accessible-role: button; accessible-label: root.item.button + " " + root.item.name;
+        Text { text: root.item.button; color: root.item.state == 0 ? #ffffff : Tokens.ink(#ffffff); font-size: 10px; font-weight: 500; horizontal-alignment: center; vertical-alignment: center; }
         ta := TouchArea { mouse-cursor: pointer; clicked => { root.action(); } }
     }
     Rectangle { x: 20.5px; y: 67px; width: root.width - 41px; height: 0.75px; background: Tokens.ink(#2c2d30); }
@@ -784,7 +784,7 @@ component DownloadsPage inherits Rectangle {
     PageTitle { text: "Downloads"; }
     for row[i] in Studio.downloads: DownloadItem {
         x: 0; y: 66px + i * 70px; width: root.width;
-        row: row;
+        item: row;
         icon: i == 0 ? Icons.mic : Icons.wave;
         action => { Studio.download-action(i); }
     }

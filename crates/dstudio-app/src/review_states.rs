@@ -2,9 +2,10 @@
 
 use crate::cli::Args;
 use crate::controller::{self, BottomTab, Controller, ImportTarget};
+use crate::downloads::Download;
 use crate::{
-    AppWindow, Ctl, Studio, assistant, clip_editor, devices, devices_ui, files, midi_in, prefs, recording, relink, shortcuts, smart_fill,
-    tools, wavgen,
+    AppWindow, Ctl, Studio, clip_editor, devices, devices_ui, files, midi_in, prefs, recording, relink, shortcuts, smart_fill, tools,
+    wavgen,
 };
 use dstudio_core::Project;
 use slint::{ComponentHandle, Model};
@@ -1660,8 +1661,8 @@ fn settings_details(args: &Args, app: &AppWindow, ctl: &Ctl) {
         c.open_settings();
         c.settings_page(page);
         match args.speech_model_review {
-            Some(true) => c.downloads.show_ready(downloads::Download::Speech),
-            Some(false) => c.downloads.show_progress(downloads::Download::Speech, 31_400_000),
+            Some(true) => c.downloads.show_ready(Download::Speech),
+            Some(false) => c.downloads.show_progress(Download::Speech, 31_400_000),
             None => {}
         }
     }

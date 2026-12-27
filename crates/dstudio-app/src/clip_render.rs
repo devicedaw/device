@@ -795,7 +795,9 @@ impl Controller {
         self.asset_map.extend(assets.iter().copied());
         let keep_selection = (self.selected_track, self.selected_clip) == active.selection;
         if self.execute(Command::Batch { label: label.into(), commands: cmds }) {
-            self.peaks.extend(files.into_iter().filter_map(|f| f.loaded).map(|(info, peaks)| (info.asset_id, peaks)));
+            for (info, peaks) in files.into_iter().filter_map(|f| f.loaded) {
+                self.peaks.insert(info.asset_id, peaks);
+            }
             if keep_selection {
                 self.select_track(track);
                 self.select_clip(Some(clip_id));

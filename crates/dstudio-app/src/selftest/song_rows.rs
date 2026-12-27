@@ -2,11 +2,12 @@
 
 use super::harness::*;
 use crate::controller::Controller;
+use crate::downloads::{DOWNLOADS_PAGE, Download};
 use crate::song_rows::{CHORDS_H, TEMPO_H};
-use crate::{AppWindow, SongUi};
+use crate::{AppWindow, SongUi, Studio};
 use dstudio_core::PPQ;
 use slint::platform::{Key, PointerEventButton, WindowEvent};
-use slint::{ComponentHandle, LogicalPosition, SharedString};
+use slint::{ComponentHandle, LogicalPosition, Model, SharedString};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -263,6 +264,26 @@ pub(super) fn song_row_steps() -> Vec<Step> {
                     .ok_or(format!("{} {notes:?} undo {:?}", new.name, c.doc.undo_label()))
             }),
         ),
+        DoC(
+            "stems: with no stem splitter downloaded, the clip's menu, Split into stems",
+            Box::new(|a, ctl| {
+                ctl.borrow_mut().downloads.look_at(Download::Stems, std::env::temp_dir().join("dstudio-selftest-no-stem-model.gguf"));
+                from_clip_menu(a, ctl, "Split into stems");
+            }),
+        ),
+        Check(
+            "stems: Settings › Downloads offers it",
+            Box::new(|c, a| {
+                let row = a.global::<Studio>().get_downloads().row_data(Download::Stems as usize).unwrap_or_default();
+                let offered = (row.name.as_str(), row.state, row.button.as_str(), row.line.as_str());
+                (c.settings.open
+                    && c.settings.page == DOWNLOADS_PAGE
+                    && offered == ("Stem splitter", 0, "Download", "Not downloaded · 84 MB"))
+                    .then_some(())
+                    .ok_or(format!("open {} page {} {offered:?}", c.settings.open, c.settings.page))
+            }),
+        ),
+        DoC("stems: close Settings", Box::new(|_, ctl| ctl.borrow_mut().close_settings())),
         DoC(
             "audio chords: undo every step and hide the rows",
             Box::new(move |a, ctl| {
