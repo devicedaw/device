@@ -307,7 +307,7 @@ component FilesPane inherits Rectangle {
             sort-ta := TouchArea { clicked => { Studio.files-sort-open-menu(!Studio.files-sort-open); } }
         }
     }
-    Rectangle { x: 0; y: root.list-y; width: root.width; height: 0.5px; background: Tokens.line-separator; }
+    Rectangle { x: 0; y: root.list-y; width: root.width; height: max(0.5px, 1phx); background: Tokens.line-separator; }
 
     Rectangle {
         x: 0; y: root.list-y + 0.5px; width: root.width; height: root.height - root.list-y - 0.5px;
@@ -396,7 +396,7 @@ component Browser inherits Panel {
         TouchArea { x: -2px; y: -4px; width: 16px; height: 20px; clicked => { Studio.browser-forward(); } }
     }
     // Section separator (01/05/06: 0.5 pt at panel y 27).
-    Rectangle { x: 0; y: 27px; width: root.width; height: 0.5px; background: Tokens.line-separator; }
+    Rectangle { x: 0; y: 27px; width: root.width; height: max(0.5px, 1phx); background: Tokens.line-separator; }
     // Search field (real: filters the tree)
     Field {
         x: 8.5px; y: 34px; width: 235px; height: 20px; border-radius: 10px;
@@ -452,7 +452,7 @@ component Browser inherits Panel {
             accessible-role: list-item;
             accessible-label: row.label;
             if row.selected: Rectangle { background: Tokens.ink(#2a2b2f); }
-            for k in row.depth: Rectangle { x: 14px + k * 7px; y: -4px; width: 0.5px; height: 22px; background: Tokens.line-separator; }
+            for k in row.depth: Rectangle { x: 14px + k * 7px; y: -4px; width: max(0.5px, 1phx); height: 22px; background: Tokens.line-separator; }
             if row.expander != 0: Icon {
                 x: 10px + parent.indent; width: 11px; height: 11px;
                 d: row.expander == 2 ? Icons.chevron-down : Icons.chevron-right; ink: Tokens.ink(#a7a7aa);
@@ -752,7 +752,7 @@ component Timeline inherits Panel {
             TouchArea { x: 30px; width: 14.2px; clicked => { Studio.snap-menu-toggle(parent.absolute-position.x + parent.width, (parent.absolute-position.y - Studio.menu-dy) + parent.height); } }
         }
     }
-    Rectangle { x: 0; y: 27px; width: root.width; height: 0.5px; background: Tokens.line-separator; }
+    Rectangle { x: 0; y: 27px; width: root.width; height: max(0.5px, 1phx); background: Tokens.line-separator; }
 
     // ---- lanes: wgpu texture (ruler + lanes + master lane) ----
     lanes := Rectangle {
@@ -831,7 +831,7 @@ component Timeline inherits Panel {
     AddTrackButton { x: 0; y: 27.5px; width: 184px; height: 39px; }
     SongRowsButton { x: 156px; y: 36.8px; }
     if SongUi.shown: SongRowHeaders { x: 0; y: 66.5px; width: Tokens.lane-x - 0.5px; height: SongUi.rows-h; }
-    Rectangle { x: 0; y: 66px; width: Tokens.lane-x; height: 0.5px; background: Tokens.line-separator; }
+    Rectangle { x: 0; y: 66px; width: Tokens.lane-x; height: max(0.5px, 1phx); background: Tokens.line-separator; }
     track-area := Rectangle {
         x: 0; y: 66.5px + SongUi.rows-h; width: Tokens.lane-x - 0.5px; height: root.height - self.y - Studio.master-h - 0.5px - Studio.pinned-h;
         clip: true;
@@ -882,7 +882,7 @@ component Timeline inherits Panel {
                 clicked => { Studio.auto-add-extra(e.track-id, e.index); }
                 if parent.hot: Icon { x: (17px - 8.5px) / 2; y: 3.4px; width: 8.5px; height: 8.5px; d: Icons.plus; stroke-width: 1.4px; ink: add-ta.has-hover ? Tokens.ink(#ffffffe6) : Tokens.ink(#ffffff99); }
             }
-            Rectangle { y: 40px; height: 0.5px; background: Tokens.line-separator; }
+            Rectangle { y: 40px; height: max(0.5px, 1phx); background: Tokens.line-separator; }
         }
         property <length> tracks-end: Studio.tracks-height - Studio.scroll-y;
         // Fills the column below the last track (at least one track high) and runs on under the
@@ -906,10 +906,10 @@ component Timeline inherits Panel {
         // Group divider above the first return row.
         Rectangle { y: 0; height: 1.5px; background: Tokens.ink(#5a5b60); }
     }
-    Rectangle { x: Tokens.lane-x - 0.5px; y: 27.5px; width: 0.5px; height: root.height - 27.5px; background: Tokens.line-separator; }
+    Rectangle { x: Tokens.lane-x - 0.5px; y: 27.5px; width: max(0.5px, 1phx); height: root.height - 27.5px; background: Tokens.line-separator; }
 
     // ---- master row (36 px; 76 px with the automation row) ----
-    Rectangle { x: 0; y: root.height - Studio.master-h - 0.5px; width: Tokens.lane-x - 0.5px; height: 0.5px; background: Tokens.line-separator; }
+    Rectangle { x: 0; y: root.height - Studio.master-h - 0.5px; width: Tokens.lane-x - 0.5px; height: max(0.5px, 1phx); background: Tokens.line-separator; }
     MasterHeaderRow {
         edit-done => { root.focus-main(); }
         x: 0; y: root.height - Studio.master-h; width: Tokens.lane-x - 0.5px; height: Studio.master-h;
@@ -1078,7 +1078,7 @@ component Inspector inherits Rectangle {
             height: parent.height * parent.height / (sends-list.rows * sends-list.cell-h + 6px); border-radius: 1px; background: Tokens.ink(#ffffff33);
         }
     }
-    Rectangle { visible: !Studio.sel-master; x: 10px; y: 128 * StripMetrics.u - 0.5px; width: 150px; height: 0.5px; background: Tokens.ink(#ffffff14); }
+    Rectangle { visible: !Studio.sel-master; x: 10px; y: 128 * StripMetrics.u - 0.5px; width: 150px; height: max(0.5px, 1phx); background: Tokens.ink(#ffffff14); }
 
     // The master's strip: trim and pan in one column over M (no input, output, sends, width or mono).
     if Studio.sel-master: Rectangle {
@@ -1197,9 +1197,9 @@ component BottomPanel inherits Panel {
     property <length> head-y: Studio.panels-stacked ? Studio.stack-h : 0px;
     if root.devices-on: Inspector { x: 0; y: root.head-y; width: 254.5px; height: root.height - root.head-y; focus-main => { root.focus-main(); } }
     if root.clip-on && root.clip-h > 0px: ClipSidebar { x: 0; y: root.clip-y - 27px; width: 254.5px; height: root.clip-h + 27px; focus-main => { root.focus-main(); } }
-    Rectangle { x: 254.5px; y: 0; width: 0.5px; height: root.height; background: Tokens.line-separator; }
-    if root.head-y > 0px: Rectangle { x: 0; y: root.head-y; width: root.width; height: 0.5px; background: Tokens.line-separator; }
-    Rectangle { x: 0; y: root.head-y + 26.5px; width: root.width; height: 0.5px; background: Tokens.line-separator; }
+    Rectangle { x: 254.5px; y: 0; width: max(0.5px, 1phx); height: root.height; background: Tokens.line-separator; }
+    if root.head-y > 0px: Rectangle { x: 0; y: root.head-y; width: root.width; height: max(0.5px, 1phx); background: Tokens.line-separator; }
+    Rectangle { x: 0; y: root.head-y + 26.5px; width: root.width; height: max(0.5px, 1phx); background: Tokens.line-separator; }
     // Clip / Devices tabs (real: switch the bottom panel content)
     // The master has no clips, so only Devices.
     if !Studio.sel-master: Label {
@@ -1215,7 +1215,7 @@ component BottomPanel inherits Panel {
     // Pattern clips: Sequencer / Piano roll tabs.
     if root.clip-on && Studio.seq-tabs: Rectangle {
         y: root.head-y;
-        Rectangle { x: 336px; y: 8px; width: 0.5px; height: 11px; background: Tokens.line-separator; }
+        Rectangle { x: 336px; y: 8px; width: max(0.5px, 1phx); height: 11px; background: Tokens.line-separator; }
         Label {
             x: 347px; y: 7px; text: "Sequencer";
             color: Studio.seq-visible ? Tokens.text-bright : Tokens.text-tertiary; font-size: 10px; font-weight: Studio.seq-visible ? 600 : 500;
@@ -1834,8 +1834,8 @@ export component AppWindow inherits Window {
                 items: Studio.snap-menu-items;
                 font-size: 9.35px; text-x: 10.2px; check-x: 17px;
                 picked(i) => { Studio.snap-menu-pick(i); }
-                Rectangle { x: 3px; y: Studio.snap-menu-rule1; width: parent.width - 6px; height: 0.5px; background: Tokens.ink(#ffffff1c); }
-                Rectangle { x: 3px; y: Studio.snap-menu-rule2; width: parent.width - 6px; height: 0.5px; background: Tokens.ink(#ffffff1c); }
+                Rectangle { x: 3px; y: Studio.snap-menu-rule1; width: parent.width - 6px; height: max(0.5px, 1phx); background: Tokens.ink(#ffffff1c); }
+                Rectangle { x: 3px; y: Studio.snap-menu-rule2; width: parent.width - 6px; height: max(0.5px, 1phx); background: Tokens.ink(#ffffff1c); }
             }
         }
         // Routing menu (src/routing.rs): add send, Out, Add track. Anchored at the control that
@@ -1868,7 +1868,7 @@ export component AppWindow inherits Window {
                 active: Studio.sig-menu-active;
                 font-size: 9.35px; text-x: 10.2px; check-x: 17px;
                 picked(i) => { Studio.sig-menu-pick(i); }
-                Rectangle { x: 3px; y: Studio.sig-menu-rule; width: parent.width - 6px; height: 0.5px; background: Tokens.ink(#ffffff1c); }
+                Rectangle { x: 3px; y: Studio.sig-menu-rule; width: parent.width - 6px; height: max(0.5px, 1phx); background: Tokens.ink(#ffffff1c); }
             }
             if Studio.key-menu-open: KeyPicker { x: header.transport-x + 808px; y: 66.4px; }
         }

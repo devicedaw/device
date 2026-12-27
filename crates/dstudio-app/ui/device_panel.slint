@@ -715,8 +715,8 @@ component DynamicsStrip inherits Rectangle {
         clip: true;
         accessible-role: slider; accessible-label: root.s.thresh-label; accessible-value: root.s.thresh-value;
         for t in root.s.ticks: Rectangle {
-            y: t.y; height: 0.5px; width: parent.width;
-            if t.rule: Rectangle { x: 30px * zm; width: parent.width - 30px * zm; height: 0.5px; background: Tokens.ink(#ffffff0d); }
+            y: t.y; height: max(0.5px, 1phx); width: parent.width;
+            if t.rule: Rectangle { x: 30px * zm; width: parent.width - 30px * zm; height: max(0.5px, 1phx); background: Tokens.ink(#ffffff0d); }
         }
         Path {
             viewbox-width: parent.width / 1px; viewbox-height: parent.height / 1px;
@@ -988,7 +988,7 @@ component SamplerBody inherits Rectangle {
     property <float> zm: PanelStyle.z;
 
     for p[i] in root.s.pads: PadCell { device: root.device; which: 0; index: i; p: p; accent: root.accent; }
-    if root.s.divider-x > 0: Rectangle { x: root.s.divider-x; y: 42px * zm; width: 0.5px; height: 256px * zm; background: PanelStyle.line; }
+    if root.s.divider-x > 0: Rectangle { x: root.s.divider-x; y: 42px * zm; width: max(0.5px, 1phx); height: 256px * zm; background: PanelStyle.line; }
     if root.s.sub-visible: Rectangle {
         x: root.s.sub-x; y: root.s.sub-y; width: root.s.sub-w; height: root.s.sub-h;
         border-radius: 5px * zm; background: Tokens.ink(#25262b); border-width: 0.5px; border-color: PanelStyle.edge;
@@ -1140,7 +1140,7 @@ component FieldView inherits Rectangle {
         clip: true;
         accessible-role: groupbox; accessible-label: root.f.name; accessible-value: root.f.readout;
         for t in root.f.ticks: Rectangle {
-            x: root.f.plot-x; y: t.y; height: 0.5px; width: root.f.plot-w;
+            x: root.f.plot-x; y: t.y; height: max(0.5px, 1phx); width: root.f.plot-w;
             background: t.rule ? Tokens.ink(#ffffff0d) : transparent;
         }
         Path {
@@ -1483,7 +1483,7 @@ component TargetList inherits Rectangle {
         x: root.width - 14px * zm; y: 1px * zm; icon: Icons.plus; label: "Add target";
         clicked => { Studio.mod-add-menu(root.device, root.m.slot, self.absolute-position.x, (self.absolute-position.y - Studio.menu-dy) + self.height + 2px); }
     }
-    Rectangle { x: 0; y: 27px * zm; width: root.width; height: 0.5px; background: PanelStyle.line; }
+    Rectangle { x: 0; y: 27px * zm; width: root.width; height: max(0.5px, 1phx); background: PanelStyle.line; }
     if root.m.targets.length == 0: Text {
         x: 0; y: 34px * zm; height: 20px * zm; text: "No mappings yet."; vertical-alignment: center;
         color: PanelStyle.caption; font-size: 11.5px * zm; font-weight: 600; letter-spacing: 0.01 * 11.5px * zm;
@@ -1493,7 +1493,7 @@ component TargetList inherits Rectangle {
         content-height: root.m.targets-h;
         for t[i] in root.m.targets: Rectangle {
             x: 0; y: t.y - 12px * zm; width: root.width; height: 24px * zm;
-            if t.group != "" && i > 0: Rectangle { x: 0; y: -28.5px * zm; width: root.width; height: 0.5px; background: PanelStyle.line; }
+            if t.group != "" && i > 0: Rectangle { x: 0; y: -28.5px * zm; width: root.width; height: max(0.5px, 1phx); background: PanelStyle.line; }
             if t.group != "": Text {
                 x: 0; y: -22px * zm; width: root.width; height: 20px * zm; text: t.group; color: PanelStyle.caption;
                 font-size: 11px * zm; font-weight: 600; vertical-alignment: center; overflow: elide;
@@ -1745,7 +1745,7 @@ export component CardHeader inherits Rectangle {
         x: root.remove-x; y: (root.height - self.height) / 2; icon: Icons.close; label: root.card.instrument ? "Remove instrument" : root.chain ? "Remove chain" : "Remove effect";
         clicked => { Studio.device-remove(root.card.id); }
     }
-    Rectangle { x: 0; y: root.height - 0.5px; width: root.width; height: 0.5px; background: Tokens.ink(#ffffff14); }
+    Rectangle { x: 0; y: root.height - 0.5px; width: root.width; height: max(0.5px, 1phx); background: Tokens.ink(#ffffff14); }
 }
 
 // Modulator body: the targets in a box on the right (the picture is the card's canvas,
@@ -1770,7 +1770,7 @@ component ChainBody inherits Rectangle {
         // Typing replaces the field's binding: show the model's name again when the macro or its name changes.
         property <string> shown: root.card.modv.slot + ":" + root.card.modv.macro-name;
         changed shown => { name-in.text = root.card.modv.macro-name; }
-        Rectangle { x: 0; y: 8px; width: 0.5px; height: parent.height - 16px; background: PanelStyle.line; }
+        Rectangle { x: 0; y: 8px; width: max(0.5px, 1phx); height: parent.height - 16px; background: PanelStyle.line; }
         Rectangle {
             x: 10px * zm; y: 10px * zm; width: parent.width - 20px * zm; height: 22px * zm; border-radius: 5px * zm;
             background: PanelStyle.box; border-width: name-in.has-focus ? 1px : 0px; border-color: root.card.accent;

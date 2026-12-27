@@ -90,9 +90,9 @@ export component SongRowHeaders inherits Rectangle {
     RowName { y: 0.3px; text: "Tempo"; }
     RangeText { y: 3px; text: SongUi.tempo-hi; }
     RangeText { y: 12.9px; text: SongUi.tempo-lo; }
-    Rectangle { x: 0; y: 24.15px; width: parent.width; height: 0.5px; background: Tokens.line-separator; }
+    Rectangle { x: 0; y: 24.15px; width: parent.width; height: max(0.5px, 1phx); background: Tokens.line-separator; }
     RowName { y: 24px; text: "Chords"; }
-    Rectangle { x: 0; y: parent.height - 0.5px; width: parent.width; height: 0.5px; background: Tokens.line-separator; }
+    Rectangle { x: 0; y: parent.height - 0.5px; width: parent.width; height: max(0.5px, 1phx); background: Tokens.line-separator; }
 }
 
 // Texts over the rows in the lanes; y 0 is the top of the Tempo row.

@@ -340,7 +340,7 @@ export component AssistantPanel inherits Panel {
         tooltip: Studio.assistant-full ? "Timeline height" : "Full height";
         clicked => { Studio.chat-toggle-full(); }
     }
-    Rectangle { x: 0; y: 27.2px - 0.425px; width: root.width; height: 0.425px; background: Tokens.ink(#2c2d30); }
+    Rectangle { x: 0; y: 27.2px - 0.425px; width: root.width; height: max(0.425px, 1phx); background: Tokens.ink(#2c2d30); }
 
     // ---- composer card geometry (bottom-anchored, 8 px inset) ----
     property <length> notice-h: Studio.chat-notice ? 28.05px : 0px;   // 6 + 20 + 6 + 1 px rule
