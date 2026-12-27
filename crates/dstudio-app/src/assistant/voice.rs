@@ -1,13 +1,13 @@
 //! The assistant's voice input on the UI thread (spec 024): the mic button and talk key start
 //! and stop listening, the take is turned into text on a worker thread, and the text goes into
-//! the composer (or is sent, with Auto-send). Settings › Downloads gets the speech model.
+//! the composer (or is sent, with Auto-send). Settings › Downloads (src/downloads.rs) gets the speech model.
 //! The audio side is the engine's voice tap; recognition itself is in src/voice.rs.
 
 use crate::controller::{Controller, JobResult};
+use crate::downloads::Download;
 use crate::voice::{self, Take};
-use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+const NEEDS_MODEL: &str = "Download speech recognition in Settings › Downloads to talk to the assistant";
 
 /// Where voice input is.
 #[derive(Default)]
@@ -18,12 +18,6 @@ pub enum Phase {
     Listening { take: Take },
     /// Turning the take into text.
     Working,
-}
-
-/// The speech model download (Settings › Downloads).
-pub struct ModelDownload {
-    pub progress: Arc<AtomicU64>,
-    pub cancel: Arc<AtomicBool>,
 }
 
 #[derive(Default)]
@@ -40,14 +34,6 @@ pub struct Voice {
     pub armed: bool,
     /// Listening was started by holding the talk key (Hold talk key to record).
     pub hold_started: bool,
-    pub download: Option<ModelDownload>,
-    /// The last download failed: shown under the row until the next try.
-    pub download_error: Option<String>,
-    /// Whether the speech model is on disk (checked once, then after each download or removal).
-    pub ready: Option<bool>,
-    /// TEST: where the speech model is looked for instead of voice::model_path() (the
-    /// self-test points it at a missing file, so it runs the same on every machine).
-    pub test_model_path: Option<PathBuf>,
     /// SCREENSHOT-ONLY: keep the listening level as set (no engine input in `--state` renders).
     pub frozen: bool,
     /// TEST: the next take's text instead of running the model (self-test, screenshots).
@@ -92,21 +78,6 @@ pub fn is_talk_key(text: &str) -> bool {
 }
 
 impl Controller {
-    fn speech_model_path(&self) -> Option<PathBuf> {
-        self.voice.test_model_path.clone().or_else(voice::model_path)
-    }
-
-    fn speech_model(&self) -> Option<PathBuf> {
-        self.speech_model_path().filter(|p| voice::model_ready(p))
-    }
-
-    /// The speech model is downloaded (cached; see `Voice::ready`).
-    pub fn speech_model_ready(&mut self) -> bool {
-        let ready = self.voice.ready.unwrap_or_else(|| self.speech_model().is_some());
-        self.voice.ready = Some(ready);
-        ready
-    }
-
     /// The mic button: start listening, or stop and recognise.
     pub fn voice_mic(&mut self) {
         match self.voice.phase {
@@ -174,10 +145,8 @@ impl Controller {
         if !matches!(self.voice.phase, Phase::Idle) {
             return;
         }
-        if self.voice.fixture_text.is_none() && self.speech_model().is_none() {
-            self.set_status("Download speech recognition in Settings › Downloads to talk to the assistant", 6);
-            self.open_settings();
-            self.settings_page(5);
+        if self.voice.fixture_text.is_none() && self.downloaded(Download::Speech).is_none() {
+            self.ask_to_download(NEEDS_MODEL);
             return;
         }
         if self.rec.recording {
@@ -217,8 +186,8 @@ impl Controller {
             self.set_status("Didn't catch that", 3);
             return;
         }
-        let Some(model) = self.speech_model() else {
-            self.set_status("Download speech recognition in Settings › Downloads to talk to the assistant", 6);
+        let Some(model) = self.downloaded(Download::Speech) else {
+            self.set_status(NEEDS_MODEL, 6);
             return;
         };
         let language = self.settings.prefs.voice.language.clone();
@@ -255,9 +224,6 @@ impl Controller {
                 self.voice_stop();
             }
         }
-        if self.voice.download.is_some() {
-            self.ui_dirty = true;
-        }
     }
 
     pub fn finish_voice(&mut self, result: Result<String, String>) {
@@ -281,81 +247,6 @@ impl Controller {
         if !self.assistant_open {
             self.assistant_open = true;
         }
-    }
-
-    // ------------------------------------------------------------ Settings › Downloads
-
-    /// Download / Cancel / Remove on the speech model's row.
-    pub fn speech_model_action(&mut self) {
-        if let Some(d) = &self.voice.download {
-            d.cancel.store(true, Ordering::Relaxed);
-            return;
-        }
-        let Some(path) = self.speech_model_path() else {
-            self.voice.download_error = Some("Device can't find a folder for downloads on this computer.".into());
-            self.ui_dirty = true;
-            return;
-        };
-        if voice::model_ready(&path) {
-            if self.voice.listening() || matches!(self.voice.phase, Phase::Working) {
-                return;
-            }
-            self.voice.ready = None;
-            match std::fs::remove_file(&path) {
-                Ok(()) => self.set_status("Speech recognition removed", 3),
-                Err(e) => self.set_status(format!("Couldn't remove speech recognition: {e}"), 5),
-            }
-            self.ui_dirty = true;
-            return;
-        }
-        let progress = Arc::new(AtomicU64::new(0));
-        let cancel = Arc::new(AtomicBool::new(false));
-        self.voice.download = Some(ModelDownload { progress: progress.clone(), cancel: cancel.clone() });
-        self.voice.download_error = None;
-        let tx = self.jobs_tx.clone();
-        let url = std::env::var("DSTUDIO_SPEECH_MODEL_URL").unwrap_or_else(|_| voice::MODEL.url.to_string());
-        self.pending_jobs += 1;
-        let spawned = std::thread::Builder::new().name("speech-model".into()).spawn(move || {
-            let m = &voice::MODEL;
-            let r = voice::download(&url, m.sha256, m.bytes, &path, &progress, &cancel);
-            let _ = tx.send(JobResult::SpeechModel(r));
-        });
-        if spawned.is_err() {
-            self.pending_jobs -= 1;
-            self.voice.download = None;
-            self.voice.download_error = Some("Couldn't start the download.".into());
-        }
-        self.ui_dirty = true;
-    }
-
-    pub fn finish_speech_model(&mut self, result: Result<(), String>) {
-        let cancelled = self.voice.download.take().is_some_and(|d| d.cancel.load(Ordering::Relaxed));
-        self.voice.ready = None;
-        match result {
-            Ok(()) => self.set_status("Speech recognition is ready: click the mic in the assistant to talk", 5),
-            Err(_) if cancelled => {}
-            Err(e) => self.voice.download_error = Some(e),
-        }
-        self.ui_dirty = true;
-    }
-
-    /// Settings › Downloads row: (state, button, status line, progress 0..1).
-    /// State: 0 not downloaded, 1 downloading, 2 ready.
-    pub fn speech_model_row(&self) -> (i32, &'static str, String, f32) {
-        let size = voice::size_label(voice::MODEL.bytes);
-        if let Some(d) = &self.voice.download {
-            let got = d.progress.load(Ordering::Relaxed);
-            let f = (got as f64 / voice::MODEL.bytes as f64).clamp(0.0, 1.0) as f32;
-            return (1, "Cancel", format!("Downloading… {} of {size}", voice::size_label(got)), f);
-        }
-        if self.voice.ready.unwrap_or_else(|| self.speech_model().is_some()) {
-            return (2, "Remove", format!("Downloaded · {size}"), 1.0);
-        }
-        let line = match &self.voice.download_error {
-            Some(e) => e.clone(),
-            None => format!("Not downloaded · {size}"),
-        };
-        (0, "Download", line, 0.0)
     }
 }
 

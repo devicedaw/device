@@ -20,6 +20,7 @@
 //!              [--theme <dark|light>  (draw in that theme instead of the saved one; not saved)]
 //! ```
 
+use crate::downloads::DOWNLOADS_PAGE;
 use crate::review_states::{CLIP_FADES_REVIEW, CLIP_MENU_BOUNCE, CLIP_TAKES_REVIEW, ZOOM_FIT_REVIEW};
 use crate::{controller, feedback, selftest, settings_search, showcase, timeline};
 use std::path::PathBuf;
@@ -110,7 +111,7 @@ pub(crate) struct Args {
     pub settings_search_review: Option<&'static str>,
     /// review-settings-help: Settings › Audio with Buffer size's (i) hovered, its help showing.
     pub settings_help_review: bool,
-    /// review-settings-privacy: Settings › Privacy (6); review-settings-downloads: Downloads (5).
+    /// review-settings-privacy: Settings › Privacy or review-settings-downloads: Downloads.
     pub settings_page_review: Option<usize>,
     /// review-settings-downloads-progress / -ready: the speech model row downloading (false) or
     /// downloaded (true).
@@ -868,13 +869,13 @@ pub(crate) fn parse_args() -> Result<Args, String> {
                 }
                 st @ ("review-settings-privacy" | "review-settings-downloads") => {
                     a.reference_default = true;
-                    a.settings_page_review = Some(if st.ends_with("privacy") { settings_search::PRIVACY_PAGE } else { 6 });
+                    a.settings_page_review = Some(if st.ends_with("privacy") { settings_search::PRIVACY_PAGE } else { DOWNLOADS_PAGE });
                 }
                 // Voice input (spec 024): Downloads with the speech model part way down (31 of 82 MB)
                 // or downloaded.
                 st @ ("review-settings-downloads-progress" | "review-settings-downloads-ready") => {
                     a.reference_default = true;
-                    a.settings_page_review = Some(6);
+                    a.settings_page_review = Some(DOWNLOADS_PAGE);
                     a.speech_model_review = Some(st.ends_with("ready"));
                 }
                 "review-settings-help" => {

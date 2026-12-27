@@ -141,7 +141,7 @@ pub const TRACK_COLOR_GRID: [u8; 43] = [
 ];
 
 /// Colours new tracks cycle through: the first 13, as before the grid.
-const TRACK_CYCLE: usize = 13;
+pub(crate) const TRACK_CYCLE: usize = 13;
 
 /// Number of track colours.
 pub fn track_palette_len() -> usize {

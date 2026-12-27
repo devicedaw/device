@@ -147,8 +147,8 @@ pub enum JobResult {
     Heard(crate::hear::HeardClip),
     /// Voice input: the recognised text of a take (spec 024).
     Voice(Result<String, String>),
-    /// Settings › Downloads: the speech model download finished.
-    SpeechModel(Result<(), String>),
+    /// Settings › Downloads: a model's download finished.
+    Download(crate::downloads::Download, Result<(), String>),
     /// File › Import Ableton Live Set… read and its samples decoded (src/live/import.rs).
     LiveSet(Box<crate::live::import::LiveSetJob>),
 }
@@ -355,6 +355,8 @@ pub enum MenuAction {
     AudioChords,
     /// The notes an audio clip plays, on a new track.
     Transcribe,
+    /// Audio clip menu: each stem on its own new track (src/clip_render.rs).
+    SplitStems,
 }
 
 #[derive(Debug, Default)]
@@ -588,6 +590,7 @@ pub struct Controller {
     pub tour: crate::tour::Tour,
     /// The assistant's voice input (spec 024, assistant/voice.rs).
     pub voice: crate::assistant::voice::Voice,
+    pub downloads: crate::downloads::Downloads,
     pub provider: Arc<Provider>,
     /// Where the assistant's API key is kept (src/api_key.rs).
     pub key_store: crate::api_key::KeyStore,
@@ -618,6 +621,7 @@ pub struct Controller {
     // ---- MIDI input (src/midi_in.rs) ----
     pub midi_in: crate::midi_in::MidiInState,
     pub(crate) midi_inputs_model: Rc<VecModel<crate::MidiInputRow>>,
+    pub(crate) downloads_model: Rc<VecModel<crate::DownloadRow>>,
     // ---- plugin devices (src/devices.rs) ----
     pub devices: crate::devices::DevicesUi,
     /// Chain card whose open name field saves the chain ("Save as…", src/devices_ui/chain_presets.rs).
@@ -783,6 +787,7 @@ impl Controller {
             assistant: AssistantState::default(),
             tour: crate::tour::Tour::default(),
             voice: crate::assistant::voice::Voice::default(),
+            downloads: crate::downloads::Downloads::default(),
             provider: Arc::new(Provider::Unavailable),
             key_store: crate::api_key::KeyStore::System,
             mcp: crate::mcp::McpState::default(),
@@ -807,6 +812,7 @@ impl Controller {
             settings_menu_model: Rc::new(VecModel::default()),
             midi_in: Default::default(),
             midi_inputs_model: Rc::new(VecModel::default()),
+            downloads_model: Rc::new(VecModel::default()),
             devices: Default::default(),
             chain_save_as: None,
             tree_model: Rc::new(VecModel::default()),
@@ -880,6 +886,7 @@ impl Controller {
         s.set_undo_history_rows(ModelRc::from(self.undo_history_model.clone()));
         s.set_settings_menu_items(ModelRc::from(self.settings_menu_model.clone()));
         s.set_midi_inputs(ModelRc::from(self.midi_inputs_model.clone()));
+        s.set_downloads(ModelRc::from(self.downloads_model.clone()));
         s.set_tree(ModelRc::from(self.tree_model.clone()));
         s.set_files(ModelRc::from(self.files_model.clone()));
         s.set_files_guides(ModelRc::from(self.files_guides_model.clone()));
@@ -1741,7 +1748,7 @@ impl Controller {
                 JobResult::ClipRendered(r) => self.finish_clip_render(*r),
                 JobResult::Heard(r) => self.finish_listening(r),
                 JobResult::Voice(r) => self.finish_voice(r),
-                JobResult::SpeechModel(r) => self.finish_speech_model(r),
+                JobResult::Download(what, r) => self.finish_download(what, r),
                 JobResult::LiveSet(job) => self.finish_live_set(*job),
                 JobResult::Relinked { doc_epoch, folder, found } => self.finish_relink(doc_epoch, &folder, found),
                 JobResult::Reloaded { asset, doc_epoch, result } => {
@@ -3104,7 +3111,7 @@ impl Controller {
         // Voice input (spec 024): the mic's look, and recognised text into the composer.
         s.set_voice_state(self.voice.ui_state());
         s.set_voice_level(self.voice.level);
-        let ready = self.speech_model_ready();
+        let ready = self.is_downloaded(crate::downloads::Download::Speech);
         s.set_voice_ready(ready);
         if let Some(text) = self.voice.draft.take() {
             let cur = s.get_chat_draft();

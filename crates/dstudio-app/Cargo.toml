@@ -13,6 +13,7 @@ path = "src/main.rs"
 [dependencies]
 dstudio-core = { path = "../dstudio-core" }
 dstudio-engine = { path = "../dstudio-engine" }
+dstudio-stems = { path = "../dstudio-stems" }
 # Exact pins: Slint's wgpu interop is behind `unstable-wgpu-30` and is tied to a
 # wgpu major (see docs/adr/0001-ui-rendering.md). `unstable-winit-030` is only
 # used for the macOS transparent-titlebar window attributes hook.

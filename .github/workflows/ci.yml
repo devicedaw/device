@@ -307,6 +307,16 @@ jobs:
           sum="sha256sum"; command -v sha256sum >/dev/null || sum="shasum -a 256"
           echo "c2085835d3f50733e2ff6e4b41ae8a2b8d8110461e18821b09a15c40c42d1cca  $f" | $sum -c -
           echo "DSTUDIO_SPEECH_MODEL=$f" >> "$GITHUB_ENV"
+      # Split into stems' test (crates/dstudio-stems) runs the model the app downloads (84 MB).
+      - name: Rust workspace — model for the stem splitting test
+        if: steps.changes.outputs.rust == 'true' && !cancelled()
+        shell: bash
+        run: |
+          f="$RUNNER_TEMP/htdemucs-f16.gguf"
+          curl -fsSL --retry 3 -o "$f" https://huggingface.co/cstr/htdemucs-GGUF/resolve/e24b8c69380f69b5ad96d8fa5d0e01b1aa2867db/htdemucs-f16.gguf
+          sum="sha256sum"; command -v sha256sum >/dev/null || sum="shasum -a 256"
+          echo "4e7c4dcb8ac6315115848ff642ff8465f56b96d0a8ac7450be82acfc3534f006  $f" | $sum -c -
+          echo "DSTUDIO_STEM_MODEL=$f" >> "$GITHUB_ENV"
       - name: Rust workspace — test
         if: steps.changes.outputs.rust == 'true' && !cancelled()
         run: cargo test --workspace --locked --no-fail-fast

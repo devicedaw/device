@@ -3,7 +3,7 @@
 // centred in the main window. Sidebar 153.
 import { Tokens } from "tokens.slint";
 import { Icon, Icons } from "widgets.slint";
-import { Studio, ChoiceItem, MidiInputRow, PluginRow, ShortcutKey, ShortcutRow } from "studio.slint";
+import { Studio, ChoiceItem, MidiInputRow, DownloadRow, PluginRow, ShortcutKey, ShortcutRow } from "studio.slint";
 
 // Checkable popup list (Settings dropdowns, the inspector "In" selector).
 export component ChoiceList inherits Rectangle {
@@ -743,43 +743,50 @@ component PluginsPage inherits Rectangle {
     }
 }
 
-// Settings › Downloads (roadmap G15): optional content to download. One row for now, the speech
-// recognition model for voice input (spec 024, src/assistant/voice.rs): its name and what it is
-// for, a status line (size, progress or the last error), a progress bar while it downloads, and
-// Download / Cancel / Remove.
-component DownloadsPage inherits Rectangle {
-    PageTitle { text: "Downloads"; }
-    SearchHit { y: 66px; width: root.width - 24px; height: 50px; label: "Speech recognition"; }
-    Icon { x: 20.5px + 1px; y: 72px; width: 12px; height: 12px; d: Icons.mic; ink: Tokens.ink(#e5e5e8); stroke-width: 1.2px; }
+// One optional download (src/downloads.rs): its name and what it is for, a status line (size,
+// progress or the last error), a progress bar while it downloads, and Download / Cancel / Remove.
+component DownloadItem inherits Rectangle {
+    in property <DownloadRow> item;
+    in property <string> icon;
+    callback action();
+    property <length> text-w: root.width - 41px - 17px - 90px;
+    height: 70px;
+    SearchHit { y: 0; width: root.width - 24px; height: 58px; label: root.item.name; }
+    Icon { x: 21.5px; y: 6px; width: 12px; height: 12px; d: root.icon; ink: Tokens.ink(#e5e5e8); stroke-width: 1.2px; }
     Text {
-        x: 20.5px + 17px; y: 71px; width: root.width - 41px - 17px - 90px; height: 14px;
-        text: "Speech recognition"; color: Tokens.ink(#e5e5e8); font-size: 10.25px; font-weight: 600; letter-spacing: 0.15px; vertical-alignment: center;
+        x: 37.5px; y: 5px; width: root.text-w; height: 14px;
+        text: root.item.name; color: Tokens.ink(#e5e5e8); font-size: 10.25px; font-weight: 600; letter-spacing: 0.15px; vertical-alignment: center;
     }
     Text {
-        x: 20.5px + 17px; y: 87px; width: root.width - 41px - 17px - 90px; height: 13px;
-        text: "For talking to the assistant. It works on this computer, so nothing you say is sent anywhere.";
-        color: Tokens.text-tertiary; font-size: 9.5px; vertical-alignment: center; overflow: elide;
+        x: 37.5px; y: 21px; width: root.text-w; height: 13px;
+        text: root.item.purpose; color: Tokens.text-tertiary; font-size: 9.5px; vertical-alignment: center; overflow: elide;
     }
     Text {
-        x: 20.5px + 17px; y: 102px; width: root.width - 41px - 17px - 90px; height: 13px;
-        text: Studio.dl-speech-line; color: Tokens.ink(#a6a8ac); font-size: 9.35px; font-weight: 500; vertical-alignment: center; overflow: elide;
+        x: 37.5px; y: 36px; width: root.text-w; height: 13px;
+        text: root.item.line; color: Tokens.ink(#a6a8ac); font-size: 9.35px; font-weight: 500; vertical-alignment: center; overflow: elide;
     }
-    if Studio.dl-speech-state == 1: Rectangle {
-        x: 20.5px + 17px; y: 119px; width: root.width - 41px - 17px - 90px; height: 3px; border-radius: 1.5px; background: Tokens.ink(#292a2f);
-        Rectangle { x: 0; width: parent.width * Studio.dl-speech-progress; height: parent.height; border-radius: 1.5px; background: Tokens.ink(#2752f5); }
+    if root.item.state == 1: Rectangle {
+        x: 37.5px; y: 53px; width: root.text-w; height: 3px; border-radius: 1.5px; background: Tokens.ink(#292a2f);
+        Rectangle { x: 0; width: parent.width * root.item.progress; height: parent.height; border-radius: 1.5px; background: Tokens.ink(#2752f5); }
     }
     Rectangle {
-        x: root.width - 20.5px - 76px; y: 72px; width: 76px; height: 17.25px; border-radius: 8.6px;
-        background: Studio.dl-speech-state == 0 ? (dl-ta.has-hover ? Tokens.ink(#4167f6) : Tokens.ink(#2752f5)) : (dl-ta.has-hover ? Tokens.ink(#34353b) : Tokens.ink(#292a2f));
-        accessible-role: button; accessible-label: Studio.dl-speech-button + " speech recognition";
-        Text { text: Studio.dl-speech-button; color: Studio.dl-speech-state == 0 ? #ffffff : Tokens.ink(#ffffff); font-size: 10px; font-weight: 500; horizontal-alignment: center; vertical-alignment: center; }
-        dl-ta := TouchArea { mouse-cursor: pointer; clicked => { Studio.dl-speech-action(); } }
+        x: root.width - 20.5px - 76px; y: 6px; width: 76px; height: 17.25px; border-radius: 8.6px;
+        background: root.item.state == 0 ? (ta.has-hover ? Tokens.ink(#4167f6) : Tokens.ink(#2752f5)) : (ta.has-hover ? Tokens.ink(#34353b) : Tokens.ink(#292a2f));
+        accessible-role: button; accessible-label: root.item.button + " " + root.item.name;
+        Text { text: root.item.button; color: root.item.state == 0 ? #ffffff : Tokens.ink(#ffffff); font-size: 10px; font-weight: 500; horizontal-alignment: center; vertical-alignment: center; }
+        ta := TouchArea { mouse-cursor: pointer; clicked => { root.action(); } }
     }
-    Rectangle { x: 20.5px; y: 133px; width: root.width - 41px; height: 0.75px; background: Tokens.ink(#2c2d30); }
-    Text {
-        x: 20.5px; y: 142px; width: root.width - 41px; height: 14px;
-        text: "More optional content, such as a sound library for the sampler, will be listed here.";
-        color: Tokens.text-tertiary; font-size: 9.5px; vertical-alignment: center; overflow: elide;
+    Rectangle { x: 20.5px; y: 67px; width: root.width - 41px; height: 0.75px; background: Tokens.ink(#2c2d30); }
+}
+
+// Settings › Downloads (roadmap G15): optional content to download, one row each.
+component DownloadsPage inherits Rectangle {
+    PageTitle { text: "Downloads"; }
+    for row[i] in Studio.downloads: DownloadItem {
+        x: 0; y: 66px + i * 70px; width: root.width;
+        item: row;
+        icon: i == 0 ? Icons.mic : Icons.wave;
+        action => { Studio.download-action(i); }
     }
 }
 

@@ -1,0 +1,15 @@
+[package]
+name = "dstudio-stems"
+description = "Splits a mix into drums, bass, vocals and the rest, on this computer"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+matrixmultiply = "0.3"
+rayon = "1"
+thiserror.workspace = true
+
+[[bench]]
+name = "stems"
+harness = false

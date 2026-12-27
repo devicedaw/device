@@ -5,6 +5,7 @@ use super::{STEP_PERIOD, run_dir};
 use crate::Studio;
 use crate::assistant::panel::EntryKind;
 use crate::controller::{BottomTab, Controller};
+use crate::downloads::{DOWNLOADS_PAGE, Download};
 use dstudio_core::assistant::Mode;
 use dstudio_core::{ClipId, PPQ, TrackKind, db_to_gain};
 use slint::platform::{Key, WindowEvent};
@@ -2263,8 +2264,7 @@ pub(super) fn steps() -> Vec<Step> {
             "voice: with no speech model, click the mic",
             Box::new(|_, ctl| {
                 let mut c = ctl.borrow_mut();
-                c.voice.test_model_path = Some(std::env::temp_dir().join("dstudio-selftest-no-speech-model.bin"));
-                c.voice.ready = None;
+                c.downloads.look_at(Download::Speech, std::env::temp_dir().join("dstudio-selftest-no-speech-model.bin"));
             }),
         ),
         Do("voice: the mic button", Box::new(|a| a.global::<Studio>().invoke_voice_mic())),
@@ -2272,15 +2272,16 @@ pub(super) fn steps() -> Vec<Step> {
             "voice: Settings › Downloads opened with the speech model to download; not listening",
             Box::new(|c, a| {
                 let s = a.global::<Studio>();
+                let speech = s.get_downloads().row_data(0).unwrap_or_default();
                 (c.settings.open
-                    && c.settings.page == 5
+                    && c.settings.page == DOWNLOADS_PAGE
                     && s.get_voice_state() == 0
                     && !s.get_voice_ready()
-                    && s.get_dl_speech_state() == 0
-                    && s.get_dl_speech_button() == "Download"
-                    && s.get_dl_speech_line() == "Not downloaded · 82 MB")
+                    && speech.state == 0
+                    && speech.button == "Download"
+                    && speech.line == "Not downloaded · 82 MB")
                     .then_some(())
-                    .ok_or(format!("settings {} page {} line {:?}", c.settings.open, c.settings.page, s.get_dl_speech_line()))
+                    .ok_or(format!("settings {} page {} line {:?}", c.settings.open, c.settings.page, speech.line))
             }),
         ),
         DoC(

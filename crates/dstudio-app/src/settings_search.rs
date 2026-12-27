@@ -6,6 +6,7 @@
 //! in step.
 
 use crate::controller::Controller;
+use crate::downloads::DOWNLOADS_PAGE;
 use crate::settings::PAGES;
 
 /// A searchable setting: its page (index into [PAGES]), its label as shown, other words someone
@@ -200,7 +201,8 @@ pub const ENTRIES: &[Entry] = &[
         "Imported audio whose tempo Device finds plays at the project's tempo.",
     ),
     // Downloads
-    e(6, "Speech recognition", &["download", "voice", "speech", "dictation", "model", "install", "microphone"], ""),
+    e(DOWNLOADS_PAGE, "Speech recognition", &["download", "voice", "speech", "dictation", "model", "install", "microphone"], ""),
+    e(DOWNLOADS_PAGE, "Stem splitter", &["download", "stems", "split", "separate", "drums", "bass", "vocals", "model", "install"], ""),
     // Privacy
     e(
         PRIVACY_PAGE,
@@ -295,6 +297,7 @@ impl Controller {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::downloads::Download;
 
     const PAGE_COMPONENTS: [(&str, usize); 8] = [
         ("GeneralPage", 0),
@@ -303,7 +306,7 @@ mod tests {
         ("PluginsPage", 3),
         ("ShortcutsPage", 4),
         ("FilesPage", FILES_PAGE),
-        ("DownloadsPage", 6),
+        ("DownloadsPage", DOWNLOADS_PAGE),
         ("PrivacyPage", PRIVACY_PAGE),
     ];
 
@@ -354,7 +357,7 @@ mod tests {
             ["Talk key", "Hold talk key to record", "Input device", "Voice input", "Mute audio input", "Speech recognition"]
         );
         assert_eq!(page_slots("telemetry"), [-1, -1, -1, -1, -1, -1, -1, 0]);
-        assert_eq!(PAGES[PRIVACY_PAGE], "Privacy");
+        assert_eq!((PAGES[DOWNLOADS_PAGE], PAGES[PRIVACY_PAGE]), ("Downloads", "Privacy"));
         assert!(!PAGES.contains(&"Account") && !PAGES.contains(&"Usage"), "hidden (roadmap Q3)");
         assert!(page_slots("zzz").iter().all(|&s| s < 0));
     }
@@ -374,6 +377,7 @@ mod tests {
             }
             found.extend(general_switch_rows(body).map(|l| (page, l.to_string())));
         }
+        found.extend(Download::ALL.map(|d| (DOWNLOADS_PAGE, d.name().to_string())));
         let mut want: Vec<(usize, String)> = ENTRIES.iter().map(|e| (e.page, e.label.to_string())).collect();
         found.sort();
         want.sort();
