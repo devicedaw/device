@@ -249,13 +249,15 @@ pub(super) fn song_row_steps() -> Vec<Step> {
         ),
         DoC("transcribe: the clip's menu, Transcribe to new track", Box::new(|a, ctl| from_clip_menu(a, ctl, "Transcribe to new track"))),
         Check(
-            "transcribe: a new track under the clip's plays the notes it heard, bass and all",
+            "transcribe: a new track under the clip's plays the notes; what sounds through two chords is one note",
             Box::new(|c, _| {
                 let p = c.project();
                 let t = p.tracks.iter().position(|t| t.clips.iter().any(|k| k.name == "audio-chords")).ok_or("clip gone")?;
                 let new = p.tracks.get(t + 1).ok_or("no track")?;
-                let notes: Vec<_> = new.midi_clips.iter().flat_map(|k| &k.notes).map(|n| ((n.start + PPQ / 2) / PPQ, n.pitch)).collect();
-                let want = [(0, 36), (0, 60), (0, 64), (0, 67), (2, 41), (2, 60), (2, 65), (2, 69), (4, 45), (4, 60), (4, 64), (4, 69)];
+                let beats = |t: i64| (t + PPQ / 2) / PPQ;
+                let notes: Vec<_> =
+                    new.midi_clips.iter().flat_map(|k| &k.notes).map(|n| (beats(n.start), beats(n.length), n.pitch)).collect();
+                let want = [(0, 2, 36), (0, 6, 60), (0, 2, 64), (0, 2, 67), (2, 2, 41), (2, 2, 65), (2, 4, 69), (4, 2, 45), (4, 2, 64)];
                 (notes == want && c.selected_track == Some(new.id) && c.doc.undo_label() == Some("Transcribe to New Track"))
                     .then_some(())
                     .ok_or(format!("{} {notes:?} undo {:?}", new.name, c.doc.undo_label()))
