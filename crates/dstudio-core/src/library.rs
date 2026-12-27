@@ -244,10 +244,11 @@ fn held(c: &mut Ctx) {
 fn pulsing(c: &mut Ctx) {
     let step = if c.feel.density == 0 { PPQ } else { S8 };
     for (d, s, l) in c.chords.clone() {
+        let voices = c.voiced(d, true);
         let mut t = s;
         while t < s + l {
             let accent = if (t - s) % PPQ == 0 { 100 } else { 78 };
-            for p in c.voiced(d, true) {
+            for &p in &voices {
                 c.note(p, t, step * 3 / 4, accent);
             }
             t += step;
@@ -257,9 +258,10 @@ fn pulsing(c: &mut Ctx) {
 
 fn stabs(c: &mut Ctx) {
     for (d, s, l) in c.chords.clone() {
+        let voices = c.voiced(d, false);
         let mut t = s + S8;
         while t < s + l {
-            for p in c.voiced(d, false) {
+            for &p in &voices {
                 c.note(p + 12, t, S16, 104);
             }
             t += PPQ;
@@ -270,11 +272,12 @@ fn stabs(c: &mut Ctx) {
 /// Dotted-quarter pushes (3 + 3 + 2 eighths), the last one anticipating the next chord.
 fn tresillo_chords(c: &mut Ctx) {
     for (d, s, l) in c.chords.clone() {
+        let voices = c.voiced(d, true);
         let mut bar = s;
         while bar < s + l {
             for (off, len) in [(0, 3 * S8), (3 * S8, 3 * S8), (6 * S8, 2 * S8)] {
                 if bar + off < s + l {
-                    for p in c.voiced(d, true) {
+                    for &p in &voices {
                         c.note(p, bar + off, len.min(s + l - bar - off) - S16 / 2, if off == 0 { 100 } else { 86 });
                     }
                 }

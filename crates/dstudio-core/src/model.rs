@@ -57,8 +57,8 @@ pub enum TrackKind {
     /// ([Track::sends], [Track::output]). Return tracks come after every other track.
     Return,
     /// A group (folder) track: no clips or input; it plays the tracks whose [Track::output] is
-    /// the group, through its own inserts, volume and pan, into the master or the group around
-    /// it. Its tracks follow it in the track list.
+    /// the group, through its own inserts, volume and pan, into the master. Its tracks follow it
+    /// in the track list. Groups sit among the ordinary tracks and don't nest.
     Group,
     /// The master ([Project::master]), never a track in the list: it plays the whole mix through
     /// its inserts, trim, pan and volume. No clips, input, sends or solo.
