@@ -198,7 +198,7 @@ fn write_render(
     rate: f64,
     out: &Output,
     cancel: &AtomicBool,
-    split: impl Fn(f32),
+    split: impl Fn(f32) + Sync,
 ) -> Result<Vec<Written>, OfflineError> {
     let Output::Stems { dir, stem, model } = out else {
         return Ok(vec![write_file(engine, samples, rate, out, cancel)?]);
@@ -557,7 +557,7 @@ impl Controller {
         let Some(span) = render_plan::clip_span(self.project(), id) else { return };
         let stem = file_safe(&self.project().clip(id).map(|c| c.name.clone()).unwrap_or_default(), 40).replace(' ', "-");
         let out = Output::Stems { dir: self.render_dir("stems"), stem, model };
-        self.start_render(ClipOp::Stems { source: id, span: span.clone() }, &span, RenderMode::Material, out, "Splitting into Stems");
+        self.start_render(ClipOp::Stems { source: id, span: span.clone() }, &span, RenderMode::Material, out, "Splitting into stems");
     }
 
     /// Bounce Track in Place: every enabled clip of `track` rendered through its devices (neutral

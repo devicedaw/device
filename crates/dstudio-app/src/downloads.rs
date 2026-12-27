@@ -330,6 +330,11 @@ fn fetch_to(url: &str, sha256: &str, bytes: u64, part: &Path, progress: &AtomicU
 mod tests {
     use super::*;
 
+    #[test]
+    fn sizes_are_shown_in_whole_megabytes() {
+        assert_eq!(size_label(81_768_585), "82 MB");
+    }
+
     /// A one-shot HTTP server on 127.0.0.1 that answers every request with `body`.
     fn serve(body: Vec<u8>) -> String {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();

@@ -175,6 +175,7 @@ pub fn quiet_logs() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
 
     #[test]
     fn clean_drops_non_speech_tags_and_joins_segments() {
@@ -213,7 +214,6 @@ mod tests {
         assert_eq!(p.source(), InputSource { channel: 0, stereo: false });
         let q = VoicePrefs { language: "fr".into(), ..p };
         assert_eq!(LANGUAGES[q.language_index()].1, "French");
-        assert_eq!(size_label(MODEL.bytes), "82 MB");
     }
 
     /// The real model on real speech: the first 4.6 s of the whisper.cpp project's sample, a
