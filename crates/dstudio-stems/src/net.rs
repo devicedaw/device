@@ -171,7 +171,10 @@ impl Net {
     }
 
     /// The stems of `mix` (left then right, [`HEARS`] frames each): left and right of each in turn.
-    pub fn split(&self, mix: &[f32]) -> Vec<f32> {
+    /// `go_on` hears how much is done, 0..1; None once it answers false.
+    pub fn split(&self, mix: &[f32], go_on: &mut impl FnMut(f32) -> bool) -> Option<Vec<f32>> {
+        // The transformer takes about 60 % of the time, the way down 15 % and the way up 25 %.
+        let mut go_on = |from: f32, share: f32, i: usize, of: usize| go_on(from + share * i as f32 / of as f32).then_some(());
         let mut bands = spectrum::analyze(mix, HEARS);
         let (mean, spread) = even_out(&mut bands.data);
         let mut wave = mix.to_vec();
@@ -180,6 +183,7 @@ impl Net {
         let mut len = HEARS;
         let (mut kept_wave, mut kept_bands, mut lens) = (Vec::new(), Vec::new(), Vec::new());
         for (i, (step_wave, step_bands)) in self.down.wave.iter().zip(&self.down.bands).enumerate() {
+            go_on(0.0, 0.15, i, STEPS)?;
             lens.push(len);
             (wave, len) = step_wave.down(&wave, len);
             bands = step_bands.down_bands(&bands);
@@ -189,8 +193,9 @@ impl Net {
             kept_wave.push(wave.clone());
             kept_bands.push(Picture { bands: bands.bands, len: bands.len, data: bands.data.clone() });
         }
-        self.compare(&mut wave, len, &mut bands);
+        self.compare(&mut wave, len, &mut bands, &mut |i| go_on(0.15, 0.6, i, LAYERS))?;
         for (i, (step_wave, step_bands)) in self.up.wave.iter().zip(&self.up.bands).enumerate() {
+            go_on(0.75, 0.25, i, STEPS)?;
             let last = i == STEPS - 1;
             if let (Some(w), Some(b), Some(to)) = (kept_wave.pop(), kept_bands.pop(), lens.pop()) {
                 add(&mut wave, &w);
@@ -203,7 +208,7 @@ impl Net {
         bands.data.par_iter_mut().for_each(|v| *v = *v * spread + mean);
         let mut out = spectrum::compose(&bands, HEARS);
         out.par_iter_mut().zip(&wave).for_each(|(o, w)| *o += w * wave_spread + wave_mean);
-        out
+        Some(out)
     }
 
     /// Tells the bands apart: each gets a mark of its own.
@@ -217,8 +222,8 @@ impl Net {
     }
 
     /// The transformer: every moment of the wave and every moment and band of the spectrogram as a
-    /// token. In turn they look at their own side and at the other.
-    fn compare(&self, wave: &mut Vec<f32>, len: usize, bands: &mut Picture) {
+    /// token. In turn they look at their own side and at the other. Layer by layer it asks `go_on`.
+    fn compare(&self, wave: &mut Vec<f32>, len: usize, bands: &mut Picture, go_on: &mut impl FnMut(usize) -> Option<()>) -> Option<()> {
         let (count, width) = (bands.bands, bands.len);
         let mut tokens = turn(&ops::conv(wave, len, &self.enter.wave.weight, &self.enter.wave.bias, PLAIN), len);
         let mut tokens_bands: Vec<f32> = (0..count)
@@ -228,7 +233,8 @@ impl Net {
         ops::normalize_each(&mut tokens_bands, &self.norm_in.bands.weight, &self.norm_in.bands.bias);
         tokens.par_chunks_mut(FEATURES).enumerate().for_each(|(i, token)| place(token, i));
         tokens_bands.par_chunks_mut(FEATURES).enumerate().for_each(|(i, token)| place_in_picture(token, i % width, i / width));
-        for (layer_wave, layer_bands) in self.layers.wave.iter().zip(&self.layers.bands) {
+        for (i, (layer_wave, layer_bands)) in self.layers.wave.iter().zip(&self.layers.bands).enumerate() {
+            go_on(i)?;
             if layer_wave.norm_other.is_some() {
                 let before = tokens_bands.clone();
                 layer_bands.run(&mut tokens_bands, Some(&tokens));
@@ -243,6 +249,7 @@ impl Net {
             .chunks_exact(FEATURES * width)
             .flat_map(|t| ops::conv(&turn(t, FEATURES), width, &self.leave.bands.weight, &self.leave.bands.bias, PLAIN));
         bands.data = back.collect();
+        Some(())
     }
 }
 

@@ -42,7 +42,7 @@ impl Splitter {
 
     /// The stems of `mix` (left and right in turn, at [`RATE`]), each like `mix`. `progress` hears
     /// how much is done, 0..1, and stops the work by answering false.
-    pub fn split(&self, mix: &[f32], mut progress: impl FnMut(f32) -> bool) -> Result<[Vec<f32>; 4], StemsError> {
+    pub fn split(&self, mix: &[f32], mut progress: impl FnMut(f32) -> bool + Send) -> Result<[Vec<f32>; 4], StemsError> {
         let frames = mix.len() / 2;
         let mut out: [Vec<f32>; 4] = std::array::from_fn(|_| vec![0.0; mix.len()]);
         let mut heard = vec![0.0; frames];
@@ -52,9 +52,6 @@ impl Splitter {
         let weight = |i: usize| (i + 1).min(HEARS - i) as f32 / (HEARS / 2) as f32;
         let mut stretch = vec![0.0; 2 * HEARS];
         for start in (0..frames).step_by(step) {
-            if !progress(start as f32 / frames as f32) {
-                return Err(StemsError::Cancelled);
-            }
             let here = (frames - start).min(HEARS);
             // A shorter stretch stands in the middle, with what comes before it where there is some.
             let lead = (HEARS - here) / 2;
@@ -64,7 +61,8 @@ impl Splitter {
                     *v = at.map_or(0.0, |at| mix[2 * at + side]);
                 }
             }
-            let stems = self.cores.install(|| self.net.split(&stretch));
+            let mut go_on = |done: f32| progress((start as f32 + done * step.min(here) as f32) / frames as f32);
+            let stems = self.cores.install(|| self.net.split(&stretch, &mut go_on)).ok_or(StemsError::Cancelled)?;
             for (out, stem) in out.iter_mut().zip(stems.chunks_exact(2 * HEARS)) {
                 let (left, right) = stem.split_at(HEARS);
                 for (i, frame) in out[2 * start..].chunks_exact_mut(2).take(here).enumerate() {
