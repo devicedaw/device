@@ -316,7 +316,7 @@ impl Controller {
                         Command::MoveClip { clip, track, start }
                     });
                 }
-                if self.execute(Command::Batch { label: "Move Clips to Group".into(), commands }) {
+                if self.execute_over(Command::Batch { label: "Move Clips to Group".into(), commands }) {
                     self.set_clip_selection(ids);
                     self.automation_moved(before);
                 }
@@ -337,7 +337,7 @@ impl Controller {
                         }
                     });
                 }
-                if self.execute(Command::Batch { label: "Paste Clips into Group".into(), commands }) {
+                if self.execute_over(Command::Batch { label: "Paste Clips into Group".into(), commands }) {
                     self.set_clip_selection(ids);
                     self.automation_copied(copies);
                 }

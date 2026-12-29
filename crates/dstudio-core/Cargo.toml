@@ -40,3 +40,7 @@ harness = false
 [[bench]]
 name = "save"
 harness = false
+
+[[bench]]
+name = "overlap"
+harness = false

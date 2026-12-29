@@ -174,8 +174,8 @@ pub fn add_pieces(p: &Project, pieces: &[Piece], dt: Ticks, mut next: u64) -> (V
     (cmds, ids)
 }
 
-/// Copy the range's content to right after it ("Duplicate Range"). Returns the batch and the
-/// ids of the copies; `None` when the range is empty.
+/// Copy the range's content to right after it ("Duplicate Range"), in place of what is there.
+/// Returns the batch and the ids of the copies; `None` when the range is empty.
 pub fn duplicate(p: &Project, r: &TimeRange) -> Option<(Command, Vec<ClipId>)> {
     if r.is_empty() {
         return None;
@@ -185,6 +185,10 @@ pub fn duplicate(p: &Project, r: &TimeRange) -> Option<(Command, Vec<ClipId>)> {
     if pieces.is_empty() {
         return None;
     }
+    let next = TimeRange { start: r.end, end: r.end + r.len(), tracks: r.tracks.clone() };
+    let (splits, q) = split_edges(&q, &next);
+    cmds.extend(splits);
+    cmds.extend(inside(&q, &next).iter().map(remove));
     let (adds, ids) = add_pieces(&q, &pieces, r.len(), q.next_id);
     cmds.extend(adds);
     batch("Duplicate Range", cmds).map(|c| (c, ids))

@@ -526,7 +526,7 @@ impl Controller {
         };
         if let Command::AddMidiClip { .. } | Command::AddClip { .. } = cmd
             && let carried = self.carried(id)
-            && self.execute(Command::Batch { label: "Duplicate Clip".into(), commands: vec![cmd] })
+            && self.execute_over(Command::Batch { label: "Duplicate Clip".into(), commands: vec![cmd] })
         {
             self.select_clip(Some(new_id));
             self.automation_copied(carried.map(|c| (new_id, c)).into_iter().collect());
@@ -708,7 +708,7 @@ impl Controller {
         // The rest of a copied group lands on its own tracks, as far from the first as before.
         let (rest, rest_ids) = self.paste_rest(dt, new_id.0 + 1);
         let label = if rest.is_empty() { "Paste Clip".to_string() } else { format!("Paste {} Clips", rest.len() + 1) };
-        if self.execute(Command::Batch { label, commands: std::iter::once(cmd).chain(rest).collect() }) {
+        if self.execute_over(Command::Batch { label, commands: std::iter::once(cmd).chain(rest).collect() }) {
             let pasted: Vec<_> = std::iter::once((new_id, first)).chain(rest_ids).collect();
             self.set_clip_selection(pasted.iter().map(|p| p.0).collect());
             let from = &self.clipboard_automation;

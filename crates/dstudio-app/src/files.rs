@@ -685,7 +685,7 @@ impl Controller {
         };
         // Id 0: the clip gets the next free id after the track and its instrument.
         commands.push(Command::AddMidiClip { track, clip: MidiClip { id: ClipId(0), start: at, ..c } });
-        if self.execute(Command::Batch { label: "Add MIDI Clip".into(), commands }) {
+        if self.execute_over(Command::Batch { label: "Add MIDI Clip".into(), commands }) {
             if let Some(why) = fallback {
                 self.set_status(why, 5);
             }
