@@ -2,6 +2,8 @@
 //! ("Transpose MIDI") or stay where they are ("Don't transpose").
 
 use crate::command::Command;
+use crate::midi::Note;
+use crate::midi_takes::{MidiTakeState, MidiTakes};
 use crate::model::{Project, ProjectKey};
 use crate::scale::{ClipScale, ScaleKey};
 
@@ -30,19 +32,19 @@ pub fn transpose_commands(p: &Project, new: ProjectKey) -> Vec<Command> {
         let Some(from) = from else { continue };
         let shift = key_shift(from, new.root % 12);
         if shift != 0 && c.pattern.is_none() && !c.notes.is_empty() {
-            let notes = c
-                .notes
-                .iter()
-                .map(|n| {
-                    let p = n.pitch as i32 + shift;
-                    let mut n = *n;
-                    if (0..=127).contains(&p) {
-                        n.pitch = p as u8;
-                    }
-                    n
-                })
-                .collect();
-            out.push(Command::SetMidiNotes { clip: c.id, notes });
+            let moved = |notes: &[Note]| -> Vec<Note> {
+                let pitch = |n: &Note| u8::try_from(n.pitch as i32 + shift).ok().filter(|p| *p <= 127).unwrap_or(n.pitch);
+                notes.iter().map(|n| Note { pitch: pitch(n), ..*n }).collect()
+            };
+            let notes = moved(&c.notes);
+            out.push(match &c.takes {
+                None => Command::SetMidiNotes { clip: c.id, notes },
+                // Every take moves with the key, not only what plays.
+                Some(t) => {
+                    let takes = MidiTakes { all: t.all.iter().map(|n| moved(n)).collect(), ..t.clone() };
+                    Command::SetMidiTakes { clip: c.id, state: MidiTakeState { notes, takes: Some(takes) }, label: "Transpose".into() }
+                }
+            });
         }
         if let (Some(k), Some(s)) = (own, c.scale)
             && k.root != new_root

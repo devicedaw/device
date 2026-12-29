@@ -103,6 +103,9 @@ pub(crate) struct Args {
     /// review-midi-recording: the Instrument track armed and a MIDI pass in progress
     /// (injected notes, offline engine).
     pub midi_recording_review: bool,
+    /// review-midi-takes: 1 = a clip recorded three times round a loop with its take lanes open, two
+    /// of the takes put together; 2 (`-live`) = in the middle of the third time round.
+    pub midi_takes_review: u8,
     /// review-drum-take: two bars just recorded on a Drum Rack, open in the step sequencer
     /// (injected hits, offline engine).
     pub drum_take_review: bool,
@@ -871,9 +874,14 @@ pub(crate) fn parse_args() -> Result<Args, String> {
                     a.recording_review = true;
                     a.audio = false;
                 }
-                "review-midi-recording, review-drum-take" => {
+                "review-midi-recording" => {
                     a.reference_default = true;
                     a.midi_recording_review = true;
+                    a.audio = false;
+                }
+                st @ ("review-midi-takes" | "review-midi-takes-live") => {
+                    a.reference_default = true;
+                    a.midi_takes_review = if st.ends_with("live") { 2 } else { 1 };
                     a.audio = false;
                 }
                 "review-drum-take" => {

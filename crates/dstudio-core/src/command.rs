@@ -12,6 +12,7 @@ use crate::controllers::{self, Controller, ControllerPoint};
 use crate::device::{Device, DeviceId, DeviceSample, ModLink, PluginKind};
 use crate::instrument::SynthParams;
 use crate::midi::{self, MidiClip, Note};
+use crate::midi_takes::{MidiTakeState, MidiTakes};
 use crate::model::*;
 use crate::steps::{self, StepPattern};
 use serde::{Deserialize, Serialize};
@@ -382,6 +383,12 @@ pub enum Command {
         takes: ClipTakes,
         label: String,
     },
+    /// The same for a MIDI clip (`MidiClip::with_midi_take_over`, `MidiClip::without_midi_take`).
+    SetMidiTakes {
+        clip: ClipId,
+        state: MidiTakeState,
+        label: String,
+    },
     /// The piano roll's scale view of a MIDI clip (root, type, highlight, scale rows).
     SetClipScale {
         clip: ClipId,
@@ -618,7 +625,7 @@ impl Command {
             Command::SetClipGain { .. } => "Clip Gain Change".into(),
             Command::SplitClip { .. } => "Split Clip".into(),
             Command::SetClipEnabled { enabled, .. } => (if *enabled { "Enable Clip" } else { "Disable Clip" }).into(),
-            Command::SetClipWarp { label, .. } | Command::SetClipTakes { label, .. } => label.clone(),
+            Command::SetClipWarp { label, .. } | Command::SetClipTakes { label, .. } | Command::SetMidiTakes { label, .. } => label.clone(),
             Command::SetTempo { .. } => "Tempo Change".into(),
             Command::SetTempoMap { points, .. } => {
                 (if points.is_empty() { "Delete Tempo Automation" } else { "Edit Tempo Automation" }).into()
@@ -746,6 +753,7 @@ impl Command {
             Command::SetClipFades { clip, fades } => set_clip_fades(p, clip, fades),
             Command::SetClipTake { clip, take } => set_clip_take(p, clip, take),
             Command::SetClipTakes { clip, takes, label } => set_clip_takes(p, clip, takes, label),
+            Command::SetMidiTakes { clip, state, label } => set_midi_takes(p, clip, state, label),
             Command::SetClipGain { clip, gain } => set_clip_gain(p, clip, gain),
             Command::SplitClip { clip, at, new_id } => split_clip(p, clip, at, new_id),
             Command::SetClipEnabled { clip, enabled } => set_clip_enabled(p, clip, enabled),
@@ -1335,6 +1343,20 @@ fn set_clip_takes(p: &mut Project, clip: ClipId, takes: ClipTakes, label: String
     validate_clip(p, &probe)?;
     p.tracks[ti].clips[ci] = probe;
     Ok(Command::SetClipTakes { clip, takes: old, label })
+}
+
+fn set_midi_takes(p: &mut Project, clip: ClipId, state: MidiTakeState, label: String) -> Result<Command, EditError> {
+    let MidiTakeState { mut notes, takes } = state;
+    midi::validate_notes(&notes).map_err(|r| invalid("notes", r))?;
+    validate_midi_takes(&takes)?;
+    let (ti, ci) = p.find_midi_clip(clip).ok_or(EditError::ClipNotFound(clip))?;
+    midi::sort_notes(&mut notes);
+    let c = &mut p.tracks[ti].midi_clips[ci];
+    if c.pattern.is_some() {
+        return Err(invalid("takes", "a pattern clip plays its grid"));
+    }
+    let old = MidiTakeState { notes: std::mem::replace(&mut c.notes, notes), takes: std::mem::replace(&mut c.takes, takes) };
+    Ok(Command::SetMidiTakes { clip, state: old, label })
 }
 
 fn set_clip_gain(p: &mut Project, clip: ClipId, gain: f32) -> Result<Command, EditError> {
@@ -2419,8 +2441,8 @@ fn split_clip(p: &mut Project, clip: ClipId, at: Ticks, new_id: ClipId) -> Resul
         let new_id = if new_id.0 == 0 { ClipId(p.alloc_id()) } else { new_id };
         p.next_id = p.next_id.max(new_id.0 + 1);
         let (left_lanes, right_lanes) = controllers::split_lanes(&uncut.controllers, rel);
-        let right = MidiClip { id: new_id, controllers: right_lanes, ..pattern_clip_from(&uncut, pattern, rel) };
-        let left = MidiClip { length: rel, controllers: left_lanes, ..uncut.clone() };
+        let right = MidiClip { id: new_id, controllers: right_lanes, takes: None, ..pattern_clip_from(&uncut, pattern, rel) };
+        let left = MidiClip { length: rel, controllers: left_lanes, takes: None, ..uncut.clone() };
         return Ok(replace_midi_clip(p, ti, ci, left, right));
     }
     // Where the parts would swing differently from the whole, they keep the notes as they play.
@@ -2477,16 +2499,21 @@ fn split_clip(p: &mut Project, clip: ClipId, at: Ticks, new_id: ClipId) -> Resul
     let part_loop = |len| if looped { Some(midi::ClipLoop::whole(len)).filter(|l| l.validate().is_ok()) } else { c.clip_loop };
     let new_id = if new_id.0 == 0 { ClipId(p.alloc_id()) } else { new_id };
     p.next_id = p.next_id.max(new_id.0 + 1);
+    // A clip that repeats its loop has none of its takes at the cut.
+    let repeats = looped && c.clip_loop != Some(midi::ClipLoop::whole(c.length));
+    let (left_takes, right_takes) = c.takes.as_ref().filter(|_| !repeats).map(|t| t.with_edits(&c.notes).split(rel)).unzip();
     let right = MidiClip {
         id: new_id,
         start: at,
         length: c.length - rel,
         notes: right_notes,
+        takes: right_takes,
         clip_loop: part_loop(c.length - rel),
         controllers: right_lanes,
         ..c.clone()
     };
-    let left = MidiClip { length: rel, notes: left_notes, controllers: left_lanes, clip_loop: part_loop(rel), ..c.clone() };
+    let left =
+        MidiClip { length: rel, notes: left_notes, takes: left_takes, controllers: left_lanes, clip_loop: part_loop(rel), ..c.clone() };
     Ok(replace_midi_clip(p, ti, ci, left, right))
 }
 
@@ -2687,10 +2714,15 @@ fn validate_midi_clip(c: &MidiClip) -> Result<(), EditError> {
     if let Some(s) = &c.scale {
         s.validate().map_err(|r| invalid("scale", r))?;
     }
+    validate_midi_takes(&c.takes)?;
     match &c.pattern {
         Some(p) => p.validate().map_err(|r| invalid("pattern", r)),
         None => Ok(()),
     }
+}
+
+fn validate_midi_takes(takes: &Option<MidiTakes>) -> Result<(), EditError> {
+    takes.as_ref().map_or(Ok(()), |t| t.validate().map_err(|r| invalid("takes", r)))
 }
 
 fn validate_clip(p: &Project, c: &Clip) -> Result<(), EditError> {

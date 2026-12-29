@@ -21,8 +21,9 @@ use crate::peaks::Pyramid;
 use crate::smart_fill::LanePass;
 use crate::timeline::ClipVis;
 use crate::{ChoiceItem, Studio};
-use dstudio_core::midi_record::Recorded;
-use dstudio_core::{Asset, AssetId, Clip, ClipId, Command, InputSource, PPQ, PluginInput, TrackId, TrackKind};
+use dstudio_core::builtin::drum_rack::is_drum_rack;
+use dstudio_core::midi_record::{self, FrameNote, RecordMode, Recorded};
+use dstudio_core::{Asset, AssetId, Clip, ClipId, Command, InputSource, Note, PPQ, PluginInput, Ticks, TrackId, TrackKind};
 use dstudio_engine::{AssetInfo, AudioDeviceInfo, RecordedTake};
 use std::path::PathBuf;
 
@@ -585,7 +586,7 @@ impl Controller {
     /// A pass without usable audio takes: its MIDI clips are the "Record" step.
     /// `skipped` names audio takes that were lost, so the status still reports them.
     fn finish_midi_only(&mut self, midi: Vec<Recorded>, skipped: &[String], lane: Option<LanePass>) {
-        let midi = dstudio_core::midi_record::land(self.project(), midi, self.settings.prefs.midi_record);
+        let midi = midi_record::land(self.project(), midi, self.settings.prefs.midi_record);
         let skipped = if skipped.is_empty() { String::new() } else { format!("; skipped: {}", skipped.join("; ")) };
         if midi.is_empty() {
             let secs = if skipped.is_empty() { 3 } else { 6 };
@@ -594,12 +595,33 @@ impl Controller {
             return;
         }
         let n = midi.len();
+        let folders = self.midi_folders(&midi);
         if self.execute(Command::Batch { label: "Record".into(), commands: midi }) {
+            self.open_midi_folders(&folders);
             self.rec.last_pass = Some("Record".into());
             let secs = if skipped.is_empty() { 3 } else { 6 };
             self.set_status(format!("Recorded {n} MIDI clip{}{skipped}", if n == 1 { "" } else { "s" }), secs);
             self.smart_landed(lane);
         }
+    }
+
+    /// Where a recording's commands make takes: the track and the start of each such clip.
+    fn midi_folders(&self, commands: &[Command]) -> Vec<(TrackId, Ticks)> {
+        let p = self.project();
+        let at = |c: &Command| match c {
+            Command::AddMidiClip { track, clip } if clip.takes.is_some() => Some((*track, clip.start)),
+            Command::SetMidiTakes { clip, .. } => Some((self.clip_track(*clip)?, p.midi_clip(*clip)?.start)),
+            _ => None,
+        };
+        commands.iter().filter_map(at).collect()
+    }
+
+    /// Opens the take lanes of the clips that `midi_folders` found.
+    fn open_midi_folders(&mut self, folders: &[(TrackId, Ticks)]) {
+        let p = self.project();
+        let clip = |&(track, start): &(TrackId, Ticks)| p.track(track)?.midi_clips.iter().find(|c| c.start == start && c.takes.is_some());
+        let open: Vec<ClipId> = folders.iter().filter_map(clip).map(|c| c.id).collect();
+        self.takes.open.extend(open);
     }
 
     /// Worker finished loading the takes of one pass: ONE undoable `Batch` "Record"
@@ -734,8 +756,9 @@ impl Controller {
         // MIDI clips last: they take their ids when the batch runs, after the takes' ids.
         // A MIDI clip whose track was deleted while the takes loaded is dropped, so it
         // can't fail the batch and lose the audio takes with it.
-        let midi = dstudio_core::midi_record::land(self.project(), midi, self.settings.prefs.midi_record);
+        let midi = midi_record::land(self.project(), midi, self.settings.prefs.midi_record);
         let midi_clips = midi.len();
+        let midi_takes = self.midi_folders(&midi);
         cmds.extend(midi);
         for (asset_id, ea, pyr) in &loaded {
             self.peaks.insert(*ea, pyr.clone());
@@ -745,6 +768,7 @@ impl Controller {
             self.rec.last_pass = Some("Record".into());
             self.smart_landed(lane);
             self.takes.open.extend(folders);
+            self.open_midi_folders(&midi_takes);
             let mut extra = if midi_clips > 0 { format!(" and {midi_clips} MIDI clip(s)") } else { String::new() };
             if passes > 1 {
                 extra += &format!(", {passes} loop takes");
@@ -839,39 +863,57 @@ impl Controller {
         let Some(pass) = &self.midi_in.pass else { return };
         let now = self.audible_frames();
         let bounds = self.midi_pass_bounds(pass, now);
-        let notes = dstudio_core::midi_record::pair_notes(&pass.events, &bounds);
+        let notes = midi_record::pair_notes(&pass.events, &bounds);
         let p = self.doc.project();
         let bar = p.ticks_per_bar().max(1);
         let ticks = |f: i64| p.frames_to_ticks(f.max(0), self.rate);
-        let (mut from, mut to) = (ticks(bounds.start), ticks(now).max(ticks(bounds.start)));
+        // A clip from one tick to another with those of the notes that `of` takes.
+        let clip = |from: Ticks, to: Ticks, color: [f32; 3], name: &str, of: &dyn Fn(&FrameNote) -> bool| {
+            let len = (to - from).max(1);
+            let rel: Vec<(Note, bool)> = notes
+                .iter()
+                .filter(|n| of(n))
+                .map(|n| {
+                    let (start, length) = (ticks(n.start) - from, (ticks(n.end) - ticks(n.start)).max(1));
+                    (Note { id: 0, pitch: n.pitch, start, length, velocity: n.velocity, muted: false }, false)
+                })
+                .collect();
+            let midi = Some(crate::controller::mini_notes(&rel, 0, len));
+            ClipVis { midi, live: None, ..live(0, from as f64 / PPQ as f64, len as f64 / PPQ as f64, color, name, Vec::new(), 1.0) }
+        };
+        let mut from = ticks(bounds.start);
+        let mut to = ticks(now).max(from);
         if let Some((ls, le)) = bounds.wrapped_loop {
             from = from.min(ticks(ls));
             to = to.max(ticks(le));
         }
         from = from.div_euclid(bar) * bar;
-        let len = (to - from).max(1);
-        let rel: Vec<(dstudio_core::Note, bool)> = notes
-            .iter()
-            .map(|n| {
-                (
-                    dstudio_core::Note {
-                        id: 0,
-                        pitch: n.pitch,
-                        start: ticks(n.start) - from,
-                        length: (ticks(n.end) - ticks(n.start)).max(1),
-                        velocity: n.velocity,
-                        muted: false,
-                    },
-                    false,
-                )
-            })
-            .collect();
-        let mini = crate::controller::mini_notes(&rel, 0, len);
         for &t in &pass.tracks {
             let Some(ti) = p.track_index(t) else { continue };
-            let (from, len) = (from as f64 / PPQ as f64, len as f64 / PPQ as f64);
-            let clip = live(ti, from, len, RECORD_RED, "Recording", Vec::new(), 1.0);
-            self.rec.live_vis.push(ClipVis { midi: Some(mini.clone()), live: None, ..clip });
+            let track = &p.tracks[ti];
+            let own = track_color(track.color);
+            let rack = track.instrument_plugin.as_ref().is_some_and(is_drum_rack);
+            let takes = self.settings.prefs.midi_record == RecordMode::Replace && !rack;
+            let vis = match bounds.wrapped_loop.filter(|_| takes && bounds.round > 0) {
+                // Round the loop as an audio take: the last whole round in the track's colour, and
+                // this one over it.
+                Some((ls, le)) => {
+                    let (start, end) = (ticks(ls), ticks(le));
+                    let name = crate::takes::take_name(bounds.round as usize - 1);
+                    let here = ticks(now).clamp(start, end);
+                    let narrow = (here - start) as f64 / PPQ as f64 * self.view.px_per_beat < NAME_W;
+                    let names = if narrow { (&name[..], "") } else { ("", &name[..]) };
+                    let mut vis = Vec::new();
+                    if from < start {
+                        vis.push(clip(from, start, own, "Recording", &|n| n.start < ls));
+                    }
+                    vis.push(clip(start, end, own, names.0, &|n| n.start >= ls && n.round + 1 == bounds.round));
+                    vis.push(clip(start, here, RECORD_RED, names.1, &|n| n.start >= ls && n.round == bounds.round));
+                    vis
+                }
+                None => vec![clip(from, to, RECORD_RED, "Recording", &|_| true)],
+            };
+            self.rec.live_vis.extend(vis.into_iter().map(|c| ClipVis { track_index: ti, ..c }));
         }
     }
 
@@ -938,7 +980,7 @@ pub(crate) fn recorded_note(c: &Controller) -> Vec<Recorded> {
     let start = 16 * PPQ;
     let note = Note { id: 1, pitch: 60, start: 0, length: PPQ, velocity: 100, muted: false };
     let clip = MidiClip { notes: vec![note], ..MidiClip::empty(start, 4 * PPQ) };
-    vec![Recorded { track: c.project().tracks[1].id, clip, span: (start, start + 4 * PPQ) }]
+    vec![Recorded { track: c.project().tracks[1].id, clip, span: (start, start + 4 * PPQ), rounds: None }]
 }
 
 #[cfg(test)]

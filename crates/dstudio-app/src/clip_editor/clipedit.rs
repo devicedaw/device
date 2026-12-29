@@ -6,6 +6,7 @@ use crate::clip_editor::lanes;
 use crate::clip_editor::pianoroll::{self, GRID_Y, ROW_H};
 use crate::controller::{BottomTab, ClipboardItem, Controller, MenuAction, sync_model, track_color};
 use crate::hear::ListenFor;
+use crate::takes::Folder;
 use crate::{MenuItem, PatternRow, PreviewNote, RulerLabel, SeqCell, SeqNum, SeqRow, ShapeRow, Studio, YLabel};
 use dstudio_core::midi::{self, ClipSwing, MidiClip};
 use dstudio_core::steps::StepPattern;
@@ -204,10 +205,9 @@ impl MenuAction {
 }
 
 /// Takes submenu rows: "Take 1", "Take 2", ... with a tick on the take that plays.
-fn take_rows(clip: Option<&dstudio_core::Clip>) -> Vec<(String, String, bool)> {
-    let Some(c) = clip else { return Vec::new() };
-    let cur = c.current_take().filter(|_| c.comp.is_empty());
-    (0..c.takes.len()).map(|i| (crate::takes::take_name(i), if cur == Some(i) { "✓".into() } else { String::new() }, true)).collect()
+fn take_rows(folder: Option<Folder>) -> Vec<(String, String, bool)> {
+    let Some(f) = folder else { return Vec::new() };
+    (0..f.takes()).map(|i| (crate::takes::take_name(i), if f.whole() == Some(i) { "✓".into() } else { String::new() }, true)).collect()
 }
 
 /// Bounce submenu: (label, the shortcut whose keys show): Bounce to new track, Bounce track in
@@ -816,7 +816,7 @@ impl Controller {
             p.find_clip(id).map(|(t, c)| p.tracks[t].clips[c].disabled).or_else(|| p.midi_clip(id).map(|c| c.disabled)).unwrap_or(false);
         let splittable = self.selected_clips().iter().any(|&c| self.can_split(c));
         use MenuAction::*;
-        let takes = p.clip(id).map_or(0, |c| c.takes.len());
+        let folder = Folder::of(p, id).is_some();
         let mut items = vec![
             Cut,
             Copy,
@@ -839,7 +839,7 @@ impl Controller {
             Quantize,
             Humanize,
         ];
-        if takes < 2 {
+        if !folder {
             items.retain(|&a| a != Takes);
         }
         if pattern {
@@ -1095,7 +1095,7 @@ impl Controller {
         }
         let Some(id) = self.menu.clip else { return };
         if self.menu.sub_for == Some(MenuAction::Takes) {
-            if self.project().clip(id).is_some_and(|c| index < c.takes.len()) {
+            if Folder::of(self.project(), id).is_some_and(|f| index < f.takes()) {
                 self.menu_close();
                 self.selected_clip = Some(id);
                 self.use_take(id, index);
@@ -1488,7 +1488,7 @@ impl Controller {
                 self.section_submenu_rows()
             } else {
                 let rows: Vec<(String, String, bool)> = if sub_for == MenuAction::Takes {
-                    take_rows(self.menu.clip.and_then(|id| p.clip(id)))
+                    take_rows(self.menu.clip.and_then(|id| Folder::of(p, id)))
                 } else if sub_for == MenuAction::Bounce {
                     BOUNCE.iter().map(|&(l, k)| (l.to_string(), keys(k), true)).collect()
                 } else if sub_for == MenuAction::AudioChords {

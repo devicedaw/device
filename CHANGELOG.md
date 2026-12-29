@@ -34,6 +34,8 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 - Take lanes: a clip recorded in a loop opens with a lane for each take, the newest on top, and the triangle in its
   title closes them. Drag over a lane to use that take there, click it to use it between the nearest boundaries, or
   click its name to use all of it. Crossfades at the boundaries are made for you.
+- Takes for MIDI: record an instrument round a loop with **Replace** chosen, and every round is a take in a lane of its own.
+  Edit the notes as usual: what you change stays with the take it was made in.
 - Recording on a Drum Rack makes a step pattern: every hit lands on its step, as loud as you played it, ready for the step
   sequencer.
 - In a clip's Patterns, ↑ and ↓ play the pattern above or below, and **Keep** on a pattern makes it the clip's own notes.

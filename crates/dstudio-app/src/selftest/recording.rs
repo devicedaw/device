@@ -3,9 +3,10 @@
 use super::harness::*;
 use crate::controller::Controller;
 use crate::{AppWindow, Studio};
+use dstudio_core::midi_record::RecordMode;
 use dstudio_core::{PPQ, TrackKind};
 use slint::platform::{Key, PointerEventButton, WindowEvent};
-use slint::{ComponentHandle, LogicalPosition};
+use slint::{ComponentHandle, LogicalPosition, Model};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -1239,6 +1240,14 @@ fn count_in_steps() -> Vec<Step> {
     }
     let clips = Rc::new(Cell::new(0usize));
     let (k1, k2) = (clips.clone(), clips.clone());
+    let steps = Rc::new(Cell::new(0usize));
+    let (k3, k4) = (steps.clone(), steps.clone());
+    fn midi_folder(c: &Controller) -> Option<&dstudio_core::MidiClip> {
+        inst(c)?.midi_clips.iter().find(|m| m.take_choice().is_some())
+    }
+    fn pitches(notes: &[dstudio_core::Note]) -> Vec<u8> {
+        notes.iter().map(|n| n.pitch).collect()
+    }
     vec![
         Do("count-in: right-click the record button", Box::new(|a| right_click(a, record_btn().0, record_btn().1))),
         Check(
@@ -1361,6 +1370,119 @@ fn count_in_steps() -> Vec<Step> {
                 if let Some(t) = inst(&c).filter(|t| t.arm).map(|t| t.id) {
                     c.toggle_arm(t);
                 }
+            }),
+        ),
+        DoC(
+            "midi takes: loop beats 8 to 12, replacing, the Instrument track armed",
+            Box::new(move |_, ctl| {
+                let mut c = ctl.borrow_mut();
+                if !offline(&c) {
+                    return;
+                }
+                k3.set(c.doc.history_labels().len());
+                c.settings.prefs.midi_record = RecordMode::Replace;
+                c.execute(dstudio_core::Command::SetLoop { enabled: true, start: 8 * PPQ, end: 12 * PPQ });
+                if let Some(t) = inst(&c).filter(|t| !t.arm).map(|t| t.id) {
+                    c.toggle_arm(t);
+                }
+                c.seek_beats(8.0);
+            }),
+        ),
+        Do("midi takes: press R", Box::new(|a| key(a, "r", false, false))),
+        DoC(
+            "midi takes: 2.5 times round, a note in each: beat 2, beat 3, beat 1",
+            Box::new(|_, ctl| {
+                let mut c = ctl.borrow_mut();
+                if !offline(&c) || !c.rec.recording {
+                    return;
+                }
+                for beat in 0..10 {
+                    let pitch = [(1, 60u8), (6, 62), (8, 64)].iter().find(|n| n.0 == beat).map(|n| n.1);
+                    if let Some(p) = pitch {
+                        let _ = c.engine.midi_inject(0x90, p, 100);
+                    }
+                    render(&c, 23_000);
+                    if let Some(p) = pitch {
+                        let _ = c.engine.midi_inject(0x80, p, 0);
+                    }
+                    render(&c, 1_000);
+                    c.midi_tick();
+                }
+                c.ui_dirty = true;
+            }),
+        ),
+        Do("midi takes: press R (stop)", Box::new(|a| key(a, "r", false, false))),
+        Check(
+            "midi takes: a take for each round in open lanes, counted in the title; the last whole round plays",
+            Box::new(|c, a| {
+                if !offline(c) {
+                    return Ok(());
+                }
+                let clip = midi_folder(c).ok_or("no clip with takes")?;
+                let takes = clip.takes.as_ref().map_or(Vec::new(), |t| t.all.iter().map(|n| pitches(n)).collect());
+                let counted = a.global::<Studio>().get_clip_labels().iter().any(|l| l.takes == 3);
+                let mut dl = crate::gpu::DrawList::default();
+                crate::timeline::build(&mut dl, &c.scene(1.0));
+                let drawn = c.takes.vis.iter().any(|t| {
+                    let ((x, y, w, h), note) = (t.rect(&c.view), t.look.midi.as_ref().and_then(|n| n.first()));
+                    let at = |r: &[f32; 4], n: &[f32; 4]| (r[0] - x - n[0] * w).abs() < 1.0 && r[1] > y && r[1] < y + h && r[3] <= 3.0;
+                    note.is_some_and(|n| dl.base.iter().any(|r| at(&r.rect, n)))
+                });
+                (takes == [vec![60], vec![62], vec![64]]
+                    && pitches(&clip.notes) == [62]
+                    && (clip.start, clip.length) == (8 * PPQ, 4 * PPQ)
+                    && c.takes.vis.len() == 3
+                    && counted
+                    && drawn)
+                    .then_some(())
+                    .ok_or(format!(
+                        "takes {takes:?} plays {:?} lanes {} counted {counted} drawn {drawn}",
+                        pitches(&clip.notes),
+                        c.takes.vis.len()
+                    ))
+            }),
+        ),
+        DoC(
+            "midi takes: drag over Take 1 from beat 8 to 10",
+            Box::new(|_, ctl| {
+                let mut c = ctl.borrow_mut();
+                let Some((_, y, _, h)) = c.takes.vis.iter().find(|t| t.take == 0).map(|t| t.rect(&c.view)) else { return };
+                // Straight to the lanes: the lowest lane is below a short window.
+                c.view.scroll_y += f64::from((y + h - c.view.pinned_top()).max(0.0));
+                let y = c.takes.vis.iter().find(|t| t.take == 0).map_or(0.0, |t| t.rect(&c.view).1) + h / 2.0;
+                let (x0, x1) = (c.view.x_of(8.0), c.view.x_of(10.0));
+                for (kind, x) in [(0, x0), (1, (x0 + x1) / 2.0), (1, x1), (2, x1)] {
+                    c.takes_pointer(kind, x, y);
+                }
+            }),
+        ),
+        Check(
+            "midi takes: take 1 plays there, in one Comp Takes step",
+            Box::new(|c, _| {
+                if !offline(c) {
+                    return Ok(());
+                }
+                let clip = midi_folder(c).ok_or("no clip with takes")?;
+                (pitches(&clip.notes) == [60, 62] && c.doc.undo_label() == Some("Comp Takes")).then_some(()).ok_or(format!(
+                    "{:?} undo {:?}",
+                    pitches(&clip.notes),
+                    c.doc.undo_label()
+                ))
+            }),
+        ),
+        DoC(
+            "midi takes: undo it all, overdubbing again, stop",
+            Box::new(move |_, ctl| {
+                let mut c = ctl.borrow_mut();
+                if !offline(&c) {
+                    return;
+                }
+                while c.doc.history_labels().len() > k4.get() && c.doc.undo_label().is_some() {
+                    c.undo();
+                }
+                c.view.scroll_y = 0.0;
+                c.settings.prefs.midi_record = RecordMode::default();
+                let _ = c.engine.stop();
             }),
         ),
     ]

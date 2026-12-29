@@ -74,6 +74,9 @@ pub struct MidiClip {
     /// Mod wheel, pitch bend, sustain, aftertouch and expression points. See `crate::controllers`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub controllers: Vec<crate::controllers::ControllerLane>,
+    /// The takes of a looped recording and which of them plays where. See `crate::midi_takes`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub takes: Option<crate::midi_takes::MidiTakes>,
 }
 
 /// A MIDI clip's loop: the content range that repeats (clip-relative ticks). The clip plays
@@ -230,6 +233,7 @@ impl MidiClip {
             clip_loop: Some(ClipLoop::whole(length)),
             swing: None,
             controllers: Vec::new(),
+            takes: None,
         }
     }
 
@@ -250,6 +254,7 @@ impl MidiClip {
             clip_loop: None,
             swing: None,
             controllers: Vec::new(),
+            takes: None,
         }
     }
 
@@ -281,6 +286,12 @@ impl MidiClip {
     pub fn with_swing_written(&self) -> MidiClip {
         let mut c = MidiClip { notes: self.swung_notes().into_owned(), swing: None, ..self.clone() };
         sort_notes(&mut c.notes);
+        if let (Some(t), Some(s)) = (&mut c.takes, self.active_swing()) {
+            for notes in &mut t.all {
+                notes.iter_mut().for_each(|n| n.start = s.at(n.start));
+                sort_notes(notes);
+            }
+        }
         c
     }
 

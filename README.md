@@ -140,7 +140,8 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   loop on and every pass becomes a take of one clip, with a lane for each under it: drag over a
   lane to use that take there and build one performance, with crossfades made for you.
 - **MIDI input.** Plug in a MIDI keyboard and select an instrument track to play it, arm (R) or monitor (I) several, and record
-  what you play into MIDI clips, looped passes included. Notes played over a clip join it, or replace what was there.
+  what you play into MIDI clips, looped passes included. Notes played over a clip join it, or replace what was there:
+  then every round of a loop is a take in a lane of its own, as for audio.
   A beat played on a Drum Rack becomes a step pattern.
   Core MIDI, Windows MIDI and the ALSA sequencer. An Arpeggiator in front of the instrument turns the chords you hold or
   write into patterns, in the song's key if you like. Follow turns any keys into chords, melodies and bass lines that fit

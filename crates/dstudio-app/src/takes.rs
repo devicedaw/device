@@ -7,10 +7,13 @@
 //! the clip and drawn like one. Dragging over a lane plays that take there, a click plays it
 //! between the nearest boundaries, and a click on its name plays it all through
 //! (`dstudio_core::comp`). The clip menu's Takes picks a whole take too.
+//!
+//! A MIDI clip recorded round the loop has its takes as notes (`dstudio_core::midi_takes`) and
+//! the same lanes ([`Folder`]).
 
 use crate::controller::{Controller, MenuAction};
 use crate::timeline::{self, CLIP_HEADER, ClipVis};
-use dstudio_core::{Clip, ClipId, Command, PPQ, Project, Track};
+use dstudio_core::{Clip, ClipId, Command, MidiClip, MidiTakes, Note, PPQ, Project, Ticks, Track};
 use std::collections::HashSet;
 
 /// Height of a take lane.
@@ -23,6 +26,9 @@ const CHEVRON_MIN_CLIP: f32 = 28.0;
 const CHEVRON_W: f32 = 27.0;
 /// A press on a lane is a drag once the pointer moved this far.
 const DRAG_PX: f32 = 3.0;
+
+/// A waveform as `Controller::clip_wave` gives it.
+type Wave = (crate::peaks::Slot, Vec<crate::peaks::WaveSeg>);
 
 /// The open take folders and what the pointer does in them.
 #[derive(Default)]
@@ -76,25 +82,82 @@ pub fn take_name(take: usize) -> String {
     format!("Take {}", take + 1)
 }
 
-/// A clip's title: of one with takes, the take it plays or "Comp" when it plays several, after
-/// the name unless that is still its track's.
-pub fn title(track: &Track, c: &Clip) -> String {
-    let plays = match c.current_take() {
-        Some(_) if !c.comp.is_empty() => "Comp".into(),
-        Some(i) if c.takes.len() > 1 => take_name(i),
-        _ => return c.name.clone(),
-    };
-    if c.name == track.name { plays } else { format!("{} · {plays}", c.name) }
+/// A clip with takes to choose from.
+#[derive(Clone, Copy)]
+pub enum Folder<'a> {
+    Audio(&'a Clip),
+    Midi(&'a MidiClip, &'a MidiTakes),
 }
 
-/// Where a clip changes to another take, in beats from its start (once through, also while it loops).
-pub fn cuts(p: &Project, c: &Clip) -> Vec<f64> {
-    if c.comp.is_empty() {
-        return Vec::new();
+impl<'a> Folder<'a> {
+    pub fn audio(c: &'a Clip) -> Option<Self> {
+        (c.takes.len() > 1).then_some(Folder::Audio(c))
     }
-    let content = Clip { clip_loop: None, ..c.clone() };
-    let inner = content.take_parts().into_iter().skip(1);
-    inner.map(|(at, ..)| p.played_ticks_at(&content, at as f64) / PPQ as f64).collect()
+
+    pub fn midi(c: &'a MidiClip) -> Option<Self> {
+        c.take_choice().map(|t| Folder::Midi(c, t))
+    }
+
+    pub fn of(p: &'a Project, id: ClipId) -> Option<Self> {
+        p.clip(id).and_then(Self::audio).or_else(|| p.midi_clip(id).and_then(Self::midi))
+    }
+
+    fn id(self) -> ClipId {
+        match self {
+            Folder::Audio(c) => c.id,
+            Folder::Midi(c, _) => c.id,
+        }
+    }
+
+    /// The number of takes.
+    pub fn takes(self) -> usize {
+        match self {
+            Folder::Audio(c) => c.takes.len(),
+            Folder::Midi(_, t) => t.all.len(),
+        }
+    }
+
+    /// The take that plays all through, if one does.
+    pub fn whole(self) -> Option<usize> {
+        match self {
+            Folder::Audio(c) => c.current_take().filter(|_| c.comp.is_empty()),
+            Folder::Midi(_, t) => (t.parts.len() == 1).then(|| t.parts[0].take),
+        }
+    }
+
+    /// The take that plays where no other was put.
+    fn base(self) -> Option<usize> {
+        match self {
+            Folder::Audio(c) => c.current_take(),
+            Folder::Midi(_, t) => t.parts.last().map(|p| p.take),
+        }
+    }
+
+    /// Where the clip plays which take, in beats from its start: once through, also while it loops.
+    fn parts(self, p: &Project) -> Vec<(f64, f64, usize)> {
+        let beats = |t: f64| t / PPQ as f64;
+        match self {
+            Folder::Audio(c) => {
+                let content = Clip { clip_loop: None, ..c.clone() };
+                let at = |frame: u64| beats(p.played_ticks_at(&content, frame as f64));
+                content.take_parts().into_iter().map(|(a, b, take)| (at(a).min(at(b)), at(a).max(at(b)), take)).collect()
+            }
+            Folder::Midi(c, t) => t.ranges(c.length).into_iter().map(|(a, b, take)| (beats(a as f64), beats(b as f64), take)).collect(),
+        }
+    }
+}
+
+/// The title of a clip called `name`: of one with takes, the take it plays or "Comp" when it plays
+/// several, after the name unless that is still its track's.
+pub fn title(track: &Track, name: &str, folder: Option<Folder>) -> String {
+    let Some(folder) = folder else { return name.into() };
+    let plays = folder.whole().map_or("Comp".into(), take_name);
+    if name == track.name { plays } else { format!("{name} · {plays}") }
+}
+
+/// Where a clip changes to another take, in beats from its start.
+pub fn cuts(p: &Project, folder: Option<Folder>) -> Vec<f64> {
+    folder.filter(|f| f.whole().is_none()).map_or(Vec::new(), |f| f.parts(p).into_iter().skip(1).map(|part| part.0).collect())
 }
 
 /// `ranges` with `span` in or taken out.
@@ -137,16 +200,10 @@ pub fn loop_cut(first: i64, frames: i64, (ls, le): (i64, i64)) -> Option<LoopCut
 }
 
 impl Controller {
-    /// Whether an audio clip is a take folder: it has takes to choose from.
-    fn has_take_lanes(c: &Clip) -> bool {
-        c.takes.len() > 1
-    }
-
     /// The folder triangle in clip `id`'s title: `None` for a clip without one, else whether its
     /// lanes are open.
     pub(crate) fn take_chevron(&self, id: ClipId, width: f32) -> Option<bool> {
-        let c = self.project().clip(id)?;
-        (Self::has_take_lanes(c) && width >= CHEVRON_MIN_CLIP).then(|| self.takes.open.contains(&id))
+        Folder::of(self.project(), id).filter(|_| width >= CHEVRON_MIN_CLIP).map(|_| self.takes.open.contains(&id))
     }
 
     /// Height of the open take lanes in the row of each of the first `n` tracks.
@@ -162,8 +219,8 @@ impl Controller {
                 if self.hidden_by_fold(t) {
                     return 0.0;
                 }
-                let open = t.clips.iter().filter(|c| Self::has_take_lanes(c) && self.takes.open.contains(&c.id));
-                open.map(|c| c.takes.len()).max().unwrap_or(0) as f32 * TAKE_PITCH
+                let folders = t.clips.iter().filter_map(Folder::audio).chain(t.midi_clips.iter().filter_map(Folder::midi));
+                folders.filter(|f| self.takes.open.contains(&f.id())).map(Folder::takes).max().unwrap_or(0) as f32 * TAKE_PITCH
             })
             .collect()
     }
@@ -174,39 +231,23 @@ impl Controller {
         let p = self.project();
         for (clip, &id) in self.clip_vis.iter().zip(&self.clip_ids).filter(|(_, id)| self.takes.open.contains(id)) {
             // While the clip is dragged to another track its lanes stay behind, out of the way.
-            let Some(c) = p.clip(id).filter(|c| Self::has_take_lanes(c)) else { continue };
-            if p.tracks.get(clip.track_index).is_none_or(|t| t.clips.iter().all(|k| k.id != id)) {
+            let Some(folder) = Folder::of(p, id) else { continue };
+            if self.clip_track(id) != p.tracks.get(clip.track_index).map(|t| t.id) {
                 continue;
             }
             // Lanes show the takes once through, also while the clip loops.
-            let content = Clip { clip_loop: None, ..c.clone() };
-            let beats = |t: f64| t / PPQ as f64;
-            let len_beats = beats(p.content_length_ticks(&content) as f64);
-            let parts = content.take_parts();
-            let picked = self.takes.picked.filter(|p| p.0 == id).map(|p| p.1).or(c.current_take());
-            for (row, take) in (0..c.takes.len()).rev().enumerate() {
-                let mut used: Vec<(f64, f64)> = parts
-                    .iter()
-                    .filter(|p| p.2 == take)
-                    .map(|&(a, b, _)| {
-                        let (a, b) = (beats(p.played_ticks_at(&content, a as f64)), beats(p.played_ticks_at(&content, b as f64)));
-                        (a.min(b), a.max(b))
-                    })
-                    .collect();
+            let parts = folder.parts(p);
+            let looks = self.take_looks(folder);
+            let len_beats = match folder {
+                Folder::Audio(c) => p.content_length_ticks(&Clip { clip_loop: None, ..c.clone() }) as f64 / PPQ as f64,
+                Folder::Midi(..) => clip.len_beats,
+            };
+            let picked = self.takes.picked.filter(|p| p.0 == id).map(|p| p.1).or(folder.base());
+            for (row, (take, (wave, midi))) in looks.into_iter().enumerate().rev().enumerate() {
+                let mut used: Vec<(f64, f64)> = parts.iter().filter(|p| p.2 == take).map(|p| (p.0, p.1)).collect();
                 if let Some(d) = self.takes.drag.filter(|d| d.clip == id && d.moved && d.from != d.to) {
                     used = with_span(used, (d.from.min(d.to), d.from.max(d.to)), d.take == take);
                 }
-                let whole = Clip { comp: Vec::new(), ..content.clone() };
-                // The clip's own pieces, so a warped take lines up with the clip above it, read at the
-                // take's place in the recording.
-                let wave = self.clip_wave(&whole).map(|(slot, mut segs)| {
-                    let rate = p.asset(c.asset).map_or(self.rate, |a| a.sample_rate);
-                    let shift = c.takes[take] as f64 * self.rate / rate * if c.warp.reverse { -1.0 } else { 1.0 };
-                    for s in &mut segs {
-                        s.frames = (s.frames.0 + shift, s.frames.1 + shift);
-                    }
-                    (slot, segs)
-                });
                 vis.push(TakeVis {
                     clip: id,
                     take,
@@ -216,6 +257,7 @@ impl Controller {
                         selected: clip.selected && picked == Some(take),
                         name: take_name(take),
                         wave,
+                        midi,
                         cuts: Vec::new(),
                         ..clip.clone()
                     },
@@ -225,6 +267,36 @@ impl Controller {
             }
         }
         self.takes.vis = vis;
+    }
+
+    /// The waveform or the notes of each take, the oldest first.
+    fn take_looks(&self, folder: Folder) -> Vec<(Option<Wave>, Option<Vec<[f32; 4]>>)> {
+        let p = self.project();
+        match folder {
+            Folder::Audio(c) => {
+                let whole = Clip { clip_loop: None, comp: Vec::new(), ..c.clone() };
+                // The clip's own pieces, so a warped take lines up with the clip above it, read at the
+                // take's place in the recording.
+                let own = self.clip_wave(&whole);
+                let rate = p.asset(c.asset).map_or(self.rate, |a| a.sample_rate);
+                let at = |take: &i64| {
+                    let shift = *take as f64 * self.rate / rate * if c.warp.reverse { -1.0 } else { 1.0 };
+                    let (slot, mut segs) = own.clone()?;
+                    for s in &mut segs {
+                        s.frames = (s.frames.0 + shift, s.frames.1 + shift);
+                    }
+                    Some((slot, segs))
+                };
+                c.takes.iter().map(|take| (at(take), None)).collect()
+            }
+            Folder::Midi(c, t) => {
+                let notes = t.with_edits(&c.notes).all.into_iter().map(|notes| {
+                    let notes = MidiClip { notes, ..MidiClip { takes: None, ..c.clone() } }.swung_notes().into_owned();
+                    crate::controller::mini_notes(&notes.into_iter().map(|n| (n, false)).collect::<Vec<(Note, bool)>>(), 0, c.length)
+                });
+                notes.map(|n| (None, Some(n))).collect()
+            }
+        }
     }
 
     /// The take lane under (x, y), and whether that is on its name.
@@ -272,10 +344,14 @@ impl Controller {
         self.ui_dirty = true;
     }
 
+    fn clip_start_beats(&self, id: ClipId) -> f64 {
+        let p = self.project();
+        p.clip(id).map(|c| c.start).or(p.midi_clip(id).map(|c| c.start)).unwrap_or(0) as f64 / PPQ as f64
+    }
+
     /// Beats into clip `id` at lane x, on the grid.
     fn take_beat(&self, id: ClipId, x: f32) -> f64 {
-        let start = self.project().clip(id).map_or(0.0, |c| c.start as f64 / PPQ as f64);
-        self.snapped_beat(x) - start
+        self.snapped_beat(x) - self.clip_start_beats(id)
     }
 
     /// A lane press, move or release (kind 0, 1, 2) on a take lane or a folder chevron: whether
@@ -310,11 +386,20 @@ impl Controller {
     }
 
     fn finish_take_drag(&mut self, d: TakeDrag, x: f32) {
-        let p = self.project();
-        let Some(c) = p.clip(d.clip) else { return };
         if d.on_name {
             return self.use_take(d.clip, d.take);
         }
+        let p = self.project();
+        let Some(folder) = Folder::of(p, d.clip) else { return };
+        let Folder::Audio(c) = folder else {
+            // A click: the part of the comp under the pointer.
+            let at = self.view.beat_at(x) - self.clip_start_beats(d.clip);
+            let parts = folder.parts(p);
+            let under = parts.iter().find(|p| at < p.1).or(parts.last()).map(|p| (p.0, p.1));
+            let Some((a, b)) = (if d.moved { Some((d.from, d.to)) } else { under }) else { return };
+            let ticks = |beats: f64| (beats * PPQ as f64).round() as Ticks;
+            return self.play_midi_take(d.clip, d.take, ticks(a.min(b)), ticks(a.max(b)));
+        };
         let content = Clip { clip_loop: None, ..c.clone() };
         let len = p.content_length_ticks(&content) as f64;
         let source = |beats: f64| p.played_source_at(&content, (beats * PPQ as f64).clamp(0.0, len)).round() as u64;
@@ -349,9 +434,27 @@ impl Controller {
 
     /// Take `take` all through the clip (no comp any more).
     pub(crate) fn use_take(&mut self, id: ClipId, take: usize) {
-        let there = self.project().clip(id).is_some_and(|c| c.comp.is_empty() && c.current_take() == Some(take));
-        if !there {
-            self.execute(Command::SetClipTake { clip: id, take });
+        match Folder::of(self.project(), id) {
+            Some(f) if f.whole() == Some(take) => {}
+            Some(Folder::Midi(..)) => self.play_midi_take(id, take, 0, Ticks::MAX),
+            _ => {
+                self.execute(Command::SetClipTake { clip: id, take });
+            }
+        }
+    }
+
+    /// Take `take` of a MIDI clip from `from` to `to`, in ticks from its start.
+    fn play_midi_take(&mut self, id: ClipId, take: usize, from: Ticks, to: Ticks) {
+        let Some(c) = self.project().midi_clip(id) else { return };
+        if to.min(c.length) <= from.max(0) {
+            return;
+        }
+        match c.with_midi_take_over(take, from, to) {
+            Ok(state) if state.takes.as_ref().map(|t| &t.parts) == c.takes.as_ref().map(|t| &t.parts) => {}
+            Ok(state) => {
+                self.execute(Command::SetMidiTakes { clip: id, state, label: "Comp Takes".into() });
+            }
+            Err(why) => self.set_status(format!("Takes: {why}"), 4),
         }
     }
 
@@ -370,10 +473,18 @@ impl Controller {
             return self.use_take(clip, take);
         }
         let p = self.project();
-        let Some(c) = p.clip(clip) else { return };
-        match c.without_take(take, p.asset(c.asset).map_or(0, |a| a.frames)) {
-            Ok(takes) => {
-                self.execute(Command::SetClipTakes { clip, takes, label: format!("Delete {}", take_name(take)) });
+        let label = format!("Delete {}", take_name(take));
+        let delete = match Folder::of(p, clip) {
+            Some(Folder::Audio(c)) => {
+                let frames = p.asset(c.asset).map_or(0, |a| a.frames);
+                c.without_take(take, frames).map(|takes| Command::SetClipTakes { clip, takes, label })
+            }
+            Some(Folder::Midi(c, _)) => c.without_midi_take(take).map(|state| Command::SetMidiTakes { clip, state, label }),
+            None => return,
+        };
+        match delete {
+            Ok(command) => {
+                self.execute(command);
             }
             Err(why) => self.set_status(format!("Takes: {why}"), 4),
         }

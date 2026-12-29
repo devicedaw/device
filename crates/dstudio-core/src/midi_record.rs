@@ -4,13 +4,15 @@
 //! The engine reports what it delivered to armed instrument tracks while the
 //! transport played, as note-on / note-off events at timeline frames (output
 //! latency compensated, loop wraps already folded back into the loop). This
-//! module pairs them into notes and builds one clip per armed track. It is
+//! module pairs them into notes and builds one clip per armed track. Round a
+//! loop the notes of each round are kept apart too, as takes (spec 074). It is
 //! pure: the app wraps the result in the pass's "Record" batch, so the whole
 //! pass is one undo step.
 
 use crate::Command;
 use crate::builtin::drum_rack::is_drum_rack;
-use crate::midi::{MidiClip, Note};
+use crate::midi::{ClipLoop, MidiClip, Note};
+use crate::midi_takes::MidiTakeState;
 use crate::model::{Project, Ticks, TrackId, TrackKind};
 use crate::steps::{self, STEP_LIMIT, StepPattern, StepRows};
 
@@ -18,6 +20,8 @@ use crate::steps::{self, STEP_LIMIT, StepPattern, StepRows};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CapturedEvent {
     pub frame: i64,
+    /// How often playback had gone round the loop by then.
+    pub round: u32,
     pub on: bool,
     pub pitch: u8,
     pub velocity: u8,
@@ -32,6 +36,8 @@ pub struct Pass {
     pub stop: i64,
     /// The loop range, when playback wrapped at least once during the pass.
     pub wrapped_loop: Option<(i64, i64)>,
+    /// The round it stopped in.
+    pub round: u32,
 }
 
 /// A recorded note in frames: `[start, end)`.
@@ -39,6 +45,8 @@ pub struct Pass {
 pub struct FrameNote {
     pub start: i64,
     pub end: i64,
+    /// The round it began in.
+    pub round: u32,
     pub pitch: u8,
     pub velocity: u8,
 }
@@ -46,35 +54,34 @@ pub struct FrameNote {
 /// Pair note-ons with note-offs (events in capture order). A note-on for a
 /// pitch that is already held ends the held note first. Notes still held at
 /// the end end at the stop position. In a looped pass a note held across the
-/// wrap (its note-off folded to before its note-on) ends at the loop end.
+/// wrap (its note-off comes in a later round) ends at the loop end.
 /// A note whose on and off arrived in the same audio callback (same frame)
 /// is kept as the shortest note, one frame long.
 pub fn pair_notes(events: &[CapturedEvent], pass: &Pass) -> Vec<FrameNote> {
-    let mut held: [Option<(i64, u8)>; 128] = [None; 128];
+    let mut held: [Option<CapturedEvent>; 128] = [None; 128];
     let mut out = Vec::new();
-    let close = |out: &mut Vec<FrameNote>, pitch: u8, (start, velocity): (i64, u8), end: i64| {
+    let close = |out: &mut Vec<FrameNote>, on: CapturedEvent, end: i64, round: u32| {
+        let start = on.frame;
         let end = match pass.wrapped_loop {
-            Some((_, loop_end)) if end < start => loop_end,
+            Some((_, loop_end)) if end < start || (round > on.round && start < loop_end) => loop_end,
             _ if end == start => start + 1,
             _ => end,
         };
         if end > start {
-            out.push(FrameNote { start, end, pitch, velocity });
+            out.push(FrameNote { start, end, round: on.round, pitch: on.pitch & 0x7F, velocity: on.velocity.min(127) });
         }
     };
     for e in events {
         let p = (e.pitch & 0x7F) as usize;
         if let Some(h) = held[p].take() {
-            close(&mut out, p as u8, h, e.frame);
+            close(&mut out, h, e.frame, e.round);
         }
         if e.on && e.velocity > 0 {
-            held[p] = Some((e.frame, e.velocity.min(127)));
+            held[p] = Some(*e);
         }
     }
-    for (p, h) in held.iter().enumerate() {
-        if let Some(h) = *h {
-            close(&mut out, p as u8, h, pass.stop);
-        }
+    for h in held.into_iter().flatten() {
+        close(&mut out, h, pass.stop, pass.round);
     }
     out.sort_by_key(|n| (n.start, n.pitch));
     out
@@ -112,22 +119,15 @@ pub fn recorded_clip(project: &Project, rate: f64, name: &str, notes: &[FrameNot
     }
     let mut clip = MidiClip::empty(start, (end - start).max(bar));
     clip.name = name.to_string();
-    clip.notes = notes
-        .iter()
-        .enumerate()
-        .map(|(i, n)| {
-            let s = t(n.start);
-            Note {
-                id: i as u32 + 1,
-                pitch: n.pitch,
-                start: s - start,
-                length: (t(n.end) - s).max(1),
-                velocity: n.velocity.clamp(1, 127),
-                muted: false,
-            }
-        })
-        .collect();
+    clip.notes = notes.iter().zip(1..).map(|(n, id)| in_ticks(project, rate, n, id, start)).collect();
     Some(clip)
+}
+
+/// A recorded note as one of a clip that starts at `start`.
+fn in_ticks(project: &Project, rate: f64, n: &FrameNote, id: u32, start: Ticks) -> Note {
+    let t = |f: i64| project.frames_to_ticks(f.max(0), rate);
+    let s = t(n.start);
+    Note { id, pitch: n.pitch, start: s - start, length: (t(n.end) - s).max(1), velocity: n.velocity.clamp(1, 127), muted: false }
 }
 
 /// What recording does with the MIDI clips already on the track.
@@ -137,7 +137,8 @@ pub enum RecordMode {
     /// Notes played over a clip join it.
     #[default]
     Overdub,
-    /// The same, and the clip's own notes in the time that was recorded go.
+    /// The same, and the clip's own notes in the time that was recorded go. Round a loop every
+    /// round is a take of its own.
     Replace,
 }
 
@@ -149,6 +150,49 @@ pub struct Recorded {
     pub clip: MidiClip,
     /// The time that was recorded over, in ticks.
     pub span: (Ticks, Ticks),
+    /// Its rounds of the loop, when notes were played in more than one.
+    pub rounds: Option<Rounds>,
+}
+
+/// A recording that went round the loop.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Rounds {
+    /// The loop, in ticks.
+    pub start: Ticks,
+    pub end: Ticks,
+    /// The notes of each round that has any, relative to the loop start.
+    pub takes: Vec<Vec<Note>>,
+    /// The last round that was not cut off by Stop.
+    pub last: usize,
+    /// The notes before the loop, relative to the recording's clip.
+    pub before: Vec<Note>,
+}
+
+/// The rounds of a recording whose own clip starts at `from`.
+fn rounds(project: &Project, rate: f64, notes: &[FrameNote], pass: &Pass, from: Ticks) -> Option<Rounds> {
+    let (ls, le) = pass.wrapped_loop?;
+    let (before, inside): (Vec<&FrameNote>, Vec<&FrameNote>) = notes.iter().partition(|n| n.start < ls);
+    let mut played: Vec<u32> = inside.iter().map(|n| n.round).collect();
+    played.sort_unstable();
+    played.dedup();
+    if played.len() < 2 {
+        return None;
+    }
+    let (start, end) = (project.frames_to_ticks(ls, rate), project.frames_to_ticks(le, rate));
+    let mut ids = 1..;
+    let mut take = |of: &[&FrameNote], start: Ticks, end: Ticks| -> Vec<Note> {
+        let notes = of.iter().zip(&mut ids).map(|(n, id)| in_ticks(project, rate, n, id, start));
+        notes.map(|n| Note { length: n.length.min(end - start - n.start).max(1), ..n }).collect()
+    };
+    let takes = played
+        .iter()
+        .map(|r| {
+            let of: Vec<&FrameNote> = inside.iter().copied().filter(|n| n.round == *r).collect();
+            take(&of, start, end)
+        })
+        .collect();
+    let last = played.iter().rposition(|r| *r < pass.round).unwrap_or(played.len() - 1);
+    Some(Rounds { start, end, takes, last, before: take(&before, from, start) })
 }
 
 impl Recorded {
@@ -162,6 +206,9 @@ impl Recorded {
             n.length = n.length.min(length - n.start);
         }
         self.clip.notes.retain(|n| n.start >= 0 && n.length > 0);
+        if let Some(r) = &mut self.rounds {
+            r.before.clear();
+        }
         (self.clip.start, self.clip.length) = (start, length);
         self.span = (self.span.0.max(start), self.span.1.min(end));
     }
@@ -180,7 +227,9 @@ pub fn recordings(project: &Project, rate: f64, tracks: &[TrackId], events: &[Ca
         .iter()
         .filter(|t| t.kind == TrackKind::Instrument && tracks.contains(&t.id))
         .filter_map(|tr| {
-            recorded_clip(project, rate, &tr.name, &notes, pass).map(|clip| Recorded { track: tr.id, clip, span: (t(from), t(to)) })
+            let clip = recorded_clip(project, rate, &tr.name, &notes, pass)?;
+            let rounds = rounds(project, rate, &notes, pass, clip.start);
+            Some(Recorded { track: tr.id, clip, span: (t(from), t(to)), rounds })
         })
         .collect()
 }
@@ -235,16 +284,46 @@ fn on_the_grid(clip: MidiClip) -> MidiClip {
     MidiClip { notes: steps::bake_into(&pattern, &clip.notes), pattern: Some(pattern), ..clip }
 }
 
+/// Puts the rounds of a recording into the project as takes: of the clip that is on the loop, or
+/// of a new one where nothing is. `None` when another clip is in the way.
+fn land_rounds(clips: &[MidiClip], r: &Recorded, rounds: &Rounds) -> Option<Command> {
+    let mut over = clips.iter().filter(|c| c.start < rounds.end && c.end() > rounds.start);
+    let Some(c) = over.next() else {
+        let empty = MidiClip { name: r.clip.name.clone(), ..MidiClip::empty(rounds.start, rounds.end - rounds.start) };
+        let MidiTakeState { notes, takes } = empty.with_passes(&rounds.takes, rounds.last);
+        return Some(Command::AddMidiClip { track: r.track, clip: MidiClip { notes, takes, ..empty } });
+    };
+    let on_it = (c.start, c.end()) == (rounds.start, rounds.end) && c.pattern.is_none();
+    let once = c.clip_loop.is_none_or(|l| !l.on || l == ClipLoop::whole(c.length));
+    (over.next().is_none() && on_it && once).then(|| Command::SetMidiTakes {
+        clip: c.id,
+        state: c.with_passes(&rounds.takes, rounds.last),
+        label: "Record".into(),
+    })
+}
+
 /// The commands that put recordings into the project: notes played over a clip go into it, the
 /// others into new clips that end where the next clip starts. On a Drum Rack new clips are step
-/// patterns, and what is played over a pattern of its pads goes on that pattern's steps. A recording whose track is gone (it
+/// patterns, and what is played over a pattern of its pads goes on that pattern's steps. When
+/// recording replaces, the rounds of a loop become takes. A recording whose track is gone (it
 /// can be deleted while the pass's audio takes load) is dropped. New clips have id 0, so a batch
 /// assigns them when it runs.
 pub fn land(project: &Project, recorded: Vec<Recorded>, mode: RecordMode) -> Vec<Command> {
     let mut out = Vec::new();
-    for r in recorded {
+    for mut r in recorded {
         let Some(track) = project.track(r.track).filter(|t| t.kind == TrackKind::Instrument) else { continue };
         let rack = track.instrument_plugin.as_ref().is_some_and(is_drum_rack);
+        if mode == RecordMode::Replace
+            && !rack
+            && let Some(mut rounds) = r.rounds.take()
+            && let Some(takes) = land_rounds(&track.midi_clips, &r, &rounds)
+        {
+            out.push(takes);
+            // What was played on the way to the loop lands as usual, in front of it.
+            r.clip.notes = std::mem::take(&mut rounds.before);
+            r.clip.length = rounds.start - r.clip.start;
+            r.span.1 = rounds.start;
+        }
         let mut rest: Vec<Note> = r.clip.notes.iter().map(|n| Note { start: n.start + r.clip.start, ..*n }).collect();
         for c in &track.midi_clips {
             let over = |n: &Note| n.start >= c.start && n.start < c.end();
@@ -287,13 +366,13 @@ mod tests {
     const BAR: i64 = 4 * BEAT;
 
     fn on(frame: i64, pitch: u8, velocity: u8) -> CapturedEvent {
-        CapturedEvent { frame, on: true, pitch, velocity }
+        CapturedEvent { frame, round: 0, on: true, pitch, velocity }
     }
     fn off(frame: i64, pitch: u8) -> CapturedEvent {
-        CapturedEvent { frame, on: false, pitch, velocity: 0 }
+        CapturedEvent { frame, round: 0, on: false, pitch, velocity: 0 }
     }
     fn pass(start: i64, stop: i64) -> Pass {
-        Pass { start, stop, wrapped_loop: None }
+        Pass { start, stop, wrapped_loop: None, round: 0 }
     }
 
     #[test]
@@ -303,9 +382,9 @@ mod tests {
         assert_eq!(
             n,
             vec![
-                FrameNote { start: 100, end: 300, pitch: 60, velocity: 90 },
-                FrameNote { start: 200, end: 1000, pitch: 64, velocity: 80 },
-                FrameNote { start: 400, end: 1000, pitch: 60, velocity: 70 },
+                FrameNote { start: 100, end: 300, round: 0, pitch: 60, velocity: 90 },
+                FrameNote { start: 200, end: 1000, round: 0, pitch: 64, velocity: 80 },
+                FrameNote { start: 400, end: 1000, round: 0, pitch: 60, velocity: 70 },
             ]
         );
         // A repeated note-on ends the held note first; velocity 0 is a note-off.
@@ -317,8 +396,11 @@ mod tests {
     fn a_note_on_and_off_in_one_callback_is_the_shortest_note() {
         // Same frame: kept, one frame long, looped pass or not (not stretched to the loop end).
         let ev = [on(BAR + 10, 60, 100), off(BAR + 10, 60)];
-        assert_eq!(pair_notes(&ev, &pass(0, 2 * BAR)), vec![FrameNote { start: BAR + 10, end: BAR + 11, pitch: 60, velocity: 100 }]);
-        let looped = Pass { start: BAR, stop: BAR + BEAT, wrapped_loop: Some((BAR, 3 * BAR)) };
+        assert_eq!(
+            pair_notes(&ev, &pass(0, 2 * BAR)),
+            vec![FrameNote { start: BAR + 10, end: BAR + 11, round: 0, pitch: 60, velocity: 100 }]
+        );
+        let looped = Pass { start: BAR, stop: BAR + BEAT, wrapped_loop: Some((BAR, 3 * BAR)), round: 1 };
         assert_eq!(pair_notes(&ev, &looped)[0].end, BAR + 11);
     }
 
@@ -343,7 +425,7 @@ mod tests {
     fn looped_pass_covers_the_loop_and_overdubs() {
         let p = Project::default();
         // Loop bars 2..4; two passes through it, a note in each, one held across the wrap.
-        let pa = Pass { start: BAR, stop: BAR + BEAT, wrapped_loop: Some((BAR, 3 * BAR)) };
+        let pa = Pass { start: BAR, stop: BAR + BEAT, wrapped_loop: Some((BAR, 3 * BAR)), round: 1 };
         let ev = [
             on(BAR + BEAT, 60, 100),
             off(BAR + 2 * BEAT, 60),
@@ -420,6 +502,50 @@ mod tests {
         let got = recordings(doc.project(), RATE, &[inst], &ev[2..], &pa);
         assert_eq!(written(&land(doc.project(), got, RecordMode::Replace)), [(40, 0), (62, 1), (40, 2), (40, 3)]);
     }
+    /// Three rounds of bars 2 and 3 from bar 1 on, stopped in the third: a note on the way, one in
+    /// the first round, two in the second (held over the wrap) and one in the third.
+    #[test]
+    fn replacing_round_a_loop_keeps_every_round_as_a_take() {
+        use crate::{Document, Origin};
+        let mut doc = Document::new(Project::default());
+        let inst = doc.project().tracks.iter().find(|t| t.kind == TrackKind::Instrument).unwrap().id;
+        let at = |e: CapturedEvent, round| CapturedEvent { round, ..e };
+        let ev = [
+            on(BEAT, 50, 100),
+            off(2 * BEAT, 50),
+            on(BAR, 60, 100),
+            off(BAR + BEAT, 60),
+            // Later in the loop than the first round's: only the round tells them apart.
+            at(on(2 * BAR, 61, 100), 1),
+            at(off(2 * BAR + BEAT, 61), 1),
+            at(on(3 * BAR - BEAT, 62, 100), 1),
+            at(off(BAR + BEAT, 62), 2),
+            at(on(BAR + BEAT, 63, 100), 2),
+        ];
+        let pa = Pass { start: 0, stop: BAR + 2 * BEAT, wrapped_loop: Some((BAR, 3 * BAR)), round: 2 };
+        let record = |doc: &mut Document, mode| {
+            let commands = land(doc.project(), recordings(doc.project(), RATE, &[inst], &ev, &pa), mode);
+            doc.execute(Command::Batch { label: "Record".into(), commands }, Origin::User).unwrap();
+            doc.project().track(inst).unwrap().midi_clips.clone()
+        };
+        let pitches = |n: &[Note]| n.iter().map(|n| n.pitch).collect::<Vec<_>>();
+        let all = record(&mut doc, RecordMode::Overdub);
+        assert_eq!((all.len(), pitches(&all[0].notes), all[0].takes.is_none()), (1, vec![50, 60, 63, 61, 62], true));
+        assert!(doc.undo().unwrap());
+
+        let clips = record(&mut doc, RecordMode::Replace);
+        let spans: Vec<_> = clips.iter().map(|c| (c.start / PPQ, c.length / PPQ, pitches(&c.notes))).collect();
+        assert_eq!(spans, [(0, 4, vec![50]), (4, 8, vec![61, 62])], "the last whole round plays");
+        let takes = clips[1].takes.as_ref().unwrap();
+        assert_eq!(takes.all.iter().map(|t| pitches(t)).collect::<Vec<_>>(), [vec![60], vec![61, 62], vec![63]]);
+        assert_eq!(takes.all[1][1].length, PPQ, "held to the end of the loop");
+
+        // Recording over the same bars again adds to the folder.
+        let again = record(&mut doc, RecordMode::Replace);
+        assert_eq!((again.len(), again[1].takes.as_ref().unwrap().all.len(), again[1].id), (2, 6, clips[1].id));
+        assert_eq!(pitches(&again[1].notes), [61, 62]);
+    }
+
     #[test]
     fn a_drum_rack_records_hits_on_steps() {
         use crate::{ClipId, Document, Origin, builtin};
