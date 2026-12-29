@@ -253,6 +253,12 @@ pub fn start(app: &AppWindow, ctl: Ctl, part: Option<usize>, height: f32) {
     // The checks aim at a 1440×820 pt window. A window opened larger than the screen is shrunk to
     // fit when it is shown (macOS; GitHub's Mac runners have a 1024×768 display), so ask again
     // once it is on screen, and say what we got.
+    let ask = move |a: &AppWindow| {
+        let s = a.window().size().to_logical(a.window().scale_factor());
+        if s.width < 1440.0 || s.height < height {
+            a.window().set_size(slint::LogicalSize::new(s.width.max(1440.0), s.height.max(height)));
+        }
+    };
     all.insert(
         0,
         Step::Do(
@@ -260,17 +266,17 @@ pub fn start(app: &AppWindow, ctl: Ctl, part: Option<usize>, height: f32) {
             Box::new(move |a| {
                 let s = a.window().size().to_logical(a.window().scale_factor());
                 eprintln!("self-test: window {}×{} pt at scale {}", s.width, s.height, a.window().scale_factor());
-                if s.width < 1440.0 || s.height < height {
-                    a.window().set_size(slint::LogicalSize::new(s.width.max(1440.0), s.height.max(height)));
-                }
+                ask(a);
             }),
         ),
     );
     // The width is what the click targets need (a narrower window squeezes the bottom panels); a
     // shorter window only scrolls the lanes, which the steps handle. GitHub's Mac gives 1440×677.
     // The resize is asynchronous (a window-manager round trip on X11): give it about a second.
+    // On GitHub's Mac the first ask is lost now and then, so half-way through ask once more.
     for i in 1..=8 {
-        all.insert(i, Step::Do("window: wait for the resize", Box::new(|_| {})));
+        let wait: Box<dyn Fn(&AppWindow)> = if i == 4 { Box::new(ask) } else { Box::new(|_| {}) };
+        all.insert(i, Step::Do("window: wait for the resize", wait));
     }
     all.insert(
         9,
