@@ -129,7 +129,7 @@ mod tests {
     use super::*;
 
     fn ev(frame: i64, on: bool) -> CapturedEvent {
-        CapturedEvent { frame, on, pitch: 60, velocity: if on { 100 } else { 0 } }
+        CapturedEvent { frame, round: 0, on, pitch: 60, velocity: if on { 100 } else { 0 } }
     }
 
     #[test]

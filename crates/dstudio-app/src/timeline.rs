@@ -1061,6 +1061,9 @@ fn take_lane(dl: &mut DrawList, sc: &Scene, px: &Px, t: &TakeVis) {
     if let Some((slot, segs)) = &t.look.wave {
         clip_wave(dl, sc, *slot, segs, t.look.start_beats, (x, y, tw, th), ink);
     }
+    if let Some(notes) = &t.look.midi {
+        clip_notes(&mut dl.base, px, notes, (x, y, tw, th), ink);
+    }
 }
 
 /// The waveform in a clip's body, a stereo clip's left over its right.

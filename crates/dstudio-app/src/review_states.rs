@@ -23,6 +23,7 @@ pub(crate) static CLIP_FADES_REVIEW: std::sync::atomic::AtomicBool = std::sync::
 /// track, playing take 3, with its menu's Takes submenu open.
 pub(crate) static CLIP_TAKES_REVIEW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// With `review-take-lanes`: the clip's take lanes open instead of its menu, two of the takes put together.
+/// (`review-midi-takes` in src/cli.rs is the same for a recorded MIDI clip.)
 pub(crate) static CLIP_TAKES_LANES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// review-zoom-fit(-before): 2 = clips spread over 16 bars at a close zoom, 1 = then W and H.
 pub(crate) static ZOOM_FIT_REVIEW: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
@@ -1615,6 +1616,42 @@ fn recording(args: &Args, ctl: &Ctl) {
                 let _ = c.engine.render_offline(&mut out);
             }
             c.midi_tick();
+        }
+    }
+    if args.midi_takes_review > 0 {
+        use dstudio_core::{Command, PPQ, midi_record::RecordMode};
+        let mut c = ctl.borrow_mut();
+        c.rec.policy = recording::InputPolicy::InjectedOnly;
+        c.settings.prefs.midi_record = RecordMode::Replace;
+        let track = c.project().tracks.iter().find(|t| t.kind == dstudio_core::TrackKind::Instrument).map(|t| t.id);
+        if let Some(t) = track {
+            c.select_track(t);
+            c.execute(Command::SetTrackArm { track: t, arm: true });
+        }
+        c.execute(Command::SetLoop { enabled: true, start: 4 * PPQ, end: 12 * PPQ });
+        c.view.px_per_beat = 60.0;
+        c.seek_beats(4.0);
+        c.midi_tick();
+        c.start_recording();
+        // A phrase of eighths played three times round, each time a little differently.
+        let mut out = vec![0f32; 2 * 12_000];
+        let rounds = [[60u8, 64, 67, 72, 67, 64, 62, 59], [60, 63, 67, 70, 72, 70, 67, 63], [72, 67, 64, 60, 62, 65, 69, 74]];
+        let eighths = if args.midi_takes_review == 2 { 38 } else { 48 };
+        for i in 0..eighths {
+            let pitch = rounds[i / 16][i % 8] - if i % 16 > 7 { 12 } else { 0 };
+            let _ = c.engine.midi_inject(0x90, pitch, 100);
+            let _ = c.engine.render_offline(&mut out);
+            let _ = c.engine.midi_inject(0x80, pitch, 0);
+            c.midi_tick();
+        }
+        if args.midi_takes_review == 1 {
+            c.stop_recording();
+            let clip = track.and_then(|t| c.project().track(t)?.midi_clips.iter().find(|m| m.takes.is_some()).cloned());
+            if let Some((id, Ok(state))) = clip.map(|m| (m.id, m.with_midi_take_over(0, 2 * PPQ, 5 * PPQ))) {
+                c.execute(Command::SetMidiTakes { clip: id, state, label: "Comp Takes".into() });
+                c.select_clip(Some(id));
+                c.toggle_bottom_collapse(); // room for the lanes
+            }
         }
     }
     if args.drum_take_review {

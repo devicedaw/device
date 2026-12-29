@@ -357,6 +357,10 @@ fn repair_midi_clips(clips: &mut [crate::midi::MidiClip]) {
                 n.pitch <= 127 && (0..=MAX_TICKS).contains(&n.start) && n.length > 0
             });
         }
+        // The notes that play are the clip's own, so nothing is lost to the ear without its takes.
+        if c.takes.as_ref().is_some_and(|t| t.validate().is_err()) {
+            c.takes = None;
+        }
         // Controller points out of range are dropped, and a second lane for the same controller.
         if crate::controllers::validate_lanes(&c.controllers).is_err() {
             for mut l in std::mem::take(&mut c.controllers) {

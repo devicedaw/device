@@ -1289,3 +1289,10 @@ clip's fades, so the waveform shrinks in the shader and a fade costs no more ins
 `Pyramid::of_asset` makes a pyramid per channel for a stereo asset, one after the other, and a `Slot` hands them out with `lanes()`. The
 clip editor and the timeline draw from the same slot, so opening a stereo clip no longer works anything out. `PeakStore::level0` takes
 the two together for what reads one waveform. The peak texture is 8192 wide, for the same longest audio with twice the data.
+
+### 2026-12-29: takes for MIDI (spec 074)
+
+`dstudio_core::midi_takes`: a clip's `takes` hold the notes of each round and which one plays where; `notes` stay what plays, so the
+engine, exports and edits are as before. An edit goes into its take when another one is chosen (`with_edits`). `CapturedEvent::round` is
+set in `poll_update`, by which side of the wrap the playhead is nearer to, because the capture is read a UI frame late. In the app
+`takes::Folder` is an audio or a MIDI clip with takes; the lanes, the title and the menus go through it.

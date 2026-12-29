@@ -817,6 +817,7 @@ pub fn build(
                 clip_loop,
                 swing: None,
                 controllers: Vec::new(),
+                takes: None,
             });
             report.clips += 1;
         }

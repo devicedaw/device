@@ -241,6 +241,7 @@ pub fn merge_midi(p: &Project, span: &ClipSpan) -> Option<MidiClip> {
         clip_loop: None,
         swing: None,
         controllers: Vec::new(),
+        takes: None,
     };
     for k in crate::controllers::Controller::ALL {
         let mut points = Vec::new();

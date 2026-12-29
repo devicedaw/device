@@ -473,7 +473,7 @@ pub fn flattened_clips(p: &Project, track: &Track, d: &Device) -> Vec<MidiClip> 
         for controller in Controller::ALL {
             out.set_controller_points(controller, c.playing_points(controller));
         }
-        MidiClip { notes, pattern: None, clip_loop: None, swing: None, composer: None, ..out }
+        MidiClip { notes, pattern: None, clip_loop: None, swing: None, composer: None, takes: None, ..out }
     };
     track.midi_clips.iter().map(|c| if c.disabled { c.clone() } else { flat(c) }).collect()
 }

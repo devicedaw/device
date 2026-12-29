@@ -32,6 +32,7 @@ pub mod library;
 pub mod listen;
 pub mod midi;
 pub mod midi_record;
+pub mod midi_takes;
 pub mod model;
 pub mod modulation;
 pub mod persist;
@@ -59,6 +60,7 @@ pub use device::{Device, DeviceId, DeviceSample, ModLink, ModParam, PluginFormat
 pub use history::{Document, Origin};
 pub use instrument::SynthParams;
 pub use midi::{MidiClip, Note};
+pub use midi_takes::{MidiTakeState, MidiTakes};
 pub use model::*;
 pub use steps::{StepCell, StepLane, StepPattern, StepRate, StepRows};
 pub use tempo::{TempoMap, TempoPoint};

@@ -47,6 +47,9 @@ pub struct MidiPass {
     /// so a wrap the engine reports after that (its capture can trail the UI by a
     /// poll or more) is still read in the loop it happened in.
     pub last_loop: Option<(i64, i64)>,
+    /// The playhead at the last poll, and how often it had gone round the loop.
+    pub at: i64,
+    pub round: u32,
     pub events: Vec<CapturedEvent>,
     /// The instrument tracks armed when the pass started: the ones it records on.
     pub tracks: Vec<TrackId>,
@@ -192,7 +195,7 @@ impl Controller {
         // After a count-in the pass starts at the punch point, not where the playhead started.
         let punch = self.rec.punch;
         let start = punch.unwrap_or(start);
-        self.midi_in.pass = Some(MidiPass { start, wrapped: false, wrap_loop: None, last_loop, events: Vec::new(), tracks, punch });
+        self.midi_in.pass = Some(MidiPass { start, at: start, last_loop, tracks, punch, ..MidiPass::default() });
     }
 
     /// Drain the capture ring and notice loop wraps (the engine reports real wraps, so
@@ -205,11 +208,12 @@ impl Controller {
         let got = self.engine.read_midi_capture();
         // Read after the events: a wrap before any of them is already reported.
         let wrapped = self.engine.midi_capture_wrapped();
+        let now = self.audible_frames();
         let Some(pass) = self.midi_in.pass.as_mut() else { return };
         let events: Vec<CapturedEvent> =
-            got.into_iter().map(|n| CapturedEvent { frame: n.frame, on: n.on, pitch: n.pitch, velocity: n.velocity }).collect();
+            got.into_iter().map(|n| CapturedEvent { frame: n.frame, round: 0, on: n.on, pitch: n.pitch, velocity: n.velocity }).collect();
         let events = crate::count_in::drop_count_in(&mut pass.punch, events, wrapped);
-        poll_update(pass, events.into_iter(), now_loop, wrapped);
+        poll_update(pass, events.into_iter(), now_loop, wrapped, now);
     }
 
     /// The loop range in frames while the loop is on.
@@ -261,7 +265,7 @@ impl Controller {
 /// when a seek moved the playhead back before its start.
 fn pass_bounds(pass: &MidiPass, stop: i64, current_loop: Option<(i64, i64)>) -> Pass {
     let wrapped_loop = if pass.wrapped { pass.wrap_loop.or(current_loop) } else { None };
-    Pass { start: pass.start, stop, wrapped_loop }
+    Pass { start: pass.start, stop, wrapped_loop, round: pass.round }
 }
 
 /// Whether to ask the engine to open `want`: it differs from what is open, and it
@@ -273,12 +277,31 @@ fn should_open(opened: Option<&[String]>, retry_at: Option<&(Vec<String>, Instan
 
 /// One poll of a pass: append the captured events, remember the loop in force (kept
 /// after the loop is turned off, for a wrap the engine reports a poll late) and take
-/// the first wrap the engine reported with that loop.
-fn poll_update(pass: &mut MidiPass, events: impl Iterator<Item = CapturedEvent>, now_loop: Option<(i64, i64)>, engine_wrapped: bool) {
+/// the first wrap the engine reported with that loop. An event belongs to the round in which its
+/// place is nearest to the playhead `now`: it may lie on the other side of the wrap.
+fn poll_update(
+    pass: &mut MidiPass,
+    events: impl Iterator<Item = CapturedEvent>,
+    now_loop: Option<(i64, i64)>,
+    engine_wrapped: bool,
+    now: i64,
+) {
     if now_loop.is_some() {
         pass.last_loop = now_loop;
     }
-    pass.events.extend(events);
+    if let Some((start, end)) = pass.last_loop.filter(|_| engine_wrapped) {
+        let half = (end - start) / 2;
+        pass.round += u32::from(now + half < pass.at);
+        let round = |frame: i64| match pass.round {
+            r if frame > now + half => r.saturating_sub(1),
+            r if frame + half < now => r + 1,
+            r => r,
+        };
+        pass.events.extend(events.map(|e| CapturedEvent { round: round(e.frame), ..e }));
+    } else {
+        pass.events.extend(events);
+    }
+    pass.at = now;
     if engine_wrapped && !pass.wrapped {
         pass.wrapped = true;
         pass.wrap_loop = pass.last_loop;
@@ -312,17 +335,17 @@ mod tests {
         let mut p = MidiPass { start: 1000, ..Default::default() };
         assert_eq!(pass_bounds(&p, 3000, l).wrapped_loop, None, "not wrapped yet");
         assert_eq!(pass_bounds(&p, 1500, None).wrapped_loop, None, "no loop");
-        poll_update(&mut p, std::iter::empty(), l, true);
+        poll_update(&mut p, std::iter::empty(), l, true, 1100);
         assert_eq!(pass_bounds(&p, 1200, l).wrapped_loop, l, "wrapped");
         assert_eq!(pass_bounds(&p, 6000, None).wrapped_loop, l, "loop turned off after the wrap");
     }
     #[test]
     fn a_wrap_just_before_the_loop_is_turned_off_still_counts() {
-        let ev = |frame, on| CapturedEvent { frame, on, pitch: 60, velocity: if on { 100 } else { 0 } };
+        let ev = |frame, on| CapturedEvent { frame, round: 0, on, pitch: 60, velocity: if on { 100 } else { 0 } };
         let mut p = MidiPass { start: 1000, ..Default::default() };
-        poll_update(&mut p, [ev(4800, true)].into_iter(), Some((1000, 5000)), false);
+        poll_update(&mut p, [ev(4800, true)].into_iter(), Some((1000, 5000)), false, 4900);
         // The loop is off by the next poll, which brings the wrap and the note-off after it.
-        poll_update(&mut p, [ev(1200, false)].into_iter(), None, true);
+        poll_update(&mut p, [ev(1200, false)].into_iter(), None, true, 1250);
         assert!(p.wrapped);
         assert_eq!(p.wrap_loop, Some((1000, 5000)));
         // Notes held across that wrap end at the loop end.
@@ -332,13 +355,27 @@ mod tests {
         assert_eq!(notes[0].end, 5000);
     }
     #[test]
+    fn events_near_the_wrap_go_to_the_round_they_were_played_in() {
+        let ev = |frame| CapturedEvent { frame, round: 0, on: true, pitch: 60, velocity: 100 };
+        let l = Some((1000, 5000));
+        let mut p = MidiPass { start: 1000, at: 1000, ..Default::default() };
+        poll_update(&mut p, [ev(3000)].into_iter(), l, false, 4000);
+        // The engine is round already while the playhead, which trails it, is not.
+        poll_update(&mut p, [ev(4950), ev(1010)].into_iter(), l, true, 4990);
+        poll_update(&mut p, [ev(4980), ev(1200)].into_iter(), l, true, 1300);
+        poll_update(&mut p, [ev(4000)].into_iter(), l, true, 4100);
+        poll_update(&mut p, [ev(1100)].into_iter(), l, true, 1200);
+        assert_eq!(p.events.iter().map(|e| e.round).collect::<Vec<_>>(), [0, 0, 1, 0, 1, 1, 2]);
+        assert_eq!(p.round, 2);
+    }
+    #[test]
     fn a_seek_back_is_not_a_wrap() {
-        let ev = |frame, on| CapturedEvent { frame, on, pitch: 60, velocity: if on { 100 } else { 0 } };
+        let ev = |frame, on| CapturedEvent { frame, round: 0, on, pitch: 60, velocity: if on { 100 } else { 0 } };
         let l = Some((1000, 5000));
         // The loop was on, then turned off; the user seeks back while recording.
         let mut p = MidiPass { start: 2000, ..Default::default() };
-        poll_update(&mut p, [ev(4000, true)].into_iter(), l, false);
-        poll_update(&mut p, [ev(1500, false), ev(1600, true), ev(1700, false)].into_iter(), None, false);
+        poll_update(&mut p, [ev(4000, true)].into_iter(), l, false, 4100);
+        poll_update(&mut p, [ev(1500, false), ev(1600, true), ev(1700, false)].into_iter(), None, false, 1750);
         assert!(!p.wrapped);
         let b = pass_bounds(&p, 1800, p.last_loop);
         assert_eq!(b.wrapped_loop, None, "the clip does not grow to the old loop");
@@ -348,7 +385,7 @@ mod tests {
         assert_eq!((notes[0].start, notes[0].end), (1600, 1700));
         // A seek back with the loop still on is no wrap either.
         let mut q = MidiPass { start: 2000, ..Default::default() };
-        poll_update(&mut q, [ev(4000, true), ev(1500, false)].into_iter(), l, false);
+        poll_update(&mut q, [ev(4000, true), ev(1500, false)].into_iter(), l, false, 1500);
         assert_eq!(pass_bounds(&q, 1500, l).wrapped_loop, None);
     }
 }

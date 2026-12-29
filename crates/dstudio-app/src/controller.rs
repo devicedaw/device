@@ -12,6 +12,7 @@ use crate::clip_editor::pianoroll::{self, PrState};
 use crate::devices_ui::synth::SynthUi;
 use crate::mixer::{self, Ballistics, MASTER_METER_ID};
 use crate::peaks::{L0_FRAMES, PeakStore, Pyramid};
+use crate::takes::Folder;
 use crate::timeline::{self, ClipVis, Hit, TrackVis, View, Zone};
 pub(crate) use crate::ui_helpers::{
     CARD_ACCENT, RECORD_RED, TRACK_COLOR_GRID, db_from_fader, fader_from_db, fmt_db, fmt_pan, fmt_trim, fmt_width, gain_from_slider,
@@ -2737,7 +2738,8 @@ impl Controller {
                 let len_beats = p.clip_length_ticks(&shown) as f64 / PPQ as f64;
                 let wave = self.clip_wave(&shown);
                 let (fades, fade_curves) = self.shown_fades(c.id, c.fades, p.clip_length_ticks(&shown));
-                let cuts = crate::takes::cuts(p, &shown);
+                let folder = Folder::audio(&shown);
+                let cuts = crate::takes::cuts(p, folder);
                 self.clip_vis.push(ClipVis {
                     track_index,
                     start_beats: start as f64 / PPQ as f64,
@@ -2745,14 +2747,14 @@ impl Controller {
                     color: track_color(t.color),
                     selected: self.is_clip_selected(c.id),
                     muted: t.mute || c.disabled,
-                    name: crate::takes::title(t, c),
+                    name: crate::takes::title(t, &c.name, folder),
                     wave,
                     midi: None,
                     live: None,
                     fades,
                     fade_curves,
                     fade_handles: self.shows_fade_handles(c.id),
-                    folder_open: track_index == ti && self.takes.open.contains(&c.id) && c.takes.len() > 1,
+                    folder_open: track_index == ti && self.takes.open.contains(&c.id) && folder.is_some(),
                     cuts,
                 });
                 self.clip_ids.push(c.id);
@@ -2787,6 +2789,7 @@ impl Controller {
                     Some(l) => l.unroll(&notes, shift + len),
                     None => notes.into_iter().map(|n| (n, false)).collect(),
                 };
+                let folder = Folder::midi(c);
                 self.clip_vis.push(ClipVis {
                     track_index,
                     start_beats: start as f64 / PPQ as f64,
@@ -2794,15 +2797,15 @@ impl Controller {
                     color: track_color(t.color),
                     selected: self.is_clip_selected(c.id),
                     muted: t.mute || c.disabled,
-                    name: c.name.clone(),
+                    name: crate::takes::title(t, &c.name, folder),
                     wave: None,
                     midi: Some(mini_notes(&notes, shift, len)),
                     live: None,
                     fades: (0.0, 0.0),
                     fade_curves: (0.0, 0.0),
                     fade_handles: false,
-                    folder_open: false,
-                    cuts: Vec::new(),
+                    folder_open: track_index == ti && self.takes.open.contains(&c.id) && folder.is_some(),
+                    cuts: crate::takes::cuts(p, folder),
                 });
                 self.clip_ids.push(c.id);
             }
@@ -3340,7 +3343,9 @@ impl Controller {
         let clips = self.clip_vis.iter().chain(self.rec.live_vis.iter()).zip(folders).filter_map(|(c, id)| {
             let (cx, y, cw, _) = c.rect(&v);
             let (x, w) = strip(cx, y, cw, timeline::CLIP_HEADER)?;
-            let folder = id.filter(|_| x == cx).and_then(|&id| Some((self.take_chevron(id, cw)?, self.project().clip(id)?.takes.len())));
+            let folder = id
+                .filter(|_| x == cx)
+                .and_then(|&id| Some((self.take_chevron(id, cw)?, crate::takes::Folder::of(self.project(), id)?.takes())));
             Some(ClipLabel {
                 x,
                 y,
