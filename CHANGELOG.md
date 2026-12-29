@@ -13,6 +13,7 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 
 ### Added
 
+- ⌘A selects every clip on the timeline.
 - Tempo and chords above the tracks: the button beside **Add track** shows a Tempo row, where you draw tempo changes and
   ramps, and a Chords row for the song's chords. Type a chord ("Gbm7b5/B") or build it in the chord editor, or let
   **Write chords** read the chords from your MIDI clips.
@@ -122,12 +123,17 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 
 ### Changed
 
+- W, Z and H go back to the zoom you had when you press them again, and they fit a short clip to the whole width.
+- ⌘L on a clip, marker or range that already loops turns the loop off. Moving the loop or turning it on or off no longer takes a
+  place in the undo history.
+- Escape lets go of the selected notes or clips. A click below the tracks lets go of the track too and puts the playhead there.
+- B shows the automation when it turns the pencil on.
 - A clip put over others on its track replaces what it covers instead of playing together with it: drag, copy, paste, import or
   lengthen it, and the others get shorter, are cut in two or go. Undo brings them back.
 - Crossfades: drop an audio clip with a fade onto its neighbour and the two blend as far as the fade reaches.
 - U folds the selected tracks to one line that still has the name, M, S and volume. The row height slider in the timeline
   header goes down to that line too. To hide a group's tracks, click the chevron beside its name.
-- Undo and Redo select the tracks and clips they bring back, and the clips they move or resize.
+- Undo and Redo select the tracks, clips and notes they bring back, and those they move or resize.
 - Delete on a group deletes its tracks too. Ungroup (⌘⇧G) keeps them.
 - A recorded clip is named after the time it was made, as in "MIDI Recording 3:34:36 PM", so you can tell takes of the same
   track apart. Clips with takes still say which take plays.

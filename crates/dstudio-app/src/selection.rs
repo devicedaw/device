@@ -7,8 +7,9 @@
 
 use crate::controller::{ClipboardItem, Controller};
 use crate::timeline::ClipVis;
-use dstudio_core::{AudioLoop, ClipId, Command, PPQ, Project, Ticks, TrackId};
-use std::collections::{HashMap, HashSet};
+use dstudio_core::midi::Note;
+use dstudio_core::{AudioLoop, ClipId, Command, MidiClip, PPQ, Project, Ticks, TrackId};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// Pointer travel (px) before a press on empty lane space becomes a selection box.
 pub const BOX_START: f32 = 4.0;
@@ -89,15 +90,21 @@ impl Nudge {
 /// Where a clip stands and how much of its material it plays.
 type Place = (TrackId, Ticks, u64, u64, Option<AudioLoop>);
 
-/// The tracks and clips of a project, to tell what an undone or redone step brings back or changes.
+/// The tracks and clips of a project, and the notes of the clip in the piano roll, to tell what an undone or redone step
+/// brings back or changes.
 pub(crate) struct Placed {
     tracks: HashSet<TrackId>,
     clips: HashMap<ClipId, Place>,
+    shown: Option<(ClipId, HashMap<u32, Note>)>,
 }
 
 impl Placed {
-    pub fn of(p: &Project) -> Self {
-        Placed { tracks: p.tracks.iter().map(|t| t.id).collect(), clips: places(p).collect() }
+    pub fn of(p: &Project, shown: Option<&MidiClip>) -> Self {
+        Placed {
+            tracks: p.tracks.iter().map(|t| t.id).collect(),
+            clips: places(p).collect(),
+            shown: shown.map(|c| (c.id, c.notes.iter().map(|n| (n.id, *n)).collect())),
+        }
     }
 }
 
@@ -113,6 +120,14 @@ impl Controller {
     /// clips it moved, else those it resized (a clip put over others cuts them in the same step). A step
     /// that did none of this leaves the selection alone. The bottom panel keeps its tab.
     pub(crate) fn select_changed(&mut self, before: &Placed) {
+        if let Some((_, old)) = before.shown.as_ref()
+            && let Some(clip) = self.pr_clip().filter(|c| before.shown.as_ref().is_some_and(|b| b.0 == c.id))
+        {
+            let changed: BTreeSet<u32> = clip.notes.iter().filter(|n| old.get(&n.id) != Some(n)).map(|n| n.id).collect();
+            if !changed.is_empty() {
+                self.pr.selected = changed;
+            }
+        }
         let p = self.project();
         let tracks: Vec<TrackId> = p.tracks.iter().map(|t| t.id).filter(|t| !before.tracks.contains(t)).collect();
         let mut changed: [Vec<ClipId>; 3] = Default::default();
@@ -139,6 +154,33 @@ impl Controller {
             None => return,
         }
         self.set_bottom_tab(tab);
+    }
+
+    /// ⌘A on the timeline: every clip of the song.
+    pub fn select_all_clips(&mut self) {
+        let clips: Vec<ClipId> = places(self.project()).map(|(id, _)| id).collect();
+        if !clips.is_empty() {
+            self.range_clear();
+            self.set_clip_selection(clips);
+        }
+    }
+
+    /// Escape: lets go of the notes selected in the piano roll, else of the selected clips.
+    pub(crate) fn let_go(&mut self) {
+        if self.pr_visible() && self.pr.focused && !(self.pr.selected.is_empty() && self.pr.lane_selected.is_empty()) {
+            self.pr.selected.clear();
+            self.pr.lane_selected.clear();
+            self.ui_dirty = true;
+        } else if !self.selected_clips().is_empty() {
+            self.select_clip(None);
+        }
+    }
+
+    /// Lets go of the selected clips and tracks.
+    pub(crate) fn select_nothing(&mut self) {
+        self.select_clip(None);
+        self.selected_track = None;
+        self.also_tracks = Default::default();
     }
 
     /// Every selected clip, the focused one first.
@@ -615,6 +657,7 @@ impl Controller {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::controller::BottomTab;
     use dstudio_core::TrackKind::{Audio, Instrument};
 
     #[test]
@@ -660,6 +703,20 @@ mod tests {
         assert!(c.execute_over(Command::MoveMidiClip { clip: ClipId(14), track: TrackId(1), start: 2 * PPQ }));
         c.undo();
         assert_eq!(c.selected_clips(), [ClipId(14)], "the clip that moved, not the one it cut");
+
+        // The notes of the clip in the piano roll.
+        c.set_clip_selection(vec![ClipId(10)]);
+        c.set_bottom_tab(BottomTab::Clip);
+        let note = |id, pitch| Note { id, pitch, start: 0, length: PPQ, velocity: 100, muted: false };
+        for pitch in [60, 64] {
+            assert!(c.execute(Command::SetMidiNotes { clip: ClipId(10), notes: vec![note(1, 60), note(2, pitch)] }));
+        }
+        c.pr.selected.clear();
+        c.undo();
+        assert_eq!(c.pr.selected.iter().copied().collect::<Vec<_>>(), [2]);
+        c.undo();
+        assert!(c.pr.selected.is_empty(), "the notes are gone");
+
         c.toggle_mute(TrackId(2));
         c.select_track(TrackId(2));
         c.undo();

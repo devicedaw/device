@@ -27,7 +27,7 @@ selected. And Delete on a group left its tracks behind, which is what Ungroup do
 
 ## Out of scope
 
-- Notes, devices and automation points: undo does not select them.
+- Devices and automation points: undo does not select them. Notes came later ([078](../078-selection-keys/spec.md)).
 
 ## Open questions
 

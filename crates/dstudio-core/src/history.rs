@@ -1,7 +1,7 @@
 //! Undo/redo history built on invertible [`Command`]s.
 
 use crate::command::{Command, EditError};
-use crate::model::{Project, TrackId};
+use crate::model::{Project, Ticks, TrackId};
 use std::time::{Duration, Instant, SystemTime};
 
 #[derive(Debug, Clone)]
@@ -244,6 +244,17 @@ impl Document {
         let t = self.project.track_mut(track).ok_or(EditError::TrackNotFound(track))?;
         if t.height != height {
             t.height = height;
+            self.revision += 1;
+        }
+        Ok(())
+    }
+
+    /// Moves the loop range, or turns it on or off. It says what you listen to, not what the song
+    /// is: like the playhead, undo leaves it alone.
+    pub fn set_loop(&mut self, enabled: bool, start: Ticks, end: Ticks) -> Result<(), EditError> {
+        let t = &self.project.transport;
+        if (t.loop_enabled, t.loop_start, t.loop_end) != (enabled, start, end) {
+            crate::command::set_loop(&mut self.project, enabled, start, end)?;
             self.revision += 1;
         }
         Ok(())

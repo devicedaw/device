@@ -1,16 +1,25 @@
 //! Zoom to fit (View menu, W and H): W fits the song (or the selected clips) to the width of
-//! the lanes, H fits every track row into their height. View state only: not undoable.
+//! the lanes, H fits every track row into their height. Pressed again, each goes back to the zoom
+//! before it. View state only: not undoable.
 
 use crate::controller::Controller;
 use crate::timeline::{ClipVis, DEFAULT_PX_PER_BEAT, MAX_PX_PER_BEAT, MIN_AUTO_PITCH, MIN_PX_PER_BEAT, MIN_TRACK_PITCH, TRACK_PITCH};
-use dstudio_core::Track;
+use dstudio_core::{Track, TrackId};
 
-/// Shortest span W zooms to (one 4/4 bar), so a single short clip doesn't fill the screen.
-const MIN_FIT_BEATS: f64 = 4.0;
 /// Empty project: W shows the first eight bars.
 const EMPTY_FIT_BEATS: f64 = 32.0;
-/// Room left on each side of the fitted range, as a fraction of the lanes' width.
-const MARGIN: f64 = 0.02;
+/// The lanes show this many times the fitted range, and start [LEAD] of their width before it.
+const ROOM: f64 = 1.1;
+const LEAD: f64 = 0.036;
+
+/// What W and H changed, to go back to.
+#[derive(Default)]
+pub struct FitBack {
+    /// Start beat and pixels per beat.
+    width: Option<(f64, f64)>,
+    /// Vertical scroll and the rows' height scales.
+    height: Option<(f64, Vec<(TrackId, f32)>)>,
+}
 
 /// The range W fits (start, end beats): the selected clips if any, else every clip from the
 /// song start.
@@ -28,11 +37,9 @@ pub fn fit_range(clips: &[ClipVis]) -> (f64, f64) {
 /// Start beat and pixels per beat that show beats `range` across `lanes_w` px.
 pub fn fit_horizontal(range: (f64, f64), lanes_w: f32) -> (f64, f64) {
     let w = lanes_w.max(1.0) as f64;
-    let span = (range.1 - range.0).max(MIN_FIT_BEATS);
-    let ppb = (w * (1.0 - 2.0 * MARGIN) / span).clamp(MIN_PX_PER_BEAT, MAX_PX_PER_BEAT);
-    // Centre the range, never before the song start.
-    let start = (range.0 + (range.1 - range.0) / 2.0 - w / ppb / 2.0).max(0.0);
-    (start, ppb)
+    let span = (range.1 - range.0).max(f64::MIN_POSITIVE);
+    let ppb = (w / ROOM / span).clamp(MIN_PX_PER_BEAT, MAX_PX_PER_BEAT);
+    ((range.0 - LEAD * w / ppb).max(0.0), ppb)
 }
 
 /// Height scale for each of `rows` rows (with `extra` px of automation rows between them) to
@@ -112,11 +119,19 @@ impl Controller {
         self.view.clamp_scroll(n, self.lanes_size.1);
     }
 
-    /// W: the song (or the selected clips) across the lanes.
+    /// W: the song (or the selected clips) across the lanes. When they are already, back to the
+    /// zoom before that.
     pub fn zoom_to_fit_width(&mut self) {
-        let (start, ppb) = fit_horizontal(fit_range(&self.clip_vis), self.lanes_size.0);
-        self.view.start_beats = start;
-        self.view.px_per_beat = ppb;
+        let now = (self.view.start_beats, self.view.px_per_beat);
+        let fitted = fit_horizontal(fit_range(&self.clip_vis), self.lanes_size.0);
+        let to = match self.fit_back.width.take_if(|_| now == fitted) {
+            Some(back) => back,
+            None => {
+                self.fit_back.width = Some(now);
+                fitted
+            }
+        };
+        (self.view.start_beats, self.view.px_per_beat) = to;
         self.ui_dirty = true;
     }
 
@@ -136,7 +151,8 @@ impl Controller {
     }
 
     /// H: every shown track row (not the pinned return rows, not the rows of folded groups or slim ones)
-    /// sized to fill the lanes' height, scrolled to the top.
+    /// sized to fill the lanes' height, scrolled to the top. When they are already, back to the
+    /// heights before that.
     pub fn zoom_to_fit_height(&mut self) {
         let p = self.project();
         let n = p.tracks.len().min(self.view.pinned_from);
@@ -147,10 +163,20 @@ impl Controller {
         // Lanes height less the ruler, the master and pinned rows, and the room under the last row.
         let room = self.lanes_size.1 - self.view.tracks_top() - self.view.footer_h() - 1.0;
         let scale = fit_vertical(shown.len(), extra, room);
-        for (_, id) in shown {
-            let _ = self.doc.set_track_height(id, scale);
+        let now: Vec<_> = shown.iter().map(|&(i, id)| (id, p.tracks[i].height)).collect();
+        let fits = self.view.scroll_y == 0.0 && now.iter().all(|&(_, h)| h == scale);
+        let (scroll_y, heights) = match self.fit_back.height.take_if(|_| fits) {
+            Some(back) => back,
+            None => {
+                let fitted = now.iter().map(|&(id, _)| (id, scale)).collect();
+                self.fit_back.height = Some((self.view.scroll_y, now));
+                (0.0, fitted)
+            }
+        };
+        for (id, height) in heights {
+            let _ = self.doc.set_track_height(id, height);
         }
-        self.view.scroll_y = 0.0;
+        self.view.scroll_y = scroll_y;
         self.ui_dirty = true;
     }
 }
@@ -192,13 +218,38 @@ mod tests {
     fn the_fitted_range_spans_the_lanes_with_a_margin() {
         let (start, ppb) = fit_horizontal((0.0, 64.0), 1000.0);
         assert_eq!(start, 0.0);
-        assert!((ppb * 64.0 - 960.0).abs() < 1e-9, "{ppb}");
-        // A selection in the middle is centred.
+        assert!((ppb * 64.0 - 1000.0 / ROOM).abs() < 1e-9, "{ppb}");
+        // A selection in the middle has room on both sides.
         let (start, ppb) = fit_horizontal((32.0, 48.0), 1000.0);
-        assert!((start + 1000.0 / ppb / 2.0 - 40.0).abs() < 1e-9);
-        // A one-beat clip still shows a bar.
-        let (_, ppb) = fit_horizontal((8.0, 9.0), 1000.0);
-        assert!((ppb * MIN_FIT_BEATS - 960.0).abs() < 1e-9);
+        assert!(((32.0 - start) * ppb - 36.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn w_and_h_pressed_again_go_back() {
+        let engine = std::sync::Arc::new(dstudio_engine::Engine::new(dstudio_engine::Config::default()).unwrap());
+        let mut c = Controller::new(engine, dstudio_core::Project::empty("Song"));
+        c.lanes_size = (1000.0, 600.0);
+        let id = c.add_audio_track().unwrap();
+        c.auto_sync_view();
+        c.view.start_beats = 3.0;
+        c.doc.set_track_height(id, 2.0).unwrap();
+        let state = |c: &Controller| (c.view.start_beats, c.view.px_per_beat, c.project().track(id).unwrap().height);
+        let before = state(&c);
+        c.zoom_to_fit_width();
+        c.zoom_to_fit_height();
+        assert!(state(&c).1 != before.1 && state(&c).2 != before.2);
+        c.zoom_to_fit_width();
+        c.zoom_to_fit_height();
+        assert_eq!(state(&c), before);
+
+        // After another zoom, W fits again.
+        c.zoom_to_fit_width();
+        c.view.zoom_at(2.0, 0.0);
+        let zoomed = state(&c);
+        c.zoom_to_fit_width();
+        assert_ne!(state(&c), zoomed);
+        c.zoom_to_fit_width();
+        assert_eq!(state(&c), zoomed);
     }
 
     #[test]
