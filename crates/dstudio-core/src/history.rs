@@ -249,6 +249,17 @@ impl Document {
         Ok(())
     }
 
+    /// Folds track `track`'s row to one line, or opens it again. A view change, like
+    /// [Self::set_track_height].
+    pub fn set_track_slim(&mut self, track: TrackId, slim: bool) -> Result<(), EditError> {
+        let t = self.project.track_mut(track).ok_or(EditError::TrackNotFound(track))?;
+        if t.slim != slim {
+            t.slim = slim;
+            self.revision += 1;
+        }
+        Ok(())
+    }
+
     pub fn set_bottom_panel_height(&mut self, kind: &str, h: Option<f32>) {
         let map = &mut self.project.bottom_panel_heights;
         let changed = match h {

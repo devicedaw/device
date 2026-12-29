@@ -121,7 +121,7 @@ pub(crate) fn app_keymap() -> Keymap {
         let chords = chords.iter().map(|c| Chord::parse(c).expect("valid chord")).collect();
         k.bindings.push(Binding { action: action.into(), chords, when: Condition::Always });
     }
-    // Tracks: ↑/↓ select the track above or below, U folds the selected group.
+    // Tracks: ↑/↓ select the track above or below, U folds the selected tracks.
     for (action, chords) in [("track.select_prev", "up"), ("track.select_next", "down"), ("track.fold", "u")] {
         let chords = vec![Chord::parse(chords).expect("valid chord")];
         k.bindings.push(Binding { action: action.into(), chords, when: Condition::TrackSelected });
@@ -395,7 +395,7 @@ pub(crate) fn run_action(ctl: &Ctl, action: &str) -> bool {
         "clip.quantize" => ctl.borrow_mut().pr_action("quantize"),
         "track.select_prev" => ctl.borrow_mut().select_track_step(-1),
         "track.select_next" => ctl.borrow_mut().select_track_step(1),
-        "track.fold" => ctl.borrow_mut().fold_selected_group(),
+        "track.fold" => ctl.borrow_mut().slim_selected_tracks(),
         "track.ungroup" => ctl.borrow_mut().ungroup_selected(),
         "fx.duplicate" => ctl.borrow_mut().duplicate_selected_effects(),
         "fx.group" => ctl.borrow_mut().group_selected_effects(),

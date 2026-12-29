@@ -17,6 +17,8 @@ pub const TRACK_PITCH: f32 = 74.8;
 pub const TRACK_H: f32 = 74.3;
 /// Shortest row: a 20 px floor at the default zoom.
 pub const MIN_TRACK_PITCH: f32 = 17.0;
+/// Shortest row while automation is shown: the header needs room for the automation row.
+pub const MIN_AUTO_PITCH: f32 = 70.55;
 
 /// Row pitch for a track height scale (`max(88 × scale, 20)` px at the default zoom).
 pub fn pitch_for_scale(scale: f32) -> f32 {

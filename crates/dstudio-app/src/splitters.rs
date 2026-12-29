@@ -76,7 +76,8 @@ pub struct TrackResize {
     pub track: TrackId,
     start_y: f32,
     start_pitch: f32,
-    pub scale: f32,
+    /// The height dragged to, once the pointer has moved.
+    pub scale: Option<f32>,
 }
 
 /// A splitter drag in progress: pointer y and panel height at the press.
@@ -277,26 +278,27 @@ impl Controller {
         self.ui_dirty = true;
     }
 
-    /// Track bottom-edge handle drag (window y): phase 0 press, 1 move, 2 release.
+    /// Track bottom-edge handle drag (window y): phase 0 press, 1 move, 2 release. A slim row
+    /// opens to the height it is dragged to.
     pub fn track_resize_drag(&mut self, id: i32, phase: i32, y: f32) {
         let track = TrackId(id as u64);
         match phase {
             0 => {
                 let Some(i) = self.project().track_index(track) else { return };
-                let scale = self.project().tracks[i].height;
-                self.track_resize = Some(TrackResize { track, start_y: y, start_pitch: self.view.own_pitch(i), scale });
+                self.track_resize = Some(TrackResize { track, start_y: y, start_pitch: self.view.own_pitch(i), scale: None });
             }
             1 => {
-                if let Some(r) = self.track_resize {
+                if let Some(r) = self.track_resize.filter(|r| r.scale.is_some() || r.start_y != y) {
                     let (lo, hi) = Track::HEIGHT_RANGE;
                     let pitch = (r.start_pitch + y - r.start_y).max(MIN_TRACK_PITCH);
-                    self.track_resize = Some(TrackResize { scale: (pitch / TRACK_PITCH).clamp(lo, hi), ..r });
+                    self.track_resize = Some(TrackResize { scale: Some((pitch / TRACK_PITCH).clamp(lo, hi)), ..r });
                     self.ui_dirty = true;
                 }
             }
             _ => {
-                if let Some(r) = self.track_resize.take() {
-                    let _ = self.doc.set_track_height(r.track, r.scale);
+                if let Some(TrackResize { track, scale: Some(scale), .. }) = self.track_resize.take() {
+                    let _ = self.doc.set_track_height(track, scale);
+                    let _ = self.doc.set_track_slim(track, false);
                     self.ui_dirty = true;
                 }
             }

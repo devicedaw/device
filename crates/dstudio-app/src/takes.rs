@@ -200,10 +200,11 @@ pub fn loop_cut(first: i64, frames: i64, (ls, le): (i64, i64)) -> Option<LoopCut
 }
 
 impl Controller {
-    /// The folder triangle in clip `id`'s title: `None` for a clip without one, else whether its
-    /// lanes are open.
+    /// The folder triangle in clip `id`'s title: `None` for a clip without one (a slim row has no
+    /// room for lanes), else whether its lanes are open.
     pub(crate) fn take_chevron(&self, id: ClipId, width: f32) -> Option<bool> {
-        Folder::of(self.project(), id).filter(|_| width >= CHEVRON_MIN_CLIP).map(|_| self.takes.open.contains(&id))
+        let slim = self.clip_track(id).and_then(|t| self.project().track(t)).is_some_and(|t| self.on_one_line(t));
+        Folder::of(self.project(), id).filter(|_| !slim && width >= CHEVRON_MIN_CLIP).map(|_| self.takes.open.contains(&id))
     }
 
     /// Height of the open take lanes in the row of each of the first `n` tracks.
@@ -216,7 +217,7 @@ impl Controller {
             .iter()
             .take(n)
             .map(|t| {
-                if self.hidden_by_fold(t) {
+                if self.on_one_line(t) || self.hidden_by_fold(t) {
                     return 0.0;
                 }
                 let folders = t.clips.iter().filter_map(Folder::audio).chain(t.midi_clips.iter().filter_map(Folder::midi));
@@ -229,12 +230,8 @@ impl Controller {
     pub(crate) fn rebuild_take_lanes(&mut self) {
         let mut vis = Vec::new();
         let p = self.project();
-        for (clip, &id) in self.clip_vis.iter().zip(&self.clip_ids).filter(|(_, id)| self.takes.open.contains(id)) {
-            // While the clip is dragged to another track its lanes stay behind, out of the way.
+        for (clip, &id) in self.clip_vis.iter().zip(&self.clip_ids).filter(|(clip, _)| clip.folder_open) {
             let Some(folder) = Folder::of(p, id) else { continue };
-            if self.clip_track(id) != p.tracks.get(clip.track_index).map(|t| t.id) {
-                continue;
-            }
             // Lanes show the takes once through, also while the clip loops.
             let parts = folder.parts(p);
             let looks = self.take_looks(folder);

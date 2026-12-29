@@ -186,6 +186,9 @@ pub struct Track {
     /// Row height as a multiple of the default 88 px row ([Track::HEIGHT_RANGE]).
     #[serde(default = "unit_height", skip_serializing_if = "is_unit_height")]
     pub height: f32,
+    /// The row is folded to one line, whatever its height.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub slim: bool,
     /// Sends into return tracks, at most one per return (none on return tracks).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sends: Vec<TrackSend>,
@@ -564,13 +567,14 @@ impl Track {
             instrument_plugin: None,
             automation: Vec::new(),
             height: 1.0,
+            slim: false,
             sends: Vec::new(),
             output: None,
         }
     }
 
     /// Row height scale limits (the per-track height scale).
-    pub const HEIGHT_RANGE: (f32, f32) = (0.25, 6.0);
+    pub const HEIGHT_RANGE: (f32, f32) = (0.2, 6.0);
 
     /// Channel-strip trim limits in dB.
     pub const TRIM_RANGE_DB: (f32, f32) = (-24.0, 24.0);

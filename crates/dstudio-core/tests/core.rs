@@ -428,6 +428,10 @@ fn track_and_panel_heights_are_view_changes_not_undo_steps() {
     assert!(!d.can_undo(), "but is not an undo step");
 
     let rev = d.revision();
+    d.set_track_slim(track, true).unwrap();
+    assert!(d.revision() > rev && !d.can_undo(), "nor is a row folded to one line");
+
+    let rev = d.revision();
     d.set_bottom_panel_height("devices", Some(420.0));
     assert!(d.revision() > rev, "a panel height marks the project dirty");
     assert!(!d.can_undo(), "but is not an undo step");
@@ -441,10 +445,11 @@ fn track_and_panel_heights_persist_and_default_when_absent() {
     let mut d = Document::new(Project::default());
     let track = d.project().tracks[1].id;
     d.set_track_height(track, 0.5).unwrap();
+    d.set_track_slim(track, true).unwrap();
     d.set_bottom_panel_height("mixer", Some(500.0));
     persist::save(d.project(), dir.path()).unwrap();
     let loaded = persist::load(dir.path()).unwrap().project;
-    assert_eq!(loaded.track(track).unwrap().height, 0.5);
+    assert_eq!(loaded.track(track).map(|t| (t.height, t.slim)), Some((0.5, true)));
     assert_eq!(loaded.bottom_panel_heights.get("mixer"), Some(&500.0));
 
     let json = serde_json::to_string(&Project::default()).unwrap();

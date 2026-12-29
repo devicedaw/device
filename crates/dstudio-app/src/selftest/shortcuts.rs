@@ -773,12 +773,14 @@ pub(super) fn default_key_steps() -> Vec<Step> {
             }),
         ),
         Check(
-            "keys: U folded the group",
+            "keys: U folded the group's row to one line, its track still shows",
             Box::new(move |c, _| {
-                let g = c.project().tracks.iter().find(|t| t.is_group()).map(|t| t.id);
-                (g.is_some_and(|g| c.collapsed.contains(&g)) && c.project().tracks.len() == t2.get() + 1)
+                let rows: Vec<_> = c.project().tracks.iter().take(2).map(|t| (t.is_group(), t.slim, c.hidden_by_fold(t))).collect();
+                (rows == [(true, true, false), (false, false, false)]
+                    && c.view.own_pitch(0) == crate::timeline::MIN_TRACK_PITCH
+                    && c.project().tracks.len() == t2.get() + 1)
                     .then_some(())
-                    .ok_or(format!("group {g:?} collapsed {:?}", c.collapsed))
+                    .ok_or(format!("(group, slim, hidden) {rows:?}, row {}", c.view.own_pitch(0)))
             }),
         ),
         Do(
@@ -789,11 +791,10 @@ pub(super) fn default_key_steps() -> Vec<Step> {
             }),
         ),
         Check(
-            "keys: unfolded, and ⌘⇧G ungrouped it",
+            "keys: open again, and ⌘⇧G ungrouped it",
             Box::new(|c, _| {
-                (c.collapsed.is_empty() && !c.project().tracks.iter().any(|t| t.is_group()))
-                    .then_some(())
-                    .ok_or(format!("collapsed {:?}", c.collapsed))
+                let left: Vec<_> = c.project().tracks.iter().filter(|t| t.slim || t.is_group()).map(|t| t.id).collect();
+                left.is_empty().then_some(()).ok_or(format!("still slim or a group: {left:?}"))
             }),
         ),
         DoC(

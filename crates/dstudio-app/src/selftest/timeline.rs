@@ -618,10 +618,10 @@ pub(super) fn zoom_slider_steps() -> Vec<Step> {
             }),
         ),
         Check(
-            "zoom sliders: closest zoom, every track at the tallest row, knobs at the end, no undo step",
+            "zoom sliders: closest zoom, every track five rows tall, knobs at the end, no undo step",
             Box::new(move |c, a| {
                 let s = a.global::<Studio>();
-                let tall = c.project().tracks.iter().take(c.view.pinned_from).all(|t| t.height == dstudio_core::Track::HEIGHT_RANGE.1);
+                let tall = c.project().tracks.iter().take(c.view.pinned_from).all(|t| t.height == crate::fit::V_SLIDER.1);
                 ((c.view.px_per_beat - crate::timeline::MAX_PX_PER_BEAT).abs() < 1e-6
                     && tall
                     && s.get_tl_hzoom() > 0.99
