@@ -58,9 +58,10 @@ pub(super) fn midi_steps() -> Vec<Step> {
     let h = |n: usize| -> Vec<Rc<Cell<usize>>> { (0..n).map(|_| hist.clone()).collect() };
     let hs = h(16);
     let (sv1, sv2) = (saved.clone(), saved.clone());
+    // The title of a clip at `beat`.
     let lane_xy = |ctl: &Ctl, beat: f64, track: usize| -> (f32, f32) {
         let c = ctl.borrow();
-        (lane_x() + c.view.x_of(beat), track0_y() + track as f32 * PITCH + 40.0 - c.view.scroll_y as f32)
+        (lane_x() + c.view.x_of(beat), track0_y() + track as f32 * PITCH + 9.0 - c.view.scroll_y as f32)
     };
     let record = |hc: Rc<Cell<usize>>| -> Box<dyn Fn(&Controller, &AppWindow) -> Result<(), String>> {
         Box::new(move |c, _| {

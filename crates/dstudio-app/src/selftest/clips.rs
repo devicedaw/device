@@ -404,10 +404,11 @@ pub(super) fn clip_menu_steps() -> Vec<Step> {
             click(a, x, y);
         }
     }
+    /// The middle of the clip's title.
     fn clip_xy(c: &Controller, id: ClipId) -> (f32, f32) {
         let i = c.clip_ids.iter().position(|&k| k == id).unwrap_or(0);
-        let (x, y, w, h) = c.clip_vis[i].rect(&c.view);
-        (lane_x() + x + w / 2.0, lane_y0() + y + h * 0.7)
+        let (x, y, w, _) = c.clip_vis[i].rect(&c.view);
+        (lane_x() + x + w / 2.0, lane_y0() + y + crate::timeline::CLIP_HEADER / 2.0)
     }
     fn audio_clips(c: &Controller) -> Vec<(u64, i64, u64, bool)> {
         let t = c.project().track(c.selected_track.unwrap_or(TrackId(0))).map(|t| t.clips.clone()).unwrap_or_default();

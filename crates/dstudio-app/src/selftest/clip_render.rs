@@ -44,15 +44,16 @@ pub(super) fn clip_render_steps() -> Vec<Step> {
             click(a, s.get_menu_x() + 40.0, s.get_menu_y() + m.y + crate::clip_editor::clipedit::MENU_ROW / 2.0);
         }
     }
+    /// The middle of the clip's title.
     fn clip_xy(c: &Controller, id: ClipId) -> (f32, f32) {
         let i = c.clip_ids.iter().position(|&k| k == id).unwrap_or(0);
-        let (x, y, w, h) = c.clip_vis[i].rect(&c.view);
-        (lane_x() + x + w / 2.0, lane_y0() + y + h * 0.7)
+        let (x, y, w, _) = c.clip_vis[i].rect(&c.view);
+        (lane_x() + x + w / 2.0, lane_y0() + y + crate::timeline::CLIP_HEADER / 2.0)
     }
     /// The clip's point after scrolling the lanes until it is above their bottom edge.
     fn clip_in_view(a: &AppWindow, ctl: &Ctl, id: ClipId) -> (f32, f32) {
         let (x, y) = clip_xy(&ctl.borrow(), id);
-        let over = y + 45.0 - (lane_y0() + ctl.borrow().lanes_size.1);
+        let over = y + 90.0 - (lane_y0() + ctl.borrow().lanes_size.1);
         if over <= 0.0 {
             return (x, y);
         }

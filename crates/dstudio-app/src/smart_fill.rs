@@ -151,8 +151,9 @@ impl Controller {
             Some(_) => self.ruler_steps().line_beats,
         };
         let (a, b) = if self.snap_active() {
-            let first = (a / step).floor();
-            (first * step, (b / step).ceil().max(first + 1.0) * step)
+            // A pointer on a line is on either side of it by a rounding error.
+            let first = (a / step + 1e-3).floor();
+            (first * step, (b / step - 1e-3).ceil().max(first + 1.0) * step)
         } else {
             (a, b)
         };

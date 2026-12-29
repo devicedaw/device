@@ -642,7 +642,10 @@ pub(super) fn steps() -> Vec<Step> {
                 (g < 0.5 && n == 1).then_some(()).ok_or(format!("gain {g}, volume steps {n}"))
             }),
         ),
-        Do("drag clip 1 body right by ~2 bars", Box::new(move |a| drag(a, bx(1.0), track0_y() + 40.0, bx(1.0) + 102.3, track0_y() + 40.0))),
+        Do(
+            "drag clip 1 by its title right by ~2 bars",
+            Box::new(move |a| drag(a, bx(1.0), track0_y() + 9.0, bx(1.0) + 102.3, track0_y() + 9.0)),
+        ),
         Check(
             "clip moved to beat 8 (snapped)",
             Box::new(|c, _| {
@@ -835,7 +838,7 @@ pub(super) fn steps() -> Vec<Step> {
         DoC(
             "select clip 1 and open the Clip tab",
             Box::new(move |a, ctl| {
-                click(a, bx(11.0), track0_y() + 40.0);
+                click(a, bx(11.0), track0_y() + 9.0);
                 ctl.borrow_mut().set_bottom_tab(BottomTab::Clip);
             }),
         ),
@@ -1925,7 +1928,7 @@ pub(super) fn steps() -> Vec<Step> {
         Do(
             "select clip 1 and press Delete",
             Box::new(move |a| {
-                click(a, bx(11.0), track0_y() + 40.0);
+                click(a, bx(11.0), track0_y() + 9.0);
                 key(a, Key::Delete, false, false)
             }),
         ),
