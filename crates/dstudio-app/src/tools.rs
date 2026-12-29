@@ -373,6 +373,8 @@ mod tests {
             |c: &Controller, t: usize| c.project().tracks[t].midi_clips.iter().map(|m| (m.start / PPQ, m.end() / PPQ)).collect::<Vec<_>>();
         assert_eq!((spans(&c, 0), spans(&c, 1)), (vec![(0, 2), (6, 8)], vec![(0, 2), (6, 8)]));
         c.undo();
+        assert_eq!(c.selected_clips(), [ClipId(11), ClipId(12)]);
+        c.select_clip(None);
         c.rebuild_vis();
 
         drag(&mut c, (2.0, title), (6.0, title));

@@ -407,6 +407,7 @@ pub(super) fn returns_steps() -> Vec<Step> {
                     .ok_or(format!("return {r:?} sends {:?} out {:?}", t.sends, t.output))
             }),
         ),
+        DoC("returns: back to track 1 (the undo selected Return A)", Box::new(|a, ctl| click_track_header(a, ctl, 0))),
         Do("returns: open the Out menu", Box::new(|a| click(a, bottom_x() + 80.0, bottom_y() + 63.0 + 9.0))),
         Check(
             "returns: Out lists Master and Return A (checked)",
