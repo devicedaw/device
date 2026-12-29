@@ -9,13 +9,13 @@
 //! modulators' readouts, polled with the meters.
 
 use crate::controller::Controller;
-use crate::devices::{DevMenu, Item, MenuPick, format_badge};
+use crate::devices::{DevMenu, Item, MenuPick};
 use crate::devices_ui::model;
 use crate::devices_ui::panel::{KNOB_RATE, Z};
 use crate::{ChainFrame, DeviceCard, ModCard, ModTarget, PanelCanvas, PanelKnob, PanelPath, PanelPick, PanelSlider, PanelText, PanelZone};
 use dstudio_core::builtin::{self, DeviceDef};
 use dstudio_core::modulation as modu;
-use dstudio_core::{Command, Device, DeviceId, ModLink, ModParam, PluginFormat, PluginKind, TrackId};
+use dstudio_core::{Command, Device, DeviceId, ModLink, ModParam, TrackId};
 use slint::SharedString;
 use std::collections::HashMap;
 
@@ -754,68 +754,6 @@ impl Controller {
         }
     }
 
-    /// Built-in effects and effect plugins as menu rows, each turned into an action; the note
-    /// effects instead when `notes`.
-    fn effect_rows(&self, notes: bool, pick: impl Fn(Item) -> MenuPick, checked: impl Fn(&Item) -> bool) -> MenuRows {
-        let mark = |it: &Item, right: String| {
-            if checked(it) { "✓".to_string() } else { right }
-        };
-        let mut rows: MenuRows = vec![("Built-in".to_string(), String::new(), None, false)];
-        let mut defs: Vec<_> = builtin::all()
-            .iter()
-            .copied()
-            .filter(|d| d.kind == PluginKind::Effect && builtin::listed(d) && !d.is_modulator() && d.is_note_effect() == notes)
-            .collect();
-        // The order of the Add device folders.
-        defs.sort_by_key(|d| (builtin::EFFECT_CATEGORIES.iter().position(|c| *c == d.category), d.name));
-        for def in defs {
-            let it = Item::Builtin(def);
-            rows.push((def.name.to_string(), mark(&it, def.category.to_string()), Some(pick(it)), false));
-        }
-        if notes {
-            return rows;
-        }
-        let plugins: Vec<_> = self.devices.catalog.of_kind(PluginKind::Effect).into_iter().map(|p| p.plugin.clone()).collect();
-        if !plugins.is_empty() {
-            rows.push(("Plugins".to_string(), String::new(), None, true));
-        }
-        for p in plugins {
-            let right = format_badge(p.format).to_string();
-            let it = Item::Plugin(p);
-            rows.push((it.name().to_string(), mark(&it, right), Some(pick(it)), false));
-        }
-        rows
-    }
-
-    /// "Choose effect plugin" from a card name: swap the device in place.
-    pub fn device_swap_menu(&mut self, id: DeviceId, x: f32, y: f32) {
-        let Some(d) = self.project().device(id) else {
-            return;
-        };
-        if modu::is_rack(d) {
-            return self.chain_card_menu(id, x, y);
-        }
-        if modu::outputs(d) > 0 || !self.track_of(id).is_some_and(|t| t.devices.iter().any(|x| x.id == id)) {
-            return;
-        }
-        let cur = d.plugin.clone();
-        let mut rows = self.effect_rows(
-            builtin::is_note_effect(d),
-            |it| MenuPick::Swap(id, it),
-            |it| match it {
-                Item::Builtin(def) => cur.format == PluginFormat::Builtin && cur.id == def.id,
-                Item::Plugin(p) => cur.format == p.format && cur.id == p.id,
-                Item::BuiltinSynth(_) | Item::Preset(..) | Item::Chain(_) => false,
-            },
-        );
-        rows.push((builtin::MODULATOR_CATEGORY.to_string(), String::new(), None, true));
-        for def in modulators() {
-            rows.push((def.name.to_string(), "New".to_string(), Some(MenuPick::AddModulator(def, id)), false));
-        }
-        self.devices.menu = Some(DevMenu { pos: (x, y), w: 220.0, rows });
-        self.ui_dirty = true;
-    }
-
     pub(crate) fn device_swap(&mut self, id: DeviceId, item: Item) {
         let Some(mut with) = item.device() else { return };
         let Some(d) = self.project().device(id) else {
@@ -950,7 +888,7 @@ impl Controller {
         if param == POWER_PARAM {
             if self.track_of(device).is_some() {
                 let rows: MenuRows = vec![("Automate On".to_string(), String::new(), Some(MenuPick::AutomateOn(device)), false)];
-                self.devices.menu = Some(DevMenu { pos: (x, y), w: 200.0, rows });
+                self.devices.menu = Some(DevMenu::list((x, y), 200.0, rows));
                 self.ui_dirty = true;
             }
             return;
@@ -968,7 +906,7 @@ impl Controller {
         let mut rows: MenuRows = vec![(format!("Automate {pname}"), String::new(), Some(MenuPick::Automate(device, mp.clone())), false)];
         if modu::outputs(d) > 0 {
             // Sources are not modulation targets themselves.
-            self.devices.menu = Some(DevMenu { pos: (x, y), w: 200.0, rows });
+            self.devices.menu = Some(DevMenu::list((x, y), 200.0, rows));
             self.ui_dirty = true;
             return;
         }
@@ -998,7 +936,7 @@ impl Controller {
         {
             rows.push(("Remove from Device".to_string(), String::new(), Some(MenuPick::CardParam(device, id)), true));
         }
-        self.devices.menu = Some(DevMenu { pos: (x, y), w: 200.0, rows });
+        self.devices.menu = Some(DevMenu::list((x, y), 200.0, rows));
         self.ui_dirty = true;
     }
 
@@ -1110,7 +1048,7 @@ impl Controller {
             return;
         }
         let rows: MenuRows = vec![(label.to_string(), String::new(), Some(MenuPick::AutomateTrack(track, target)), false)];
-        self.devices.menu = Some(DevMenu { pos: (x, y), w: 200.0, rows });
+        self.devices.menu = Some(DevMenu::list((x, y), 200.0, rows));
         self.ui_dirty = true;
     }
 
@@ -1189,7 +1127,7 @@ impl Controller {
                 false,
             ));
         }
-        self.devices.menu = Some(DevMenu { pos: (x, y), w: 220.0, rows });
+        self.devices.menu = Some(DevMenu::list((x, y), 220.0, rows));
         self.ui_dirty = true;
     }
 
@@ -1301,13 +1239,6 @@ impl Controller {
         }
     }
 
-    /// Empty chain "Add effect": the effect lists, added into the chain.
-    pub fn chain_add_effect(&mut self, head: DeviceId, x: f32, y: f32) {
-        let rows = self.effect_rows(false, |it| MenuPick::AddToChain(head, it), |_| false);
-        self.devices.menu = Some(DevMenu { pos: (x, y), w: 220.0, rows });
-        self.ui_dirty = true;
-    }
-
     pub(crate) fn add_to_chain(&mut self, head: DeviceId, item: Item) {
         let Some(t) = self.track_of(head) else { return };
         let track = t.id;
@@ -1346,7 +1277,7 @@ impl Controller {
         if rows.is_empty() {
             rows.push(("The plugin reports no parameters".into(), String::new(), None, false));
         }
-        self.devices.menu = Some(DevMenu { pos: (x, y), w: 220.0, rows });
+        self.devices.menu = Some(DevMenu::list((x, y), 220.0, rows));
         self.ui_dirty = true;
     }
 

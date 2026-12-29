@@ -18,8 +18,9 @@
 
 use crate::controller::{BottomTab, Controller, JobResult, sync_model};
 use crate::devices_ui::browser_tree;
+use crate::devices_ui::device_menu::{self, DeviceMenu};
 use crate::highlight::Layout;
-use crate::{DeviceCard, MenuItem, PluginRow, Studio};
+use crate::{DeviceCard, PluginRow, Studio};
 use dstudio_core::builtin::DeviceDef;
 use dstudio_core::{Command, Device, DeviceId, ModParam, PluginFormat, PluginKind, PluginRef, TrackId, TrackKind};
 use dstudio_engine::{PluginInfo, ScanReport};
@@ -41,8 +42,6 @@ pub const SYNTH_W: f32 = 776.5;
 /// "Add device" alone (audio track, no devices): at window 270.
 pub const ADD_X_ALONE: f32 = 265.0;
 pub const ADD_W: f32 = 182.5;
-/// The modulators' row among the device categories.
-const MODULATORS_ROW: usize = 5;
 /// Bottom panel x (window) and its device area start (after the inspector).
 pub(crate) const PANEL_X: f32 = 5.0;
 pub(crate) const CHAIN_AREA_X: f32 = 255.0;
@@ -382,6 +381,14 @@ pub struct DevMenu {
     pub pos: (f32, f32),
     pub w: f32,
     pub rows: Vec<MenuEntry>,
+    /// Set in the menu a device is chosen from.
+    pub device: Option<DeviceMenu>,
+}
+
+impl DevMenu {
+    pub fn list(pos: (f32, f32), w: f32, rows: Vec<MenuEntry>) -> DevMenu {
+        DevMenu { pos, w, rows, device: None }
+    }
 }
 
 /// A row of a device popup: label, right-hand text, action (None = header or note row),
@@ -410,10 +417,10 @@ pub enum MenuPick {
     ChainDelete(DeviceId),
     /// "+" between cards: insert at that slot.
     Insert(crate::devices_ui::chain_gaps::InsertAt, Item),
-    /// "+" menu: a category (0 Built-in, 1 Audio Units, 2 VST3, 3 CLAP, 4 Chains) for that slot.
-    InsertCategory(crate::devices_ui::chain_gaps::InsertAt, usize),
-    /// "+" menu › Chains: one folder for that slot.
-    InsertChainFolder(crate::devices_ui::chain_gaps::InsertAt, String),
+    /// A folder of the menu a device is chosen from; it opens beside it.
+    Folder(crate::devices_ui::device_menu::Folder),
+    /// Give a device its heart in the browser, or take it away (its key there).
+    Like(String),
     /// Built-in device panel: load factory preset `n`.
     Preset(DeviceId, usize),
     /// Built-in device panel: choice `n` of parameter index `i` (menu pill).
@@ -438,14 +445,8 @@ pub enum MenuPick {
     Unlink(DeviceId, usize),
     /// A row of a card's right-click menu (src/devices_ui/effect_select.rs).
     Card(DeviceId, crate::devices_ui::effect_select::CardAction),
-    /// Card name menu: swap the device for another effect.
-    Swap(DeviceId, Item),
-    /// A new modulator without targets on the device's track.
-    AddModulator(&'static DeviceDef, DeviceId),
-    /// The mixer's empty insert pill: the copied effects at the end of the track's chain.
-    PasteEffects(TrackId),
-    /// Empty chain: add an effect into the chain headed by the device.
-    AddToChain(DeviceId, Item),
+    /// The copied effects at that slot.
+    PasteEffects(crate::devices_ui::chain_gaps::InsertAt),
     /// Plugin card: show / hide a parameter.
     CardParam(DeviceId, u32),
     /// Device window action (src/devices_ui/window/mod.rs ACT_*): device, action, value.
@@ -981,107 +982,6 @@ impl Controller {
             .collect()
     }
 
-    /// "+" between two cards (gap `gap` of the last push): Recent effects, then the
-    /// device categories, each inserting at that slot.
-    pub fn chain_insert_menu(&mut self, gap: usize, x: f32, y: f32) {
-        let Some(at) = self.devices.gaps.get(gap).and_then(|g| g.plus) else { return };
-        let mut rows: Vec<MenuEntry> = Vec::new();
-        // In front of a note effect only another one fits.
-        let notes = self.project().track(at.track).map_or(0, |t| dstudio_core::builtin::note_effects(&t.devices));
-        if at.index < notes {
-            for d in dstudio_core::builtin::all().iter().filter(|d| d.is_note_effect()) {
-                rows.push((d.name.to_string(), String::new(), Some(MenuPick::Insert(at, Item::Builtin(d))), false));
-            }
-            self.devices.menu = Some(DevMenu { pos: (x, y), w: 200.0, rows });
-            self.ui_dirty = true;
-            return;
-        }
-        rows.extend(self.insert_rows(at));
-        self.devices.menu = Some(DevMenu { pos: (x, y), w: 200.0, rows });
-        self.ui_dirty = true;
-    }
-
-    /// The effects used last and the categories to choose one from, each inserting at `at`.
-    pub(crate) fn insert_rows(&self, at: crate::devices_ui::chain_gaps::InsertAt) -> Vec<MenuEntry> {
-        let mut rows: Vec<MenuEntry> = Vec::new();
-        let recent: Vec<Item> = self.recent_items().into_iter().filter(|i| !i.is_note_effect()).collect();
-        if !recent.is_empty() {
-            rows.push(("Recent".to_string(), String::new(), None, false));
-            for it in recent {
-                let right = match &it {
-                    Item::Plugin(p) => format_badge(p.format).to_string(),
-                    _ => String::new(),
-                };
-                rows.push((it.name().to_string(), right, Some(MenuPick::Insert(at, it)), false));
-            }
-        }
-        for (i, name) in ["Built-in", "Audio Units", "VST3", "CLAP", "Chains", "Modulators"].iter().enumerate() {
-            rows.push((name.to_string(), "›".to_string(), Some(MenuPick::InsertCategory(at, i)), i == 0 && !rows.is_empty()));
-        }
-        rows
-    }
-
-    /// "+" menu › category: its effects (or the chain folders), inserting at `at`.
-    fn insert_category_menu(&mut self, at: crate::devices_ui::chain_gaps::InsertAt, row: usize, x: f32, y: f32) {
-        let mut rows: Vec<(String, String, Option<MenuPick>, bool)> = Vec::new();
-        if row == 4 {
-            rows.push((
-                "Empty chain".to_string(),
-                "Chain".to_string(),
-                Some(MenuPick::Insert(at, Item::Builtin(&dstudio_core::builtin::rack::RACK))),
-                false,
-            ));
-            for (i, f) in self.devices.chains.folders().into_iter().enumerate() {
-                rows.push((f.to_string(), "›".to_string(), Some(MenuPick::InsertChainFolder(at, f.to_string())), i == 0));
-            }
-        } else {
-            let fmt = match row {
-                0 | MODULATORS_ROW => None,
-                1 => Some(PluginFormat::AudioUnit),
-                2 => Some(PluginFormat::Vst3),
-                _ => Some(PluginFormat::Clap),
-            };
-            for it in self
-                .offered(fmt, "")
-                .into_iter()
-                .filter(|i| i.kind() == PluginKind::Effect && !i.is_note_effect() && i.is_modulator() == (row == MODULATORS_ROW))
-            {
-                let right = match &it {
-                    Item::Builtin(d) => d.category.to_string(),
-                    Item::Plugin(p) => p.vendor.clone(),
-                    _ => String::new(),
-                };
-                let keep = match (&it, fmt) {
-                    (Item::Builtin(_), None) => true,
-                    (Item::Plugin(p), Some(f)) => p.format == f,
-                    _ => false,
-                };
-                if keep {
-                    rows.push((it.name().to_string(), right, Some(MenuPick::Insert(at, it)), false));
-                }
-            }
-            if rows.is_empty() {
-                let note = match &self.devices.catalog.state {
-                    ScanState::Scanning => "Scanning plugins…".to_string(),
-                    ScanState::Failed(_) => "Plugin scan unavailable".to_string(),
-                    _ => "No effects found".to_string(),
-                };
-                rows.push((note, String::new(), None, false));
-            }
-        }
-        self.devices.menu = Some(DevMenu { pos: (x, y), w: 220.0, rows });
-        self.ui_dirty = true;
-    }
-
-    /// "+" menu › Chains › folder: its chains, inserting at `at`.
-    fn insert_chain_folder_menu(&mut self, at: crate::devices_ui::chain_gaps::InsertAt, folder: &str, x: f32, y: f32) {
-        let mut rows = vec![("‹ Chains".to_string(), String::new(), Some(MenuPick::InsertCategory(at, 4)), false)];
-        rows.push((folder.to_string(), String::new(), None, true));
-        rows.extend(crate::devices_ui::chain_presets::chain_rows(&self.devices.chains, folder, |r| MenuPick::Insert(at, Item::Chain(r))));
-        self.devices.menu = Some(DevMenu { pos: (x, y), w: 220.0, rows });
-        self.ui_dirty = true;
-    }
-
     /// Insert an effect (or chain) at slot `at`: before the device the "+" stood in front of,
     /// inside its chain when that device is a chain member, or in the place of the effect `at`
     /// names. One undo step.
@@ -1092,12 +992,22 @@ impl Controller {
         if at.mixer {
             return self.strip_insert_pick(crate::devices_ui::chain_gaps::InsertAt { mixer: false, ..at }, item);
         }
-        if let Some(id) = at.replaces.filter(|_| item.is_plain_effect()) {
-            self.device_swap(id, item);
-            return true;
+        if let Some(id) = at.replaces {
+            // A modulator goes to the others at the start.
+            if let Item::Builtin(def) = item
+                && def.is_modulator()
+            {
+                self.add_modulator_near(def, id);
+                return true;
+            }
+            if item.is_plain_effect() {
+                self.note_recent_device(&item);
+                self.device_swap(id, item);
+                return true;
+            }
         }
         let Some(t) = self.project().track(at.track) else { return false };
-        // A modulator or a chain leaves the effect where it is and goes after it.
+        // A chain leaves the effect where it is and goes after it.
         let index = (at.index + usize::from(at.replaces.is_some())).min(t.devices.len());
         // The chain still holds that slot (the project may have changed under the open menu).
         let chain = at.chain.filter(|h| {
@@ -1195,13 +1105,18 @@ impl Controller {
 
     /// The heart of row `i`.
     pub fn tree_like(&mut self, i: usize) {
-        let Some(e) = self.devices.entries.get(i).filter(|e| e.item.is_some()) else { return };
+        if let Some(key) = self.devices.entries.get(i).filter(|e| e.item.is_some()).map(|e| e.key.clone()) {
+            self.like(&key);
+        }
+    }
+
+    fn like(&mut self, key: &str) {
         let liked = &mut self.settings.prefs.liked_devices;
-        match liked.iter().position(|k| *k == e.key) {
+        match liked.iter().position(|k| k == key) {
             Some(at) => {
                 liked.remove(at);
             }
-            None => liked.push(e.key.clone()),
+            None => liked.push(key.to_string()),
         }
         self.save_prefs();
         self.ui_dirty = true;
@@ -1694,50 +1609,22 @@ impl Controller {
         v
     }
 
-    /// Instrument selector (inspector "Inst", Synth header ▾): Synth + instrument plugins.
-    pub fn open_inst_menu(&mut self, x: f32, y: f32) {
-        let Some(t) = self.selected_track.and_then(|t| self.project().track(t)).filter(|t| t.kind == TrackKind::Instrument) else { return };
-        let cur = t.instrument_plugin.as_ref().filter(|d| !is_builtin_synth(d)).map(|d| (d.plugin.format, d.plugin.id.clone()));
-        let check = |on: bool, s: &str| if on { "✓".to_string() } else { s.to_string() };
-        let mut rows = vec![("Synth".to_string(), check(cur.is_none(), "Built-in"), Some(MenuPick::Add(Item::BuiltinSynth(None))), false)];
-        for d in dstudio_core::builtin::all()
-            .iter()
-            .filter(|d| d.kind == PluginKind::Instrument && d.id != dstudio_core::builtin::synth_v2::SYNTH_V2.id)
-        {
-            let on = cur.as_ref().is_some_and(|(f, id)| *f == PluginFormat::Builtin && id == d.id);
-            rows.push((d.name.to_string(), check(on, "Built-in"), Some(MenuPick::Add(Item::Builtin(d))), false));
-        }
-        let plugins = self.devices.catalog.of_kind(PluginKind::Instrument);
-        if !plugins.is_empty() {
-            rows.push(("Instrument plugins".to_string(), String::new(), None, true));
-        }
-        for p in plugins {
-            let on = cur.as_ref().is_some_and(|(f, id)| *f == p.plugin.format && *id == p.plugin.id);
-            rows.push((
-                p.plugin.name.clone(),
-                check(on, format_badge(p.plugin.format)),
-                Some(MenuPick::Add(Item::Plugin(p.plugin.clone()))),
-                false,
-            ));
-        }
-        if self.devices.catalog.state == ScanState::Scanning {
-            rows.push(("Scanning plugins…".to_string(), String::new(), None, true));
-        }
-        // A plugin with extra outputs (spec 033): an audio track for each one not played yet.
-        let track = t.id;
-        if cur.is_some() && !self.plugin_output_names(track).is_empty() {
-            let left = self.unrouted_outputs(track).len();
-            let pick = (left > 0).then_some(MenuPick::OutputTracks(track));
-            rows.push(("Create Tracks for Outputs".to_string(), left.to_string(), pick, true));
-        }
-        self.devices.menu = Some(DevMenu { pos: (x, y), w: 220.0, rows });
-        self.ui_dirty = true;
+    pub fn devmenu_pick(&mut self, i: usize) {
+        self.devmenu_pick_in(0, i);
     }
 
-    pub fn devmenu_pick(&mut self, i: usize) {
+    /// A click on row `i` of the menu (`list` 0) or of a folder open beside it. A folder only
+    /// opens, which it did under the pointer.
+    pub fn devmenu_pick_in(&mut self, list: usize, i: usize) {
+        let Some(m) = self.devices.menu.as_ref() else { return };
+        let rows = list.checked_sub(1).and_then(|k| m.device.as_ref()?.rows_beside(k)).unwrap_or(&m.rows);
+        let pick = rows.get(i).and_then(|r| r.2.clone());
+        if matches!(pick, Some(MenuPick::Folder(_))) {
+            return;
+        }
         let Some(m) = self.devices.menu.take() else { return };
         self.ui_dirty = true;
-        let item = match m.rows.get(i).and_then(|r| r.2.clone()) {
+        let item = match pick {
             Some(MenuPick::Add(item)) => item,
             Some(MenuPick::Sidechain(device, source)) => return self.panel_set_sidechain(device, source),
             Some(MenuPick::OutputTracks(track)) => {
@@ -1760,16 +1647,12 @@ impl Controller {
             }
             Some(MenuPick::Unlink(source, i)) => return self.mod_remove(source, i),
             Some(MenuPick::Card(device, action)) => return self.card_action(device, action, m.pos),
-            Some(MenuPick::PasteEffects(track)) => return self.paste_effects(Some(track)),
-            Some(MenuPick::Swap(device, item)) => return self.device_swap(device, item),
-            Some(MenuPick::AddModulator(def, device)) => return self.add_modulator_near(def, device),
-            Some(MenuPick::AddToChain(head, item)) => return self.add_to_chain(head, item),
+            Some(MenuPick::PasteEffects(at)) => return self.paste_effects_at(at),
             Some(MenuPick::Insert(at, item)) => {
                 self.insert_item(at, item);
                 return;
             }
-            Some(MenuPick::InsertCategory(at, row)) => return self.insert_category_menu(at, row, m.pos.0, m.pos.1),
-            Some(MenuPick::InsertChainFolder(at, folder)) => return self.insert_chain_folder_menu(at, &folder, m.pos.0, m.pos.1),
+            Some(MenuPick::Like(key)) => return self.like(&key),
             Some(MenuPick::CardParam(device, id)) => return self.card_toggle_param(device, id),
             Some(
                 p @ (MenuPick::ChainFolders(_)
@@ -1781,7 +1664,7 @@ impl Controller {
                 | MenuPick::ChainUnpack(_)
                 | MenuPick::ChainDelete(_)),
             ) => return self.chain_pick(p, m.pos),
-            None => return,
+            Some(MenuPick::Folder(_)) | None => return,
         };
         let Some(t) = self.selected_track else { return };
         // Picking the current instrument again is a no-op (no undo step).
@@ -2011,30 +1894,22 @@ impl Controller {
         // ---- popup ----
         match &self.devices.menu {
             Some(m) => {
-                let items: Vec<MenuItem> = m
-                    .rows
-                    .iter()
-                    .enumerate()
-                    .map(|(i, (label, right, item, sep))| MenuItem {
-                        swatch: Default::default(),
-                        label: label.clone().into(),
-                        shortcut: right.clone().into(),
-                        enabled: item.is_some(),
-                        separator: *sep,
-                        submenu: false,
-                        y: MENU_PAD + i as f32 * MENU_ROW,
-                    })
-                    .collect();
-                let content = MENU_PAD * 2.0 + items.len() as f32 * MENU_ROW;
+                let (items, content) = device_menu::menu_items(&m.rows);
                 s.set_devmenu_content_h(content);
-                s.set_devmenu_h(content.min(self.devices.win.1 - 10.0));
+                let (head, top) = if m.device.is_some() { (device_menu::HEAD_H, m.pos.1) } else { (0.0, 5.0) };
+                s.set_devmenu_h((head + content).min(self.devices.win.1 - 5.0 - top));
                 s.set_devmenu_w(m.w);
                 s.set_devmenu_x(m.pos.0);
                 s.set_devmenu_y(m.pos.1);
                 sync_model(&self.devmenu_model, items);
+                let x = m.pos.0.min(self.devices.win.0 - 5.0 - m.w).max(5.0);
+                self.push_device_menu(s, m.device.as_ref(), x);
                 s.set_devmenu_open(true);
             }
-            None => s.set_devmenu_open(false),
+            None => {
+                s.set_devmenu_open(false);
+                self.push_device_menu(s, None, 0.0);
+            }
         }
         s.set_renaming_device(self.devices.renaming.map_or(-1, |d| d.0 as i32));
 

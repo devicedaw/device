@@ -1855,7 +1855,7 @@ impl Controller {
             }
             _ => return,
         };
-        self.devices.menu = Some(DevMenu { pos: (x, y), w: 180.0, rows });
+        self.devices.menu = Some(DevMenu::list((x, y), 180.0, rows));
         self.ui_dirty = true;
     }
 

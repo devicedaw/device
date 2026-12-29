@@ -969,7 +969,11 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
     on!(on_add_scroll_by, |c, dy: f32| c.add_panel_scroll(dy));
     on!(on_add_show, |c, shown: bool| c.add_panel_show(shown));
     on!(on_open_inst_menu, |c, x: f32, y: f32| c.open_inst_menu(x, y));
-    on!(on_devmenu_pick, |c, i: i32| c.devmenu_pick(i.max(0) as usize));
+    on!(on_devmenu_pick, |c, list: i32, i: i32| c.devmenu_pick_in(list.max(0) as usize, i.max(0) as usize));
+    on!(on_devmenu_hover, |c, list: i32, i: i32, y: f32| c.device_menu_hover(list.max(0) as usize, i.max(0) as usize, y));
+    on!(on_devmenu_search_edited, |c, t: slint::SharedString| c.device_menu_search(t.as_str()));
+    on!(on_devmenu_step, |c, by: i32| c.device_menu_step(by));
+    on!(on_devmenu_accept, |c| c.device_menu_accept());
     on!(on_devmenu_dismiss, |c| c.devmenu_dismiss());
     on!(on_plugins_rescan, |c, rescan: bool| c.start_plugin_scan(rescan));
     on!(on_plugins_remove_folder, |c, dir: slint::SharedString| c.plugins_remove_folder(dir.as_str()));

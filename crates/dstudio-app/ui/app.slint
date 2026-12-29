@@ -1759,6 +1759,9 @@ export component AppWindow inherits Window {
         // The Smart Fill box took the keyboard for its field: give it back when the box closes.
         property <bool> smart-shown: Studio.smart-open;
         changed smart-shown => { if (!self.smart-shown) { self.focus(); } }
+        // So did the search field of the menu a device is chosen from.
+        property <bool> choosing: Studio.devmenu-title != "";
+        changed choosing => { if (!self.choosing) { Studio.search-focused = false; self.focus(); } }
         init => { self.focus(); }
         key-pressed(e) => {
             if (Studio.voice-talk-key(e.text, true, e.modifiers.control, e.modifiers.alt, e.modifiers.meta)) { return accept; }
@@ -2072,8 +2075,15 @@ export component AppWindow inherits Window {
                 x: max(5px, min(Studio.devmenu-x, root.width - 5px - Studio.devmenu-w));
                 y: max(5px, min(Studio.devmenu-y, root.height - 5px - Studio.devmenu-h));
                 width: Studio.devmenu-w; height: Studio.devmenu-h; content-h: Studio.devmenu-content-h;
-                items: Studio.devmenu-items;
-                picked(i) => { Studio.devmenu-pick(i); }
+                items: Studio.devmenu-items; current: Studio.devmenu-current; title: Studio.devmenu-title;
+                hovered(i, y) => { Studio.devmenu-hover(0, i, y - Studio.menu-dy); }
+                picked(i) => { Studio.devmenu-pick(0, i); }
+            }
+            for side[k] in Studio.devmenu-sides: DevMenuList {
+                x: side.x; y: side.y; width: side.w; height: side.h; content-h: side.content-h;
+                items: side.items; current: side.current; name: side.name;
+                hovered(i, y) => { Studio.devmenu-hover(k + 1, i, y - Studio.menu-dy); }
+                picked(i) => { Studio.devmenu-pick(k + 1, i); }
             }
         }
         // Browser file drag over the lanes: the clip it will make, where it will land.

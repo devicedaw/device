@@ -207,6 +207,7 @@ mod tests {
     use super::*;
     use crate::controller::BottomTab;
     use crate::devices::CHAIN_X0;
+    use crate::devices_ui::device_menu::pick_row;
     use dstudio_core::{Command, Project, TrackKind, builtin};
 
     fn controller(kind: TrackKind, effects: &[&str]) -> (Controller, TrackId) {
@@ -233,13 +234,6 @@ mod tests {
 
     fn names(c: &Controller, t: TrackId) -> Vec<String> {
         c.project().track(t).unwrap().devices.iter().map(|d| d.plugin.name.clone()).collect()
-    }
-
-    /// Picks the menu row labelled `label`.
-    fn pick(c: &mut Controller, label: &str) {
-        let rows = &c.devices.menu.as_ref().expect("menu open").rows;
-        let i = rows.iter().position(|r| r.0 == label).unwrap_or_else(|| panic!("no row {label}"));
-        c.devmenu_pick(i);
     }
 
     /// Audio track: a "+" in front of the first effect (the card moves right to make room),
@@ -280,8 +274,8 @@ mod tests {
         let (mut c, t) = controller(TrackKind::Audio, &["delay", "compressor"]);
         c.chain_insert_menu(1, 0.0, 0.0);
         assert!(!c.devices.menu.as_ref().unwrap().rows.iter().any(|r| r.0 == "Recent"), "nothing added yet");
-        pick(&mut c, "Built-in");
-        pick(&mut c, "Gate");
+        pick_row(&mut c, "Built-in");
+        pick_row(&mut c, "Gate");
         assert_eq!(names(&c, t), ["Delay", "Gate", "Compressor"]);
         // One undo step takes it back.
         c.undo();
@@ -289,9 +283,8 @@ mod tests {
         refresh(&mut c);
         c.chain_insert_menu(0, 0.0, 0.0);
         let rows = &c.devices.menu.as_ref().unwrap().rows;
-        assert_eq!(rows[0].0, "Recent");
-        assert_eq!(rows[1].0, "Gate");
-        pick(&mut c, "Gate");
+        assert_eq!(rows.iter().skip_while(|r| r.0 != "Recent").nth(1).unwrap().0, "Gate");
+        pick_row(&mut c, "Gate");
         assert_eq!(names(&c, t), ["Gate", "Delay", "Compressor"]);
     }
 
@@ -306,8 +299,8 @@ mod tests {
         let at = c.devices.gaps[1].plus.expect("+ before the member");
         assert_eq!((at.index, at.chain), (1, Some(head)));
         c.chain_insert_menu(1, 0.0, 0.0);
-        pick(&mut c, "Built-in");
-        pick(&mut c, "Gate");
+        pick_row(&mut c, "Built-in");
+        pick_row(&mut c, "Gate");
         let devs = &c.project().track(t).unwrap().devices;
         assert_eq!(devs.iter().map(|d| d.plugin.name.as_str()).collect::<Vec<_>>()[1], "Gate");
         assert_eq!(devs[1].chain, Some(head));

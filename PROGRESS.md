@@ -1300,7 +1300,7 @@ set in `poll_update`, by which side of the wrap the playhead is nearer to, becau
 ### 2026-12-29: mixer strips (spec 079)
 
 `mixer_inserts.rs` fills one flat `strip-inserts` model with every strip's pills, and a strip has its range in it, as with the sends.
-The pill's menu is the "+" menu of the Devices tab (`insert_rows`) under the actions of a card (`CardAction`). `StripValue` in
+The pill's menu is the "+" menu of the Devices tab. `StripValue` in
 `channel_strip.slint` is a value that a double-click opens for typing; `Studio.strip-text` takes them all, by the control numbers of
 `strip-menu`. A drag over several tracks (`LinkedDrag`) works from the values it began with, and a `Batch` of volumes or pans has a
 coalescing key, so the drag is one step.
@@ -1316,3 +1316,10 @@ and `panel::KNOB_RATE` are the one knob speed.
 
 `Controller::menu_label` asks `several_tracks_label` when the open track menu is for more than one track (`menu_track_count`), and
 `track_menu_items` leaves out the rows that act on one. The empty-lane menu is the same list with Paste put in.
+
+### 2026-12-29: one menu to choose a device (spec 082)
+
+`devices_ui/device_menu.rs` builds the rows for a slot (`InsertAt`, or the track's instrument) and keeps the search text and the open
+folders in `DevMenu.device`; the other device popups are plain lists (`DevMenu::list`). The pages, the search and its order are the
+Add device panel's (`add_panel.rs`). `DevMenuList` draws the menu and the lists beside it. The rows of an open folder have models that
+stay (`devmenu_side_models`): a fresh model would make the row under the pointer new, and hover it again.

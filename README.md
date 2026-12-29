@@ -164,8 +164,9 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   instrument plugin.
 - **Effects.** 44 built-in effects, from compression and saturation to modulation and audio restoration.
 - **Device chain.** A level meter after every device shows what it puts out, and the + between two devices
-  inserts another one right there, from your recent effects or any category. Right-click a device to replace, copy or
-  remove it, and drag it onto another track to put a copy there.
+  inserts another one right there. Its menu, which a device's name and the mixer's effect pills open too, finds any effect
+  as you type, and has your recent effects and every category. Right-click a device to replace, copy or remove it, and
+  drag it onto another track to put a copy there.
 - **Modulation and chains.** An LFO and an Envelope Follower that move any device parameter, and Chains that group effects under eight
   macros. Save a chain to reuse it in any project, or start from one of 85 ready-made chains for vocals, drums, bass,
   guitar, keys and synths, pads and textures, FX and glitch, and mix and master.

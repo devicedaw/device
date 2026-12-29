@@ -13,6 +13,9 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 
 ### Added
 
+- One menu to choose an effect or an instrument, from the + between devices, a device's name, the mixer's effect pills and the
+  instrument field. Type to find a device and press Return to take the first one. Categories open beside the menu, and Remove, Copy,
+  Paste, Create chain and Add to favorites are in it too.
 - **Reset track height** and **Reset all track heights** in a track's right-click menu, and **Insert empty MIDI clip** in an
   instrument track's.
 - ⌘A selects every clip on the timeline.

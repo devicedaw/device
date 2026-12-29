@@ -656,25 +656,26 @@ pub(super) fn sampler_steps() -> Vec<Step> {
                 c.set_bottom_tab(crate::controller::BottomTab::Devices);
                 c.devmenu_dismiss();
                 h0.set(c.doc.history_labels().len());
-                c.open_inst_menu(600.0, 520.0);
-                c.update_ui(a);
+                c.open_inst_menu(600.0, 120.0);
+                drop(c);
+                devmenu_open_folder(a, ctl, "Built-in");
             }),
         ),
         Check(
             "sampler: the menu offers Sampler, Drum Rack and Pad Sampler",
             Box::new(|c, a| {
-                let items = devmenu_labels(a);
-                let has = |n: &str| items.iter().any(|r| r.0 == n && r.2);
-                (a.global::<Studio>().get_devmenu_open() && has("Sampler") && has("Drum Rack") && has("Pad Sampler"))
-                    .then_some(())
-                    .ok_or(format!("items {items:?} selected {:?}", c.selected_track))
+                let has = |n: &str| devmenu_side_row(a, n).is_some();
+                (has("Sampler") && has("Drum Rack") && has("Pad Sampler")).then_some(()).ok_or(format!(
+                    "items {:?} selected {:?}",
+                    devmenu_labels(a),
+                    c.selected_track
+                ))
             }),
         ),
         Do(
             "sampler: pick Drum Rack",
             Box::new(|a| {
-                if let Some(i) = devmenu_labels(a).iter().position(|r| r.0 == "Drum Rack") {
-                    let (x, y) = devmenu_row(a, i);
+                if let Some((x, y)) = devmenu_side_row(a, "Drum Rack") {
                     click(a, x, y);
                 }
             }),

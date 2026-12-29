@@ -2143,7 +2143,7 @@ impl Controller {
         if let Some(r) = rows.first_mut() {
             r.3 = false;
         }
-        self.devices.menu = Some(DevMenu { pos: (x, y), w, rows });
+        self.devices.menu = Some(DevMenu::list((x, y), w, rows));
         self.ui_dirty = true;
     }
 

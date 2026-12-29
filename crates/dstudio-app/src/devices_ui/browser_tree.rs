@@ -7,7 +7,7 @@
 use std::collections::HashSet;
 
 use dstudio_core::builtin::{self, DeviceDef, synth_v2};
-use dstudio_core::{PluginFormat, PluginKind};
+use dstudio_core::{PluginFormat, PluginKind, PluginRef};
 use dstudio_engine::PluginInfo;
 
 use super::chain_presets::ChainLib;
@@ -92,6 +92,14 @@ fn devices(tab: usize) -> impl Iterator<Item = &'static DeviceDef> {
 
 fn is_synth(d: &DeviceDef) -> bool {
     d.id == synth_v2::SYNTH_V2.id
+}
+
+/// The key of a device's row, by which its heart is kept.
+pub(super) fn liked_key(p: &PluginRef) -> Option<String> {
+    if p.format == PluginFormat::Builtin {
+        return Some(format!("b/{}", p.id));
+    }
+    FORMATS.iter().find(|f| f.0 == p.format).map(|(_, key, _)| format!("p/{key}/{}", p.id))
 }
 
 fn device(d: &'static DeviceDef) -> Found {

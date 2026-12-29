@@ -7,7 +7,8 @@
 
 use crate::controller::Controller;
 use crate::devices::{DevMenu, MenuPick};
-use dstudio_core::{Device, DeviceId, PluginFormat, TrackId, TrackKind, builtin, effect_edit, modulation as modu};
+use crate::devices_ui::chain_gaps::InsertAt;
+use dstudio_core::{Command, Device, DeviceId, PluginFormat, TrackId, TrackKind, builtin, effect_edit, modulation as modu};
 
 /// The rows of a card's right-click menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -126,18 +127,25 @@ impl Controller {
     pub fn paste_effects(&mut self, track: Option<TrackId>) {
         let after = if track.is_none() { self.selected_effects().last().copied() } else { None };
         let Some(t) = track.or(self.selected_track) else { return };
-        let src = std::mem::take(&mut self.effects_clipboard);
-        let label = if src.len() == 1 { "Paste Effect" } else { "Paste Effects" };
-        self.place_copies(t, after, &src, label);
-        self.effects_clipboard = src;
+        let cmd = effect_edit::paste(self.project(), t, after, &self.effects_clipboard, self.paste_label());
+        self.place_copies(t, cmd);
     }
 
-    /// Copies of `src` on `track`. False when it can't hold any of them.
-    fn place_copies(&mut self, track: TrackId, after: Option<DeviceId>, src: &[Device], label: &str) -> bool {
-        let Some(cmd) = effect_edit::paste(self.project(), track, after, src, label) else {
-            if !src.is_empty() {
-                self.set_status("MIDI effects work on notes: choose an instrument track", 4);
-            }
+    /// The same at slot `at`, from its menu.
+    pub(crate) fn paste_effects_at(&mut self, at: InsertAt) {
+        let cmd = effect_edit::paste_at(self.project(), at.track, at.index, at.chain, &self.effects_clipboard, self.paste_label());
+        self.place_copies(at.track, cmd);
+    }
+
+    fn paste_label(&self) -> &'static str {
+        if self.effects_clipboard.len() == 1 { "Paste Effect" } else { "Paste Effects" }
+    }
+
+    /// Runs `cmd`, which puts copies of effects on `track`. False when there is none: the track
+    /// can't hold any of them.
+    fn place_copies(&mut self, track: TrackId, cmd: Option<Command>) -> bool {
+        let Some(cmd) = cmd else {
+            self.set_status("MIDI effects work on notes: choose an instrument track", 4);
             return false;
         };
         let before = self.device_ids(track);
@@ -160,7 +168,8 @@ impl Controller {
     /// of that track's chain.
     pub(crate) fn copy_card_to(&mut self, id: DeviceId, track: TrackId) {
         let src = self.track_of(id).map(|t| effect_edit::copied(&t.devices, &[id])).unwrap_or_default();
-        if self.place_copies(track, None, &src, "Copy Effect to Track") {
+        let cmd = effect_edit::paste(self.project(), track, None, &src, "Copy Effect to Track");
+        if self.place_copies(track, cmd) {
             let name = src[0].display_name().to_string();
             let to = self.project().track(track).map(|t| t.name.clone()).unwrap_or_default();
             self.set_status(format!("{name} copied to {to}"), 3);
@@ -199,7 +208,7 @@ impl Controller {
         if rows.is_empty() {
             return;
         }
-        self.devices.menu = Some(DevMenu { pos: (x, y), w: 180.0, rows });
+        self.devices.menu = Some(DevMenu::list((x, y), 180.0, rows));
         self.ui_dirty = true;
     }
 

@@ -73,22 +73,37 @@ pub fn copied(devs: &[Device], sel: &[DeviceId]) -> Vec<Device> {
 }
 
 /// Copies of `src`, effects of any track, on `track`: after its device `after` (in the same chain,
-/// unless a chain is among the copies), else at the end. Fresh ids; a chain or modulation link that
-/// names a device outside `src` is dropped. MIDI effects go on instrument tracks only. None when
-/// nothing is left to add.
+/// unless a chain is among the copies), else at the end. None when nothing is left to add.
 pub fn paste(p: &Project, track: TrackId, after: Option<DeviceId>, src: &[Device], label: &str) -> Option<Command> {
     let t = p.track(track)?;
-    let src: Vec<&Device> = src.iter().filter(|d| t.kind == TrackKind::Instrument || !crate::builtin::is_note_effect(d)).collect();
-    let map: HashMap<DeviceId, DeviceId> = src.iter().zip(p.next_id..).map(|(d, id)| (d.id, DeviceId(id))).collect();
     let after = after.and_then(|id| t.devices.iter().position(|d| d.id == id));
     let head = after.and_then(|i| if is_rack(&t.devices[i]) { Some(i) } else { head_of(&t.devices, i) });
     let (at, chain) = match (after, head) {
-        // A selected head stands for its whole chain, and chains don't go in chains.
-        (Some(i), Some(h)) if i == h || src.iter().any(|d| is_rack(d) || outputs(d) > 0) => (Some(members(&t.devices, h).end), None),
-        (Some(i), Some(h)) => (Some(i + 1), Some(t.devices[h].id)),
-        (Some(i), None) => (Some(i + 1), None),
-        (None, _) => (None, None),
+        // A selected head stands for its whole chain.
+        (Some(i), Some(h)) if i == h || stays_out(src) => (members(&t.devices, h).end, None),
+        (Some(i), Some(h)) => (i + 1, Some(t.devices[h].id)),
+        (Some(i), None) => (i + 1, None),
+        (None, _) => (t.devices.len(), None),
     };
+    paste_at(p, track, at, chain, src, label)
+}
+
+/// Whether `src` has something that no chain holds: a chain or a modulator.
+fn stays_out(src: &[Device]) -> bool {
+    src.iter().any(|d| is_rack(d) || outputs(d) > 0)
+}
+
+/// The same in front of device `at`, inside the chain headed by `chain`, or in front of that chain
+/// when it can't hold the copies. Fresh ids; a chain or modulation link that names a device outside
+/// `src` is dropped. MIDI effects go on instrument tracks only.
+pub fn paste_at(p: &Project, track: TrackId, at: usize, chain: Option<DeviceId>, src: &[Device], label: &str) -> Option<Command> {
+    let t = p.track(track)?;
+    let (at, chain) = match chain.and_then(|h| t.devices.iter().position(|d| d.id == h)) {
+        Some(head) if stays_out(src) => (head, None),
+        _ => (at.min(t.devices.len()), chain),
+    };
+    let src: Vec<&Device> = src.iter().filter(|d| t.kind == TrackKind::Instrument || !crate::builtin::is_note_effect(d)).collect();
+    let map: HashMap<DeviceId, DeviceId> = src.iter().zip(p.next_id..).map(|(d, id)| (d.id, DeviceId(id))).collect();
     let commands: Vec<Command> = src
         .into_iter()
         .enumerate()
@@ -103,7 +118,7 @@ pub fn paste(p: &Project, track: TrackId, after: Option<DeviceId>, src: &[Device
                 }
                 None => false,
             });
-            Command::AddDevice { track, index: at.map(|at| at + k), device: d }
+            Command::AddDevice { track, index: Some(at + k), device: d }
         })
         .collect();
     (!commands.is_empty()).then(|| Command::Batch { label: label.into(), commands })
