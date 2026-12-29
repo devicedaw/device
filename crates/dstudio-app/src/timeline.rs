@@ -829,18 +829,8 @@ pub fn build(dl: &mut DrawList, sc: &Scene) {
         }
         let wave = clip_box(&mut dl.base, sc, &px, c, (x, y, cw, ch));
         if let Some((slot, segs)) = &c.wave {
-            let (wy, wh) = (y + CLIP_HEADER + 2.0, ch - CLIP_HEADER - 4.0);
             let first = dl.waves.len();
-            peaks::push_wave(
-                &mut dl.waves,
-                *slot,
-                segs,
-                |b| v.x_of(c.start_beats + b),
-                (x.max(0.0), (x + cw).min(w)),
-                (wy, wh),
-                sc.scale,
-                wave,
-            );
+            clip_wave(dl, sc, *slot, segs, c.start_beats, (x, y, cw, ch), wave);
             let (fi, fo) = c.fade_px(v);
             for w in &mut dl.waves[first..] {
                 w.fade_in = [x * sc.scale, fi * sc.scale, c.fade_curves.0, 0.0];
@@ -1069,9 +1059,26 @@ fn take_lane(dl: &mut DrawList, sc: &Scene, px: &Px, t: &TakeVis) {
     }
     dark(at, t.look.len_beats);
     if let Some((slot, segs)) = &t.look.wave {
-        let start = t.look.start_beats;
-        let (wy, wh) = (y + CLIP_HEADER + 2.0, th - CLIP_HEADER - 4.0);
-        peaks::push_wave(&mut dl.waves, *slot, segs, |b| v.x_of(start + b), (x.max(0.0), (x + tw).min(w)), (wy, wh), sc.scale, ink);
+        clip_wave(dl, sc, *slot, segs, t.look.start_beats, (x, y, tw, th), ink);
+    }
+}
+
+/// The waveform in a clip's body, a stereo clip's left over its right.
+fn clip_wave(dl: &mut DrawList, sc: &Scene, slot: Slot, segs: &[WaveSeg], start: f64, (x, y, w, h): (f32, f32, f32, f32), ink: [f32; 4]) {
+    let v = &sc.view;
+    let lane = (h - CLIP_HEADER - 4.0) / slot.channels as f32;
+    for (i, slot) in slot.lanes().enumerate() {
+        let top = y + CLIP_HEADER + 2.0 + i as f32 * lane;
+        peaks::push_wave(
+            &mut dl.waves,
+            slot,
+            segs,
+            |b| v.x_of(start + b),
+            (x.max(0.0), (x + w).min(sc.size.0)),
+            (top, lane),
+            sc.scale,
+            ink,
+        );
     }
 }
 

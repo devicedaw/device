@@ -1,26 +1,47 @@
 //! Waveform peak pyramids built from real engine data (`Engine::peaks`).
 //!
 //! Level 0 holds one (min, max) pair per [`L0_FRAMES`] frames at the engine
-//! rate; each further level halves the count until one pair is left. All
-//! pyramids are packed into one linear array uploaded as one texture
+//! rate; each further level halves the count until one pair is left. A stereo
+//! asset has a pyramid per channel, one after the other. All pyramids are packed
+//! into one linear array uploaded as one texture
 //! (`gpu::Renderer::sync_peaks`); the shader reconstructs level offsets from
 //! the level-0 length, so the packing here must match `fs_wave`.
 
 use crate::gpu::WaveInst;
 use dstudio_core::{Clip, PPQ, Project};
+use dstudio_engine::{AssetInfo, Engine};
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 pub const L0_FRAMES: u32 = 32;
 
-/// One asset's pyramid (computed on a worker thread).
+/// One asset's pyramids (computed on a worker thread).
 #[derive(Debug, Clone)]
 pub struct Pyramid {
     pub data: Vec<[f32; 2]>,
     pub len0: u32,
     pub levels: u32,
+    pub channels: u32,
 }
 
 impl Pyramid {
+    /// The peaks of an asset of the engine: a pyramid each for the left and the right of a stereo
+    /// one, one for the mix of any other.
+    pub fn of_asset(engine: &Engine, info: &AssetInfo) -> Result<Self, String> {
+        let pairs = (info.frames / L0_FRAMES as u64 + 1) as usize;
+        if info.channels != 2 {
+            return engine.peaks(info.asset_id, 0, L0_FRAMES, pairs).map(Self::from_level0).map_err(|e| e.to_string());
+        }
+        let side = |ch| engine.channel_peaks(info.asset_id, ch, 0, L0_FRAMES, pairs).map(Self::from_level0).map_err(|e| e.to_string());
+        let (mut both, right) = (side(0)?, side(1)?);
+        if right.len0 != both.len0 {
+            return Err("the channels differ in length".into());
+        }
+        both.data.extend(right.data);
+        both.channels = 2;
+        Ok(both)
+    }
+
     /// Build from level-0 pairs (as returned by `Engine::peaks(id, 0, L0_FRAMES, n)`).
     pub fn from_level0(l0: Vec<[f32; 2]>) -> Self {
         let len0 = l0.len().max(1) as u32;
@@ -39,24 +60,32 @@ impl Pyramid {
             len = next;
             levels += 1;
         }
-        Pyramid { data, len0, levels }
+        Pyramid { data, len0, levels, channels: 1 }
     }
 }
 
-/// Where an asset's pyramid lives in the packed array.
+/// Where an asset's pyramids live in the packed array.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Slot {
     pub base: u32,
     pub len0: u32,
     pub levels: u32,
+    pub channels: u32,
+    /// From one channel's pyramid to the next.
+    stride: u32,
+}
+
+impl Slot {
+    /// A slot per channel, the left one first.
+    pub fn lanes(self) -> impl ExactSizeIterator<Item = Slot> {
+        (0..self.channels).map(move |i| Slot { base: self.base + i * self.stride, channels: 1, ..self })
+    }
 }
 
 #[derive(Default)]
 pub struct PeakStore {
     pub data: Vec<[f32; 2]>,
     slots: HashMap<u64, Slot>,
-    /// Left and right pyramids of stereo assets (the clip editor's lanes).
-    channels: HashMap<u64, [Slot; 2]>,
     /// Bumped on every change; the renderer re-uploads when it differs.
     pub generation: u64,
 }
@@ -68,7 +97,10 @@ impl PeakStore {
         }
         let base = self.data.len() as u32;
         self.data.extend_from_slice(&p.data);
-        self.slots.insert(engine_asset, Slot { base, len0: p.len0, levels: p.levels });
+        self.slots.insert(
+            engine_asset,
+            Slot { base, len0: p.len0, levels: p.levels, channels: p.channels, stride: p.data.len() as u32 / p.channels },
+        );
         self.generation += 1;
     }
 
@@ -76,21 +108,14 @@ impl PeakStore {
         self.slots.get(&engine_asset).copied()
     }
 
-    pub fn insert_channels(&mut self, engine_asset: u64, lr: [Pyramid; 2]) {
-        if self.channels.contains_key(&engine_asset) {
-            return;
-        }
-        let slots = lr.map(|p| {
-            let base = self.data.len() as u32;
-            self.data.extend_from_slice(&p.data);
-            Slot { base, len0: p.len0, levels: p.levels }
-        });
-        self.channels.insert(engine_asset, slots);
-        self.generation += 1;
-    }
-
-    pub fn channel_slots(&self, engine_asset: u64) -> Option<[Slot; 2]> {
-        self.channels.get(&engine_asset).copied()
+    /// An asset's finest level, the channels of a stereo one taken together.
+    pub fn level0(&self, engine_asset: u64) -> Option<Cow<'_, [[f32; 2]]>> {
+        let slot = self.slot(engine_asset)?;
+        let one = |s: Slot| self.data.get(s.base as usize..(s.base + s.len0) as usize);
+        let mut lanes = slot.lanes();
+        let first = one(lanes.next()?)?;
+        let Some(second) = lanes.next() else { return Some(Cow::Borrowed(first)) };
+        Some(Cow::Owned(first.iter().zip(one(second)?).map(|(l, r)| [l[0].min(r[0]), l[1].max(r[1])]).collect()))
     }
 
     /// Forgets every asset's peaks: another engine numbers its assets anew.
@@ -239,6 +264,22 @@ mod tests {
         assert_eq!(p.data[5], [-1.0, 0.9]);
     }
 
+    #[test]
+    fn a_stereo_asset_keeps_its_channels_apart() {
+        let (l, r) = (Pyramid::from_level0(vec![[-0.5, 0.5], [0.0, 0.1]]), Pyramid::from_level0(vec![[-0.2, 0.9], [-1.0, 0.0]]));
+        let mut both = l.clone();
+        both.data.extend(r.data);
+        both.channels = 2;
+        let mut store = PeakStore::default();
+        store.insert(1, l);
+        store.insert(2, both);
+        let bases: Vec<u32> = store.slot(2).unwrap().lanes().map(|s| s.base).collect();
+        assert_eq!(bases, [3, 6]);
+        assert_eq!(store.data[6], [-0.2, 0.9]);
+        assert_eq!(*store.level0(2).unwrap(), [[-0.5, 0.9], [-1.0, 0.1]]);
+        assert_eq!(*store.level0(1).unwrap(), [[-0.5, 0.5], [0.0, 0.1]]);
+    }
+
     fn project_with_clip(warp: Option<ClipWarp>) -> (Project, Clip) {
         let mut p = Project::default();
         p.transport.bpm = 120.0;
@@ -293,7 +334,7 @@ mod tests {
 
     #[test]
     fn pieces_tile_the_pixels_and_clip_to_the_view() {
-        let slot = Slot { base: 0, len0: 1, levels: 1 };
+        let slot = Slot { base: 0, len0: 1, levels: 1, channels: 1, stride: 1 };
         let segs = [WaveSeg { beats: (0.0, 1.3), frames: (0.0, 1000.0) }, WaveSeg { beats: (1.3, 4.0), frames: (1000.0, 4000.0) }];
         let mut out = Vec::new();
         push_wave(&mut out, slot, &segs, |b| 10.0 + b as f32 * 33.3, (20.0, 500.0), (0.0, 50.0), 2.0, [1.0; 4]);

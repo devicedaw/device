@@ -1255,7 +1255,7 @@ pub(super) fn steps() -> Vec<Step> {
                 let marker = c.ac_marker_beats().get(1).copied().unwrap_or(f64::NAN);
                 let mut dl = crate::gpu::DrawList::default();
                 crate::clip_editor::pianoroll::build(&mut dl, &sc);
-                let lanes = sc.wave.as_ref().map_or(0, |w| w.0.len());
+                let lanes = sc.wave.as_ref().map_or(0, |w| w.0.channels as usize);
                 (segs.len() == 2
                     && dl.waves.len() == 2 * lanes
                     && (segs[0].beats.1 - marker).abs() < 1e-6
@@ -1268,7 +1268,7 @@ pub(super) fn steps() -> Vec<Step> {
             "a mono clip keeps one lane",
             Box::new(|c, _| {
                 let clip = c.ac_clip().ok_or("no audio clip open")?;
-                let lanes = c.clip_lanes(clip).map_or(0, |l| l.0.len());
+                let lanes = c.clip_wave(clip).map_or(0, |l| l.0.channels);
                 (c.project().asset(clip.asset).is_some_and(|a| a.channels == 1) && lanes == 1).then_some(()).ok_or(format!("lanes {lanes}"))
             }),
         ),
@@ -1284,19 +1284,22 @@ pub(super) fn steps() -> Vec<Step> {
             }),
         ),
         Check(
-            "a stereo clip draws a lane per channel: left above right, each from its own peaks",
+            "a stereo clip draws a waveform per channel in the editor and the timeline: left above right",
             Box::new(|c, _| {
                 let clip = c.ac_clip().ok_or("no audio clip open")?;
                 let stereo = c.project().asset(clip.asset).is_some_and(|a| a.channels == 2);
-                let (slots, _) = c.clip_lanes(clip).ok_or("no waveform")?;
-                let ea = *c.asset_map.get(&clip.asset).ok_or("no engine asset")?;
-                let sc = c.pr_scene(1.0, &[]).ok_or("no clip editor scene")?;
-                let mut dl = crate::gpu::DrawList::default();
-                crate::clip_editor::pianoroll::build(&mut dl, &sc);
-                let (top, bottom) = (dl.waves.first().map(|w| w.rect[1]), dl.waves.last().map(|w| w.rect[1]));
-                (stereo && slots.len() == 2 && Some(slots) == c.peaks.channel_slots(ea).map(|s| s.to_vec()) && top < bottom)
+                let (slot, _) = c.clip_wave(clip).ok_or("no waveform")?;
+                let (mut editor, mut lanes) = (crate::gpu::DrawList::default(), crate::gpu::DrawList::default());
+                crate::clip_editor::pianoroll::build(&mut editor, &c.pr_scene(1.0, &[]).ok_or("no clip editor scene")?);
+                crate::timeline::build(&mut lanes, &c.scene(1.0));
+                let tops = |dl: &crate::gpu::DrawList| -> Vec<Option<f32>> {
+                    slot.lanes().map(|s| dl.waves.iter().find(|w| w.src[0] == s.base).map(|w| w.rect[1])).collect()
+                };
+                let below = |t: &[Option<f32>]| matches!(t, [Some(l), Some(r)] if l < r);
+                let (editor, lanes) = (tops(&editor), tops(&lanes));
+                (stereo && below(&editor) && below(&lanes))
                     .then_some(())
-                    .ok_or(format!("stereo {stereo} lanes {} tops {top:?} {bottom:?}", c.clip_lanes(clip).map_or(0, |l| l.0.len())))
+                    .ok_or(format!("stereo {stereo} editor {editor:?} timeline {lanes:?}"))
             }),
         ),
         DoC(

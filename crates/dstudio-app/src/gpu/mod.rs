@@ -21,7 +21,7 @@ use slint::wgpu_30::wgpu;
 use wgpu::util::DeviceExt;
 
 pub const TEX_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
-pub const PEAK_TEX_WIDTH: u32 = 4096;
+pub const PEAK_TEX_WIDTH: u32 = 8192;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]

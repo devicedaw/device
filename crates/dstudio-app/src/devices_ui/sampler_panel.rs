@@ -21,6 +21,7 @@ use crate::{DeviceCard, PanelHandle, PanelKnob, PanelPad, PanelPick, PanelSample
 use dstudio_core::builtin::{self, DeviceDef, Format, LINEAR, ParamDef, drum_rack, note_name};
 use dstudio_core::{Command, Device, DeviceId, DeviceSample, Slice};
 use slint::SharedString;
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
@@ -351,14 +352,12 @@ impl Controller {
         sample.and_then(|s| self.project().asset(s.asset)).map_or(0.0, |a| (a.frames as f64 / a.sample_rate) as f32)
     }
 
-    fn level0(&self, sample: &DeviceSample) -> Option<&[[f32; 2]]> {
+    fn level0(&self, sample: &DeviceSample) -> Option<Cow<'_, [[f32; 2]]>> {
         self.level0_of(sample.asset)
     }
 
-    fn level0_of(&self, asset: dstudio_core::AssetId) -> Option<&[[f32; 2]]> {
-        let ea = *self.asset_map.get(&asset)?;
-        let slot = self.peaks.slot(ea)?;
-        self.peaks.data.get(slot.base as usize..(slot.base + slot.len0) as usize)
+    fn level0_of(&self, asset: dstudio_core::AssetId) -> Option<Cow<'_, [[f32; 2]]>> {
+        self.peaks.level0(*self.asset_map.get(&asset)?)
     }
 
     /// Slices shown for a sample (a slice edge being dragged included).
@@ -467,7 +466,7 @@ impl Controller {
             let key = (*ea, w as u32, h as u32);
             let cached = self.sp().waves.borrow().get(&key).cloned();
             let path = cached.unwrap_or_else(|| {
-                let p = self.level0(sample).map(|l0| wave_path(l0, w, h)).unwrap_or_default();
+                let p = self.level0(sample).map(|l0| wave_path(&l0, w, h)).unwrap_or_default();
                 let mut waves = self.sp().waves.borrow_mut();
                 if waves.len() > 32 {
                     waves.clear();
@@ -1377,8 +1376,8 @@ impl Controller {
 
     fn chop_for(&self, asset: &dstudio_core::Asset, transient: bool, division: u32, sensitivity: f32) -> Vec<Slice> {
         let frames = (asset.frames as f64 * self.rate / asset.sample_rate) as u64;
-        let l0 = self.level0_of(asset.id).unwrap_or(&[]);
-        chop(l0, crate::peaks::L0_FRAMES as f64, self.rate, frames, transient, division, sensitivity, self.bpm_now())
+        let l0 = self.level0_of(asset.id).unwrap_or_default();
+        chop(&l0, crate::peaks::L0_FRAMES as f64, self.rate, frames, transient, division, sensitivity, self.bpm_now())
     }
 
     // ---------------------------------------------------------------- loading

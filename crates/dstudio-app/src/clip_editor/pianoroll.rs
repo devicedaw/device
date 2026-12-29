@@ -474,8 +474,8 @@ pub struct PrScene<'a> {
     pub warp_hover: Option<usize>,
     /// A ghost marker over the hovered transient tick (clip-relative beat).
     pub warp_ghost: Option<f64>,
-    /// Audio clip editor: the clip's waveform, one lane per channel (`Controller::clip_lanes`).
-    pub wave: Option<(Vec<crate::peaks::Slot>, Vec<crate::peaks::WaveSeg>)>,
+    /// Audio clip editor: the clip's waveform, one lane per channel (`Controller::clip_wave`).
+    pub wave: Option<(crate::peaks::Slot, Vec<crate::peaks::WaveSeg>)>,
     /// The clip's scale while the footer's Scale switch is on: in-scale rows and keys are tinted.
     pub key: Option<ScaleKey>,
     /// Shape tab curves over the notes (src/devices_ui/shape_rack.rs).
@@ -618,20 +618,20 @@ pub fn build(dl: &mut DrawList, sc: &PrScene) {
     // ---- waveform (audio clip editor): track colour halfway to white, 84 % of each
     // channel's lane. Stereo splits the lane in two with a gap of 4 % (at least
     // 2 px), a faint centre line in each and a rule between them.
-    if let Some((slots, segs)) = &sc.wave {
-        let stereo = slots.len() == 2;
+    if let Some((slot, segs)) = &sc.wave {
+        let stereo = slot.channels == 2;
         let all = h - GRID_Y;
         let gap = if stereo { (all * 0.04).max(2.0) } else { 0.0 };
-        let lane = (all - gap) / slots.len().max(1) as f32;
+        let lane = (all - gap) / slot.channels as f32;
         let wh = lane * 0.84 / 0.92;
         let color = rgba(mix(sc.color, WHITE, 0.5), 0.85);
         let (x0, x1) = (cx0.max(gx), cx1.min(w));
-        for (i, slot) in slots.iter().enumerate() {
+        for (i, slot) in slot.lanes().enumerate() {
             let top = GRID_Y + i as f32 * (lane + gap);
             if x1 > x0 {
                 b.push(px.rect(x0, top + lane / 2.0 - 0.5, x1 - x0, 1.0, rgba(WHITE, 0.03)));
             }
-            crate::peaks::push_wave(&mut dl.waves, *slot, segs, |b| v.x_of(b), (x0, x1), (top + (lane - wh) / 2.0, wh), sc.scale, color);
+            crate::peaks::push_wave(&mut dl.waves, slot, segs, |b| v.x_of(b), (x0, x1), (top + (lane - wh) / 2.0, wh), sc.scale, color);
         }
         if stereo {
             b.push(px.rect(gx, GRID_Y + lane + gap / 2.0 - 0.5, w - gx, 1.0, rgba(WHITE, 0.06)));
@@ -1158,7 +1158,7 @@ impl Controller {
                 warp_on: c.warp.enabled,
                 warp_hover: self.ac_marker_hover(),
                 warp_ghost: self.ac_ghost_beat(),
-                wave: self.clip_lanes(c),
+                wave: self.clip_wave(c),
                 key: None,
                 curves: Vec::new(),
                 clip_loop: self.pr_loop_preview().map(|l| (l.start as f64 / PPQ as f64, l.end as f64 / PPQ as f64, l.on)),
