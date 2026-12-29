@@ -689,7 +689,11 @@ impl Controller {
             })
             .collect();
         self.view.takes = takes;
-        self.view.master_h = if self.auto.shown { timeline::MASTER_H_AUTO } else { timeline::MASTER_H };
+        self.view.master_h = match (self.settings.prefs.hide_master, self.auto.shown) {
+            (true, _) => 0.0,
+            (_, true) => timeline::MASTER_H_AUTO,
+            _ => timeline::MASTER_H,
+        };
         self.view.pinned_from = if pinned_from < n { pinned_from } else { usize::MAX };
         // In a short timeline the pinned band leaves half a track row of scrolling lanes; return
         // rows that don't fit are cut off (the mixer still shows them, the pill hides the band).
@@ -747,15 +751,17 @@ impl Controller {
                 }
             }
         }
-        rows.push(Row {
-            key: None,
-            target: self.auto_target(None),
-            y0: h - v.master_h + 1.0,
-            h: v.master_h - 1.0,
-            master: true,
-            extra: false,
-            pinned: false,
-        });
+        if v.master_h > 0.0 {
+            rows.push(Row {
+                key: None,
+                target: self.auto_target(None),
+                y0: h - v.master_h + 1.0,
+                h: v.master_h - 1.0,
+                master: true,
+                extra: false,
+                pinned: false,
+            });
+        }
         rows
     }
 
@@ -1837,7 +1843,7 @@ impl Controller {
         s.set_auto_draw(self.auto.draw_mode);
         s.set_auto_armed(self.auto.armed);
         // Slint's master row excludes the 0.5 pt separator above it.
-        s.set_master_h(self.view.master_h - 0.5);
+        s.set_master_h((self.view.master_h - 0.5).max(0.0));
         let n = self.lane_tracks().min(self.view.pinned_from);
         s.set_tracks_height(self.view.track_offset(n));
         s.set_pinned_h(self.view.pinned_h);

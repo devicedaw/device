@@ -150,6 +150,9 @@ pub struct Preferences {
     /// Timeline › Returns pill off: return track rows hidden (view state, not project state).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hide_returns: bool,
+    /// Timeline › Master pill off: the master's row hidden (view state, not project state).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hide_master: bool,
     /// Settings › MIDI.
     #[serde(default, skip_serializing_if = "MidiPrefs::is_default")]
     pub midi: MidiPrefs,
@@ -465,6 +468,7 @@ mod tests {
                 default_instrument: Some(InstrumentChoice::Builtin { id: "sampler-steam".into() }),
             },
             hide_returns: true,
+            hide_master: true,
             plugin_folders: vec!["/opt/plugins".into()],
             count_in_bars: 2,
             midi_record: dstudio_core::midi_record::RecordMode::Replace,
@@ -485,6 +489,7 @@ mod tests {
         assert_eq!(loaded.general, GeneralPrefs::default(), "files without General get the defaults");
         assert!(loaded.general.show_plugin_windows && loaded.general.plugin_windows_on_top);
         assert!(!loaded.hide_returns, "files without the Returns pill state show the returns");
+        assert!(!loaded.hide_master, "and the master's row");
         assert!(loaded.midi.disabled_inputs.is_empty(), "MIDI inputs default to on");
         assert!(loaded.plugin_folders.is_empty(), "files without custom plugin folders have none");
         assert!(loaded.shortcuts.is_empty(), "files without shortcut changes keep the defaults");

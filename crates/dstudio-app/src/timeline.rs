@@ -951,10 +951,12 @@ pub fn build(dl: &mut DrawList, sc: &Scene) {
     }
 
     // ---- master lane (over, pinned to the bottom) ----
-    o.push(px.rect(0.0, h - v.master_h, w, 1.0, rgba(rgb(0x26272a), 1.0)));
-    let mut tmp = Vec::new();
-    bands_and_grid(&mut tmp, sc, &px, h - v.master_h + 1.0, h, LANE);
-    o.extend(tmp);
+    if v.master_h > 0.0 {
+        o.push(px.rect(0.0, h - v.master_h, w, 1.0, rgba(rgb(0x26272a), 1.0)));
+        let mut tmp = Vec::new();
+        bands_and_grid(&mut tmp, sc, &px, h - v.master_h + 1.0, h, LANE);
+        o.extend(tmp);
+    }
 
     // ---- automation: track rows over the clips (scissored), master row over its lane ----
     if let Some(a) = sc.auto {

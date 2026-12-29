@@ -861,7 +861,7 @@ impl Controller {
     pub fn files_drop_at(&self, x: f32, y: f32, item: &FileItem) -> Option<FileDrop> {
         let l = self.layout();
         let (tx, tw) = (l.timeline_x(), l.timeline_w());
-        let (top, bottom) = (78.0 + 66.5, 78.0 + l.top_h() - crate::timeline::MASTER_H);
+        let (top, bottom) = (78.0 + 66.5, 78.0 + l.top_h() - self.view.master_h);
         if matches!(item, FileItem::Audio(_)) && l.devices {
             let by = l.devices_y();
             if x >= crate::devices::PANEL_X + crate::devices::CHAIN_AREA_X && x < l.w - 5.0 && y >= by + 27.0 && y < by + l.devices_h() {

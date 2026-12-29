@@ -1329,3 +1329,8 @@ stay (`devmenu_side_models`): a fresh model would make the row under the pointer
 `Tips` (ui/widgets.slint) holds the one hint there is; a `Tip` in a control hands it the control's text and place when the pointer
 comes, and `TipLayer`, the last thing in the window, times and draws it. The step sequencer's own tooltips and the (i) of the settings
 use the same box. `KeyHints` has the shortcuts, pushed only when they change.
+
+### 2026-12-29: the Master button (spec 084)
+
+`prefs.hide_master` works as `hide_returns` does. A hidden row is `view.master_h == 0.0`, which hit-testing, the pinned rows and the drop
+areas already work from; drawing and `auto_rows` leave the row out.

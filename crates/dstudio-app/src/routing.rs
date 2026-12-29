@@ -93,6 +93,13 @@ impl Controller {
         self.ui_dirty = true;
     }
 
+    /// The Master pill: shows or hides the master's row at the bottom of the timeline.
+    pub fn toggle_master_row(&mut self) {
+        self.settings.prefs.hide_master = !self.settings.prefs.hide_master;
+        self.save_prefs();
+        self.ui_dirty = true;
+    }
+
     pub fn toggle_sends_open(&mut self) {
         self.routing.sends_open = !self.routing.sends_open;
         self.ui_dirty = true;
@@ -386,6 +393,7 @@ impl Controller {
     pub(crate) fn push_routing(&self, s: &Studio) {
         let p = self.project();
         // The pill is lit while return rows actually show (not in a project without returns).
+        s.set_master_shown(!self.settings.prefs.hide_master);
         s.set_returns_shown(self.returns_shown() && p.returns().next().is_some());
         s.set_sends_open(self.routing.sends_open);
         let rows: Vec<SendRow> = p.tracks.iter().flat_map(|t| self.send_rows(t)).collect();
@@ -503,6 +511,22 @@ mod tests {
         c.undo();
         assert!(c.project().tracks[0].sends.is_empty());
         assert!(!c.set_send_level(r, r, 1.0), "a return doesn't send into itself");
+    }
+
+    /// Without the master's row the lanes go down to the bottom, and nothing there belongs to it.
+    #[test]
+    fn the_master_pill_hides_its_row() {
+        let mut c = controller();
+        c.auto.shown = true;
+        c.lanes_size = (800.0, 400.0);
+        c.toggle_master_row();
+        c.auto_sync_view();
+        assert_eq!(c.view.footer_h(), 0.0);
+        assert!(c.auto_rows().iter().all(|r| !r.master));
+        assert!(c.track_rect(dstudio_core::TrackId::MASTER).is_none());
+        c.toggle_master_row();
+        c.auto_sync_view();
+        assert!(c.view.master_h > 0.0 && c.auto_rows().iter().any(|r| r.master));
     }
 
     /// The Returns pill adds Return A when there is none; afterwards it shows and hides the rows.

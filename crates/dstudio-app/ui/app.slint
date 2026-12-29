@@ -683,8 +683,7 @@ component Timeline inherits Panel {
     // and the docked chat is already at its minimum width (AppWindow decides).
     in property <bool> zoom-hidden;
     Text { x: 6.8px; y: 0; height: 27.2px; text: "Timeline"; color: Tokens.text-bright; font-size: 10.2px; font-weight: 700; letter-spacing: -0.41px; vertical-alignment: center; }
-    // Returns: shows or hides the return track rows (view state, src/routing.rs). Master pill:
-    // shows the master row (static on).
+    // Returns: shows or hides the return track rows (view state, src/routing.rs). Master: its row.
     // Header-row x positions/widths below are the values at 100 % zoom.
     Pill {
         x: 60.35px; y: 5px; width: 59.5px; height: 18px; text: "Returns"; icon: Icons.returns; font-size: 8.75px;
@@ -692,7 +691,12 @@ component Timeline inherits Panel {
         accessible-role: checkbox; accessible-label: self.tip; tip: Studio.returns-shown ? "Hide return tracks" : "Show return tracks"; accessible-checked: Studio.returns-shown;
         clicked => { Studio.toggle-returns(); }
     }
-    Pill { x: 124.1px; y: 5px; width: 59.5px; height: 18px; text: "Master"; icon: Icons.master; active: true; font-size: 8.75px; }
+    Pill {
+        x: 124.1px; y: 5px; width: 59.5px; height: 18px; text: "Master"; icon: Icons.master; font-size: 8.75px;
+        active: Studio.master-shown; text-color: Studio.master-shown ? Tokens.on-accent : Tokens.ink(#a0a1a5);
+        accessible-role: checkbox; accessible-label: self.tip; tip: Studio.master-shown ? "Hide the master row" : "Show the master row"; accessible-checked: Studio.master-shown;
+        clicked => { Studio.toggle-master-row(); }
+    }
     // Minimap: fills the space up to the right group (src/minimap.rs).
     Minimap { x: 200.6px; y: 5.1px; width: max(0px, rgroup.x - 10.2px - self.x); height: 17px; }
     rgroup := HorizontalLayout {
@@ -941,8 +945,8 @@ component Timeline inherits Panel {
     Rectangle { x: Tokens.lane-x - 0.5px; y: 27.5px; width: max(0.5px, 1phx); height: root.height - 27.5px; background: Tokens.line-separator; }
 
     // ---- master row (36 px; 76 px with the automation row) ----
-    Rectangle { x: 0; y: root.height - Studio.master-h - 0.5px; width: Tokens.lane-x - 0.5px; height: max(0.5px, 1phx); background: Tokens.line-separator; }
-    MasterHeaderRow {
+    if Studio.master-shown: Rectangle { x: 0; y: root.height - Studio.master-h - 0.5px; width: Tokens.lane-x - 0.5px; height: max(0.5px, 1phx); background: Tokens.line-separator; }
+    if Studio.master-shown: MasterHeaderRow {
         edit-done => { root.focus-main(); }
         x: 0; y: root.height - Studio.master-h; width: Tokens.lane-x - 0.5px; height: Studio.master-h;
         automation: Studio.auto-shown; volume-pos: Studio.master-pos; vol-auto: Studio.master-vol-auto;

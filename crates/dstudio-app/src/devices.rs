@@ -1262,7 +1262,7 @@ impl Controller {
     /// The empty area below the tracks, where a drop adds a new track.
     pub(crate) fn new_track_rect(&self) -> Option<(f32, f32, f32, f32)> {
         let l = self.layout();
-        let (top, bottom) = (78.0 + 66.5, 78.0 + l.top_h() - crate::timeline::MASTER_H);
+        let (top, bottom) = (78.0 + 66.5, 78.0 + l.top_h() - self.view.master_h);
         let y0 = self.lanes_end_y().max(top);
         (bottom - y0 > 2.0).then_some((l.timeline_x(), y0, l.timeline_w(), bottom - y0))
     }
@@ -1276,12 +1276,12 @@ impl Controller {
 
     pub(crate) fn track_rect(&self, t: TrackId) -> Option<(f32, f32, f32, f32)> {
         if t == TrackId::MASTER {
-            return Some(self.master_rect());
+            return Some(self.master_rect()).filter(|r| r.3 > 0.0);
         }
         let l = self.layout();
         let i = self.project().track_index(t)?;
         let y = 78.0 + 66.5 + self.view.track_offset(i) - self.view.scroll_y as f32;
-        let (top, bottom) = (78.0 + 66.5, 78.0 + l.top_h() - crate::timeline::MASTER_H);
+        let (top, bottom) = (78.0 + 66.5, 78.0 + l.top_h() - self.view.master_h);
         let (y0, y1) = (y.max(top), (y + self.view.pitch(i) - 0.5).min(bottom));
         (y1 > y0).then_some((l.timeline_x(), y0, l.timeline_w(), y1 - y0))
     }

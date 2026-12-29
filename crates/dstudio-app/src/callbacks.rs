@@ -64,6 +64,7 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
     on!(on_open_input_menu, |c| c.open_input_menu());
     // Return tracks, sends and Out (src/routing.rs).
     on!(on_toggle_returns, |c| c.toggle_returns());
+    on!(on_toggle_master_row, |c| c.toggle_master_row());
     on!(on_toggle_sends_open, |c| c.toggle_sends_open());
     on!(on_sends_add_return, |c, id: i32| {
         c.sends_add_return(TrackId(id as u64));
