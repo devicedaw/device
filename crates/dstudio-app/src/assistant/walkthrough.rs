@@ -319,6 +319,7 @@ impl Controller {
             "transport.metronome" => digest(self.metronome_on),
             "browser.devices" | "browser.files" | "browser.library" => digest(self.files.section),
             "timeline.returns" => digest(self.settings.prefs.hide_returns),
+            "timeline.master_toggle" => digest(self.settings.prefs.hide_master),
             "timeline.automation_toggle" => digest(self.auto.shown),
             "timeline.draw_mode" => digest(self.auto.draw_mode),
             "timeline.tool" => digest(self.tools.tool),

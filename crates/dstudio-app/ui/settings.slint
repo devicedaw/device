@@ -2,7 +2,7 @@
 // settings window rect: 830 x 672 pt (705.5 x 571.2 in 85 % units),
 // centred in the main window. Sidebar 153.
 import { Tokens } from "tokens.slint";
-import { Icon, Icons, DashedOutline } from "widgets.slint";
+import { Icon, Icons, DashedOutline, TipBox } from "widgets.slint";
 import { Studio, ChoiceItem, MidiInputRow, DownloadRow, PluginRow, ShortcutKey, ShortcutRow } from "studio.slint";
 
 // Checkable popup list (Settings dropdowns, the inspector "In" selector).
@@ -919,20 +919,9 @@ export component SettingsPanel inherits Rectangle {
     changed open-page => { Studio.settings-tip = ""; }
     property <int> open-page: Studio.settings-page;
     init => { Studio.settings-tip = ""; }
-    if Studio.settings-tip != "": Rectangle {
-        property <length> max-w: 380px;
-        width: min(tip.preferred-width, self.max-w - 11.9px) + 11.9px;
-        height: max(18.7px, tip-wrapped.preferred-height + 8px);
+    if Studio.settings-tip != "": TipBox {
+        max-w: 380px; text: Studio.settings-tip;
         x: min(max(5px, Studio.settings-tip-x - root.absolute-position.x - 3px), root.width - self.width - 5px);
         y: Studio.settings-tip-y - root.absolute-position.y + 5px;
-        border-radius: 5.1px;
-        background: Tokens.ink(#212227); border-width: 0.5px; border-color: Tokens.ink(#ffffff33);
-        drop-shadow-blur: 20px; drop-shadow-offset-y: 7px; drop-shadow-color: Tokens.ink(#00000066);
-        accessible-role: none;
-        tip := Text { visible: false; text: Studio.settings-tip; font-size: 9.35px; }
-        tip-wrapped := Text {
-            x: 5.95px; width: parent.width - 11.9px; text: Studio.settings-tip; color: Tokens.ink(#ffffff); font-size: 9.35px;
-            vertical-alignment: center; wrap: word-wrap;
-        }
     }
 }

@@ -465,11 +465,12 @@ export struct MenuSwatch {
     selected: bool,
 }
 
-// The keys of buttons that have a shortcut, as their tooltips end with them: " (⌘L)", or nothing
+// The keys of buttons that have a shortcut, as their hints end with them: " (⌘L)", or nothing
 // (src/shortcuts.rs).
 export struct KeyHints {
     play: string, stop: string, record: string, toggle-loop: string, assistant: string, mixer: string, panel: string,
     typing: string, settings: string, mute: string, solo: string, arm: string, monitor: string,
+    metronome: string, automation: string, draw: string, solo-preview: string, quantize: string, reverse: string, pen: string,
 }
 export struct MenuItem { label: string, shortcut: string, enabled: bool, separator: bool, submenu: bool, y: length, swatch: color }
 export struct DevMenuSide { x: length, y: length, w: length, h: length, content-h: length, items: [MenuItem], current: int, name: string }
@@ -953,10 +954,6 @@ export global Studio {
     in property <float> seq-flash: 1;           // hit flash phase 0..1 (1: over)
     in property <[length]> seq-flash-rows;      // row tops of the cells the playing step hits
     in property <[string]> seq-lane-tips;       // tooltips of Steps, Velocity .. Tie
-    in-out property <string> seq-tip;           // tooltip of the hovered toolbar control
-    in-out property <length> seq-tip-ax;        // its left edge and bottom (editor-local)
-    in-out property <length> seq-tip-ay;
-    in-out property <bool> seq-tip-on;          // shown (after the hover delay)
     in property <string> seq-length-text: "16";
     in property <string> seq-rate-text: "1/16";
     in property <string> seq-swing-text: "0%";
@@ -1125,6 +1122,8 @@ export global Studio {
     // ---- return tracks, sends and Out (src/routing.rs) ----
     in-out property <int> strip-tab;               // channel strip tab: 0 Input, 1 Sends (view state)
     in property <bool> returns-shown;             // Timeline Returns pill lit (return rows show)
+    in property <bool> master-shown: true;        // Timeline Master pill lit (the master's row shows)
+    callback toggle-master-row();
     in property <length> pinned-h;                 // height of the pinned return rows
     in property <bool> sends-open;                 // mixer Sends sections expanded
     in property <[SendRow]> strip-sends;           // every strip's send slots (rows name their sender)

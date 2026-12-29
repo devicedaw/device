@@ -175,6 +175,73 @@ export global Icons {
     out property <string> teach: "M1.5 6.5L8 3.5l6.5 3L8 9.5z M4.5 8v3c1 1 2.2 1.5 3.5 1.5s2.5-.5 3.5-1.5V8 M14.5 6.5v4";
 }
 
+// The hint of the control the pointer rests on: it shows after a second, at once while another
+// was just up, and goes with a press or a key until the pointer comes back.
+export global Tips {
+    in-out property <string> text;
+    in-out property <bool> on;
+    out property <length> x;       // the control's left edge and top in the window, and its height
+    out property <length> y;
+    out property <length> h;
+    property <int> shown;          // which control the hint belongs to
+    property <duration> gone: -1s;
+    /// The pointer came to a control; the number it hands back is for `leave`.
+    public function enter(text: string, x: length, y: length, h: length) -> int {
+        root.on = text != "" && (root.on || animation-tick() - root.gone < 500ms);
+        root.text = text; root.x = x; root.y = y; root.h = h;
+        root.shown += 1;
+        return root.shown;
+    }
+    public function leave(id: int) {
+        if (id == root.shown) {
+            if (root.on) { root.gone = animation-tick(); }
+            root.hide();
+        }
+    }
+    public function hide() { root.text = ""; root.on = false; }
+}
+
+// Gives the control it lies in a hint. `hover` and `pressed` are those of the control's TouchArea.
+export component Tip inherits Rectangle {
+    in property <string> text;
+    in property <bool> hover;
+    in property <bool> pressed;
+    property <int> id;
+    changed hover => {
+        if (root.hover) { root.id = Tips.enter(root.text, root.absolute-position.x, root.absolute-position.y, root.height); }
+        else { Tips.leave(root.id); }
+    }
+    changed pressed => { if (root.pressed) { Tips.hide(); } }
+}
+
+// The box a hint is written in. Text longer than `max-w` wraps.
+export component TipBox inherits Rectangle {
+    in property <string> text;
+    in property <length> max-w: 300px;
+    width: min(line.preferred-width, root.max-w - 11.9px) + 11.9px;
+    height: max(18.7px, wrapped.preferred-height + 8px);
+    border-radius: 5.1px;
+    background: Tokens.ink(#212227); border-width: 0.5px; border-color: Tokens.ink(#ffffff33);
+    drop-shadow-blur: 20px; drop-shadow-offset-y: 7px; drop-shadow-color: Tokens.ink(#00000066);
+    accessible-role: none;
+    line := Text { visible: false; text: root.text; font-size: 9.35px; }
+    wrapped := Text {
+        x: 5.95px; width: root.width - 11.9px; text: root.text; color: Tokens.ink(#ffffff); font-size: 9.35px;
+        vertical-alignment: center; wrap: word-wrap;
+    }
+}
+
+// Shows the hint: under its control and in line with its left edge, over it where there is no room.
+export component TipLayer inherits Rectangle {
+    Timer { interval: 1s; running: Tips.text != "" && !Tips.on; triggered => { Tips.on = true; } }
+    if Tips.on: box := TipBox {
+        property <length> top: Tips.y - root.absolute-position.y;
+        text: Tips.text;
+        x: max(5px, min(Tips.x - root.absolute-position.x, root.width - self.width - 5px));
+        y: self.top + Tips.h + 5px + self.height <= root.height - 5px ? self.top + Tips.h + 5px : self.top - 5px - self.height;
+    }
+}
+
 // Fully rounded pill button (Returns, Master, Smart Fill, Report a bug).
 export component Pill inherits Raised {
     in property <string> text;
@@ -184,6 +251,7 @@ export component Pill inherits Raised {
     in property <length> font-size: 9px;
     in property <length> letter-spacing: 0;
     in property <color> text-color: active ? Tokens.on-accent : Tokens.ink(#c9c9cc);
+    in property <string> tip;
     callback clicked;
     border-radius: self.height / 2;
     fill: active ? Tokens.accent : Tokens.bg-control;
@@ -197,7 +265,8 @@ export component Pill inherits Raised {
         }
         Text { text: root.text; color: root.text-color; font-size: root.font-size; font-weight: root.weight; letter-spacing: root.letter-spacing; vertical-alignment: center; }
     }
-    TouchArea { clicked => { root.clicked(); } }
+    ta := TouchArea { clicked => { root.clicked(); } }
+    Tip { text: root.tip; hover: ta.has-hover; pressed: ta.pressed; }
 }
 
 // Square icon toggle/button.
@@ -215,11 +284,13 @@ export component IconButton inherits Rectangle {
     accessible-role: button;
     accessible-label: tooltip;
     accessible-checked: active;
+    Tip { text: root.tooltip; hover: ta.has-hover; pressed: ta.pressed; }
     Icon { d: root.icon; width: root.icon-size; height: root.icon-size; ink: root.active ? Tokens.accent : (ta.has-hover ? Tokens.text-primary : root.ink); filled: root.filled; }
     ta := TouchArea {
         clicked => { root.clicked(); }
         pointer-event(e) => {
             if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) {
+                Tips.hide();
                 root.right-pressed(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
             }
         }

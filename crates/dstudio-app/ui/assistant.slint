@@ -6,7 +6,7 @@
 // The transcript, mode, notice and context chip come from Rust; the composer text is
 // transient input (Studio.chat-draft) sent through Studio.chat-send.
 import { Tokens } from "tokens.slint";
-import { Panel, Icon, Icons, Raised } from "widgets.slint";
+import { Panel, Icon, Icons, Raised, Tip } from "widgets.slint";
 import { Studio, ChatEntry, HighlightRect } from "studio.slint";
 
 global Chat {
@@ -275,6 +275,7 @@ component HeaderButton inherits Rectangle {
     accessible-label: root.tooltip;
     Icon { d: root.icon; width: root.icon-size; height: root.icon-size; stroke-width: 1.1px; ink: ta.has-hover ? Tokens.ink(#ffffffb3) : Chat.text-dim; }
     ta := TouchArea { clicked => { root.clicked(); } }
+    Tip { text: root.tooltip; hover: ta.has-hover; pressed: ta.pressed; }
 }
 
 // One option of the mode switch: its own pill fades in when chosen (200 ms), ink follows.
@@ -344,6 +345,7 @@ component Disc inherits Rectangle {
     accessible-label: root.tooltip;
     background: root.enabled && ta.has-hover ? root.fill-hover : root.fill;
     ta := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
+    Tip { text: root.tooltip; hover: ta.has-hover; pressed: ta.pressed; }
     @children
 }
 

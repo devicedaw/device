@@ -7,6 +7,7 @@
 // units are 85 % of a point at 100 % zoom, see zoom.rs).
 import { Tokens } from "tokens.slint";
 import { Studio } from "studio.slint";
+import { Tip } from "widgets.slint";
 
 export global StripMetrics {
     out property <length> u: 0.85px;
@@ -217,5 +218,11 @@ export component StripButton inherits Rectangle {
     ta := TouchArea {
         clicked => { root.clicked(); }
         pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) { root.context(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); } }
+    }
+    Tip {
+        text: root.kind == 0 ? "Mute" + Studio.key-hints.mute : root.kind == 1 ? "Solo" + Studio.key-hints.solo :
+            root.kind == 3 ? "Input monitoring" + Studio.key-hints.monitor :
+            root.lit ? "Armed while the track is selected.\nClick to keep it armed." : (root.on ? "Disarm" : "Arm for recording") + Studio.key-hints.arm;
+        hover: ta.has-hover; pressed: ta.pressed;
     }
 }

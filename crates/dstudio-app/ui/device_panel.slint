@@ -7,7 +7,7 @@
 // the rest of the UI is in 85% units, so every length is
 // multiplied by PanelStyle.z.
 import { Tokens } from "tokens.slint";
-import { Icon, Icons, KnobDrag } from "widgets.slint";
+import { Icon, Icons, KnobDrag, Tip } from "widgets.slint";
 import { Studio, DeviceCard, PanelKnob, PanelPick, PanelSlider, PanelStrip, PanelField, PanelBands, PanelBand, PanelXover, PanelCanvas, PanelZone, PanelButton, PanelEq, EqCell, ModCard, ModTarget, PanelSampler, PanelPad, PanelHandle } from "studio.slint";
 
 export global PanelStyle {
@@ -1579,6 +1579,7 @@ component HeadButton inherits Rectangle {
         d: root.icon; ink: root.on || ta.has-hover ? Tokens.ink(#ffffff) : Tokens.ink(#81838a); stroke-width: root.stroke;
     }
     ta := TouchArea { clicked => { root.clicked(); } }
+    Tip { text: root.label; hover: ta.has-hover; pressed: ta.pressed; }
 }
 
 export component CardHeader inherits Rectangle {
@@ -1649,6 +1650,10 @@ export component CardHeader inherits Rectangle {
             pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) { Studio.mod-menu(root.card.id, -2, self.absolute-position.x + self.mouse-x, (self.absolute-position.y - Studio.menu-dy) + self.mouse-y); } }
             clicked => { Studio.device-power(root.card.id); }
         }
+        Tip {
+            text: (root.card.enabled ? "Bypass " : "Turn on ") + (root.card.instrument ? "instrument" : root.chain ? "chain" : "effect");
+            hover: power-ta.has-hover; pressed: power-ta.pressed;
+        }
     }
     name := Rectangle {
         x: 44px * zm; y: 0; height: root.height;
@@ -1696,6 +1701,7 @@ export component CardHeader inherits Rectangle {
             d: Icons.sparkle; ink: ask-ta.has-hover ? Tokens.ink(#ffffff) : Tokens.ink(#81838a); stroke-width: 1.1px * zm;
         }
         ask-ta := TouchArea { clicked => { Studio.device-ask(root.card.id); } }
+        Tip { text: "Ask the assistant"; hover: ask-ta.has-hover; pressed: ask-ta.pressed; }
     }
     // Presets: the label (or, on narrow cards, the preset icon) opens the menu; arrows step.
     if root.fx: Rectangle {
@@ -1726,6 +1732,7 @@ export component CardHeader inherits Rectangle {
                 d: i == 0 ? Icons.chevron-left : Icons.chevron-right; ink: step-ta.has-hover ? Tokens.ink(#ffffffb3) : Tokens.ink(#81838a); stroke-width: 1.04px * zm;
             }
             step-ta := TouchArea { clicked => { if (root.card.instrument) { Studio.synth-preset-step(dir); } else { Studio.panel-preset-step(root.card.id, dir); } } }
+            Tip { text: i == 0 ? "Previous preset" : "Next preset"; hover: step-ta.has-hover; pressed: step-ta.pressed; }
         }
     }
     if root.fx: Rectangle { x: root.rule-x; y: (root.height - 20px * zm) / 2; width: 1px * zm; height: 20px * zm; background: Tokens.ink(#ffffff14); }
