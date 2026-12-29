@@ -33,6 +33,11 @@ const MAX_LIVE_PEAKS: usize = 1 << 16;
 /// Room for "Take 12" in a clip's title, in points.
 const NAME_W: f64 = 38.0;
 
+/// The name of a clip recorded now, as in "MIDI Recording 3:34:36 PM".
+pub(crate) fn recording_name(kind: &str) -> String {
+    format!("{kind} Recording {}", chrono::Local::now().format("%-I:%M:%S %p"))
+}
+
 /// A clip being recorded, with its `peaks` one every `step` points.
 fn live(track_index: usize, start_beats: f64, len_beats: f64, color: [f32; 3], name: &str, peaks: Vec<[f32; 2]>, step: f32) -> ClipVis {
     ClipVis {
@@ -694,10 +699,12 @@ impl Controller {
                 channels: take.channels.max(1),
                 frames,
             };
+            // The takes of a loop are called by their numbers, so their clip keeps the track's name.
+            let recorded = recording_name("Audio");
             let clip_at = |id: u64, at: i64, offset: u64, length: u64, takes: Vec<i64>| Clip {
                 id: ClipId(id),
                 asset: asset_id,
-                name: name.clone(),
+                name: if takes.is_empty() { recorded.clone() } else { name.clone() },
                 start: self.project().frames_to_ticks(at, self.rate),
                 source_offset: offset,
                 source_length: length,

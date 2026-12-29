@@ -122,6 +122,8 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 
 ### Changed
 
+- A recorded clip is named after the time it was made, as in "MIDI Recording 3:34:36 PM", so you can tell takes of the same
+  track apart. Clips with takes still say which take plays.
 - Clips move by their title: a drag over the body marks time. A click on a title also takes the playhead to the clip's start.
 - Only selected clips are drawn light. The others keep their track's colour, on the selected track too.
 - Stereo clips show their left and right channels in the arrangement.

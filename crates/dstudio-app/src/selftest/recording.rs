@@ -1180,7 +1180,7 @@ fn midi_recording_steps() -> Vec<Step> {
                 (t.midi_clips.len() == b2.get() + 1
                     && clip.start == 4 * PPQ
                     && clip.length == 4 * PPQ
-                    && clip.name == t.name
+                    && clip.name.starts_with("MIDI Recording ")
                     && got == vec![(60, 0, PPQ, 100), (64, PPQ, PPQ, 90)])
                 .then_some(())
                 .ok_or(format!(
