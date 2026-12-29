@@ -7,6 +7,7 @@ use crate::clip_editor::pianoroll::{self, GRID_Y, ROW_H};
 use crate::controller::{BottomTab, ClipboardItem, Controller, MenuAction, sync_model, track_color};
 use crate::hear::ListenFor;
 use crate::takes::Folder;
+use crate::track_menu::several_tracks_label;
 use crate::{MenuItem, PatternRow, PreviewNote, RulerLabel, SeqCell, SeqNum, SeqRow, ShapeRow, Studio, YLabel};
 use dstudio_core::midi::{self, ClipSwing, MidiClip};
 use dstudio_core::steps::StepPattern;
@@ -115,6 +116,8 @@ impl MenuAction {
             MenuAction::TrackDuplicate => "Duplicate track",
             MenuAction::TrackDuplicateClips => "Duplicate with clips",
             MenuAction::TrackDelete => "Delete track",
+            MenuAction::TrackHeightReset => "Reset track height",
+            MenuAction::TrackHeightsReset => "Reset all track heights",
             MenuAction::TrackGroup => "Group track",
             MenuAction::TrackUngroup => "Ungroup",
             MenuAction::TrackBounce => "Bounce track in place",
@@ -179,6 +182,7 @@ impl MenuAction {
                 | MenuAction::SectionClear
                 | MenuAction::TrackBounce
                 | MenuAction::TrackAutomation
+                | MenuAction::TrackHeightReset
                 | MenuAction::TrackGroup
                 | MenuAction::TrackCopyEffects
                 | MenuAction::TrackDelete
@@ -202,6 +206,13 @@ impl MenuAction {
                 | MenuAction::SectionInsert
         )
     }
+}
+
+/// Whether a separator is drawn above row `i` of a menu.
+fn separator_above(items: &[(MenuAction, bool)], i: usize) -> bool {
+    // A return track's menu has only the second of the two height rows.
+    let alone = |a| a == MenuAction::TrackHeightsReset && i > 0 && items[i - 1].0 != MenuAction::TrackHeightReset;
+    items[i].0.separated() || alone(items[i].0)
 }
 
 /// Takes submenu rows: "Take 1", "Take 2", ... with a tick on the take that plays.
@@ -419,9 +430,9 @@ impl Controller {
         Some(id)
     }
 
-    /// Right-click on an empty spot of track row `i`: Open <instrument> and Insert empty MIDI clip
-    /// (instrument tracks), Paste (when the copied clip fits the track), both acting at that spot,
-    /// then the track header menu.
+    /// Right-click on an empty spot of track row `i`: the track header menu, with Paste over its
+    /// Rename row when the copied clip fits the track. Paste and Insert empty MIDI clip act at that
+    /// spot.
     fn open_lane_menu(&mut self, i: usize, x: f32, wx: f32, wy: f32, win: (f32, f32)) {
         let Some(t) = self.project().tracks.get(i) else {
             self.menu_close();
@@ -436,17 +447,11 @@ impl Controller {
         };
         self.select_track(track);
         let pointer = (self.view.beat_at(x).max(0.0) * PPQ as f64).round() as Ticks;
-        // "Open <instrument>" and Insert empty MIDI clip on instrument tracks, Paste when the
-        // copied clip fits, then the whole track header menu (its Rename row starts a group).
-        let mut items = Vec::new();
-        if kind == TrackKind::Instrument {
-            items.push((MenuAction::OpenInstrument, true));
-            items.push((MenuAction::InsertMidiClip, true));
-        }
+        let mut items = self.track_menu_items(track);
         if paste {
-            items.push((MenuAction::Paste, true));
+            let at = items.iter().position(|&(a, _)| a == MenuAction::TrackRename).unwrap_or(0);
+            items.insert(at, (MenuAction::Paste, true));
         }
-        items.extend(self.track_menu_items(track).into_iter().filter(|(a, _)| *a != MenuAction::OpenInstrument));
         self.open_menu(items, wx, wy, win);
         self.menu.lane = Some((track, pointer));
     }
@@ -884,7 +889,9 @@ impl Controller {
     /// Open the context menu with `items` at window point (wx, wy), kept inside the window.
     pub fn open_menu(&mut self, items: Vec<(MenuAction, bool)>, wx: f32, wy: f32, win: (f32, f32)) {
         self.menu.items = items;
-        let (_, h) = layout_items(self.menu.items.iter().map(|&(a, en)| (String::new(), String::new(), en, a.separated(), false)));
+        let rows = self.menu.items.iter().enumerate();
+        let (_, h) =
+            layout_items(rows.map(|(i, &(_, en))| (String::new(), String::new(), en, separator_above(&self.menu.items, i), false)));
         let mx = (wx + 2.0).min(win.0 - MENU_W - 4.0).max(4.0);
         let my = (wy + 2.0).min(win.1 - h - 4.0).max(4.0);
         self.menu.open = true;
@@ -926,8 +933,17 @@ impl Controller {
                 );
                 format!("Open {name}")
             }
-            _ => a.label().to_string(),
+            _ => match self.menu_track_count() {
+                1 => a.label().to_string(),
+                n => several_tracks_label(a, n),
+            },
         }
+    }
+
+    /// How many tracks the open track menu is for: the track it was opened on, with those it is
+    /// selected with.
+    fn menu_track_count(&self) -> usize {
+        self.menu.track.map_or(1, |t| self.tracks_with(t).len())
     }
 
     pub fn menu_close(&mut self) {
@@ -1463,8 +1479,9 @@ impl Controller {
         s.set_menu_open(self.menu.open);
         if self.menu.open {
             let keys = |action: Option<&str>| action.map(|a| self.key_text(a, " ")).unwrap_or_default();
+            let rows = self.menu.items.iter().enumerate();
             let (items, h) = layout_items(
-                self.menu.items.iter().map(|&(a, en)| (self.menu_label(a), keys(a.shortcut()), en, a.separated(), a.submenu())),
+                rows.map(|(i, &(a, en))| (self.menu_label(a), keys(a.shortcut()), en, separator_above(&self.menu.items, i), a.submenu())),
             );
             let sub_for = self.menu.sub_for.unwrap_or(MenuAction::Transpose);
             let sub_y = items.iter().zip(&self.menu.items).find(|(_, (a, _))| *a == sub_for).map(|(m, _)| m.y).unwrap_or(0.0);

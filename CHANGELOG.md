@@ -13,6 +13,8 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 
 ### Added
 
+- **Reset track height** and **Reset all track heights** in a track's right-click menu, and **Insert empty MIDI clip** in an
+  instrument track's.
 - ⌘A selects every clip on the timeline.
 - Tempo and chords above the tracks: the button beside **Add track** shows a Tempo row, where you draw tempo changes and
   ramps, and a Chords row for the song's chords. Type a chord ("Gbm7b5/B") or build it in the chord editor, or let
@@ -127,6 +129,8 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 
 ### Changed
 
+- With several tracks selected, their right-click menu says how many it is for ("Delete 2 tracks") and leaves out what only one
+  of them would do.
 - With several tracks selected, the volume and the pan of one move the others by as much.
 - The mixer's sends are knobs, two in view, so there is room for the effects above them.
 - The mixer button opens a panel that is shut, and ⌘⌥M pressed with the mixer open shuts it.

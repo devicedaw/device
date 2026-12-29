@@ -97,7 +97,8 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   Settings › Shortcuts lists them all by section; click
   one's keys to record new ones, search by name or key, and reset to the defaults at any time. Its Preset menu swaps in
   the keys of Ableton Live, Logic Pro, GarageBand, FL Studio, Fender Studio Pro, Bitwig, Pro Tools or BandLab. ↑/↓ select the track above
-  or below, ⇧↑/⇧↓ (⌘⇧ for an octave) transpose the selected MIDI clips, U folds the selected tracks to one line, A shows automation, I
+  or below, ⇧↑/⇧↓ (⌘⇧ for an octave) transpose the selected MIDI clips, U folds the selected tracks to one line (their right-click
+  menu has Reset track height), A shows automation, I
   monitors the selected track's input and ⌘⌥M shows the mixer (again to shut the panel). In the piano roll, ⌘↑/⌘↓ (⌥ for 10) change the
   selected notes' velocity. ←/→ move the selected notes or clips a grid step, ⇧ a bar and ⌘ a hair off the grid; 0 or
   M mutes them (M a selected track). With the mixer open ←/→ step through its strips, ⇧Tab switches between the clip
