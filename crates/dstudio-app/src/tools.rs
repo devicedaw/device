@@ -1,6 +1,7 @@
 //! Timeline edit tools (spec 012): the tool menu in the timeline header (Selector, Marquee tool,
-//! Scissors), T to toggle Scissors, the Marquee tool's time range across tracks and what the
-//! edit keys do with it, and the Scissors click that splits a clip. The tool and the range are
+//! Scissors), T to toggle Scissors, the time range across tracks (dragged with the Marquee tool, or
+//! with the Selector over the body of a clip) and what the edit keys do with it, and the Scissors
+//! click that splits a clip. The tool and the range are
 //! view state: never saved, never undoable. The edits go through `dstudio_core::range`.
 
 use crate::Studio;
@@ -25,7 +26,7 @@ impl Tool {
     }
 }
 
-/// A Marquee drag in progress: where it started (beat, track index) and where it is now.
+/// A drag marking a range: where it started (beat, track index) and where it is now.
 #[derive(Debug, Clone, Copy)]
 struct RangeDrag {
     from: (f64, usize),
@@ -40,7 +41,7 @@ pub struct State {
     prev: Tool,
     /// The menu is open, anchored at the button's bottom-left (window units).
     pub menu: Option<(f32, f32)>,
-    /// The Marquee tool's selected range.
+    /// The marked range.
     pub range: Option<TimeRange>,
     drag: Option<RangeDrag>,
     /// Scissors hover: the lane x of the cut line and the hovered clip's top and height.
@@ -60,7 +61,7 @@ impl Controller {
         self.ui_dirty = true;
     }
 
-    /// Pick a tool (menu row index or a key). Leaving the Marquee tool drops its range.
+    /// Pick a tool (menu row index or a key). Leaving the Marquee tool drops the range.
     pub fn set_tool(&mut self, tool: Tool) {
         self.tools.menu = None;
         if tool != self.tools.tool {
@@ -120,42 +121,59 @@ impl Controller {
                 true
             }
             Tool::Marquee => {
-                let tracks = self.lane_tracks();
-                let track = self.view.track_at(y).unwrap_or(usize::MAX).min(tracks.saturating_sub(1));
-                let beat = self.snapped_beat(x);
-                match kind {
-                    0 => {
-                        if tracks == 0 {
-                            return true;
-                        }
-                        self.select_clip(None);
-                        self.selected_section = None;
-                        self.pr.focused = false;
-                        self.tools.range = None;
-                        self.tools.drag = Some(RangeDrag { from: (beat, track), to: (beat, track), moved: false });
-                        self.seek_beats(beat);
-                    }
-                    1 => {
-                        if let Some(d) = self.tools.drag.as_mut() {
-                            d.moved |= (beat, track) != d.from;
-                            d.to = (beat, track);
-                            self.tools.range = self.range_of(self.tools.drag.unwrap());
-                        }
-                    }
-                    _ => {
-                        if let Some(d) = self.tools.drag.take() {
-                            self.tools.range = if d.moved { self.range_of(d) } else { None };
-                            if let Some(r) = &self.tools.range {
-                                self.seek_beats(r.start as f64 / PPQ as f64);
-                            }
-                        }
-                    }
+                if kind != 0 {
+                    return self.range_drag(kind, x, y);
                 }
-                self.ui_dirty = true;
+                if self.lane_tracks() > 0 {
+                    self.select_clip(None);
+                    self.selected_section = None;
+                    self.pr.focused = false;
+                    self.range_press(x, y);
+                }
                 true
             }
             Tool::Selector => false,
         }
+    }
+
+    /// The track row at lane height `y`, or the nearest one.
+    fn track_row_at(&self, y: f32) -> usize {
+        self.view.track_at(y).unwrap_or(usize::MAX).min(self.lane_tracks().saturating_sub(1))
+    }
+
+    /// A press that marks a range once it is dragged: the playhead goes there, an earlier range goes.
+    pub(crate) fn range_press(&mut self, x: f32, y: f32) {
+        let at = (self.snapped_beat(x), self.track_row_at(y));
+        self.smart.fill = None;
+        self.tools.range = None;
+        self.tools.drag = Some(RangeDrag { from: at, to: at, moved: false });
+        self.seek_beats(at.0);
+        self.ui_dirty = true;
+    }
+
+    /// The move (1) or release (2) after `range_press`: whether there was one.
+    pub(crate) fn range_drag(&mut self, kind: i32, x: f32, y: f32) -> bool {
+        let at = (self.snapped_beat(x), self.track_row_at(y));
+        let Some(mut d) = self.tools.drag else { return false };
+        if kind == 1 {
+            d.to = at;
+            if at != d.from && !d.moved {
+                d.moved = true;
+                // The edit keys act on the range now, not on what was selected.
+                self.shown_clip = self.selected_clip;
+                self.extra_clips.clear();
+            }
+            self.tools.drag = Some(d);
+        }
+        self.tools.range = if d.moved { self.range_of(d) } else { None };
+        if kind != 1 {
+            self.tools.drag = None;
+            if let Some(r) = &self.tools.range {
+                self.seek_beats(r.start as f64 / PPQ as f64);
+            }
+        }
+        self.ui_dirty = true;
+        true
     }
 
     fn range_of(&self, d: RangeDrag) -> Option<TimeRange> {
@@ -276,17 +294,13 @@ impl Controller {
         self.execute(Command::SetLoop { enabled: true, start: r.start, end: r.end });
     }
 
-    /// The range's rectangle in lane coordinates: x, y, w, h.
-    fn range_rect(&self) -> Option<(f32, f32, f32, f32)> {
-        let r = self.tools.range.as_ref()?;
+    /// The range as the timeline draws it.
+    pub(crate) fn range_vis(&self) -> Option<timeline::RangeVis> {
+        let r = self.tools.range.as_ref().filter(|_| !self.smart_marks())?;
         let p = self.project();
-        let idx: Vec<usize> = r.tracks.iter().filter_map(|t| p.track_index(*t)).collect();
-        let (lo, hi) = (*idx.iter().min()?, *idx.iter().max()?);
-        let x0 = self.view.x_of(r.start as f64 / PPQ as f64);
-        let x1 = self.view.x_of(r.end as f64 / PPQ as f64);
-        let y0 = self.view.track_top(lo);
-        let y1 = self.view.track_top(hi) + self.view.pitch(hi) - 0.5;
-        Some((x0, y0, x1 - x0, y1 - y0))
+        let rows = r.tracks.iter().filter_map(|t| p.track_index(*t));
+        let (lo, hi) = rows.fold((usize::MAX, 0), |(lo, hi), i| (lo.min(i), hi.max(i)));
+        (lo <= hi).then_some(timeline::RangeVis { beats: (r.start as f64 / PPQ as f64, r.end as f64 / PPQ as f64), rows: (lo, hi) })
     }
 
     pub(crate) fn push_tools(&self, s: &Studio) {
@@ -302,16 +316,6 @@ impl Controller {
             }
             None => s.set_tool_menu_open(false),
         }
-        match self.range_rect() {
-            Some((x, y, w, h)) => {
-                s.set_range_x(x);
-                s.set_range_y(y);
-                s.set_range_w(w);
-                s.set_range_h(h);
-                s.set_range_on(true);
-            }
-            None => s.set_range_on(false),
-        }
         match self.tools.cut_line {
             Some((x, y, h)) => {
                 s.set_cut_x(x);
@@ -321,5 +325,74 @@ impl Controller {
             }
             None => s.set_cut_on(false),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dstudio_core::{ColorIndex, MidiClip, Project, Track, TrackId, TrackKind};
+
+    /// Two instrument tracks, each with a clip on beats 0-8, and the lane height of a clip's title
+    /// and body on each.
+    fn controller() -> Controller {
+        let engine = std::sync::Arc::new(dstudio_engine::Engine::new(dstudio_engine::Config::default()).unwrap());
+        let mut c = Controller::new(engine, Project::empty("Song"));
+        c.lanes_size = (1200.0, 600.0);
+        for i in 1..=2 {
+            let mut t = Track::new(TrackId(i), TrackKind::Instrument, "Keys", ColorIndex::FIRST);
+            t.midi_clips = vec![MidiClip { id: ClipId(10 + i), ..MidiClip::empty(0, 8 * PPQ) }];
+            c.execute(Command::AddTrack { index: None, track: t });
+        }
+        c.rebuild_vis();
+        c.select_clip(None);
+        c
+    }
+
+    fn drag(c: &mut Controller, (b0, y0): (f64, f32), (b1, y1): (f64, f32)) {
+        let (x0, x1) = (c.view.x_of(b0), c.view.x_of(b1));
+        c.pointer_mods(0, x0, y0, false, false);
+        c.pointer_mods(1, (x0 + x1) / 2.0, y1, false, false);
+        c.pointer_mods(1, x1, y1, false, false);
+        c.pointer_mods(2, x1, y1, false, false);
+        c.rebuild_vis();
+    }
+
+    #[test]
+    fn a_clip_moves_by_its_title_and_its_body_marks_time() {
+        let mut c = controller();
+        let (title, body) = (c.view.track_top(0) + 8.0, c.view.track_top(0) + 40.0);
+        let below = c.view.track_top(1) + 40.0;
+        drag(&mut c, (2.0, body), (6.0, below));
+        let want = TimeRange { start: 2 * PPQ, end: 6 * PPQ, tracks: vec![TrackId(1), TrackId(2)] };
+        assert_eq!(c.tools.range, Some(want));
+        assert_eq!(c.range_vis(), Some(timeline::RangeVis { beats: (2.0, 6.0), rows: (0, 1) }));
+        assert_eq!(c.playhead_ticks(), 2 * PPQ);
+        c.range_delete();
+        let spans =
+            |c: &Controller, t: usize| c.project().tracks[t].midi_clips.iter().map(|m| (m.start / PPQ, m.end() / PPQ)).collect::<Vec<_>>();
+        assert_eq!((spans(&c, 0), spans(&c, 1)), (vec![(0, 2), (6, 8)], vec![(0, 2), (6, 8)]));
+        c.undo();
+        c.rebuild_vis();
+
+        drag(&mut c, (2.0, title), (6.0, title));
+        assert_eq!((spans(&c, 0), c.tools.range.clone()), (vec![(4, 12)], None), "the title moves the clip and drops the range");
+        assert_eq!(c.selected_clips(), [ClipId(11)]);
+    }
+
+    #[test]
+    fn a_click_on_a_body_shows_the_clip_without_selecting_it() {
+        let mut c = controller();
+        let (title, body) = (c.view.track_top(1) + 8.0, c.view.track_top(1) + 40.0);
+        drag(&mut c, (4.0, body), (4.0, body));
+        assert_eq!((c.selected_clip, c.selected_track, c.playhead_ticks()), (Some(ClipId(12)), Some(TrackId(2)), 4 * PPQ));
+        assert!(c.selected_clips().is_empty() && c.tools.range.is_none());
+        c.delete_selection();
+        assert!(c.project().midi_clip(ClipId(12)).is_some(), "Delete leaves a clip alone that is only shown");
+
+        drag(&mut c, (4.0, title), (4.0, title));
+        assert_eq!((c.selected_clips(), c.playhead_ticks()), (vec![ClipId(12)], 0), "a title click selects and goes to the start");
+        drag(&mut c, (4.0, body), (4.0, body));
+        assert_eq!(c.selected_clips(), [ClipId(12)], "a selected clip stays selected");
     }
 }

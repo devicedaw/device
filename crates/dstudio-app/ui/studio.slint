@@ -1092,16 +1092,11 @@ export global Studio {
     callback snap-menu-pick(int);
     callback snap-menu-dismiss();
     // Timeline edit tools (src/tools.rs): 0 Selector, 1 Marquee tool, 2 Scissors; the header menu;
-    // the Marquee range and the Scissors cut line, in lane coordinates.
+    // the Scissors cut line, in lane coordinates.
     in property <int> tool;
     in property <bool> tool-menu-open;
     in property <length> tool-menu-x;
     in property <length> tool-menu-y;
-    in property <bool> range-on;
-    in property <length> range-x;
-    in property <length> range-y;
-    in property <length> range-w;
-    in property <length> range-h;
     in property <bool> cut-on;
     in property <length> cut-x;
     in property <length> cut-y;
@@ -1188,6 +1183,11 @@ export global Studio {
     // Smart Fill (src/smart_fill.rs): the mode, and the box under the marked range (lane coordinates:
     // the range's centre x and its track's bottom y).
     in property <bool> smart-on;
+    in property <int> smart-mark;                // 0 none, 1 the marked bars, 2 the bar under the pointer
+    in property <length> smart-mark-x;
+    in property <length> smart-mark-y;
+    in property <length> smart-mark-w;
+    in property <length> smart-mark-h;
     in property <bool> smart-open;
     in property <length> smart-x;
     in property <length> smart-y;

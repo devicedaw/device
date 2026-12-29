@@ -2,7 +2,7 @@
 // settings window rect: 830 x 672 pt (705.5 x 571.2 in 85 % units),
 // centred in the main window. Sidebar 153.
 import { Tokens } from "tokens.slint";
-import { Icon, Icons } from "widgets.slint";
+import { Icon, Icons, DashedOutline } from "widgets.slint";
 import { Studio, ChoiceItem, MidiInputRow, DownloadRow, PluginRow, ShortcutKey, ShortcutRow } from "studio.slint";
 
 // Checkable popup list (Settings dropdowns, the inspector "In" selector).
@@ -317,17 +317,10 @@ component KeyChord inherits Rectangle {
     }
 }
 
-// "Unmapped": a dashed outline (drawn as dashes, as Slint borders are solid).
-component Unmapped inherits Rectangle {
+// "Unmapped" in a dashed outline.
+component Unmapped inherits DashedOutline {
     width: 66.6px; height: 18.7px;
-    property <length> dash: 2.4px;
-    property <length> step: 4.4px;
-    property <int> nx: floor((self.width - 2px) / self.step);
-    property <int> ny: floor((self.height - 2px) / self.step);
-    for i in root.nx: Rectangle { x: 1px + i * root.step; y: 0; width: root.dash; height: max(0.75px, 1phx); background: Tokens.ink(#3e3f43); }
-    for i in root.nx: Rectangle { x: 1px + i * root.step; y: root.height - 0.75px; width: root.dash; height: max(0.75px, 1phx); background: Tokens.ink(#3e3f43); }
-    for i in root.ny: Rectangle { x: 0; y: 1.5px + i * root.step; width: max(0.75px, 1phx); height: root.dash; background: Tokens.ink(#3e3f43); }
-    for i in root.ny: Rectangle { x: root.width - 0.75px; y: 1.5px + i * root.step; width: max(0.75px, 1phx); height: root.dash; background: Tokens.ink(#3e3f43); }
+    ink: Tokens.ink(#3e3f43);
     Text { text: "Unmapped"; color: Tokens.ink(#6e6f74); font-size: 9.5px; font-weight: 500; horizontal-alignment: center; vertical-alignment: center; }
 }
 

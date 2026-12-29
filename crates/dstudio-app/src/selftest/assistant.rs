@@ -511,9 +511,9 @@ pub(super) fn smart_fill_steps() -> Vec<Step> {
         let bar = c.project().ticks_per_bar() as f64 / dstudio_core::PPQ as f64;
         let y = c.view.track_top(i) + c.view.pitch(i) / 2.0;
         let (x0, x1) = (c.view.x_of(20.0 * bar), c.view.x_of(22.0 * bar));
-        c.smart_pointer(0, x0, y);
-        c.smart_pointer(1, (x0 + x1) / 2.0, y);
-        c.smart_pointer(2, x1, y);
+        c.pointer_mods(0, x0, y, false, false);
+        c.pointer_mods(1, (x0 + x1) / 2.0, y, false, false);
+        c.pointer_mods(2, x1, y, false, false);
     }
     // Window point at (x, y) in the open box (329 x 79 pt on the Create tab, placed as ui/app.slint does).
     fn in_box(a: &AppWindow, x: f32, y: f32) -> (f32, f32) {

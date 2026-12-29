@@ -421,6 +421,8 @@ pub struct Controller {
     /// (src/track_select.rs).
     pub(crate) also_tracks: (Option<TrackId>, Vec<TrackId>),
     pub selected_clip: Option<ClipId>,
+    /// `selected_clip` while the editors show it without it being selected (src/selection.rs).
+    pub(crate) shown_clip: Option<ClipId>,
     /// The other selected clips besides `selected_clip` (src/selection.rs).
     pub extra_clips: Vec<ClipId>,
     /// Selection box being drawn over the lanes (src/selection.rs).
@@ -697,6 +699,7 @@ impl Controller {
             selected_track: None,
             also_tracks: Default::default(),
             selected_clip: None,
+            shown_clip: None,
             extra_clips: Vec::new(),
             marquee: None,
             view: View::default(),
@@ -1424,7 +1427,11 @@ impl Controller {
             self.delete_section(s);
         } else if !self.extra_clips.is_empty() {
             self.delete_clips();
-        } else if let Some(c) = self.selected_clip.take() {
+        } else if let Some(c) = self.selected_clip {
+            if self.shown_clip == Some(c) {
+                return;
+            }
+            self.selected_clip = None;
             let before = self.automation_under(&[c]);
             let cmd = if self.project().find_midi_clip(c).is_some() {
                 Command::RemoveMidiClip { clip: c }
@@ -2170,13 +2177,13 @@ impl Controller {
         if let Some(Drag::LoopRegion { zone, .. }) = self.drag {
             return match zone {
                 Zone::Left | Zone::Right => 1,
-                Zone::Body => 2,
+                Zone::Body | Zone::Title => 2,
             };
         }
         if let Some(zone) = timeline::loop_bar_hit(&self.view, self.loop_beats(), x, y) {
             return match zone {
                 Zone::Left | Zone::Right => 1,
-                Zone::Body => 2,
+                Zone::Body | Zone::Title => 2,
             };
         }
         if self.auto.shown && y >= self.view.tracks_top() {
@@ -2191,7 +2198,7 @@ impl Controller {
         }
         match timeline::hit_test(&self.view, self.lanes_size, self.lane_tracks(), &self.clip_vis, x, y) {
             Hit::Clip { zone: Zone::Left | Zone::Right, .. } => 1,
-            Hit::Clip { zone: Zone::Body, .. } => 2,
+            Hit::Clip { zone: Zone::Title, .. } => 2,
             _ => 0,
         }
     }
@@ -2305,8 +2312,19 @@ impl Controller {
                     Hit::Clip { index, zone } => {
                         let id = self.clip_ids[index];
                         self.pr.focused = false;
-                        // ⌥-drag copies the clips instead of moving them.
-                        self.drag_dup = alt && zone == Zone::Body;
+                        self.smart_dismiss();
+                        self.range_clear();
+                        // The title moves the clip (⌥ copies it, from anywhere on the clip); a drag over
+                        // the body marks time.
+                        if zone == Zone::Body && !shift && !alt {
+                            self.show_clip(id);
+                            if let Some(t) = self.clip_track(id) {
+                                self.select_track(t);
+                            }
+                            self.range_press(x, y);
+                            return;
+                        }
+                        self.drag_dup = alt && matches!(zone, Zone::Body | Zone::Title);
                         if shift {
                             // ⇧-drag an audio clip's right edge: time-stretch. ⇧-click: add to the selection.
                             if let Some((orig, start)) = self.stretch_start(id).filter(|_| zone == Zone::Right) {
@@ -2324,7 +2342,7 @@ impl Controller {
                             self.focus_clip(id);
                             self.select_track(track);
                             self.drag = Some(match zone {
-                                Zone::Body => Drag::Move {
+                                Zone::Body | Zone::Title => Drag::Move {
                                     clip: id,
                                     grab_beats: beat - start as f64 / PPQ as f64,
                                     orig_track: track,
@@ -2357,7 +2375,7 @@ impl Controller {
                         self.focus_clip(id);
                         self.select_track(track);
                         self.drag = Some(match zone {
-                            Zone::Body => Drag::Move {
+                            Zone::Body | Zone::Title => Drag::Move {
                                 clip: id,
                                 grab_beats: beat - start as f64 / PPQ as f64,
                                 orig_track: track,
@@ -2385,14 +2403,21 @@ impl Controller {
                             self.select_clip(None);
                         }
                         self.pr.focused = false;
-                        self.seek_beats(beat);
+                        self.smart_dismiss();
+                        self.range_clear();
+                        self.seek_beats(self.snapped_beat(x));
                         self.marquee_press(x, y, shift);
+                        if !shift {
+                            self.smart_press(x, i);
+                        }
                     }
                     Hit::Empty => {
                         if !shift {
                             self.select_clip(None);
                         }
                         self.pr.focused = false;
+                        self.smart_dismiss();
+                        self.range_clear();
                         self.marquee_press(x, y, shift);
                     }
                     Hit::Master => {}
@@ -2400,8 +2425,12 @@ impl Controller {
                 self.ui_dirty = true;
             }
             1 => {
+                if self.range_drag(kind, x, y) {
+                    return;
+                }
                 if self.marquee.is_some() {
                     self.marquee_move(x, y);
+                    self.smart_move(x, y);
                     return;
                 }
                 let Some(drag) = self.drag.clone() else { return };
@@ -2414,7 +2443,7 @@ impl Controller {
                         let max_start = dstudio_core::command::MAX_TICKS;
                         let max_end = 2 * dstudio_core::command::MAX_TICKS;
                         let cur = match zone {
-                            Zone::Body => {
+                            Zone::Body | Zone::Title => {
                                 let len = orig.1 - orig.0;
                                 let want = beat - grab_beats;
                                 let start = (if on { steps.snap_move(want, orig.0 as f64 / PPQ as f64) } else { want.max(0.0) }
@@ -2518,7 +2547,7 @@ impl Controller {
                 self.ui_dirty = true;
             }
             _ => {
-                if self.marquee_release() {
+                if self.range_drag(kind, x, y) || self.smart_release(x) || self.marquee_release() {
                     return;
                 }
                 // Clips let go over a folded group go into it.
@@ -2529,6 +2558,14 @@ impl Controller {
                     self.drop_clips_in_group(clip, start - orig_start, group);
                     self.ui_dirty = true;
                     return;
+                }
+                // A click on a title takes the playhead to the clip's start, unless it is running.
+                if let Some(Drag::Move { orig_track, orig_start, track, start, .. }) = self.drag
+                    && (track, start) == (orig_track, orig_start)
+                    && !shift
+                    && !self.engine.transport().playing
+                {
+                    self.seek_beats(start as f64 / PPQ as f64);
                 }
                 match self.drag.take() {
                     Some(Drag::Move { orig_start, start, new_track: true, .. }) => self.copy_clips_to_new_tracks(start - orig_start),
@@ -2815,6 +2852,7 @@ impl Controller {
     /// Select a clip (or none). Selecting a MIDI clip opens the Clip tab (piano roll).
     pub fn select_clip(&mut self, id: Option<ClipId>) {
         self.selected_clip = id;
+        self.shown_clip = None;
         self.extra_clips.clear();
         self.files.focused = false;
         if id.is_some() {
@@ -2855,6 +2893,7 @@ impl Controller {
             takes: &self.takes.vis,
             sections: &self.section_vis,
             song: self.song_rows.draw.as_ref(),
+            range: self.range_vis(),
         }
     }
 
@@ -3093,7 +3132,7 @@ impl Controller {
         s.set_redo_text(self.doc.redo_label().map_or("Redo".into(), |l| format!("Redo {}", sentence(l))).into());
         s.set_can_undo(self.doc.can_undo());
         s.set_can_redo(self.doc.can_redo());
-        s.set_can_copy(self.selected_clip.is_some());
+        s.set_can_copy(!self.selected_clips().is_empty());
         s.set_project_on_disk(self.project_dir.is_some());
         s.set_file_manager(crate::clip_render::FILE_MANAGER.into());
         s.set_loop_enabled(p.transport.loop_enabled);

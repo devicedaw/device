@@ -759,10 +759,10 @@ pub(super) fn tool_steps() -> Vec<Step> {
         ),
         Check(
             "tools: the range covers beats 2-6 on both tracks and shows",
-            Box::new(move |c, a| {
+            Box::new(move |c, _| {
                 let n = i2.get();
                 let want = Some(dstudio_core::range::TimeRange { start: 2 * B, end: 6 * B, tracks: vec![TrackId(n), TrackId(n + 1)] });
-                (c.tools.range == want && a.global::<Studio>().get_range_on()).then_some(()).ok_or(format!("range {:?}", c.tools.range))
+                (c.tools.range == want && c.range_vis().is_some()).then_some(()).ok_or(format!("range {:?}", c.tools.range))
             }),
         ),
         Do("tools: Delete", Box::new(|a| key(a, Key::Delete, false, false))),

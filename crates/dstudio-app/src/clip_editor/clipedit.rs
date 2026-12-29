@@ -1735,7 +1735,7 @@ mod lane_tests {
         };
         click(&mut c);
         let bar = c.project().ticks_per_bar();
-        assert_eq!(c.playhead_ticks(), 3 * bar + 3 * PPQ / 2, "a single click seeks");
+        assert_eq!(c.playhead_ticks(), 3 * bar + 2 * PPQ, "a single click seeks, to the grid");
         c.seek_beats(1.0);
         c.lane_last_down = None; // a while later
         click(&mut c);

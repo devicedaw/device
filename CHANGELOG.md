@@ -22,6 +22,10 @@ Fixed or Removed. Write it for people who use Device, not for developers.
   their timing and loudness, on a new instrument track.
 - **Split into stems** in an audio clip's menu puts its drums, bass, vocals and the rest on tracks of their own. It works on
   your computer, with a model you download once in **Settings › Downloads**.
+- Mark time right on the clips: drag over a clip's body, across tracks if you like, then delete, cut, copy, duplicate, split or
+  loop what you marked. A click there puts the playhead at that spot.
+- Drag along an empty stretch of a track to fill or record it, without switching Smart Fill on first. With Smart Fill on, one
+  click on an empty bar is enough.
 - Take lanes: the chevron in the title of a clip recorded in a loop opens a lane for each take. Drag over a lane to use
   that take there, click it to use it between the nearest boundaries, or click its name to use all of it. Crossfades at
   the boundaries are made for you.
@@ -111,6 +115,8 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 
 ### Changed
 
+- Clips move by their title: a drag over the body marks time. A click on a title also takes the playhead to the clip's start.
+- Only selected clips are drawn light. The others keep their track's colour, on the selected track too.
 - The assistant panel stays open or closed, and in Assist or Point, from one launch to the next. New users start in Point.
 - After a crash Device asks whether to restore the autosave or open the project as it was last saved. Quit without choosing
   and the autosave is kept for next time.

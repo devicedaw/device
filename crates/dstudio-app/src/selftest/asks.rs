@@ -28,9 +28,10 @@ pub(super) fn ask_steps() -> Vec<Step> {
         let points = lanes.iter().find(|l| l.target == AutomationTarget::Volume).map(|l| &l.points[..]).unwrap_or_default();
         points.iter().filter(|p| p.time % PPQ == 0).map(|p| (p.time / PPQ, p.value)).collect()
     }
+    /// The clip title at `beat`.
     fn clip_xy(c: &Controller, track: TrackId, beat: f64) -> (f32, f32) {
         let i = c.project().track_index(track).unwrap();
-        (lane_x() + c.view.x_of(beat), lane_y0() + c.view.track_top(i) + 30.0)
+        (lane_x() + c.view.x_of(beat), lane_y0() + c.view.track_top(i) + 9.0)
     }
     /// The question's blue button.
     fn yes(a: &AppWindow) -> (f32, f32) {

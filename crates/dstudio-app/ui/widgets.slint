@@ -464,3 +464,16 @@ export component Label inherits Text {
     height: 14.5px; // fallback system font sits ~0.75 pt higher than Inter when centred in 13 pt
 }
 
+// An outline drawn as dashes, as Slint borders are solid.
+export component DashedOutline inherits Rectangle {
+    in property <color> ink;
+    property <length> line: max(0.75px, 1phx);
+    property <length> dash: 2.4px;
+    property <length> step: 4.4px;
+    property <int> nx: floor((self.width - 2px) / self.step);
+    property <int> ny: floor((self.height - 2px) / self.step);
+    for i in root.nx: Rectangle { x: 1px + i * root.step; y: 0; width: root.dash; height: root.line; background: root.ink; }
+    for i in root.nx: Rectangle { x: 1px + i * root.step; y: root.height - 0.75px; width: root.dash; height: root.line; background: root.ink; }
+    for i in root.ny: Rectangle { x: 0; y: 1.5px + i * root.step; width: root.line; height: root.dash; background: root.ink; }
+    for i in root.ny: Rectangle { x: root.width - 0.75px; y: 1.5px + i * root.step; width: root.line; height: root.dash; background: root.ink; }
+}
