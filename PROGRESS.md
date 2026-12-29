@@ -1283,3 +1283,9 @@ as the finished one is: the last whole pass in the track's colour and the one go
 `model::fade_gain` is the shape of a clip's fade; `FadeCurve` in the engine and `fade_gain` in `gpu/shaders.wgsl` are the same formula.
 The curve's range and sign are those of spec 061, so projects saved since then open with a similar bend. A wave instance carries the
 clip's fades, so the waveform shrinks in the shader and a fade costs no more instances.
+
+### 2026-12-29: both channels on the timeline (spec 073)
+
+`Pyramid::of_asset` makes a pyramid per channel for a stereo asset, one after the other, and a `Slot` hands them out with `lanes()`. The
+clip editor and the timeline draw from the same slot, so opening a stereo clip no longer works anything out. `PeakStore::level0` takes
+the two together for what reads one waveform. The peak texture is 8192 wide, for the same longest audio with twice the data.

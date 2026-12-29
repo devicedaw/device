@@ -7,7 +7,7 @@
 
 use crate::clip_editor::pianoroll::{GRID_Y, PrView};
 use crate::controller::{Controller, JobResult, MenuAction};
-use crate::peaks::{L0_FRAMES, Pyramid};
+use crate::peaks::Pyramid;
 use dstudio_core::warp::{ClipWarp, SPEED_PRESETS, Transient, WarpMode};
 use dstudio_core::{AssetId, Clip, ClipId, Command, CopyKey};
 use std::borrow::Cow;
@@ -213,11 +213,10 @@ impl Controller {
             let Some(&ea) = self.asset_map.get(&key.asset) else { continue };
             match self.engine.copy_asset(ea, &key, self.rate / self.asset_rate(key.asset)) {
                 Ok(info) => {
-                    if key.comp.is_empty() {
-                        let pairs = (info.frames / L0_FRAMES as u64 + 1) as usize;
-                        if let Ok(l0) = self.engine.peaks(info.asset_id, 0, L0_FRAMES, pairs) {
-                            self.peaks.insert(info.asset_id, Pyramid::from_level0(l0));
-                        }
+                    if key.comp.is_empty()
+                        && let Ok(peaks) = Pyramid::of_asset(&self.engine, &info)
+                    {
+                        self.peaks.insert(info.asset_id, peaks);
                     }
                     self.asset_copies.insert(key, info.asset_id);
                 }

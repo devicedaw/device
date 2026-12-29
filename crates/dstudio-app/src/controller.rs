@@ -156,9 +156,8 @@ pub enum JobResult {
 /// Blocking decode + peak analysis. Runs on a worker thread.
 pub fn load_and_analyse(engine: &Engine, path: &Path) -> Result<(AssetInfo, Pyramid), String> {
     let info = engine.load_file(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let pairs = (info.frames / L0_FRAMES as u64 + 1) as usize;
-    let l0 = engine.peaks(info.asset_id, 0, L0_FRAMES, pairs).map_err(|e| e.to_string())?;
-    Ok((info, Pyramid::from_level0(l0)))
+    let peaks = Pyramid::of_asset(engine, &info)?;
+    Ok((info, peaks))
 }
 
 /// An audio file loaded for import, with its onsets and tempo when imports are warped.
@@ -2652,21 +2651,10 @@ impl Controller {
 
     // ---------------------------------------------------------------- per-frame
 
-    /// Waveform of an audio clip: its pyramid slot (once the peaks exist) and its pieces.
+    /// Waveform of an audio clip: where its peaks are (once they exist) and its pieces.
     pub fn clip_wave(&self, clip: &Clip) -> Option<(crate::peaks::Slot, Vec<crate::peaks::WaveSeg>)> {
         let slot = self.clip_engine_asset(clip).and_then(|ea| self.peaks.slot(ea))?;
         Some((slot, crate::peaks::wave_segments(self.project(), clip, self.rate)))
-    }
-
-    /// The clip editor's waveform: a lane per channel once `ensure_lane_peaks`
-    /// has run for a stereo asset, else the mono mix.
-    pub fn clip_lanes(&self, clip: &Clip) -> Option<(Vec<crate::peaks::Slot>, Vec<crate::peaks::WaveSeg>)> {
-        let ea = self.clip_engine_asset(clip)?;
-        let slots = match self.peaks.channel_slots(ea) {
-            Some(lr) => lr.to_vec(),
-            None => vec![self.peaks.slot(ea)?],
-        };
-        Some((slots, crate::peaks::wave_segments(self.project(), clip, self.rate)))
     }
 
     /// The engine's audio of the open project, forgotten here so that the caller can release it.
@@ -2686,10 +2674,9 @@ impl Controller {
     /// The peaks of a clip's whole recording at the finest level, those of its takes where it has
     /// a comp.
     pub(crate) fn clip_peaks(&self, clip: &Clip) -> Option<Cow<'_, [[f32; 2]]>> {
-        let slot = self.clip_engine_asset(clip).and_then(|ea| self.peaks.slot(ea))?;
-        let all = &self.peaks.data[slot.base as usize..(slot.base + slot.len0) as usize];
+        let all = self.clip_engine_asset(clip).and_then(|ea| self.peaks.level0(ea))?;
         if clip.comp.is_empty() {
-            return Some(Cow::Borrowed(all));
+            return Some(all);
         }
         let asset = self.project().asset(clip.asset)?;
         let bins = |frames: f64| frames * self.rate / asset.sample_rate / L0_FRAMES as f64;
@@ -2704,25 +2691,6 @@ impl Controller {
             }
         }
         Some(Cow::Owned(comped))
-    }
-
-    /// Per-channel peaks of the open stereo audio clip, for the editor's two
-    /// lanes. Computed once per engine asset (about a ms per channel-minute).
-    pub fn ensure_lane_peaks(&mut self) {
-        let Some(c) = self.ac_clip() else { return };
-        if self.project().asset(c.asset).is_none_or(|a| a.channels != 2) {
-            return;
-        }
-        let Some(ea) = self.clip_engine_asset(c) else { return };
-        if self.peaks.channel_slots(ea).is_some() {
-            return;
-        }
-        let Ok(info) = self.engine.asset_info(ea) else { return };
-        let pairs = (info.frames / crate::peaks::L0_FRAMES as u64 + 1) as usize;
-        let lane = |ch: u32| self.engine.channel_peaks(ea, ch, 0, crate::peaks::L0_FRAMES, pairs).map(crate::peaks::Pyramid::from_level0);
-        if let (Ok(l), Ok(r)) = (lane(0), lane(1)) {
-            self.peaks.insert_channels(ea, [l, r]);
-        }
     }
 
     /// Rebuild the clip/track visuals (positions include in-progress drag previews).

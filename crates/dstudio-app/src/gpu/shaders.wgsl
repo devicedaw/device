@@ -11,7 +11,7 @@ struct Globals {
 // Packed min/max peak pyramids for every loaded asset (Rg32Float, 4096 wide).
 @group(0) @binding(1) var peaks: texture_2d<f32>;
 
-const PEAK_TEX_WIDTH: u32 = 4096u;
+const PEAK_TEX_WIDTH: u32 = 8192u;
 
 fn quad_corner(vi: u32) -> vec2<f32> {
     var c = array<vec2<f32>, 6>(

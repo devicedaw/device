@@ -122,6 +122,7 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 
 - Clips move by their title: a drag over the body marks time. A click on a title also takes the playhead to the clip's start.
 - Only selected clips are drawn light. The others keep their track's colour, on the selected track too.
+- Stereo clips show their left and right channels in the arrangement.
 - The assistant panel stays open or closed, and in Assist or Point, from one launch to the next. New users start in Point.
 - After a crash Device asks whether to restore the autosave or open the project as it was last saved. Quit without choosing
   and the autosave is kept for next time.
