@@ -1296,3 +1296,11 @@ the two together for what reads one waveform. The peak texture is 8192 wide, for
 engine, exports and edits are as before. An edit goes into its take when another one is chosen (`with_edits`). `CapturedEvent::round` is
 set in `poll_update`, by which side of the wrap the playhead is nearer to, because the capture is read a UI frame late. In the app
 `takes::Folder` is an audio or a MIDI clip with takes; the lanes, the title and the menus go through it.
+
+### 2026-12-29: mixer strips (spec 079)
+
+`mixer_inserts.rs` fills one flat `strip-inserts` model with every strip's pills, and a strip has its range in it, as with the sends.
+The pill's menu is the "+" menu of the Devices tab (`insert_rows`) under the actions of a card (`CardAction`). `StripValue` in
+`channel_strip.slint` is a value that a double-click opens for typing; `Studio.strip-text` takes them all, by the control numbers of
+`strip-menu`. A drag over several tracks (`LinkedDrag`) works from the values it began with, and a `Batch` of volumes or pans has a
+coalescing key, so the drag is one step.

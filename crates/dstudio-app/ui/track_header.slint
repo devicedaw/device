@@ -22,6 +22,8 @@ export component TrackName inherits Rectangle {
     in property <int> font-weight: 700;
     in property <length> letter-spacing: -0.374px;
     in property <bool> enabled: true;
+    /// Type over the name where it stands, without a box around it (the mixer's name bars).
+    in property <bool> plain;
     /// Review state only: start with the field open.
     in property <bool> review-edit;
     /// Opens on the keyboard rename request (Studio.rename-open-epoch) for this track.
@@ -65,11 +67,11 @@ export component TrackName inherits Rectangle {
         double-clicked => { root.edit-id = root.track-id; root.edit-epoch = Studio.doc-epoch; root.editing = true; }
     }
     if root.editing: Rectangle {
-        x: -2.55px; width: min(root.width + 5.1px, 136px); height: root.height + 3.4px; y: -1.7px;
-        border-radius: 2.55px; background: Tokens.ink(#ffffff1a); border-width: 0.85px; border-color: Tokens.ink(#ffffff59);
+        x: -2.55px; width: root.plain ? root.width + 5.1px : min(root.width + 5.1px, 136px); height: root.height + 3.4px; y: -1.7px;
+        border-radius: 2.55px; background: root.plain ? transparent : Tokens.ink(#ffffff1a); border-width: root.plain ? 0px : 0.85px; border-color: Tokens.ink(#ffffff59);
         TextInput {
             x: 2.55px; width: parent.width - 5.1px; height: parent.height;
-            text: root.text; color: Tokens.ink(#ffffff); font-size: root.font-size; font-weight: root.font-weight; letter-spacing: root.letter-spacing;
+            text: root.text; color: root.plain ? root.text-color : Tokens.ink(#ffffff); font-size: root.font-size; font-weight: root.font-weight; letter-spacing: root.letter-spacing;
             vertical-alignment: center; single-line: true; selection-background-color: Tokens.ink(#ffffff47);
             accessible-label: "Track name";
             init => { root.draft-text = self.text; Studio.track-rename-draft(root.edit-id, self.text, root.edit-epoch); self.focus(); self.select-all(); }

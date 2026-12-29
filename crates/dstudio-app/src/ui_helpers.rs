@@ -78,6 +78,15 @@ pub fn fmt_db(db: f32) -> String {
     if !db.is_finite() || db < -99.0 { "−∞".into() } else { format!("{db:.2}").replace('-', "−") }
 }
 
+/// A typed level: "-6", "−6.5 dB", "+3", or "-inf" and "−∞" for silence.
+pub fn parse_db_text(s: &str) -> Option<f32> {
+    let t = s.trim().to_lowercase().replace('−', "-");
+    match t.strip_suffix("db").unwrap_or(&t).trim_end() {
+        "-∞" | "-inf" => Some(f32::NEG_INFINITY),
+        n => n.parse::<f32>().ok().filter(|v| v.is_finite()),
+    }
+}
+
 /// Track-header pan entry: "C", "<n>L", "<n>R" (n 0..100) or a number -100..100.
 pub fn parse_pan_text(s: &str) -> Option<f32> {
     let t = s.trim();
@@ -204,6 +213,14 @@ pub(crate) fn sync_model<T: Clone + PartialEq + 'static>(m: &VecModel<T>, rows: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn typed_levels() {
+        for (text, db) in [("-6", -6.0), ("−6.50 dB", -6.5), ("+3 DB", 3.0), ("−∞", f32::NEG_INFINITY)] {
+            assert_eq!(parse_db_text(text), Some(db), "{text}");
+        }
+        assert_eq!((parse_db_text("loud"), parse_db_text("")), (None, None));
+    }
 
     #[test]
     fn slider_mapping_roundtrip() {

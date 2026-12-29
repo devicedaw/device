@@ -561,7 +561,7 @@ pub(crate) fn run_action(ctl: &Ctl, action: &str) -> bool {
         "view.zoom_in" => ctl.borrow_mut().view.zoom_at(1.25, 0.0),
         "view.fit_width" => ctl.borrow_mut().zoom_to_fit_width(),
         "view.fit_height" => ctl.borrow_mut().zoom_to_fit_height(),
-        "view.toggle_mixer" => ctl.borrow_mut().toggle_mixer(),
+        "view.toggle_mixer" => ctl.borrow_mut().mixer_key(),
         "view.toggle_assistant" => ctl.borrow_mut().toggle_assistant(),
         "file.import_audio" => {
             let files = pick_import();

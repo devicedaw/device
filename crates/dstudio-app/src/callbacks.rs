@@ -7,7 +7,7 @@ use crate::{
     AppWindow, Ctl, Studio, clip_editor, controller, devices, dialogs, feedback, keys, midi_export, settings_search, tools,
     transport_fields, window_buttons, zoom,
 };
-use dstudio_core::{TrackId, db_to_gain};
+use dstudio_core::{DeviceId, TrackId};
 use slint::ComponentHandle;
 use std::cell::RefCell;
 use std::path::Path;
@@ -331,8 +331,8 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
     on!(on_track_drag, |c, id: i32, phase: i32, y: f32| c.track_drag(TrackId(id as u64), phase, y));
     on!(on_track_mute, |c, id: i32| c.switch_track(TrackId(id as u64), Switch::Mute));
     on!(on_track_solo, |c, id: i32| c.switch_track(TrackId(id as u64), Switch::Solo));
-    on!(on_track_volume, |c, id: i32, p: f32| c.set_track_gain(TrackId(id as u64), gain_from_slider(p)));
-    on!(on_track_pan, |c, id: i32, p: f32| c.set_track_pan(TrackId(id as u64), p));
+    on!(on_track_volume, |c, id: i32, p: f32| c.set_linked_gain(TrackId(id as u64), gain_from_slider(p)));
+    on!(on_track_pan, |c, id: i32, p: f32| c.set_linked_pan(TrackId(id as u64), p));
     // A field opened in a project that has since been replaced renames nothing.
     on!(on_track_rename, |c, id: i32, t: slint::SharedString, epoch: i32| {
         if epoch == c.doc_epoch as i32 {
@@ -358,9 +358,10 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
     }
     on!(on_track_pan_text, |c, id: i32, t: slint::SharedString| {
         if let Some(p) = controller::parse_pan_text(&t) {
-            c.set_track_pan(TrackId(id as u64), p);
+            c.set_linked_pan(TrackId(id as u64), p);
         }
     });
+    on!(on_strip_text, |c, id: i32, control: i32, t: slint::SharedString| c.strip_text(TrackId(id as u64), control, &t));
     on!(on_track_trim, |c, id: i32, db: f32| {
         c.set_track_trim(TrackId(id as u64), db);
     });
@@ -374,12 +375,13 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
     on!(on_master_volume, |c, p: f32| c.set_master_gain(gain_from_slider(p)));
     on!(on_sel_fader_moved, |c, f: f32| {
         if let Some(t) = c.selected_track {
-            c.set_track_gain(t, db_to_gain(controller::db_from_fader(f)))
+            c.set_mixer_fader(t, f)
         }
     });
     on!(on_gesture_end, |c| {
         // Track / master control gesture end: finish write passes of those controls.
         c.auto_write_end(|w| matches!(w.target, dstudio_core::AutomationTarget::Volume | dstudio_core::AutomationTarget::Pan));
+        c.linked_drag_end();
         c.ui_dirty = true
     });
     on!(on_chat_resize, |c, phase: i32, x: f32| c.chat_resize(phase, x));
@@ -410,6 +412,10 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
     on!(on_toggle_mixer, |c| c.toggle_mixer());
     on!(on_toggle_assistant, |c| c.toggle_assistant());
     on!(on_mixer_fader, |c, id: i32, f: f32| c.set_mixer_fader(TrackId(id as u64), f));
+    on!(on_strip_insert_open, |c, id: i32, device: i32| c.strip_insert_open(TrackId(id as u64), DeviceId(device as u64)));
+    on!(on_strip_insert_menu, |c, id: i32, device: i32, x: f32, y: f32| {
+        c.strip_insert_menu(TrackId(id as u64), (device > 0).then_some(DeviceId(device as u64)), x, y)
+    });
     on!(on_master_fader_moved, |c, f: f32| c.set_master_fader(f));
     on!(on_master_mute_toggle, |c| c.toggle_master_mute());
     on!(on_bottom_collapse_toggle, |c| c.toggle_bottom_collapse());
@@ -536,7 +542,11 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
     } else {
         c.scroll(dx, dy, x, mode == 1)
     });
-    on!(on_set_bottom_tab, |c, t: i32| c.set_bottom_tab(if t == 1 { BottomTab::Clip } else { BottomTab::Devices }));
+    on!(on_set_bottom_tab, |c, t: i32| {
+        // The mixer has the two tabs too: they lead back to the panel.
+        c.mixer_open = false;
+        c.set_bottom_tab(if t == 1 { BottomTab::Clip } else { BottomTab::Devices })
+    });
     on!(on_synth_page_select, |c, i: i32| c.synth_page(i.max(0) as usize));
     on!(on_synth_param, |c, id: i32, norm: f32| c.synth_param(id.max(0) as usize, norm));
     on!(on_synth_param_end, |c, id: i32, moved: bool| c.synth_param_end(id.max(0) as usize, moved));

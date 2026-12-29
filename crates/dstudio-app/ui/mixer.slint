@@ -1,60 +1,113 @@
 // Mixer panel: replaces the bottom panel when "Toggle mixer panel" is on.
 // Geometry:
 // 108 pt strips, padding 0 8 8, laid out from the bottom up: foot row (M/S + peak),
-// the 200 pt fader canvas, a 46 pt gain row (pan knob + gain readout), the 22 pt Sends row, and
-// the insert list taking what is left under the 20 pt name bar. Lengths are points
+// the 200 pt fader canvas, a 46 pt gain row (pan knob + gain readout), the 22 pt Sends row (with a
+// 51 pt section over it while sends are open), and the insert list taking what is left under the
+// 20 pt name bar. Lengths are points
 // times `u` (our design units are 85 % of a point at 100 % zoom, see zoom.rs).
 // Every value comes from Rust (Studio.strips / strip-meters / master-*); every edit goes out
 // through the same Studio callbacks as the track headers.
 import { Tokens } from "tokens.slint";
 import { Panel, Icon, Icons, IconButton, Knob } from "widgets.slint";
-import { Studio, MixerStrip, StripMeter, SendRow } from "studio.slint";
+import { Studio, MixerStrip, StripMeter, StripInsert, SendRow } from "studio.slint";
+import { TrackName } from "track_header.slint";
 import { StripMetrics, StripCanvas, StripReadout, StripButton } from "channel_strip.slint";
 
-// One send slot in an expanded Sends section: the return's colour tag with its letter (click:
-// the send's options, Post-fader / Pre-fader / Reset to 0 dB / Remove send), a horizontal level
-// slider (volume-slider taper, 0 dB at 0.8; double-click resets) and the dB value. A silent slot
-// (nothing sent to that return yet) is dim; dragging its slider sends.
+// The pill of a strip's inserts and sends: a dark raised capsule.
+component StripPill inherits Rectangle {
+    in property <bool> hot;
+    property <length> u: StripMetrics.u;
+    height: 20 * root.u; border-radius: 10 * root.u;
+    background: Tokens.ink(#34353a);
+    drop-shadow-offset-y: 0.75 * root.u; drop-shadow-blur: 3 * root.u; drop-shadow-color: Tokens.ink(#00000040);
+    Rectangle { y: 0.38 * root.u; height: parent.height - 0.38 * root.u; border-radius: parent.border-radius; background: root.hot ? Tokens.ink(#2f3035) : Tokens.ink(#292a2f); }
+    @children
+}
+
+// An effect on its strip: the power button, its name (opens its window) and the arrow (its menu).
+component InsertPill inherits StripPill {
+    in property <int> track;
+    in property <StripInsert> e;
+    property <length> u: StripMetrics.u;
+    hot: power-ta.has-hover || name-ta.has-hover || menu-ta.has-hover;
+    power-ta := TouchArea {
+        x: 0; width: 20 * root.u;
+        clicked => { Studio.device-power(root.e.device); }
+        accessible-role: checkbox; accessible-label: root.e.name; accessible-checked: root.e.on; accessible-action-default => { self.clicked(); }
+        Icon {
+            x: 6 * root.u; y: 5 * root.u; width: 10 * root.u; height: 10 * root.u; d: Icons.power; stroke-width: 1.3px;
+            ink: power-ta.has-hover ? Tokens.ink(#ffffff) : root.e.on ? Tokens.ink(#d9d9dc) : Tokens.ink(#ffffff40);
+        }
+    }
+    name-ta := TouchArea {
+        x: 20 * root.u; width: 52 * root.u;
+        clicked => { Studio.strip-insert-open(root.track, root.e.device); }
+        accessible-role: button; accessible-label: "Open " + root.e.name; accessible-action-default => { self.clicked(); }
+        Text {
+            x: 2 * root.u; width: parent.width - 2 * root.u; text: root.e.name; overflow: elide; vertical-alignment: center;
+            color: name-ta.has-hover ? Tokens.ink(#ffffff) : root.e.on ? Tokens.ink(#ffffffcc) : Tokens.ink(#ffffff66); font-size: 10 * root.u; font-weight: 600;
+        }
+    }
+    menu-ta := TouchArea {
+        x: 72 * root.u; width: 20 * root.u;
+        clicked => { Studio.strip-insert-menu(root.track, root.e.device, root.absolute-position.x, (root.absolute-position.y - Studio.menu-dy) + root.height + 2px); }
+        accessible-role: button; accessible-label: root.e.name + " options"; accessible-action-default => { self.clicked(); }
+        Icon { x: 3.5 * root.u; y: 5.5 * root.u; width: 9 * root.u; height: 9 * root.u; d: Icons.chevron-down; ink: menu-ta.has-hover ? Tokens.ink(#ffffff) : Tokens.ink(#ffffff80); stroke-width: 1.4px; }
+    }
+}
+
+// One send slot in an expanded Sends section: a pill with the return's letter (click: Post-fader /
+// Pre-fader / Reset to 0 dB / Remove send) and the level's knob (double-click: 0 dB). A slot
+// nothing is sent to is dim; turning its knob sends.
 component SendLine inherits Rectangle {
     in property <SendRow> r;
     property <length> u: StripMetrics.u;
-    property <length> track-x: 20 * root.u;
-    property <length> track-w: 44 * root.u;
     height: 20 * root.u;
-    Rectangle {
-        x: 2 * root.u; y: 3 * root.u; width: 14 * root.u; height: 14 * root.u; border-radius: 3 * root.u;
-        background: root.r.live ? root.r.color : root.r.color.with-alpha(opt-ta.has-hover ? 0.6 : 0.35);
-        Text { text: root.r.letter; color: root.r.color.darker(4.5); font-size: 9 * root.u; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+    StripPill {
+        x: 0; width: 70 * root.u; hot: opt-ta.has-hover; opacity: root.r.live ? 1 : 0.4;
+        Text { x: 9 * root.u; text: root.r.letter; color: opt-ta.has-hover ? Tokens.ink(#ffffff) : Tokens.ink(#ffffffcc); font-size: 10 * root.u; font-weight: 600; vertical-alignment: center; }
+        // Pre-fader sends: a small dot after the letter.
+        if root.r.pre: Rectangle { x: 19 * root.u; y: 8.5 * root.u; width: 3 * root.u; height: 3 * root.u; border-radius: 1.5 * root.u; background: Tokens.ink(#ffffffb3); }
+        Icon { x: 55.5 * root.u; y: 5.5 * root.u; width: 9 * root.u; height: 9 * root.u; d: Icons.chevron-down; ink: opt-ta.has-hover ? Tokens.ink(#ffffff) : Tokens.ink(#ffffff80); stroke-width: 1.4px; }
         opt-ta := TouchArea {
             clicked => { Studio.open-send-options(root.r.track, root.r.target, self.absolute-position.x, (self.absolute-position.y - Studio.menu-dy) + parent.height + 2px); }
             accessible-role: button; accessible-label: "Send to " + root.r.name + " options";
         }
     }
-    // Pre-fader sends: a small dot after the tag.
-    if root.r.pre: Rectangle { x: 17.5 * root.u; y: 8.5 * root.u; width: 3 * root.u; height: 3 * root.u; border-radius: 1.5 * root.u; background: Tokens.ink(#ffffffb3); }
-    Rectangle { x: root.track-x; y: 9 * root.u; width: root.track-w; height: 2 * root.u; border-radius: 1 * root.u; background: Tokens.ink(#2f3036); }
-    Rectangle { x: root.track-x; y: 9 * root.u; width: root.track-w * root.r.pos; height: 2 * root.u; border-radius: 1 * root.u; background: root.r.color; }
+    // The ring the arc runs in.
     Rectangle {
-        x: root.track-x + root.track-w * root.r.pos - 4 * root.u; y: 6 * root.u; width: 8 * root.u; height: 8 * root.u; border-radius: 4 * root.u;
-        background: level-ta.pressed || level-ta.has-hover ? Tokens.ink(#ffffff) : root.r.live ? Tokens.ink(#d9d9dc) : Tokens.ink(#6b6c70);
+        x: 83 * root.u - self.width / 2; y: (parent.height - self.height) / 2; width: 14.5 * root.u; height: self.width; border-radius: self.width / 2;
+        border-width: 1.4px; border-color: Tokens.ink(#ffffff1f); opacity: root.r.live ? 1 : 0.6;
     }
-    Text {
-        x: root.width - 28 * root.u; width: 28 * root.u; text: root.r.short-text; color: root.r.live ? Tokens.ink(#ffffff99) : Tokens.ink(#ffffff40);
-        font-size: 9 * root.u; font-weight: 600; horizontal-alignment: right; vertical-alignment: center;
+    Knob {
+        x: 83 * root.u - self.width / 2; y: (parent.height - self.height) / 2; width: 16 * root.u; height: 16 * root.u;
+        body: 9 * root.u; ring: false; arc-gap: 1.6; show-arc: root.r.live; arc-width: 1.4px; opacity: root.r.live ? 1 : 0.4;
+        arc-color: Tokens.ink(#ffffff); tick-color: Tokens.ink(#ffffff);
+        min-value: 0; max-value: 1; value: root.r.pos; value-angle: -135 + root.r.pos * 270;
+        value-changed(v) => { Studio.send-pos(root.r.track, root.r.target, v); }
+        released => { Studio.send-gesture-end(); }
+        reset => { Studio.send-reset(root.r.track, root.r.target); }
+        accessible-role: slider; accessible-label: "Send to " + root.r.name; accessible-value: root.r.db-text;
+        // Assistive technology steps the level by 2 % of the knob, one undo step each.
+        accessible-action-increment => { Studio.send-pos(root.r.track, root.r.target, min(1, root.r.pos + 0.02)); Studio.send-gesture-end(); }
+        accessible-action-decrement => { Studio.send-pos(root.r.track, root.r.target, max(0, root.r.pos - 0.02)); Studio.send-gesture-end(); }
     }
-    level-ta := TouchArea {
-        x: root.track-x - 4 * root.u; width: root.track-w + 8 * root.u;
-        pointer-event(e) => {
-            if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) { Studio.send-gesture-end(); }
-        }
-        moved => { if (self.pressed) { Studio.send-pos(root.r.track, root.r.target, max(0, min(1, (self.mouse-x - 4 * root.u) / root.track-w))); } }
-        clicked => { Studio.send-pos(root.r.track, root.r.target, max(0, min(1, (self.mouse-x - 4 * root.u) / root.track-w))); Studio.send-gesture-end(); }
-        double-clicked => { Studio.send-reset(root.r.track, root.r.target); }
+}
+
+// A strip's rows (inserts, sends) in the room they have: more of them scroll with the wheel and
+// fade out at the edge they go on past.
+component StripList inherits Rectangle {
+    in property <length> content-h;
+    in property <color> ground;
+    clip: true;
+    view := Flickable {
+        // Presses go to the rows and, between them, to the strip.
+        interactive: false;
+        content-width: self.width; content-height: max(self.height, root.content-h);
+        @children
     }
-    accessible-role: slider; accessible-label: "Send to " + root.r.name; accessible-value: root.r.db-text;
-    // Assistive technology steps the level by 2 % of the slider, one undo step each.
-    accessible-action-increment => { Studio.send-pos(root.r.track, root.r.target, min(1, root.r.pos + 0.02)); Studio.send-gesture-end(); }
-    accessible-action-decrement => { Studio.send-pos(root.r.track, root.r.target, max(0, root.r.pos - 0.02)); Studio.send-gesture-end(); }
+    if view.content-y < 0px: Rectangle { y: 0; height: 8px; background: @linear-gradient(180deg, root.ground 0%, root.ground.with-alpha(0) 100%); }
+    if view.height - view.content-y < root.content-h: Rectangle { y: parent.height - self.height; height: 8px; background: @linear-gradient(0deg, root.ground 0%, root.ground.with-alpha(0) 100%); }
 }
 
 // One channel strip. `master` switches to the master layout (white name bar, no sends,
@@ -64,6 +117,7 @@ component Strip inherits Rectangle {
     in property <StripMeter> m;
     in property <bool> master;
     in property <string> gain-text;
+    callback focus-main();
     property <length> u: StripMetrics.u;
     property <length> foot-y: root.height - 26 * root.u;
     property <length> canvas-y: root.height - 234 * root.u;
@@ -71,8 +125,12 @@ component Strip inherits Rectangle {
     property <length> sends-y: root.height - 302 * root.u;
     // Group lanes: 4 px above the name bar for each level of groups in groups the mixer shows.
     property <length> lanes-h: Studio.mixer-group-lanes * 4 * root.u;
+    // Room for two sends, their first row 5 under the rule; the inserts have what is above it.
+    property <length> sends-h: Studio.sends-open && !root.master && Studio.strip-sends-max > 0 ? 51 * root.u : 0px;
+    property <length> inserts-end: root.master ? root.gain-y : root.sends-y - root.sends-h;
+    property <color> ground: root.s.selected ? Tokens.ink(#232428) : body-ta.has-hover ? Tokens.ink(#1c1d20) : Tokens.bg-panel;
     width: 108 * root.u;
-    background: root.s.selected ? Tokens.ink(#232428) : body-ta.has-hover ? Tokens.ink(#1c1d20) : transparent;
+    background: root.s.selected || body-ta.has-hover ? root.ground : transparent;
     // Body click selects the track (declared first so controls stay on top).
     body-ta := TouchArea {
         property <bool> command;
@@ -101,29 +159,49 @@ component Strip inherits Rectangle {
                 d: root.s.folded ? Icons.chevron-right : Icons.chevron-down; ink: root.s.color.darker(4.5);
             }
         }
-        Text {
-            x: (!root.master && root.s.is-group ? 20 : 8) * root.u; width: parent.width - self.x - 8 * root.u; text: root.master ? "Master" : root.s.name;
-            color: root.master ? Tokens.ink(#111215) : root.s.color.darker(4.5); font-size: 12 * root.u; font-weight: 700;
+        if root.master: Text {
+            x: 8 * root.u; width: parent.width - 16 * root.u; text: "Master"; color: Tokens.ink(#111215); font-size: 12 * root.u; font-weight: 700;
             letter-spacing: -0.48 * root.u; vertical-alignment: center; overflow: elide;
         }
+        if !root.master: TrackName {
+            x: (root.s.is-group ? 20 : 8) * root.u; y: 1 * root.u; width: parent.width - self.x - 8 * root.u; height: 18 * root.u;
+            track-id: root.s.id; text: root.s.name; plain: true;
+            text-color: root.s.color.darker(4.5); font-size: 12 * root.u; letter-spacing: -0.48 * root.u;
+            clicked(command, shift) => { Studio.track-click(root.s.id, command, shift); }
+            pointer(e, x, y) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) { Studio.track-menu(root.s.id, x, y); } }
+            edit-done => { root.focus-main(); }
+        }
     }
-    // Insert list: the empty "add insert" pill (plugin inserts are on the Devices tab).
-    Rectangle {
-        x: 8 * root.u; y: 28 * root.u + root.lanes-h; width: 92 * root.u; height: 20 * root.u; border-radius: 10 * root.u;
-        background: Tokens.ink(#34353a);
-        drop-shadow-offset-y: 0.75 * root.u; drop-shadow-blur: 3 * root.u; drop-shadow-color: Tokens.ink(#00000040);
-        Rectangle { y: 0.38 * root.u; height: parent.height - 0.38 * root.u; border-radius: parent.border-radius; background: ins-ta.has-hover ? Tokens.ink(#2f3035) : Tokens.ink(#292a2f); }
-        Text { text: "–"; color: ins-ta.has-hover ? Tokens.ink(#ffffff) : Tokens.ink(#81838a); font-size: 10 * root.u; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
-        ins-ta := TouchArea { clicked => { Studio.select-track(root.s.id); Studio.set-bottom-tab(0); Studio.toggle-mixer(); } }
+    // The strip's effects, then the empty pill, which adds one.
+    StripList {
+        x: 4 * root.u; y: 24 * root.u + root.lanes-h; width: 100 * root.u; height: max(0px, root.inserts-end - self.y);
+        content-h: (4 + (root.s.insert-count + 1) * 22 + 2) * root.u; ground: root.ground;
+        Rectangle {
+            x: 4 * root.u; y: 4 * root.u; width: 92 * root.u; height: (root.s.insert-count + 1) * 22 * root.u;
+            // Only this strip's pills (a contiguous range of strip-inserts), not every strip's.
+            for k in root.s.insert-count: InsertPill {
+                x: 0; y: k * 22 * root.u; width: parent.width;
+                track: root.s.id; e: Studio.strip-inserts[root.s.insert-first + k];
+            }
+            StripPill {
+                x: 0; y: root.s.insert-count * 22 * root.u; width: parent.width; hot: add-insert.has-hover;
+                Text { text: "–"; color: add-insert.has-hover ? Tokens.ink(#ffffff) : Tokens.ink(#81838a); font-size: 10 * root.u; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                add-insert := TouchArea {
+                    clicked => { Studio.strip-insert-menu(root.s.id, 0, self.absolute-position.x, (self.absolute-position.y - Studio.menu-dy) + self.height + 2px); }
+                    accessible-role: button; accessible-label: "Add effect"; accessible-action-default => { self.clicked(); }
+                }
+            }
+        }
     }
-    Rectangle { x: 8 * root.u; y: root.master ? root.gain-y : root.sends-y; width: 92 * root.u; height: 1 * root.u; background: Tokens.ink(#ffffff14); }
+    Rectangle { x: 8 * root.u; y: root.inserts-end; width: 92 * root.u; height: 1 * root.u; background: Tokens.ink(#ffffff14); }
     // Sends: title + chevron (expands / collapses the Sends section of every strip) and "+"
     // (a new return track, silent on every strip). A return strip sends into later returns only
     // (spec 016), so the last return's section holds just the "+".
     if !root.master: Rectangle {
         x: 8 * root.u; y: root.sends-y; width: 92 * root.u; height: 22 * root.u;
-        Text { x: 2 * root.u; y: 5 * root.u; height: 14 * root.u; text: "Sends"; color: sends-ta.has-hover ? Tokens.ink(#ffffffb3) : Tokens.ink(#ffffff66); font-size: 10 * root.u; font-weight: 600; letter-spacing: -0.2 * root.u; vertical-alignment: center; }
-        Icon { x: 35.5 * root.u; y: 7.5 * root.u; width: 9 * root.u; height: 9 * root.u; d: Studio.sends-open ? Icons.chevron-down : Icons.chevron-up; ink: sends-ta.has-hover ? Tokens.ink(#ffffffb3) : Tokens.ink(#ffffff66); stroke-width: 1.4px; }
+        property <color> ink: Studio.sends-open ? Tokens.ink(#ffffffe6) : sends-ta.has-hover ? Tokens.ink(#ffffffb3) : Tokens.ink(#ffffff66);
+        Text { x: 2 * root.u; y: 5 * root.u; height: 14 * root.u; text: "Sends"; color: parent.ink; font-size: 10 * root.u; font-weight: 600; letter-spacing: -0.2 * root.u; vertical-alignment: center; }
+        Icon { x: 35.5 * root.u; y: 7.5 * root.u; width: 9 * root.u; height: 9 * root.u; d: Studio.sends-open ? Icons.chevron-down : Icons.chevron-up; ink: parent.ink; stroke-width: 1.4px; }
         sends-ta := TouchArea {
             x: 0; width: 50 * root.u; clicked => { Studio.toggle-sends-open(); }
             accessible-role: button; accessible-label: Studio.sends-open ? "Collapse sends" : "Expand sends";
@@ -136,34 +214,18 @@ component Strip inherits Rectangle {
                 accessible-role: button; accessible-label: "Add return track";
             }
         }
-        Rectangle { y: parent.height - 1 * root.u; height: 1 * root.u; background: Tokens.ink(#ffffff14); }
     }
-    // Expanded Sends section: one row per return track, stacked upward from the Sends row (the
-    // same rows on every strip, so they line up across strips; a return strip leaves the rows of
-    // itself and earlier returns empty). It takes at most the room under the insert pill; more
-    // rows scroll with the wheel.
-    if Studio.sends-open && !root.master: sends-box := Rectangle {
-        property <length> content-h: (Studio.strip-sends-max * 20 + 4) * root.u;
-        property <length> max-scroll: max(0px, self.content-h - self.height);
-        property <length> scroll: min(self.scroll-raw, self.max-scroll);
-        property <length> scroll-raw: 0px;
-        x: 8 * root.u; y: root.sends-y - self.height; width: 92 * root.u; height: min(self.content-h, max(0px, root.sends-y - 52 * root.u));
-        clip: true;
-        TouchArea {
-            scroll-event(e) => {
-                if (sends-box.max-scroll <= 0) { return reject; }
-                sends-box.scroll-raw = max(0px, min(sends-box.max-scroll, sends-box.scroll - e.delta-y));
-                accept
-            }
+    // Expanded Sends section: room for two of the strip's send slots, more scroll.
+    if root.sends-h > 0px: StripList {
+        x: 4 * root.u; y: root.inserts-end + 1 * root.u; width: 100 * root.u; height: root.sends-h - 1 * root.u;
+        content-h: (4 + root.s.send-count * 22 + 2) * root.u; ground: root.ground;
+        Rectangle {
+            x: 4 * root.u; y: 4 * root.u; width: 92 * root.u; height: root.s.send-count * 22 * root.u;
             // Only this strip's rows (a contiguous range of strip-sends), not every strip's.
             for k in root.s.send-count: SendLine {
                 r: Studio.strip-sends[root.s.send-first + k];
-                x: 0; y: self.r.row * 20 * root.u - sends-box.scroll; width: parent.width;
+                x: 0; y: k * 22 * root.u; width: parent.width;
             }
-        }
-        if sends-box.max-scroll > 0: Rectangle {
-            x: parent.width - 2px; y: sends-box.scroll / sends-box.content-h * parent.height; width: 2px;
-            height: parent.height * parent.height / sends-box.content-h; border-radius: 1px; background: Tokens.ink(#ffffff33);
         }
     }
     // Gain row: pan knob (32 pt cell, 5 pt in) and the gain readout pill.
@@ -176,7 +238,9 @@ component Strip inherits Rectangle {
         reset => { Studio.track-pan(root.s.id, 0); Studio.gesture-end(); }
         context(x, y) => { Studio.strip-menu(root.s.id, 1, x, y - Studio.menu-dy); }
     }
-    StripReadout { x: 58 * root.u; y: root.gain-y + 17 * root.u; width: 40 * root.u; text: root.gain-text; }
+    StripReadout { x: 58 * root.u; y: root.gain-y + 17 * root.u; width: 40 * root.u; text: root.gain-text;
+        track: root.s.id; control: 0; initial: root.s.level-text; accent: root.master ? Tokens.track-master : root.s.color; edit-done => { root.focus-main(); }
+    }
     StripCanvas {
         x: 8 * root.u; y: root.canvas-y; height: 200 * root.u;
         fader: root.s.fader; meter-l: root.m.l; meter-r: root.m.r;
@@ -210,13 +274,14 @@ component Strip inherits Rectangle {
 }
 
 export component MixerPanel inherits Panel {
+    callback focus-main();
     property <length> u: StripMetrics.u;
     property <length> strip-w: 108 * root.u;
-    // Tabs: clicking either returns to the clip/devices view (closes the mixer).
+    // Tabs: clicking either closes the mixer and shows that tab.
     Text { x: 6px; y: 7px; height: 14px; text: "Clip"; color: Tokens.ink(#6c6d71); font-size: 10px; font-weight: 600; vertical-alignment: center;
-        TouchArea { clicked => { Studio.toggle-mixer(); } } }
+        TouchArea { clicked => { Studio.set-bottom-tab(1); } } }
     Text { x: 31px; y: 7px; height: 14px; text: "Devices"; color: Tokens.ink(#6c6d71); font-size: 10px; font-weight: 600; vertical-alignment: center;
-        TouchArea { clicked => { Studio.toggle-mixer(); } } }
+        TouchArea { clicked => { Studio.set-bottom-tab(0); } } }
     // Collapse the bottom panel to its tab row (or reopen it).
     IconButton { x: root.width - 29px; y: 3px; width: 21px; height: 21px; icon: Studio.bottom-collapsed ? Icons.upload : Icons.download; ink: Tokens.ink(#6b6c70); icon-size: 14px;
         tooltip: Studio.bottom-collapsed ? "Expand the bottom panel" : "Collapse the bottom panel"; clicked => { Studio.bottom-collapse-toggle(); } }
@@ -241,7 +306,7 @@ export component MixerPanel inherits Panel {
             x: st.column * root.strip-w - strips.scroll; y: 0; width: root.strip-w; height: parent.height;
             // A muted group dims its tracks' strips.
             opacity: st.group-muted ? (st.selected ? 0.55 : 0.4) : 1;
-            if !st.hidden && !st.is-return: Strip { x: 0; height: parent.height; s: st; m: Studio.strip-meters[i]; gain-text: st.gain-text; }
+            if !st.hidden && !st.is-return: Strip { x: 0; height: parent.height; s: st; m: Studio.strip-meters[i]; gain-text: st.gain-text; focus-main => { root.focus-main(); } }
         }
         // Group bars: 3 px in the group's colour across the tops of its strips.
         for b in Studio.group-bars: Rectangle {
@@ -262,7 +327,7 @@ export component MixerPanel inherits Panel {
             TouchArea { scroll-event(e) => { strips.scroll-by(e.delta-x + e.delta-y); accept } }
             for st[i] in Studio.strips: Rectangle {
                 x: st.column * root.strip-w; y: 0; width: root.strip-w; height: parent.height;
-                if st.is-return: Strip { x: 0; height: parent.height; s: st; m: Studio.strip-meters[i]; gain-text: st.gain-text; }
+                if st.is-return: Strip { x: 0; height: parent.height; s: st; m: Studio.strip-meters[i]; gain-text: st.gain-text; focus-main => { root.focus-main(); } }
             }
         }
         // Horizontal scroll indicator (only when strips overflow)
@@ -275,8 +340,10 @@ export component MixerPanel inherits Panel {
     // (and its collapse button) above it.
     if !Studio.bottom-collapsed: Strip {
         x: root.width - root.strip-w; y: 26.5px; height: root.height - 26.5px; master: true;
-        s: { id: 0, name: "Master", color: Tokens.track-master, fader: Studio.master-fader, pan: Studio.master-pan, selected: Studio.master-selected };
+        s: { id: 0, name: "Master", color: Tokens.track-master, fader: Studio.master-fader, pan: Studio.master-pan, selected: Studio.master-selected,
+             level-text: Studio.master-level-text, insert-first: Studio.master-insert-first, insert-count: Studio.master-insert-count };
         m: { l: Studio.master-meter-l, r: Studio.master-meter-r, peak: Studio.master-peak-text };
         gain-text: Studio.master-gain-text;
+        focus-main => { root.focus-main(); }
     }
 }

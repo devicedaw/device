@@ -698,6 +698,12 @@ impl Command {
         match self {
             Command::SetTrackGain { track, .. } => Some(format!("gain:{}", track.0)),
             Command::SetTrackPan { track, .. } => Some(format!("pan:{}", track.0)),
+            // One drag moves the volume or the pan of several tracks.
+            Command::Batch { commands, .. }
+                if commands.iter().all(|c| matches!(c, Command::SetTrackGain { .. } | Command::SetTrackPan { .. })) =>
+            {
+                commands.iter().map(Command::coalesce_key).collect::<Option<Vec<_>>>().map(|keys| keys.join(","))
+            }
             Command::SetTrackTrim { track, .. } => Some(format!("trim:{}", track.0)),
             Command::SetTrackWidth { track, .. } => Some(format!("width:{}", track.0)),
             Command::SetSends { track, .. } => Some(format!("sends:{}", track.0)),

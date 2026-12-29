@@ -17,7 +17,8 @@ use crate::takes::Folder;
 use crate::timeline::{self, ClipVis, Hit, TrackVis, View, Zone};
 pub(crate) use crate::ui_helpers::{
     CARD_ACCENT, RECORD_RED, TRACK_COLOR_GRID, db_from_fader, fader_from_db, fmt_db, fmt_pan, fmt_trim, fmt_width, gain_from_slider,
-    header_meter, next_track_color, parse_pan_text, slider_from_gain, slint_color, sync_model, track_color, track_palette_len,
+    header_meter, next_track_color, parse_db_text, parse_pan_text, slider_from_gain, slint_color, sync_model, track_color,
+    track_palette_len,
 };
 use crate::{
     AppWindow, AutoExtra, AutoLabel, ChatEntry, ChoiceItem, ClipLabel, DeviceCard, HighlightRect, MenuItem, MixerStrip, PatternRow,
@@ -418,6 +419,7 @@ pub struct Controller {
     /// The tracks selected beside `selected_track` while it is the one named here
     /// (src/track_select.rs).
     pub(crate) also_tracks: (Option<TrackId>, Vec<TrackId>),
+    pub(crate) linked_drag: Option<crate::track_select::LinkedDrag>,
     pub selected_clip: Option<ClipId>,
     /// `selected_clip` while the editors show it without it being selected (src/selection.rs).
     pub(crate) shown_clip: Option<ClipId>,
@@ -618,6 +620,8 @@ pub struct Controller {
     pub mcp: crate::mcp::McpState,
     ballistics: Ballistics,
     strips_model: Rc<VecModel<MixerStrip>>,
+    /// The effects on the mixer's strips (src/mixer_inserts.rs).
+    strip_inserts_model: Rc<VecModel<crate::StripInsert>>,
     /// Which rows and mixer strips are in which group (src/groups.rs).
     group_rails_model: Rc<VecModel<crate::GroupRail>>,
     group_bars_model: Rc<VecModel<crate::GroupBar>>,
@@ -697,6 +701,7 @@ impl Controller {
             peaks: PeakStore::default(),
             selected_track: None,
             also_tracks: Default::default(),
+            linked_drag: None,
             selected_clip: None,
             shown_clip: None,
             extra_clips: Vec::new(),
@@ -821,6 +826,7 @@ impl Controller {
             mcp: crate::mcp::McpState::default(),
             ballistics: Ballistics::default(),
             strips_model: Rc::new(VecModel::default()),
+            strip_inserts_model: Rc::new(VecModel::default()),
             group_rails_model: Rc::new(VecModel::default()),
             group_bars_model: Rc::new(VecModel::default()),
             strip_meters_model: Rc::new(VecModel::default()),
@@ -882,6 +888,7 @@ impl Controller {
         s.set_tempo_marks(ModelRc::from(self.tempo_mark_model.clone()));
         s.set_clip_labels(ModelRc::from(self.clip_ids_model()));
         s.set_strips(ModelRc::from(self.strips_model.clone()));
+        s.set_strip_inserts(ModelRc::from(self.strip_inserts_model.clone()));
         s.set_group_rails(ModelRc::from(self.group_rails_model.clone()));
         s.set_group_bars(ModelRc::from(self.group_bars_model.clone()));
         s.set_strip_meters(ModelRc::from(self.strip_meters_model.clone()));
@@ -1652,15 +1659,55 @@ impl Controller {
 
     // ---------------------------------------------------------------- mixer
 
+    /// The mixer button: the mixer or the clip and devices panel. Over a panel that is shut to
+    /// its tab row it opens the mixer.
     pub fn toggle_mixer(&mut self) {
-        self.mixer_open = !self.mixer_open;
+        self.mixer_open = !self.mixer_open || self.bottom_collapsed();
+        if self.bottom_collapsed() {
+            self.toggle_bottom_collapse();
+        }
         self.ballistics.reset_hold();
         self.ui_dirty = true;
     }
 
+    /// The mixer's key: opens the mixer, and shuts the panel while it shows.
+    pub fn mixer_key(&mut self) {
+        if self.mixer_open && !self.bottom_collapsed() { self.toggle_bottom_collapse() } else { self.toggle_mixer() }
+    }
+
     /// Mixer strip fader (0 = +6 dB at the top .. 1 = −∞): same coalesced SetTrackGain as the headers.
     pub fn set_mixer_fader(&mut self, id: TrackId, f: f32) {
-        self.set_track_gain(id, db_to_gain(db_from_fader(f)));
+        self.set_linked_gain(id, db_to_gain(db_from_fader(f)));
+    }
+
+    /// A value typed over a channel control: 0 volume, 1 pan, 3 trim, 4 width. Text that is no
+    /// value changes nothing.
+    pub fn strip_text(&mut self, id: TrackId, control: i32, text: &str) {
+        match control {
+            0 => {
+                if let Some(db) = parse_db_text(text) {
+                    self.set_linked_gain(id, db_to_gain(db));
+                }
+            }
+            1 => {
+                if let Some(pan) = parse_pan_text(text) {
+                    self.set_linked_pan(id, pan);
+                }
+            }
+            3 => {
+                if let Some(db) = parse_db_text(text).filter(|db| db.is_finite()) {
+                    self.set_track_trim(id, db);
+                }
+            }
+            4 => {
+                if let Ok(percent) = text.trim().trim_end_matches('%').trim_end().parse::<f32>() {
+                    self.set_track_width(id, percent / 100.0);
+                }
+            }
+            _ => {}
+        }
+        self.linked_drag_end();
+        self.strip_gesture_end();
     }
 
     /// Master strip fader: SetMasterGain (coalesced).
@@ -3179,6 +3226,7 @@ impl Controller {
         let mut send_first = 0;
         // Strips shown so far: the ordinary ones, then the returns, which stand beside the master.
         let mut shown = [0, 0];
+        let (inserts, insert_ranges, master_inserts) = self.strip_inserts();
         let strips: Vec<MixerStrip> = p
             .tracks
             .iter()
@@ -3216,6 +3264,9 @@ impl Controller {
                 pan_text: mixer::fmt_strip_pan(t.pan).into(),
                 fader: fader_from_db(gain_to_db(t.gain)),
                 gain_text: mixer::fmt_gain(gain_to_db(t.gain)).into(),
+                level_text: fmt_db(gain_to_db(t.gain)).into(),
+                insert_first: insert_ranges[i].start as i32,
+                insert_count: insert_ranges[i].len() as i32,
             })
             .collect();
         s.set_strip_columns(shown[0]);
@@ -3223,8 +3274,12 @@ impl Controller {
         let bars = self.group_bars();
         s.set_mixer_group_lanes(bars.iter().map(|b| b.level + 1).max().unwrap_or(0));
         sync_model(&self.group_bars_model, bars);
+        sync_model(&self.strip_inserts_model, inserts);
+        s.set_master_insert_first(master_inserts.start as i32);
+        s.set_master_insert_count(master_inserts.len() as i32);
         sync_model(&self.strips_model, strips);
         s.set_master_gain_text(mixer::fmt_gain(gain_to_db(p.master.gain)).into());
+        s.set_master_level_text(fmt_db(gain_to_db(p.master.gain)).into());
         if self.strip_meters_model.row_count() != p.tracks.len() {
             self.strip_meters_model.set_vec(vec![StripMeter { l: 1.0, r: 1.0, peak: "−∞".into() }; p.tracks.len()]);
         }

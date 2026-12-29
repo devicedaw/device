@@ -48,6 +48,7 @@ mod midi_export;
 mod midi_in;
 mod minimap;
 mod mixer;
+mod mixer_inserts;
 mod mp3;
 mod peaks;
 mod plugin_outputs;

@@ -21,6 +21,10 @@ pub struct InsertAt {
     pub track: TrackId,
     pub index: usize,
     pub chain: Option<DeviceId>,
+    /// The effect at `index`, whose place the picked one takes.
+    pub replaces: Option<DeviceId>,
+    /// Picked on a mixer strip (src/mixer_inserts.rs).
+    pub mixer: bool,
 }
 
 /// One gap (x: its centre, bottom-panel relative, without scroll).
@@ -85,7 +89,13 @@ impl Controller {
             slots.insert(notes, Slot { x, w, id, effect: false, note: false, empty_chain: false });
         }
         let before = |id: DeviceId| {
-            t.devices.iter().position(|d| d.id == id).map(|index| InsertAt { track: t.id, index, chain: t.devices[index].chain })
+            t.devices.iter().position(|d| d.id == id).map(|index| InsertAt {
+                track: t.id,
+                index,
+                chain: t.devices[index].chain,
+                replaces: None,
+                mixer: false,
+            })
         };
         let mut gaps = Vec::with_capacity(slots.len() + 1);
         if let Some(first) = slots.first().filter(|s| s.effect) {

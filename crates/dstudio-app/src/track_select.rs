@@ -1,10 +1,11 @@
 //! Several selected tracks: ⌘-click a track header or a mixer strip to add it or take it out,
 //! ⇧-click for all the tracks up to it. One of them, `Controller::selected_track`, is the track the
 //! bottom panel shows. What you do to one of them (group, duplicate, delete, fold, colour, M S R I,
-//! dragging the header) is done to all, as one undo step.
+//! volume, pan, dragging the header) is done to all, as one undo step.
 
 use crate::controller::Controller;
-use dstudio_core::{AutomationTarget, ColorIndex, Command, Project, Track, TrackId, TrackKind};
+use dstudio_core::command::MAX_GAIN;
+use dstudio_core::{AutomationTarget, ColorIndex, Command, Project, Track, TrackId, TrackKind, db_to_gain, gain_to_db};
 
 /// The tracks of `ids` that are not inside another of them, in track order.
 pub fn outermost(p: &Project, ids: &[TrackId]) -> Vec<TrackId> {
@@ -20,6 +21,18 @@ pub enum Switch {
     Arm,
     Monitor,
 }
+
+/// A drag of a fader or a pan knob that moves the other selected tracks along.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LinkedDrag {
+    lead: TrackId,
+    pan: bool,
+    /// Every track's value when it began: dB, or −1 to 1.
+    from: Vec<(TrackId, f32)>,
+}
+
+/// The level that counts as silence, where the faders end.
+const SILENT_DB: f32 = -60.0;
 
 impl Controller {
     /// The selected tracks in track order, the one the bottom panel shows included.
@@ -117,6 +130,82 @@ impl Controller {
         };
         if !commands.is_empty() {
             self.execute(Command::Batch { label: label.into(), commands });
+        }
+    }
+
+    /// Volume of track `id`; the tracks it is selected with go up or down by as many dB. Until
+    /// [`linked_drag_end`](Self::linked_drag_end) they keep the distance they started with, also
+    /// past an end of the scale, and it is one undo step.
+    pub fn set_linked_gain(&mut self, id: TrackId, gain: f32) {
+        let Some(from) = self.linked_from(id, false, |t| gain_to_db(t.gain).max(SILENT_DB)) else {
+            return self.set_track_gain(id, gain);
+        };
+        let lead = from.iter().find(|(t, _)| *t == id).map_or(SILENT_DB, |(_, db)| *db);
+        let by = gain_to_db(gain).max(SILENT_DB) - lead;
+        let mut commands = Vec::new();
+        for (track, db) in from {
+            // A silent track stays silent unless the one that is dragged was silent as well.
+            let db = if db <= SILENT_DB && lead > SILENT_DB { SILENT_DB } else { db + by };
+            let gain = if db <= SILENT_DB { 0.0 } else { db_to_gain(db).min(MAX_GAIN) };
+            if !self.auto_intercept(Some(track), AutomationTarget::Volume, gain_to_db(gain)) {
+                commands.push(Command::SetTrackGain { track, gain });
+            }
+        }
+        self.set_linked(commands);
+    }
+
+    /// Pan of track `id`; the tracks it is selected with move as far.
+    pub fn set_linked_pan(&mut self, id: TrackId, pan: f32) {
+        let Some(from) = self.linked_from(id, true, |t| t.pan) else { return self.set_track_pan(id, pan) };
+        let by = pan - from.iter().find(|(t, _)| *t == id).map_or(0.0, |(_, pan)| *pan);
+        let mut commands = Vec::new();
+        for (track, was) in from {
+            let pan = ((was + by).clamp(-1.0, 1.0) * 100.0).round() / 100.0;
+            if !self.auto_intercept(Some(track), AutomationTarget::Pan, pan) {
+                commands.push(Command::SetTrackPan { track, pan });
+            }
+        }
+        self.set_linked(commands);
+    }
+
+    /// The values that a drag of track `id` started from; None when it is not one of several
+    /// selected tracks.
+    fn linked_from(&mut self, id: TrackId, pan: bool, value: impl Fn(&Track) -> f32) -> Option<Vec<(TrackId, f32)>> {
+        let ids = self.tracks_with(id);
+        if ids.len() < 2 {
+            return None;
+        }
+        let running = self
+            .linked_drag
+            .as_ref()
+            .is_some_and(|d| d.lead == id && d.pan == pan && d.from.iter().map(|(t, _)| *t).eq(ids.iter().copied()));
+        if !running {
+            self.linked_drag_end();
+            let from = ids.iter().filter_map(|&t| self.project().track(t)).map(|t| (t.id, value(t))).collect();
+            self.linked_drag = Some(LinkedDrag { lead: id, pan, from });
+        }
+        self.linked_drag.as_ref().map(|d| d.from.clone())
+    }
+
+    fn set_linked(&mut self, commands: Vec<Command>) {
+        let p = self.project();
+        let changes = commands.iter().any(|c| match c {
+            Command::SetTrackGain { track, gain } => p.track(*track).is_some_and(|t| (t.gain - gain).abs() > 1e-7),
+            Command::SetTrackPan { track, pan } => p.track(*track).is_some_and(|t| t.pan != *pan),
+            _ => false,
+        });
+        if changes
+            && let Some(label) = commands.first().map(Command::label)
+            && self.execute(Command::Batch { label, commands })
+        {
+            self.doc.hold_coalescing();
+        }
+    }
+
+    /// The fader or the pan knob was let go: the next drag starts from the values as they are.
+    pub fn linked_drag_end(&mut self) {
+        if self.linked_drag.take().is_some() {
+            self.doc.seal_coalescing();
         }
     }
 
@@ -219,6 +308,35 @@ mod tests {
         c.select_track(t[0]);
         c.record_toggle();
         assert!(armed(&c).is_empty(), "one selected track is ready as it is");
+    }
+
+    #[test]
+    fn faders_and_pans_of_selected_tracks_keep_their_distance() {
+        let (mut c, t) = four_tracks();
+        c.set_track_gain(t[1], db_to_gain(-6.0));
+        c.set_track_gain(t[3], 0.0);
+        c.set_track_pan(t[2], 0.5);
+        c.select_tracks(t[0], t[1..].to_vec());
+        let db = |c: &Controller| c.project().tracks.iter().map(|t| gain_to_db(t.gain).max(SILENT_DB).round()).collect::<Vec<_>>();
+        let start = db(&c);
+        for to in [3.0, 6.0, -58.0, -10.0] {
+            c.set_linked_gain(t[0], db_to_gain(to));
+        }
+        assert_eq!(db(&c), [-10.0, -16.0, -10.0, SILENT_DB], "as at the start, though the drag went past both ends");
+        c.linked_drag_end();
+        c.set_linked_gain(t[1], db_to_gain(-14.0));
+        assert_eq!(db(&c), [-8.0, -14.0, -8.0, SILENT_DB]);
+        c.linked_drag_end();
+        c.undo();
+        c.undo();
+        assert_eq!(db(&c), start, "each drag is one step");
+
+        c.set_linked_pan(t[0], -0.25);
+        assert_eq!(c.project().tracks.iter().map(|t| t.pan).collect::<Vec<_>>(), [-0.25, -0.25, 0.25, -0.25]);
+        c.linked_drag_end();
+        c.select_track(t[0]);
+        c.set_linked_pan(t[0], 0.0);
+        assert_eq!(c.project().tracks[1].pan, -0.25, "alone when it is selected alone");
     }
 
     #[test]

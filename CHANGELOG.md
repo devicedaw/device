@@ -120,9 +120,16 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 - Controls for patterns: click **Controls** in a MIDI clip's Patterns tab and set how dense, long, high, wide, off the beat,
   repeated, airy or lively the next ones are. Or describe them ("sparse lo-fi stabs"): Device reads the words by itself. With
   an API key the Assistant reads whole sentences and writes the part.
+- The mixer's strips list their tracks' effects: switch one off, click its name to open its window, or add, copy, paste and
+  remove effects without leaving the mixer.
+- Type a level: double-click the number over a fader, or Trim, Width and Pan in the channel strip. Double-click a mixer
+  strip's name to rename the track.
 
 ### Changed
 
+- With several tracks selected, the volume and the pan of one move the others by as much.
+- The mixer's sends are knobs, two in view, so there is room for the effects above them.
+- The mixer button opens a panel that is shut, and ⌘⌥M pressed with the mixer open shuts it.
 - W, Z and H go back to the zoom you had when you press them again, and they fit a short clip to the whole width.
 - ⌘L on a clip, marker or range that already loops turns the loop off. Moving the loop or turning it on or off no longer takes a
   place in the undo history.

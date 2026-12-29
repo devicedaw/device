@@ -369,6 +369,9 @@ export struct MixerStrip {
     pan-text: string,
     fader: float,   // 0 (top, +6 dB) .. 1 (bottom, -inf)
     gain-text: string, // gain readout: "0.0", "+1.5", "−12.0", "−∞" at or below -60 dB
+    level-text: string, // the level typing starts from: two decimals
+    insert-first: int, // this strip's pills in Studio.strip-inserts, like send-first / send-count
+    insert-count: int,
     send-first: int,   // this strip's rows in Studio.strip-sends: send-first .. send-first + send-count
     send-count: int,
     // Groups (src/groups.rs): the strip's column, counted apart for returns (folded tracks have
@@ -378,11 +381,13 @@ export struct MixerStrip {
     folded: bool,
     group-muted: bool,
 }
+// An effect's pill on a mixer strip (src/mixer_inserts.rs): a chain is one pill.
+export struct StripInsert { device: int, name: string, on: bool }
 export struct StripMeter { l: float, r: float, peak: string }   // 0 (top) .. 1 (silent)
-// One send slot (src/routing.rs): sender track id, the return's row among the returns, the return
+// One send slot (src/routing.rs): sender track id, the return
 // (id, letter, name, colour), level as a volume-slider position 0..1 with readouts, pre-fader;
 // stored: a send is stored for the slot (else it is silent); live: it is stored and above −∞.
-export struct SendRow { track: int, row: int, target: int, letter: string, name: string, color: color, pos: float, db-text: string, short-text: string, pre: bool, stored: bool, live: bool }
+export struct SendRow { track: int, target: int, letter: string, name: string, color: color, pos: float, db-text: string, pre: bool, stored: bool, live: bool }
 
 // ---- assistant panel ----
 // kind: 0 user, 1 assistant reply, 2 error, 3 pending
@@ -753,6 +758,12 @@ export global Studio {
     in property <float> master-meter-r: 1;
     in property <string> master-peak-text: "−∞";
     in property <string> master-gain-text: "0.0";
+    in property <string> master-level-text: "0.00";
+    in property <[StripInsert]> strip-inserts;      // every strip's effects, the master's last
+    in property <int> master-insert-first;
+    in property <int> master-insert-count;
+    callback strip-insert-open(int, int);           // track, device: select it and open its window
+    callback strip-insert-menu(int, int, length, length);  // track, device (0: the empty pill), window x, y
     in property <bool> master-mute;
     callback master-mute-toggle();
     callback mixer-fader(int, float);      // track id, fader fraction
@@ -1056,6 +1067,8 @@ export global Studio {
     callback synth-pill(int, int, length, length, length); // menu action, argument, window x, y, width
     callback synth-remove(int, int);             // 0 route / 1 mapping, slot
     callback synth-knob-menu(int, length, length); // right click: param index, window x, y
+    // A value typed over a channel control: track, control as in strip-menu (0, 1, 3 or 4), text.
+    callback strip-text(int, int, string);
     callback strip-menu(int, int, length, length);        // right press on a channel control: track (-1 master), 0 volume / 1 pan / 2 mute / 3 trim / 4 width / 5 mono
     callback synth-pill-menu(int, int, length, length);   // right press on a pill: the menu of its parameter
     callback synth-rail(int, int, length, length); // source, phase (0 down 1 move 2 up), card x, y

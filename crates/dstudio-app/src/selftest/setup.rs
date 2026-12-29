@@ -2605,7 +2605,21 @@ pub(super) fn steps() -> Vec<Step> {
         ),
         Do("Cmd+Opt+M (view.toggle_mixer)", Box::new(|a| key_alt(a, "m", true))),
         Check(
-            "mixer closed by the shortcut, bottom panel back",
+            "the shortcut shut the panel with the mixer in it",
+            Box::new(|c, _| {
+                (c.mixer_open && c.bottom_collapsed()).then_some(()).ok_or(format!("open {} h {}", c.mixer_open, c.bottom_h()))
+            }),
+        ),
+        Do("Cmd+Opt+M again", Box::new(|a| key_alt(a, "m", true))),
+        Check(
+            "the mixer is back",
+            Box::new(|c, _| {
+                (c.mixer_open && !c.bottom_collapsed()).then_some(()).ok_or(format!("open {} h {}", c.mixer_open, c.bottom_h()))
+            }),
+        ),
+        Do("click the mixer button", Box::new(|a| a.global::<Studio>().invoke_toggle_mixer())),
+        Check(
+            "mixer closed, bottom panel back",
             Box::new(|c, a| {
                 let h = a.get_lanes_height();
                 (!c.mixer_open && (h - (win().1 - 88.4 - c.bottom_h() - 27.5)).abs() < 1.0)

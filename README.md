@@ -98,7 +98,7 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   one's keys to record new ones, search by name or key, and reset to the defaults at any time. Its Preset menu swaps in
   the keys of Ableton Live, Logic Pro, GarageBand, FL Studio, Fender Studio Pro, Bitwig, Pro Tools or BandLab. ↑/↓ select the track above
   or below, ⇧↑/⇧↓ (⌘⇧ for an octave) transpose the selected MIDI clips, U folds the selected tracks to one line, A shows automation, I
-  monitors the selected track's input and ⌘⌥M shows the mixer. In the piano roll, ⌘↑/⌘↓ (⌥ for 10) change the
+  monitors the selected track's input and ⌘⌥M shows the mixer (again to shut the panel). In the piano roll, ⌘↑/⌘↓ (⌥ for 10) change the
   selected notes' velocity. ←/→ move the selected notes or clips a grid step, ⇧ a bar and ⌘ a hair off the grid; 0 or
   M mutes them (M a selected track). With the mixer open ←/→ step through its strips, ⇧Tab switches between the clip
   editor and the devices, O is the metronome, ⌘⌥P opens the instrument plugin's window and ⌘=/⌘-/⌘0 zoom the interface.
@@ -148,9 +148,10 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   Core MIDI, Windows MIDI and the ALSA sequencer. An Arpeggiator in front of the instrument turns the chords you hold or
   write into patterns, in the song's key if you like. Follow turns any keys into chords, melodies and bass lines that fit
   the chords of the song, and writes them into clips when you want to edit them.
-- **Mixer.** Faders, pan, mute, solo and stereo meters with peak hold. The master has its own effects, trim, pan and
-  mute: select it like a track. Each
-  track's channel strip adds a trim (±24 dB), a stereo width knob (0 to 200 %) and a mono switch. Return
+- **Mixer.** Faders, pan, mute, solo and stereo meters with peak hold, and every track's effects on its strip, where you
+  switch, open, add and copy them. Select several tracks and their faders and pans move together; double-click a level to
+  type one. The master has its own effects, trim, pan and mute: select it like a track. Each track's channel strip adds
+  a trim (±24 dB), a stereo width knob (0 to 200 %) and a mono switch. Return
   tracks share one effect between many tracks: every track has a send knob for each return, pre- or post-fader, and
   delay compensation keeps the direct and the returned signal aligned. Group tracks (⌘G) play their tracks, and other
   groups, through one set of effects and one fader, and fold away to a single row that sums up their clips. Drag track
