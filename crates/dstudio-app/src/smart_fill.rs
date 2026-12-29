@@ -91,7 +91,7 @@ impl Controller {
     pub(crate) fn smart_release(&mut self, x: f32) -> bool {
         let clicked = !self.marquee_active() && self.smart.on;
         let Some((from, track)) = self.smart.drag.take() else { return false };
-        if clicked {
+        if clicked || self.tools.range.is_some() {
             self.tools.range = self.smart_range(from, self.view.beat_at(x).max(0.0), track);
         }
         let Some(r) = self.tools.range.clone() else { return false };
