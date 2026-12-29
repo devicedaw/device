@@ -668,6 +668,9 @@ pub struct Controller {
     pub(crate) window_cards_model: Rc<VecModel<DeviceCard>>,
     pub(crate) add_rows_model: Rc<VecModel<crate::AddRow>>,
     pub(crate) devmenu_model: Rc<VecModel<MenuItem>>,
+    pub(crate) devmenu_sides_model: Rc<VecModel<crate::DevMenuSide>>,
+    /// The rows of the two folders that can be open beside it.
+    pub(crate) devmenu_side_models: [Rc<VecModel<MenuItem>>; 2],
     pub(crate) scan_dirs_model: Rc<VecModel<PluginRow>>,
     pub(crate) plugin_rows_model: Rc<VecModel<PluginRow>>,
     pub(crate) plugin_failed_model: Rc<VecModel<PluginRow>>,
@@ -865,6 +868,8 @@ impl Controller {
             window_cards_model: Rc::new(VecModel::default()),
             add_rows_model: Rc::new(VecModel::default()),
             devmenu_model: Rc::new(VecModel::default()),
+            devmenu_sides_model: Rc::new(VecModel::default()),
+            devmenu_side_models: Default::default(),
             scan_dirs_model: Rc::new(VecModel::default()),
             plugin_rows_model: Rc::new(VecModel::default()),
             plugin_failed_model: Rc::new(VecModel::default()),
@@ -940,6 +945,7 @@ impl Controller {
         s.set_device_window_cards(ModelRc::from(self.window_cards_model.clone()));
         s.set_add_rows(ModelRc::from(self.add_rows_model.clone()));
         s.set_devmenu_items(ModelRc::from(self.devmenu_model.clone()));
+        s.set_devmenu_sides(ModelRc::from(self.devmenu_sides_model.clone()));
         s.set_scan_dirs(ModelRc::from(self.scan_dirs_model.clone()));
         s.set_plugin_rows(ModelRc::from(self.plugin_rows_model.clone()));
         s.set_plugin_failed(ModelRc::from(self.plugin_failed_model.clone()));

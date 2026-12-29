@@ -29,7 +29,7 @@ pub enum Page {
 }
 
 impl Page {
-    const ALL: [Page; 7] = [
+    pub(super) const ALL: [Page; 7] = [
         Page::BuiltIn,
         Page::Plugins(PluginFormat::AudioUnit),
         Page::Plugins(PluginFormat::Vst3),
@@ -52,7 +52,7 @@ impl Page {
     }
 
     /// Whether `item` is listed on this page.
-    fn holds(self, item: &Item) -> bool {
+    pub(super) fn holds(self, item: &Item) -> bool {
         match (self, item) {
             (Page::BuiltIn, Item::Builtin(d)) => d.kind == PluginKind::Effect && !d.is_note_effect() && !d.is_modulator(),
             (Page::Plugins(f), Item::Plugin(p)) => p.format == f,
@@ -88,7 +88,7 @@ pub struct AddPanel {
 }
 
 /// Folder of an item on its page; none where the page is a plain list.
-fn folder_of(item: &Item) -> Option<String> {
+pub(super) fn folder_of(item: &Item) -> Option<String> {
     match item {
         Item::Builtin(d) if d.is_note_effect() || d.is_modulator() => None,
         Item::Builtin(d) => Some(d.category.to_string()),
@@ -99,7 +99,7 @@ fn folder_of(item: &Item) -> Option<String> {
 }
 
 /// The right column of a search result: where it is from.
-fn source(item: &Item) -> &'static str {
+pub(super) fn source(item: &Item) -> &'static str {
     match item {
         Item::Plugin(p) => format_badge(p.format),
         Item::Chain(_) => Page::Chains.title(),
@@ -122,6 +122,27 @@ impl Controller {
         items
     }
 
+    /// What `search` finds among the devices that `keep` lets through. Names that begin with the
+    /// text come first.
+    pub(super) fn add_panel_found(&self, search: &str, keep: impl Fn(&Item) -> bool) -> Vec<Item> {
+        let mut found: Vec<Item> = self.add_panel_items(search).into_iter().filter(keep).collect();
+        let words = search.trim().to_lowercase();
+        found.sort_by_key(|i| {
+            let name = i.name().to_lowercase();
+            (!name.starts_with(&words), name)
+        });
+        found
+    }
+
+    /// The one row of a page of plugins that lists none.
+    pub(super) fn empty_page_note(&self, page: Page) -> String {
+        match &self.devices.catalog.state {
+            ScanState::Scanning => "Scanning plugins…".to_string(),
+            ScanState::Failed(_) => "Plugin scan unavailable".to_string(),
+            _ => format!("No {} plugins found", page.title()),
+        }
+    }
+
     fn on_instrument_track(&self) -> bool {
         self.selected_track.and_then(|t| self.project().track(t)).is_some_and(|t| t.kind == TrackKind::Instrument)
     }
@@ -132,14 +153,7 @@ impl Controller {
         let line = |row: Row, label: &str| (row, label.to_string(), String::new(), false);
         let search = ui.search.trim();
         if !search.is_empty() {
-            let mut found: Vec<Item> =
-                self.add_panel_items(search).into_iter().filter(|i| ui.page.is_none_or(|page| page.holds(i))).collect();
-            // Names that begin with the text come first.
-            let words = search.to_lowercase();
-            found.sort_by_key(|i| {
-                let name = i.name().to_lowercase();
-                (!name.starts_with(&words), name)
-            });
+            let found = self.add_panel_found(search, |i| ui.page.is_none_or(|page| page.holds(i)));
             if found.is_empty() {
                 return vec![line(Row::Note, "No devices match")];
             }
@@ -163,12 +177,7 @@ impl Controller {
             }
             if items.iter().all(|i| folder_of(i).is_none()) {
                 if items.is_empty() {
-                    let note = match &self.devices.catalog.state {
-                        ScanState::Scanning => "Scanning plugins…".to_string(),
-                        ScanState::Failed(_) => "Plugin scan unavailable".to_string(),
-                        _ => format!("No {} plugins found", page.title()),
-                    };
-                    return vec![line(Row::Note, &note)];
+                    return vec![line(Row::Note, &self.empty_page_note(page))];
                 }
                 return items.into_iter().map(|i| (Row::Add(i.clone()), i.name().to_string(), String::new(), false)).collect();
             }

@@ -4,9 +4,8 @@
 
 use crate::StripInsert;
 use crate::controller::{BottomTab, Controller};
-use crate::devices::{DevMenu, Item, MenuEntry, MenuPick};
+use crate::devices::Item;
 use crate::devices_ui::chain_gaps::InsertAt;
-use crate::devices_ui::effect_select::CardAction;
 use dstudio_core::{Device, DeviceId, PluginFormat, Track, TrackId, builtin, modulation as modu};
 use std::ops::Range;
 
@@ -49,45 +48,15 @@ impl Controller {
         }
     }
 
-    /// The menu of a pill, or of the empty one (`device` None), at window (x, y): what to do with
-    /// the effect, then what to put in its place. A chain stays, and what is picked goes after it.
+    /// The menu of a pill, or of the empty one (`device` None), at window (x, y). What is picked goes
+    /// in the place of the pill's effect, for a chain after what is in it.
     pub fn strip_insert_menu(&mut self, track: TrackId, device: Option<DeviceId>, x: f32, y: f32) {
         self.select_track(track);
-        let mut rows: Vec<MenuEntry> = Vec::new();
-        let paste = !self.effects_clipboard.is_empty();
-        if let Some(id) = device {
-            self.effect_select(id, false);
-            let mut row = |label: &str, keys: String, action: CardAction, on: bool| {
-                rows.push((label.to_string(), keys, on.then_some(MenuPick::Card(id, action)), false));
-            };
-            row("Remove", self.key_text("clip.delete", ""), CardAction::Remove, true);
-            row("Copy", self.key_text("edit.copy", ""), CardAction::Copy, true);
-            row("Paste", self.key_text("edit.paste", ""), CardAction::Paste, paste);
-            row(
-                "Create chain",
-                self.key_text("fx.group", ""),
-                CardAction::Group,
-                self.project().device(id).is_some_and(|d| !modu::is_rack(d)),
-            );
-        } else {
-            let paste = paste.then_some(MenuPick::PasteEffects(track));
-            for (label, key, pick) in [("Copy", "edit.copy", None), ("Paste", "edit.paste", paste), ("Create chain", "fx.group", None)] {
-                rows.push((label.to_string(), self.key_text(key, ""), pick, false));
-            }
-        }
         let Some(devices) = self.project().track(track).map(|t| &t.devices) else { return };
-        // In the place of the pill's effect, for a chain after what is in it; the empty pill adds at
-        // the end.
         let of = device.and_then(|id| devices.iter().position(|d| d.id == id));
         let replaces = of.map(|i| &devices[i]).filter(|d| !modu::is_rack(d)).map(|d| d.id);
         let index = of.map_or(devices.len(), |i| if replaces.is_some() { i } else { modu::members(devices, i).end.max(i + 1) });
-        let mut add = self.insert_rows(InsertAt { track, index, chain: None, replaces, mixer: true });
-        if let Some(first) = add.first_mut() {
-            first.3 = true;
-        }
-        rows.append(&mut add);
-        self.devices.menu = Some(DevMenu { pos: (x, y), w: 200.0, rows });
-        self.ui_dirty = true;
+        self.open_effect_menu(InsertAt { track, index, chain: None, replaces, mixer: true }, device, (x, y));
     }
 
     /// `item` picked from a pill's menu, for slot `at`. An effect's window opens, as no card of it
@@ -112,16 +81,12 @@ impl Controller {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::devices_ui::device_menu::pick_row;
     use dstudio_core::{ColorIndex, Project, TrackKind};
 
     fn names(c: &Controller) -> Vec<String> {
         let (pills, tracks, _) = c.strip_inserts();
         pills[tracks[0].clone()].iter().map(|p| p.name.to_string()).collect()
-    }
-
-    fn pick(c: &mut Controller, label: &str) {
-        let row = c.devices.menu.as_ref().and_then(|m| m.rows.iter().position(|r| r.0 == label && r.2.is_some()));
-        c.devmenu_pick(row.unwrap_or_else(|| panic!("no row {label}")));
     }
 
     /// Pills in chain order without the modulator and the chain's own effects; the menu puts
@@ -140,28 +105,28 @@ mod tests {
         let first = |c: &Controller| c.strip_inserts().0[0].device as u64;
         let compressor = DeviceId(first(&c));
         c.strip_insert_menu(id, Some(compressor), 0.0, 0.0);
-        pick(&mut c, "Create chain");
+        pick_row(&mut c, "Create chain");
         assert_eq!(names(&c), ["Chain", "Reverb"], "one pill for the chain");
 
         let chain = DeviceId(first(&c));
         c.strip_insert_menu(id, Some(chain), 0.0, 0.0);
-        pick(&mut c, "Built-in");
-        pick(&mut c, "Delay");
+        pick_row(&mut c, "Built-in");
+        pick_row(&mut c, "Delay");
         assert_eq!(names(&c), ["Chain", "Delay", "Reverb"]);
 
         c.strip_insert_menu(id, Some(chain), 0.0, 0.0);
-        pick(&mut c, "Copy");
+        pick_row(&mut c, "Copy");
         c.strip_insert_menu(id, None, 0.0, 0.0);
-        pick(&mut c, "Paste");
+        pick_row(&mut c, "Paste");
         assert_eq!(names(&c), ["Chain", "Delay", "Reverb", "Chain"]);
         c.strip_insert_menu(id, Some(chain), 0.0, 0.0);
-        pick(&mut c, "Remove");
+        pick_row(&mut c, "Remove");
         assert_eq!(names(&c), ["Delay", "Reverb", "Chain"]);
 
         let delay = DeviceId(first(&c));
         c.strip_insert_menu(id, Some(delay), 0.0, 0.0);
-        pick(&mut c, "Built-in");
-        pick(&mut c, "Compressor");
+        pick_row(&mut c, "Built-in");
+        pick_row(&mut c, "Compressor");
         assert_eq!(names(&c), ["Compressor", "Reverb", "Chain"], "in the place of the pill's effect");
         assert!(c.devices.windows.contains(&DeviceId(first(&c))), "and its window opens");
     }

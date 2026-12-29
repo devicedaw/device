@@ -380,6 +380,8 @@ pub(super) fn devmenu_row(a: &AppWindow, i: usize) -> (f32, f32) {
     let x = s.get_devmenu_x().min(win().0 - 5.0 - w).max(5.0);
     let y = s.get_devmenu_y().min(win().1 - 5.0 - h).max(5.0);
     let row = s.get_devmenu_items().row_data(i).map_or(0.0, |m| m.y) + 10.25;
+    let head = if s.get_devmenu_title().is_empty() { 0.0 } else { crate::devices_ui::device_menu::HEAD_H };
+    let (y, h) = (y + head, h - head);
     // A list taller than the window scrolls: wheel a row that is out of view to the middle.
     let scroll = (row - h / 2.0).clamp(0.0, (s.get_devmenu_content_h() - h).max(0.0));
     if scroll > 0.0 {
@@ -388,6 +390,26 @@ pub(super) fn devmenu_row(a: &AppWindow, i: usize) -> (f32, f32) {
         dispatch(a.window(), WindowEvent::PointerScrolled { position: p, delta_x: 0.0, delta_y: -scroll });
     }
     (x + 40.0, y + row - scroll)
+}
+
+/// Moves the pointer over the folder `label` of the menu a device is chosen from.
+pub(super) fn devmenu_open_folder(a: &AppWindow, ctl: &Ctl, label: &str) {
+    ctl.borrow_mut().update_ui(a);
+    if let Some(i) = devmenu_labels(a).iter().position(|r| r.0 == label) {
+        let (x, y) = devmenu_row(a, i);
+        dispatch(a.window(), WindowEvent::PointerMoved { position: LogicalPosition::new(x, y) });
+        ctl.borrow_mut().update_ui(a);
+    }
+}
+
+/// Centre of the row `label` of a folder that is open beside the menu.
+pub(super) fn devmenu_side_row(a: &AppWindow, label: &str) -> Option<(f32, f32)> {
+    let sides = a.global::<Studio>().get_devmenu_sides();
+    let mut sides = (0..sides.row_count()).filter_map(|k| sides.row_data(k));
+    sides.find_map(|s| {
+        let y = (0..s.items.row_count()).filter_map(|i| s.items.row_data(i)).find(|m| m.label == label)?.y;
+        Some((s.x + 40.0, s.y + y + 10.25))
+    })
 }
 
 pub(super) fn devmenu_labels(a: &AppWindow) -> Vec<(String, String, bool)> {

@@ -130,7 +130,7 @@ pub(crate) fn chain_rows(
 
 impl Controller {
     fn chain_menu_at(&mut self, rows: Vec<(String, String, Option<MenuPick>, bool)>, x: f32, y: f32) {
-        self.devices.menu = Some(DevMenu { pos: (x, y), w: 220.0, rows });
+        self.devices.menu = Some(DevMenu::list((x, y), 220.0, rows));
         self.ui_dirty = true;
     }
 

@@ -6,6 +6,7 @@ pub(crate) mod browser_tree;
 pub(crate) mod canvas;
 pub(crate) mod chain_gaps;
 pub(crate) mod chain_presets;
+pub(crate) mod device_menu;
 pub(crate) mod devminimap;
 pub(crate) mod editors;
 pub(crate) mod effect_select;

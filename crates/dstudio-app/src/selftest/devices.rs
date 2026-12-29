@@ -416,23 +416,21 @@ fn device_steps() -> Vec<Step> {
                     c.update_ui(a);
                 }
                 click(a, insp_in().0, insp_in().1);
+                devmenu_open_folder(a, ctl, "Audio Units");
             }),
         ),
         Check(
-            "devices: Inst list shows Synth ✓ and DLSMusicDevice; record history [needs engine plugin scanning]",
+            "devices: Inst menu lists DLSMusicDevice under Audio Units; record history [needs engine plugin scanning]",
             Box::new(move |c, a| {
                 h8.set(c.doc.history_labels().len());
-                let items = devmenu_labels(a);
-                (items.first().is_some_and(|r| r.0 == "Synth" && r.1 == "✓") && items.iter().any(|r| r.0 == "DLSMusicDevice" && r.2))
-                    .then_some(())
-                    .ok_or(format!("items {:?}; scan {}", items.iter().take(5).collect::<Vec<_>>(), scan_state(c)))
+                let row = devmenu_side_row(a, "DLSMusicDevice");
+                row.is_some().then_some(()).ok_or(format!("items {:?}; scan {}", devmenu_labels(a), scan_state(c)))
             }),
         ),
         Do(
             "devices: pick DLSMusicDevice",
             Box::new(|a| {
-                if let Some(i) = devmenu_labels(a).iter().position(|r| r.0 == "DLSMusicDevice") {
-                    let (x, y) = devmenu_row(a, i);
+                if let Some((x, y)) = devmenu_side_row(a, "DLSMusicDevice") {
                     click(a, x, y);
                 } else {
                     key(a, Key::Escape, false, false);
@@ -454,12 +452,13 @@ fn device_steps() -> Vec<Step> {
                     .ok_or(format!("instrument {ip:?}, synth visible {}, inst text {}", s.get_synth_visible(), s.get_sel_inst_text()))
             }),
         ),
-        Do(
+        DoC(
             "devices: Inst selector → Synth",
-            Box::new(|a| {
+            Box::new(|a, ctl| {
                 click(a, insp_in().0, insp_in().1);
-                let (x, y) = devmenu_row(a, 0);
-                click(a, x, y);
+                ctl.borrow_mut().update_ui(a);
+                type_text(a, "synth");
+                key(a, Key::Return, false, false);
             }),
         ),
         Check(

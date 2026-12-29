@@ -186,12 +186,19 @@ export component AddDeviceOver inherits Rectangle {
     }
 }
 
-// Device popup list (the "+" between cards, instrument selector). Disabled rows are section
-// headers / empty notes. Scrolls when taller than the window.
+// Device popup list. Disabled rows are section headers / empty notes. Scrolls when taller than the
+// window. With a title it is the menu a device is chosen from, with a search field over the rows.
 export component DevMenuList inherits Rectangle {
     in property <[MenuItem]> items;
     in property <length> content-h;
+    in property <string> title;
+    in property <int> current: -1;   // lit without the pointer: Return picks it, or its folder is open
+    in property <string> name;       // what is listed; another list starts at its top
     callback picked(int);
+    callback hovered(int, length);
+    property <length> head: root.title == "" ? 0px : 56.5px;
+    changed name => { list.content-y = 0; }
+    changed content-h => { list.content-y = 0; }
     border-radius: 7px;
     background: Tokens.ink(#222327);
     border-width: 0.5px;
@@ -199,23 +206,60 @@ export component DevMenuList inherits Rectangle {
     drop-shadow-blur: 14px;
     drop-shadow-color: Tokens.ink(#00000090);
     clip: true;
-    Flickable {
+    // Clicks between the rows stay in the menu.
+    TouchArea { }
+    if root.title != "": Text { x: 11.5px; y: 0; height: 26.5px; text: root.title; color: Tokens.text-ink(#a0a0a3); font-size: 10px; font-weight: 600; vertical-alignment: center; }
+    if root.title != "": Rectangle { x: 0; y: 26.5px; width: parent.width; height: max(0.5px, 1phx); background: Tokens.ink(#3a3b40); }
+    if root.title != "": Field {
+        x: 5.5px; y: 31.5px; width: parent.width - 11px; height: 20px; border-radius: 10px;
+        Icon { x: 8.5px; width: 13px; height: 13px; d: Icons.search; ink: Tokens.ink(#b0b0b3); }
+        if Studio.devmenu-search == "": Text { x: 26px; text: Studio.devmenu-hint; color: Tokens.ink(#a5a5a8); font-size: 9px; vertical-alignment: center; }
+        field := TextInput {
+            x: 26px; width: parent.width - 48px; height: parent.height;
+            text: Studio.devmenu-search; color: Tokens.text-primary; font-size: 9px; vertical-alignment: center;
+            single-line: true;
+            accessible-label: Studio.devmenu-hint;
+            init => { self.focus(); Studio.search-focused = true; }
+            edited => { Studio.devmenu-search = self.text; Studio.devmenu-search-edited(self.text); }
+            accepted => { Studio.devmenu-accept(); }
+            key-pressed(e) => {
+                if (e.text == Key.DownArrow) { Studio.devmenu-step(1); return accept; }
+                if (e.text == Key.UpArrow) { Studio.devmenu-step(-1); return accept; }
+                reject
+            }
+            changed has-focus => { Studio.search-focused = self.has-focus; }
+        }
+        if Studio.devmenu-search != "": Rectangle {
+            x: parent.width - 21px; width: 18px;
+            accessible-role: button; accessible-label: "Clear the search";
+            Icon { width: 9px; height: 9px; d: Icons.close; ink: Tokens.ink(#c5c5c8); }
+            TouchArea { clicked => { Studio.devmenu-search = ""; Studio.devmenu-search-edited(""); field.focus(); } }
+        }
+    }
+    list := Flickable {
+        y: root.head; height: root.height - root.head;
         content-height: root.content-h;
         for it[i] in root.items: Rectangle {
             x: 4px; y: it.y; width: root.width - 8px; height: 20.5px;
             accessible-role: button;
             accessible-label: it.label;
             if it.separator: Rectangle { x: 6px; y: -1.5px; width: parent.width - 12px; height: max(0.5px, 1phx); background: Tokens.ink(#3a3b40); }
-            Rectangle { border-radius: 4px; background: ta.has-hover && it.enabled ? Tokens.accent : transparent; }
+            property <bool> lit: it.enabled && (ta.has-hover || i == root.current);
+            Rectangle { border-radius: 4px; background: lit ? Tokens.accent : transparent; }
             // A row that is off but has a shortcut is an action, not a header.
             property <bool> action: it.enabled || it.shortcut != "";
             Text {
                 x: action ? 10px : 8px; width: parent.width - 70px; text: it.label;
-                color: !it.enabled ? Tokens.ink(#808186) : ta.has-hover ? Tokens.on-accent : Tokens.ink(#f0f0f2); font-size: action ? 9.5px : 8.5px; font-weight: action ? 600 : 700;
+                color: !it.enabled ? Tokens.ink(#808186) : lit ? Tokens.on-accent : Tokens.ink(#f0f0f2); font-size: action ? 9.5px : 8.5px; font-weight: action ? 600 : 700;
                 vertical-alignment: center; overflow: elide;
             }
-            Text { x: parent.width - 10px - self.preferred-width; text: it.shortcut; color: !it.enabled ? Tokens.ink(#808186) : ta.has-hover ? Tokens.on-accent.with-alpha(0.7) : Tokens.ink(#a9aaae); font-size: 8.75px; font-weight: 500; vertical-alignment: center; }
-            ta := TouchArea { enabled: it.enabled; clicked => { root.picked(i); } }
+            if it.submenu: Icon { x: parent.width - 18px; width: 10px; height: 10px; d: Icons.chevron-right; ink: lit ? Tokens.on-accent : Tokens.ink(#a9aaae); }
+            Text { x: parent.width - 10px - self.preferred-width; text: it.shortcut; color: !it.enabled ? Tokens.ink(#808186) : lit ? Tokens.on-accent.with-alpha(0.7) : Tokens.ink(#a9aaae); font-size: 8.75px; font-weight: 500; vertical-alignment: center; }
+            ta := TouchArea {
+                enabled: it.enabled;
+                changed has-hover => { if (self.has-hover) { root.hovered(i, parent.absolute-position.y); } }
+                clicked => { root.picked(i); }
+            }
         }
     }
 }

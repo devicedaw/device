@@ -472,6 +472,7 @@ export struct KeyHints {
     typing: string, settings: string, mute: string, solo: string, arm: string, monitor: string,
 }
 export struct MenuItem { label: string, shortcut: string, enabled: bool, separator: bool, submenu: bool, y: length, swatch: color }
+export struct DevMenuSide { x: length, y: length, w: length, h: length, content-h: length, items: [MenuItem], current: int, name: string }
 
 export global Studio {
     // ---- project / status ----
@@ -1514,7 +1515,18 @@ export global Studio {
     in property <length> devmenu-h;
     in property <length> devmenu-content-h;
     in property <[MenuItem]> devmenu-items;
-    callback devmenu-pick(int);
+    // The menu a device is chosen from (src/devices_ui/device_menu.rs): its title ("" = a plain
+    // list), the search field, and the folders open beside it. A list's number is 0 for the menu.
+    in property <string> devmenu-title;
+    in property <string> devmenu-hint;
+    in-out property <string> devmenu-search;
+    in property <int> devmenu-current: -1;
+    in property <[DevMenuSide]> devmenu-sides;
+    callback devmenu-hover(int, int, length);   // list, row, the row's y in the window
+    callback devmenu-search-edited(string);
+    callback devmenu-step(int);
+    callback devmenu-accept();
+    callback devmenu-pick(int, int);            // list, row
     callback devmenu-dismiss();
     // ---- Settings › Plugins ----
     in property <string> plugins-status;

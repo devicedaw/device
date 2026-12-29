@@ -228,10 +228,8 @@ pub(super) fn modulation_steps() -> Vec<Step> {
                 if let Ok(mut c) = ctl.try_borrow_mut() {
                     c.update_ui(a);
                 }
-                if let Some(i) = devmenu_labels(a).iter().position(|r| r.0 == "Compressor") {
-                    let (x, y) = devmenu_row(a, i);
-                    click(a, x, y);
-                }
+                type_text(a, "compressor");
+                key(a, Key::Return, false, false);
             }),
         ),
         Check(
@@ -367,16 +365,27 @@ pub(super) fn modulation_steps() -> Vec<Step> {
             "swap: open the Compressor's name menu",
             Box::new(move |a, ctl| {
                 let Some(id) = first_comp(&ctl.borrow()) else { return };
-                a.global::<Studio>().invoke_device_swap_menu(id.0 as i32, 600.0, 300.0);
+                a.global::<Studio>().invoke_device_swap_menu(id.0 as i32, 600.0, 100.0);
+                devmenu_open_folder(a, ctl, "Modulators");
             }),
         ),
         Check(
-            "swap: the effect picker marks Compressor and offers a new LFO",
+            "swap: the menu has the keyboard and its Modulators open beside it",
+            Box::new(|_, a| {
+                let s = a.global::<Studio>();
+                (s.get_search_focused() && s.get_devmenu_title() == "Add effect" && devmenu_side_row(a, "LFO").is_some())
+                    .then_some(())
+                    .ok_or(format!("focused {} items {:?}", s.get_search_focused(), devmenu_labels(a)))
+            }),
+        ),
+        Do("swap: search for the Compressor", Box::new(|a| type_text(a, "comp"))),
+        Check(
+            "swap: it is found first, with a check, and lit for Return",
             Box::new(|_, a| {
                 let items = devmenu_labels(a);
-                (items.iter().any(|r| r.0 == "Compressor" && r.1 == "✓") && items.iter().any(|r| r.0 == "LFO" && r.2))
-                    .then_some(())
-                    .ok_or(format!("items {items:?}"))
+                let first = items.iter().position(|r| r.0 == "Compressor" && r.1 == "✓");
+                let lit = a.global::<Studio>().get_devmenu_current();
+                (first.is_some_and(|i| i as i32 == lit)).then_some(()).ok_or(format!("items {items:?} lit {lit}"))
             }),
         ),
         DoC(
