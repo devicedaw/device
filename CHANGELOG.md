@@ -26,6 +26,11 @@ Fixed or Removed. Write it for people who use Device, not for developers.
   loop what you marked. A click there puts the playhead at that spot.
 - Drag along an empty stretch of a track to fill or record it, without switching Smart Fill on first. With Smart Fill on, one
   click on an empty bar is enough.
+- Record from the Smart Fill box: press Record or Enter and it counts in, records the bars you marked and stops at their
+  end. With Loop on it goes round them until you press Stop. An audio track's input is right there in the box too.
+- **Controls** in the Smart Fill box: say how dense, long, high or wide the part should be before you create it.
+- **Pads**, a new Type of pattern beside Chords, Bass, Lead and Arp.
+- **Quick** in a clip's Patterns tab: one button makes the next patterns, with nothing to type.
 - Take lanes: the chevron in the title of a clip recorded in a loop opens a lane for each take. Drag over a lane to use
   that take there, click it to use it between the nearest boundaries, or click its name to use all of it. Crossfades at
   the boundaries are made for you.
@@ -110,8 +115,8 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 - Work on notes and sound together: the stack button in the bottom panel's header shows the clip editor above the devices
   instead of one or the other.
 - Controls for patterns: click **Controls** in a MIDI clip's Patterns tab and set how dense, long, high, wide, off the beat,
-  repeated, airy or lively the next ones are. Or describe them ("sparse lo-fi stabs"): Device reads the words by itself, or
-  pick **Assistant** to let it write the part.
+  repeated, airy or lively the next ones are. Or describe them ("sparse lo-fi stabs"): Device reads the words by itself. With
+  an API key the Assistant reads whole sentences and writes the part.
 
 ### Changed
 

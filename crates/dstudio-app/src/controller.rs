@@ -119,10 +119,7 @@ pub enum JobResult {
         doc_epoch: u64,
         takes: Vec<(dstudio_engine::RecordedTake, Result<(AssetInfo, Pyramid), String>)>,
         midi: Vec<dstudio_core::midi_record::Recorded>,
-        /// The pass's punch-in frame after a count-in.
-        punch: Option<i64>,
-        /// The loop that was on for the whole pass (its passes become takes).
-        rec_loop: Option<(i64, i64)>,
+        end: crate::recording::PassEnd,
     },
     /// Settings › Audio "Test" tone loaded into the engine.
     TestTone(Result<AssetInfo, String>),
@@ -904,6 +901,7 @@ impl Controller {
         s.set_seq_lane_tips(ModelRc::new(VecModel::from(tips)));
         s.set_composer_rows(ModelRc::from(self.composer_row_model.clone()));
         s.set_composer_controls(ModelRc::from(self.composer_ui.controls.clone()));
+        s.set_smart_controls(ModelRc::from(self.smart.controls.clone()));
         s.set_composer_shape_rows(ModelRc::from(self.composer_shape_model.clone()));
         s.set_menu_items(ModelRc::from(self.menu_model.clone()));
         s.set_sub_items(ModelRc::from(self.sub_model.clone()));
@@ -1195,7 +1193,8 @@ impl Controller {
     pub(crate) fn sync_loop_and_click(&mut self) {
         let p = self.doc.project();
         let tr = &p.transport;
-        let (start, end) = (p.ticks_to_frames(tr.loop_start, self.rate), p.ticks_to_frames(tr.loop_end, self.rate));
+        let (loop_on, start, end) = self.loop_now();
+        let (start, end) = (p.ticks_to_frames(start, self.rate), p.ticks_to_frames(end, self.rate));
         let beat_ticks = PPQ * 4 / tr.time_signature.denominator as i64;
         let frames_per_beat = p.ticks_to_seconds(beat_ticks) * self.rate;
         // A count-in clicks whether the metronome is on or not.
@@ -1205,7 +1204,7 @@ impl Controller {
         let frames_per_quarter = p.ticks_to_seconds(PPQ) * self.rate;
         let r = self
             .engine
-            .set_loop(tr.loop_enabled, start, end)
+            .set_loop(loop_on, start, end)
             .and_then(|_| self.engine.set_tempo(frames_per_quarter))
             .and_then(|_| self.engine.set_metronome(cfg));
         if let Err(e) = r {
@@ -1213,7 +1212,24 @@ impl Controller {
         }
     }
 
+    /// The loop in force: the project's, or the bars the Smart Fill box is recording.
+    pub(crate) fn loop_now(&self) -> (bool, Ticks, Ticks) {
+        let tr = &self.doc.project().transport;
+        match &self.smart.pass {
+            Some(l) if l.looping => (true, l.start, l.end),
+            Some(_) => (false, tr.loop_start, tr.loop_end),
+            None => (tr.loop_enabled, tr.loop_start, tr.loop_end),
+        }
+    }
+
     pub fn toggle_loop(&mut self) {
+        // The bars being recorded have a loop of their own.
+        if let Some(l) = &mut self.smart.pass {
+            l.looping = !l.looping;
+            self.sync_loop_and_click();
+            self.ui_dirty = true;
+            return;
+        }
         let tr = self.doc.project().transport.clone();
         let cmd = Command::SetLoop { enabled: !tr.loop_enabled, start: tr.loop_start, end: tr.loop_end };
         match self.doc.execute(cmd, Origin::User) {
@@ -1294,12 +1310,7 @@ impl Controller {
             return;
         }
         let r = if self.engine.transport().playing {
-            let r = self.engine.pause();
-            if r.is_ok() {
-                self.paused = true;
-                self.cue = None;
-            }
-            r
+            self.pause_playback()
         } else {
             let from = play_from(self.settings.prefs.general.stop_in_place, self.play_start, self.paused, self.cue.take());
             self.paused = false;
@@ -1313,6 +1324,14 @@ impl Controller {
             self.set_status(format!("Transport: {e}"), 4);
         }
         self.ui_dirty = true;
+    }
+
+    /// Playback stops where it is, and goes on from there.
+    pub(crate) fn pause_playback(&mut self) -> Result<(), dstudio_engine::EngineError> {
+        self.engine.pause()?;
+        self.paused = true;
+        self.cue = None;
+        Ok(())
     }
 
     pub fn stop_return(&mut self) {
@@ -1764,9 +1783,7 @@ impl Controller {
                 JobResult::Feedback(result) => self.finish_feedback(result),
                 JobResult::UpdateChecked(result) => self.finish_update_check(result),
                 JobResult::CrashReport(result) => self.finish_crash_report(result),
-                JobResult::Recorded { doc_epoch, takes, midi, punch, rec_loop } => {
-                    self.finish_recorded(doc_epoch, takes, midi, punch, rec_loop)
-                }
+                JobResult::Recorded { doc_epoch, takes, midi, end } => self.finish_recorded(doc_epoch, takes, midi, end),
                 JobResult::TestTone(r) => self.finish_test_tone(r),
                 JobResult::PluginScan(r) => self.finish_plugin_scan(r),
                 JobResult::Onsets { engine_asset, result, tempo } => self.finish_onsets(engine_asset, result, tempo),
@@ -2218,8 +2235,8 @@ impl Controller {
         if let Some(Drag::LoopRegion { cur, .. }) = self.drag {
             (cur.0 as f64 / PPQ as f64, cur.1 as f64 / PPQ as f64)
         } else {
-            let tr = &self.project().transport;
-            (tr.loop_start as f64 / PPQ as f64, tr.loop_end as f64 / PPQ as f64)
+            let (_, start, end) = self.loop_now();
+            (start as f64 / PPQ as f64, end as f64 / PPQ as f64)
         }
     }
 
@@ -2874,8 +2891,6 @@ impl Controller {
     }
 
     pub fn scene<'a>(&'a self, scale: f32) -> timeline::Scene<'a> {
-        let p = self.project();
-        let tr = &p.transport;
         timeline::Scene {
             view: self.view.clone(),
             size: self.lanes_size,
@@ -2886,7 +2901,7 @@ impl Controller {
             live: &self.rec.live_vis,
             playhead_beats: self.playhead_ticks() as f64 / PPQ as f64,
             loop_beats: self.loop_beats(),
-            loop_on: tr.loop_enabled,
+            loop_on: self.loop_now().0,
             beats_per_bar: self.beats_per_bar(),
             steps: self.ruler_steps(),
             auto: None,
@@ -3135,7 +3150,7 @@ impl Controller {
         s.set_can_copy(!self.selected_clips().is_empty());
         s.set_project_on_disk(self.project_dir.is_some());
         s.set_file_manager(crate::clip_render::FILE_MANAGER.into());
-        s.set_loop_enabled(p.transport.loop_enabled);
+        s.set_loop_enabled(self.loop_now().0);
         s.set_sig_text(format!("{}/{}", p.transport.time_signature.numerator, p.transport.time_signature.denominator).into());
         s.set_master_pos(slider_from_gain(p.master.gain));
         s.set_master_pan(p.master.pan);

@@ -6,7 +6,7 @@
 // coordinates; the panel is as tall as the Devices tab's (306 pt by default).
 import { Tokens } from "tokens.slint";
 import { Icon, Icons, Label, ZoomSlider } from "widgets.slint";
-import { Studio, MenuSwatch, MenuItem } from "studio.slint";
+import { Studio, MenuSwatch, MenuItem, PatternControl } from "studio.slint";
 import { TrackName } from "track_header.slint";
 
 // Track title row at the top of the left column ("2 ‖ Instrument").
@@ -136,35 +136,80 @@ component PatternField inherits Rectangle {
     ta := TouchArea { clicked => { Studio.clip-menu-open(root.menu); } }
 }
 
+export global WayNames {
+    pure public function title(way: int) -> string { way == 0 ? "Auto" : way == 1 ? "Detailed" : "Quick" }
+    pure public function hint(way: int) -> string { way == 0 ? "Whichever fits" : way == 1 ? Studio.composer-words-hint : "Ideas at once" }
+}
+
+// The Controls, two sliders in a row (Patterns tab, Smart Fill box).
+export component ControlSliders inherits Rectangle {
+    in property <[PatternControl]> rows;
+    in property <length> left: 7.5px;
+    in property <length> column: 106.5px;
+    in property <length> slider-w: 52px;
+    callback set(int, int, float);           // row, op (src/composer.rs control_op), 0..1
+    for c[i] in root.rows: Rectangle {
+        x: root.left + mod(i, 2) * root.column; y: 5px + floor(i / 2) * PatternLook.row-h; width: 46px + root.slider-w; height: 20px;
+        Text { x: 0; text: c.label; color: Tokens.ink(#d6d6d9); font-size: 9px; font-weight: 600; vertical-alignment: center; }
+        ZoomSlider {
+            x: 46px; y: 0; width: root.slider-w; value: c.value; groove: Tokens.ink(#3a3b40); knob: Tokens.ink(#a0a1a5); knob-size: 7px;
+            accessible-label: c.label;
+            changed(v) => { root.set(i, 0, v); }
+            released => { root.set(i, 1, 0); }
+            reset => { root.set(i, 2, 0); }
+        }
+    }
+}
+
+// How patterns are made: Auto (Smart Fill box only), Detailed and Quick, each with a line on what it
+// does. Rows count from Auto.
+export component WayMenu inherits Rectangle {
+    in property <bool> auto;
+    in property <int> active;
+    callback picked(int);
+    property <int> first: root.auto ? 0 : 1;
+    width: 146px; height: 6.8px + (3 - root.first) * 33.2px;
+    border-radius: 6.8px; background: Tokens.ink(#212227); border-width: 0.85px; border-color: Tokens.ink(#ffffff1c);
+    drop-shadow-blur: 20px; drop-shadow-color: Tokens.ink(#00000066); drop-shadow-offset-y: 6.8px;
+    accessible-role: list; accessible-label: "How patterns are made";
+    TouchArea { }
+    for k in 3 - root.first: row := Rectangle {
+        property <int> way: k + root.first;
+        x: 3.4px; y: 3.4px + k * 33.2px; width: root.width - 6.8px; height: 33.2px; border-radius: 4px;
+        background: ta.has-hover ? Tokens.ink(#ffffff12) : transparent;
+        accessible-role: list-item; accessible-label: title.text; accessible-description: hint.text; accessible-checked: self.way == root.active;
+        accessible-action-default => { root.picked(self.way); }
+        Icon {
+            x: 7px; y: 11px; width: 11px; height: 11px; filled: row.way != 0; ink: Tokens.ink(#d6d6d9); stroke-width: 1.3px;
+            d: row.way == 0 ? Icons.forward : row.way == 1 ? Icons.speech : Icons.bolt;
+        }
+        title := Text { x: 27px; y: 3.5px; text: WayNames.title(row.way); color: Tokens.ink(#ffffff); font-size: 9.35px; font-weight: 600; }
+        hint := Text { x: 27px; y: 16.8px; text: WayNames.hint(row.way); color: Tokens.ink(#8e8f93); font-size: 9.35px; font-weight: 500; }
+        if row.way == root.active: Icon { x: row.width - 16px; y: 11.5px; width: 10px; height: 10px; d: Icons.check; ink: Tokens.ink(#ffffff); stroke-width: 1.8px; }
+        ta := TouchArea { clicked => { root.picked(row.way); } }
+    }
+}
+
 // The Patterns tab's foot: how patterns are made and the Controls (a drawer over the list) in a
 // strip, and under it the description field with the button that makes them.
 component PatternComposer inherits Rectangle {
     callback focus-main();
+    property <int> way-now: Studio.composer-quick ? 2 : 1;
     out property <length> full-h: 59.5px + (Studio.composer-controls-open ? PatternLook.controls-h : 0px);
     if Studio.composer-controls-open: Rectangle {
         x: 17.5px; y: 0; width: root.width - 35.5px; height: root.height - 40px; border-radius: 8px;
         background: Tokens.bg-raised; border-width: 0.75px; border-color: Tokens.ink(#33343a);
         TouchArea { }
-        for c[i] in Studio.composer-controls: Rectangle {
-            x: mod(i, 2) == 0 ? 7.5px : 114px; y: 5px + floor(i / 2) * PatternLook.row-h; width: 98px; height: 20px;
-            Text { x: 0; text: c.label; color: Tokens.ink(#d6d6d9); font-size: 9px; font-weight: 600; vertical-alignment: center; }
-            ZoomSlider {
-                x: 46px; y: 0; width: 52px; value: c.value; groove: Tokens.ink(#3a3b40); knob: Tokens.ink(#a0a1a5); knob-size: 7px;
-                accessible-label: c.label;
-                changed(v) => { Studio.composer-control(i, 0, v); }
-                released => { Studio.composer-control(i, 1, 0); }
-                reset => { Studio.composer-control(i, 2, 0); }
-            }
-        }
+        ControlSliders { rows: Studio.composer-controls; set(i, op, v) => { Studio.composer-control(i, op, v); } }
     }
     Rectangle {
         x: 17.5px; y: root.height - 59.5px; width: root.width - 35.5px; height: 34px; border-radius: 8px; background: Tokens.ink(#2a2b30);
-        way := Text { x: 8.5px; y: 0; height: 24px; text: Studio.composer-ask-text; color: Tokens.ink(#e0e0e3); font-size: 9.25px; font-weight: 600; vertical-alignment: center; }
-        hint := Text { x: way.x + way.preferred-width + 4.5px; y: 0; height: 24px; text: Studio.composer-ask-hint; color: Tokens.ink(#7d7f85); font-size: 9.25px; font-weight: 500; vertical-alignment: center; }
+        way := Text { x: 8.5px; y: 0; height: 24px; text: WayNames.title(root.way-now); color: Tokens.ink(#e0e0e3); font-size: 9.25px; font-weight: 600; vertical-alignment: center; }
+        hint := Text { x: way.x + way.preferred-width + 4.5px; y: 0; height: 24px; text: WayNames.hint(root.way-now); color: Tokens.ink(#7d7f85); font-size: 9.25px; font-weight: 500; vertical-alignment: center; }
         Icon { x: hint.x + hint.preferred-width + 6px; y: 8.25px; width: 8px; height: 8px; d: Icons.chevron-down; ink: Tokens.ink(#9a9ba0); }
         TouchArea {
             width: divider.x; height: 24px; clicked => { Studio.clip-menu-open(13); }
-            accessible-role: button; accessible-label: "How patterns are made: " + Studio.composer-ask-text;
+            accessible-role: button; accessible-label: "How patterns are made: " + way.text;
             accessible-action-default => { Studio.clip-menu-open(13); }
         }
         divider := Rectangle { x: 152px; y: 5.5px; width: max(0.75px, 1phx); height: 13px; background: Tokens.ink(#46474d); }
@@ -177,13 +222,24 @@ component PatternComposer inherits Rectangle {
             accessible-action-default => { Studio.composer-controls-toggle(); }
         }
     }
-    Rectangle {
+    if Studio.composer-quick: Rectangle {
+        x: 10.5px; y: root.height - 34.5px; width: root.width - 20.5px; height: 24px; border-radius: 12px;
+        background: quick-ta.has-hover ? Studio.clip-color.brighter(8%) : Studio.clip-color;
+        Text { x: 12px; text: Studio.composer-create-text; color: Studio.clip-ink; font-size: 9.35px; font-weight: 600; vertical-alignment: center; }
+        Icon { x: parent.width - 21px; y: 5.5px; width: 13px; height: 13px; d: Icons.sparkle; ink: Studio.clip-ink; stroke-width: 1.4px; }
+        quick-ta := TouchArea {
+            clicked => { Studio.composer-create(); }
+            accessible-role: button; accessible-label: Studio.composer-create-text;
+            accessible-action-default => { Studio.composer-create(); }
+        }
+    }
+    if !Studio.composer-quick: Rectangle {
         x: 10.5px; y: root.height - 34.5px; width: root.width - 20.5px; height: 24px; border-radius: 12px;
         background: Tokens.ink(#1f2024); border-width: 0.75px; border-color: field.has-focus ? Tokens.ink(#5a5b61) : Tokens.ink(#33343a);
-        if field.text == "": Text { x: 14px; text: Studio.composer-hint; color: Tokens.ink(#8e8f93); font-size: 9.25px; font-weight: 500; vertical-alignment: center; }
+        if field.text == "": Text { x: 14px; text: "Describe (optional)"; color: Tokens.ink(#8e8f93); font-size: 9.25px; font-weight: 500; vertical-alignment: center; }
         field := TextInput {
             x: 14px; width: parent.width - 42px; height: parent.height; text <=> Studio.composer-text; font-size: 9.25px;
-            color: Tokens.text-primary; vertical-alignment: center; single-line: true; accessible-label: Studio.composer-hint;
+            color: Tokens.text-primary; vertical-alignment: center; single-line: true; accessible-label: "Describe (optional)";
             edited => { Studio.composer-text-edited(self.text); }
             accepted => { Studio.composer-create(); root.focus-main(); }
             key-pressed(e) => {

@@ -4,7 +4,7 @@
 //! written for DStudio, and the sets are generated from them deterministically
 //! (the same part, genre, key and set number always give the same six patterns).
 //!
-//! A MIDI part (Chords, Bass, Lead, Arp) is a chord progression in the project
+//! A MIDI part (Chords, Pads, Bass, Lead, Arp) is a chord progression in the project
 //! key (C minor or C major when the project has none) played in one of the
 //! part's styles. A drum part is one of the genre's grooves on the Drum Rack
 //! pads (Pad 1 kick, 2 snare, 3 closed hat, 4 open hat, 5 clap, 6 percussion),
@@ -18,7 +18,7 @@ use crate::steps::{StepLane, StepPattern, StepRate, StepRows};
 use crate::{PPQ, Ticks};
 use serde::{Deserialize, Serialize};
 
-/// What the Type field picks, in menu order.
+/// What the Type field picks. New parts go at the end: the number is part of what a set is made from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum PartType {
     #[default]
@@ -26,10 +26,12 @@ pub enum PartType {
     Bass,
     Lead,
     Arp,
+    Pads,
 }
 
 impl PartType {
-    pub const ALL: [PartType; 4] = [PartType::Chords, PartType::Bass, PartType::Lead, PartType::Arp];
+    /// In menu order.
+    pub const ALL: [PartType; 5] = [PartType::Chords, PartType::Pads, PartType::Bass, PartType::Lead, PartType::Arp];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -37,6 +39,7 @@ impl PartType {
             PartType::Bass => "Bass",
             PartType::Lead => "Lead",
             PartType::Arp => "Arp",
+            PartType::Pads => "Pads",
         }
     }
 
@@ -47,7 +50,13 @@ impl PartType {
             PartType::Bass => "basslines",
             PartType::Lead => "leads",
             PartType::Arp => "arps",
+            PartType::Pads => "pads",
         }
+    }
+
+    /// Several notes sound at once, moving with the chords.
+    pub fn is_harmony(self) -> bool {
+        matches!(self, PartType::Chords | PartType::Pads)
     }
 }
 
@@ -284,6 +293,45 @@ fn tresillo_chords(c: &mut Ctx) {
     }
 }
 
+/// The whole chord with its seventh, soft, from one change to the next.
+fn held_pad(c: &mut Ctx) {
+    for (d, s, l) in c.chords.clone() {
+        for p in c.voiced::<4>(d) {
+            c.note(p, s, l, 70);
+        }
+    }
+}
+
+/// The chord opens up: a note more on every beat, all of them held to the next change.
+fn swelling_pad(c: &mut Ctx) {
+    for (d, s, l) in c.chords.clone() {
+        let step = (l / 4).min(PPQ);
+        for (i, p) in (0..).zip(c.voiced::<4>(d)) {
+            c.note(p, s + i * step, l - i * step, 60 + 7 * i as i32);
+        }
+    }
+}
+
+/// Struck again in the middle of each chord, an octave up, with a breath before it.
+fn breathing_pad(c: &mut Ctx) {
+    for (d, s, l) in c.chords.clone() {
+        for p in c.voiced::<3>(d) {
+            c.note(p, s, l / 2 - S16, 74);
+            c.note(p + 12, s + l / 2, l / 2 - S16, 62);
+        }
+    }
+}
+
+/// The root low, the fifth in the middle and the third on top.
+fn open_pad(c: &mut Ctx) {
+    for (d, s, l) in c.chords.clone() {
+        let [root, third, fifth, _] = Ctx::tones(d);
+        for (step, v) in [(root - 7, 78), (fifth, 66), (third + 7, 70)] {
+            c.note(c.scale.pitch(step), s, l, v);
+        }
+    }
+}
+
 fn root_notes(c: &mut Ctx) {
     for (d, s, l) in c.chords.clone() {
         let p = c.scale.pitch(d) - 24;
@@ -450,6 +498,9 @@ fn styles(part: PartType) -> &'static [Style] {
         }
         PartType::Lead => {
             &[("Stepwise lead", stepwise), ("Rising hook", rising_hook), ("Call and answer", call_response), ("Sparse hook", sparse_hook)]
+        }
+        PartType::Pads => {
+            &[("Held pad", held_pad), ("Swelling pad", swelling_pad), ("Breathing pad", breathing_pad), ("Open pad", open_pad)]
         }
         PartType::Arp => &[("Up arp", arp_up), ("Down arp", arp_down), ("Up-down arp", arp_up_down), ("Broken thirds", broken_thirds)],
     }
@@ -776,6 +827,12 @@ pub fn patterns_of(made: MadeSet, key: Option<ProjectKey>, clip: Ticks, ticks_pe
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_part_leaves_the_numbers_of_the_others_alone() {
+        // They are part of what a saved set is made from.
+        assert_eq!(PartType::ALL.map(|p| (p.label(), p as u8)), [("Chords", 0), ("Pads", 4), ("Bass", 1), ("Lead", 2), ("Arp", 3)]);
+    }
 
     #[test]
     fn sets_are_six_valid_deterministic_patterns_in_key() {

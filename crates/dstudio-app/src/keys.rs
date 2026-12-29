@@ -753,13 +753,14 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
             }
         }
         // The open Sig menu or key picker takes arrows, Enter, Space (and M, Delete in the picker),
-        // and a clip's pattern list ↑ and ↓ once it was used.
+        // a clip's pattern list ↑ and ↓ once it was used, and the Smart Fill box Enter to record.
         // (Not behind a modal: Settings and the dialogs keep their keys.)
         if !primary && !alt && !ctrl {
             let typing = app_text_focused(&aw);
             let used = ctl.try_borrow_mut().is_ok_and(|mut c| {
                 let modal = c.modal_open();
-                !modal && (c.transport_menu_key(&chord.key) || (!shift && !typing && c.composer_key(&chord.key)))
+                !modal
+                    && (c.transport_menu_key(&chord.key) || (!shift && !typing && (c.composer_key(&chord.key) || c.smart_key(&chord.key))))
             });
             if used {
                 if let Some(a) = aw.upgrade()

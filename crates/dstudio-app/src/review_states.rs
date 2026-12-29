@@ -576,7 +576,7 @@ fn patterns(args: &Args, app: &AppWindow, ctl: &Ctl) {
                 }
                 if state == 3 {
                     // Shape tab on a lead: two voices, shorter notes, a little late, eighth repeats.
-                    c.composer_type(2);
+                    c.composer_type(3);
                     c.composer_tab(true);
                     c.composer_shape(1, 4, 1.0);
                     c.composer_shape(3, 0, 0.3);
@@ -596,6 +596,13 @@ fn patterns(args: &Args, app: &AppWindow, ctl: &Ctl) {
                     c.shape_draw_toggle();
                     c.shape_stroke(ShapeKey::Density, 1, &[(0.0, 1.0), (1.0, 0.55), (2.0, 0.9), (3.0, 0.4), (3.9, 0.4)]);
                     c.shape_stroke(ShapeKey::Velocity, 2, &[(0.0, 0.3), (2.0, 0.6), (4.0, 1.0)]);
+                }
+                if state == 7 {
+                    c.clip_menu_open(13);
+                }
+                if state == 8 {
+                    c.composer_way(true);
+                    c.composer_controls_toggle();
                 }
                 if state == 6 {
                     // Chord controls and the arp: Air, Tension drawn per beat, a sixteenth arp.
@@ -1117,18 +1124,15 @@ fn timeline_edits(args: &Args, app: &AppWindow, ctl: &Ctl) {
         if let Some(t) = c.project().tracks.iter().find(|t| t.kind == dstudio_core::TrackKind::Instrument).map(|t| t.id) {
             c.smart.on = true;
             c.tools.range = Some(dstudio_core::range::TimeRange { start: 4 * tpb, end: 6 * tpb, tracks: vec![t] });
-            c.smart.fill = Some(smart_fill::FillBox {
-                track: t,
-                start: 4 * tpb,
-                end: 6 * tpb,
-                tab: if args.smart_fill_review == 3 { 1 } else { 0 },
-                text: String::new(),
-                part: 0,
-                genre: 0,
-                menu: if args.smart_fill_review == 2 { 1 } else { 0 },
-                query: String::new(),
-                looping: false,
-            });
+            use smart_fill::BoxMenu;
+            let (tab, menu) =
+                [(0, BoxMenu::None), (0, BoxMenu::Type), (1, BoxMenu::None), (0, BoxMenu::Controls), (0, BoxMenu::Way), (1, BoxMenu::None)]
+                    [args.smart_fill_review as usize - 1];
+            c.smart.fill = Some(smart_fill::FillBox { menu, ..smart_fill::FillBox::new(t, 4 * tpb, 6 * tpb, tab) });
+            if args.smart_fill_review == 6 {
+                c.rec.policy = recording::InputPolicy::InjectedOnly;
+                c.smart_record();
+            }
         }
     }
     if args.tools_review == 1 {

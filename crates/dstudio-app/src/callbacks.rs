@@ -114,14 +114,14 @@ pub(crate) fn connect(app: &AppWindow, ctl: &Ctl, zoom: &Rc<RefCell<zoom::Zoom>>
     });
     on!(on_smart_pick_tab, |c, tab: i32| c.smart_tab(tab as u8));
     on!(on_smart_edited, |c, text: slint::SharedString| c.smart_text(&text));
-    on!(on_smart_open_menu, |c, which: i32| c.smart_menu(which as u8));
-    on!(on_smart_pick, |c, row: i32| {
-        if c.smart.fill.as_ref().is_some_and(|f| f.menu == 2) { c.smart_pick_genre(row as usize) } else { c.smart_pick_type(row as usize) }
-    });
+    on!(on_smart_open_menu, |c, which: i32| c.smart_menu(crate::smart_fill::BoxMenu::from_index(which)));
+    on!(on_smart_pick, |c, row: i32| c.smart_pick(row.max(0) as usize));
     on!(on_smart_query, |c, text: slint::SharedString| c.smart_genre_query(&text));
     on!(on_smart_switch, |c, which: i32| c.smart_switch(which as u8));
     on!(on_smart_create, |c| c.smart_create());
+    on!(on_smart_control, |c, i: i32, op: i32, value: f32| c.smart_control(i.max(0) as usize, op, value));
     on!(on_smart_record, |c| c.smart_record());
+    on!(on_smart_stop, |c| c.smart_stop());
     on!(on_export_pick, |c, row: i32| c.export_pick(row));
     on!(on_export_name_edited, |c, t: slint::SharedString| c.export_set_name(t.as_str()));
     on!(on_unsaved_cancel, |c| c.dialogs_close());
