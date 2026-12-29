@@ -968,11 +968,9 @@ export global Studio {
     callback composer-load(int);
     callback composer-original-pick();
     callback composer-keep();               // the pattern that plays becomes the clip's own notes
-    in property <bool> composer-ask;         // the arrow sends the words to the Assistant
-    in property <string> composer-ask-text;  // the way's name in the strip, and its hint
-    in property <string> composer-ask-hint;
+    in property <bool> composer-quick;       // one button instead of the description
+    in property <string> composer-words-hint; // who reads a description
     in-out property <string> composer-text;  // what the description field holds (view state)
-    in property <string> composer-hint;
     callback composer-text-edited(string);
     in property <bool> composer-controls-open;
     in property <[PatternControl]> composer-controls;
@@ -1190,14 +1188,21 @@ export global Studio {
     in property <length> smart-mark-h;
     in property <bool> smart-open;
     in property <length> smart-x;
-    in property <length> smart-y;
+    in property <length> smart-y;                // its top, in the lanes
+    in property <length> smart-h;
     in property <string> smart-track;
+    in property <color> smart-color;             // the track's
     in property <bool> smart-audio;
     in property <int> smart-tab;                 // 0 Create, 1 Record
     in property <string> smart-text;
     in property <string> smart-type: "Type";
     in property <string> smart-genre: "Genre";
-    in property <int> smart-menu;                // 0 none, 1 Type, 2 Genre
+    in property <int> smart-menu;                // 0 none, 1 Type, 2 Genre, 3 Controls, 4 Auto, Detailed or Quick
+    in property <int> smart-way;                 // 0 Auto, 1 Detailed, 2 Quick
+    in property <[PatternControl]> smart-controls;
+    in property <int> smart-rec;                 // 0 not recording, 1 counting in, 2 recording
+    in property <int> smart-take;                // the take being recorded, from 1
+    in property <bool> smart-missed;             // the last Record brought nothing
     in property <length> smart-menu-h;
     in property <[ChoiceItem]> smart-items;
     in property <bool> smart-typing;
@@ -1207,12 +1212,14 @@ export global Studio {
     callback smart-close();
     callback smart-pick-tab(int);
     callback smart-edited(string);
-    callback smart-open-menu(int);               // 1 Type, 2 Genre
+    callback smart-open-menu(int);
     callback smart-pick(int);                    // a row of the open menu
     callback smart-query(string);                // the Genre menu's search
     callback smart-switch(int);                  // 0 Typing, 1 Count-in, 2 Loop
     callback smart-create();
     callback smart-record();
+    callback smart-control(int, int, float);     // like composer-control
+    callback smart-stop();
     callback export-pick-recipe(int);
     callback export-toggle-menu(int);           // numbered like export-menu
     callback export-pick(int);                  // a row of the open menu

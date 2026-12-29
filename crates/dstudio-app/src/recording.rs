@@ -18,6 +18,7 @@
 
 use crate::controller::{Controller, JobResult, load_and_analyse, sync_model};
 use crate::peaks::Pyramid;
+use crate::smart_fill::LanePass;
 use crate::timeline::ClipVis;
 use crate::{ChoiceItem, Studio};
 use dstudio_core::midi_record::Recorded;
@@ -150,6 +151,17 @@ pub fn screenshot_fake_devices() -> Vec<AudioDeviceInfo> {
 pub const IN_ROW: f32 = 21.0;
 pub const IN_HINT_ROW: f32 = 30.0;
 pub const IN_PAD: f32 = 3.0;
+
+/// What a recording pass leaves behind for its takes, which load on a worker thread.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PassEnd {
+    /// Where the recording started, after a count-in.
+    pub punch: Option<i64>,
+    /// The loop that was on for the whole pass (its passes become takes).
+    pub rec_loop: Option<(i64, i64)>,
+    /// The bars it recorded over, when the Smart Fill box started it.
+    pub lane: Option<LanePass>,
+}
 
 impl Controller {
     // ---------------------------------------------------------------- devices
@@ -460,8 +472,10 @@ impl Controller {
         self.ui_dirty = true;
         let midi = self.midi_pass_finish();
         self.rec.punch = None;
+        let lane = self.smart_pass_end();
+        let end = PassEnd { punch, rec_loop, lane };
         if !std::mem::take(&mut self.rec.audio) {
-            self.finish_midi_only(midi, &[]);
+            self.finish_midi_only(midi, &[], lane);
             return;
         }
         let takes = match self.engine.stop_recording() {
@@ -472,7 +486,7 @@ impl Controller {
             Err(e) => {
                 self.set_status(format!("Stopping the recording failed: {e}"), 6);
                 if !midi.is_empty() {
-                    self.finish_midi_only(midi, &[format!("audio takes lost ({e})")]);
+                    self.finish_midi_only(midi, &[format!("audio takes lost ({e})")], lane);
                 }
                 return;
             }
@@ -480,10 +494,14 @@ impl Controller {
         if takes.is_empty() {
             if midi.is_empty() {
                 self.set_status("Recording stopped: no takes", 3);
+                self.smart_missed(lane);
             } else {
-                self.finish_midi_only(midi, &[]);
+                self.finish_midi_only(midi, &[], lane);
             }
             return;
+        }
+        if lane.is_some() {
+            self.smart_close();
         }
         // Decode + analyse on a worker thread, as imports do; the "Record" batch is
         // executed when the engine assets exist (JobResult::Recorded).
@@ -502,7 +520,7 @@ impl Controller {
                         (t, r)
                     })
                     .collect();
-                let _ = tx.send(JobResult::Recorded { doc_epoch: epoch, takes, midi, punch, rec_loop });
+                let _ = tx.send(JobResult::Recorded { doc_epoch: epoch, takes, midi, end });
             })
             .expect("spawn take loader");
         self.set_status("Loading recording…", 30);
@@ -539,12 +557,13 @@ impl Controller {
 
     /// A pass without usable audio takes: its MIDI clips are the "Record" step.
     /// `skipped` names audio takes that were lost, so the status still reports them.
-    fn finish_midi_only(&mut self, midi: Vec<Recorded>, skipped: &[String]) {
+    fn finish_midi_only(&mut self, midi: Vec<Recorded>, skipped: &[String], lane: Option<LanePass>) {
         let midi = dstudio_core::midi_record::land(self.project(), midi, self.settings.prefs.midi_record);
         let skipped = if skipped.is_empty() { String::new() } else { format!("; skipped: {}", skipped.join("; ")) };
         if midi.is_empty() {
             let secs = if skipped.is_empty() { 3 } else { 6 };
             self.set_status(format!("Recording stopped: nothing was played{skipped}"), secs);
+            self.smart_missed(lane);
             return;
         }
         let n = midi.len();
@@ -552,6 +571,7 @@ impl Controller {
             self.rec.last_pass = Some("Record".into());
             let secs = if skipped.is_empty() { 3 } else { 6 };
             self.set_status(format!("Recorded {n} MIDI clip{}{skipped}", if n == 1 { "" } else { "s" }), secs);
+            self.smart_landed(lane);
         }
     }
 
@@ -562,8 +582,7 @@ impl Controller {
         doc_epoch: u64,
         takes: Vec<(RecordedTake, Result<(AssetInfo, Pyramid), String>)>,
         midi: Vec<Recorded>,
-        punch: Option<i64>,
-        rec_loop: Option<(i64, i64)>,
+        PassEnd { punch, rec_loop, lane }: PassEnd,
     ) {
         self.rec.loading_takes = self.rec.loading_takes.saturating_sub(1);
         if doc_epoch != self.doc_epoch {
@@ -609,7 +628,10 @@ impl Controller {
             // before the punch-in point: trim those off.
             let first = crate::count_in::first_kept_frame(take.start_frame, punch);
             let skip = ((first - take.start_frame) as f64 * rate / self.rate).round().max(0.0) as u64;
-            if skip >= frames {
+            // A pass over marked bars ends with them.
+            let until = lane.map_or(i64::MAX, |l| if l.looping { i64::MAX } else { l.frames.1 });
+            let used = ((until.saturating_sub(take.start_frame)) as f64 * rate / self.rate).round().clamp(0.0, frames as f64) as u64;
+            if skip >= used {
                 let _ = self.engine.release_asset(info.asset_id);
                 continue;
             }
@@ -639,7 +661,7 @@ impl Controller {
             };
             // Timeline frames <-> the take's own frames.
             let to_asset = |tl: i64| (tl as f64 * rate / self.rate).round().max(0.0) as u64;
-            let kept = ((frames - skip) as f64 * self.rate / rate).round() as i64;
+            let kept = ((used - skip) as f64 * self.rate / rate).round() as i64;
             let mut clips = Vec::new();
             // Round the loop: one clip over the loop playing the last complete pass, with every
             // pass as a take (and the part before the loop, if any, as a clip of its own).
@@ -648,7 +670,7 @@ impl Controller {
                     clips.push(clip_at(alloc(), first, skip, to_asset(cut.lead), Vec::new()));
                 }
                 let len = to_asset(cut.len);
-                let starts: Vec<u64> = cut.passes.iter().map(|&o| skip + to_asset(o)).filter(|&o| o + len <= frames).collect();
+                let starts: Vec<u64> = cut.passes.iter().map(|&o| skip + to_asset(o)).filter(|&o| o + len <= used).collect();
                 if let Some(&last) = starts.last() {
                     let takes = if starts.len() > 1 { starts.iter().map(|&o| o as i64 - last as i64).collect() } else { Vec::new() };
                     passes = passes.max(starts.len());
@@ -658,7 +680,7 @@ impl Controller {
                 }
             }
             if clips.is_empty() {
-                clips.push(clip_at(alloc(), first, skip, frames - skip, Vec::new()));
+                clips.push(clip_at(alloc(), first, skip, used - skip, Vec::new()));
             }
             cmds.push(Command::AddAsset { asset });
             cmds.extend(clips.into_iter().map(|clip| Command::AddClip { track, clip }));
@@ -676,7 +698,7 @@ impl Controller {
                     6,
                 );
             } else {
-                self.finish_midi_only(midi, &errors);
+                self.finish_midi_only(midi, &errors, lane);
             }
             return;
         }
@@ -692,6 +714,7 @@ impl Controller {
         }
         if self.execute(Command::Batch { label: "Record".into(), commands: cmds }) {
             self.rec.last_pass = Some("Record".into());
+            self.smart_landed(lane);
             let mut extra = if midi_clips > 0 { format!(" and {midi_clips} MIDI clip(s)") } else { String::new() };
             if passes > 1 {
                 extra += &format!(", {passes} loop takes (clip menu › Takes)");
@@ -917,7 +940,7 @@ mod tests {
         c.rec.loading_takes += 1;
         c.pending_jobs += 1;
         let midi = recorded_note(&c);
-        let done = crate::controller::JobResult::Recorded { doc_epoch: c.doc_epoch, takes: Vec::new(), midi, punch: None, rec_loop: None };
+        let done = crate::controller::JobResult::Recorded { doc_epoch: c.doc_epoch, takes: Vec::new(), midi, end: PassEnd::default() };
         c.jobs_tx.send(done).unwrap();
         c
     }

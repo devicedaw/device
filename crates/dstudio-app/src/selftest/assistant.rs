@@ -515,19 +515,20 @@ pub(super) fn smart_fill_steps() -> Vec<Step> {
         c.pointer_mods(1, (x0 + x1) / 2.0, y, false, false);
         c.pointer_mods(2, x1, y, false, false);
     }
-    // Window point at (x, y) in the open box (329 x 79 pt on the Create tab, placed as ui/app.slint does).
+    // Window point at (x, y) in the open box, and in a menu under it.
     fn in_box(a: &AppWindow, x: f32, y: f32) -> (f32, f32) {
-        let (s, g, (w, h)) = (a.global::<Studio>(), geo(), win());
-        let left = (g.lanes_x + s.get_smart_x() - 329.0 / 2.0).min(w - 329.0 - 5.0).max(5.0);
-        let top = (g.lanes_y + s.get_smart_y() + 8.0).min(h - 79.0 - 5.0);
-        (left + x, top + y)
+        (a.get_smart_box_x() + x, a.get_smart_box_y() + y)
+    }
+    fn in_menu(a: &AppWindow, x: f32, y: f32, height: f32) -> (f32, f32) {
+        let top = a.get_smart_box_y() + a.global::<Studio>().get_smart_h();
+        (a.get_smart_box_x() + x, top.min(win().1 - height - 5.0) + y)
     }
     // The Bass row of the Type menu, and the first row of the Genre menu (under its search field).
     fn type_row(a: &AppWindow) -> (f32, f32) {
-        in_box(a, 60.0, 82.0 + MENU_PAD + 2.5 * MENU_ROW)
+        in_menu(a, 60.0, MENU_PAD + 3.5 * MENU_ROW, MENU_PAD * 2.0 + 6.0 * MENU_ROW)
     }
     fn genre_row(a: &AppWindow) -> (f32, f32) {
-        in_box(a, 110.0, 82.0 + 25.0 + MENU_PAD + 0.5 * MENU_ROW)
+        in_menu(a, 110.0, 25.0 + MENU_PAD + 0.5 * MENU_ROW, 227.0)
     }
     vec![
         DoC(
@@ -667,16 +668,84 @@ pub(super) fn smart_fill_steps() -> Vec<Step> {
             }),
         ),
         DoC(
-            "smart fill: drag again, then Escape",
+            "smart fill: drag again and open Controls",
             Box::new(|a, ctl| {
                 {
                     let mut c = ctl.borrow_mut();
                     drag(&mut c);
                     c.update_ui(a);
                 }
-                key(a, Key::Escape, false, false);
+                let (x, y) = in_box(a, 129.0, 65.0);
+                click(a, x, y);
             }),
         ),
+        Do(
+            "smart fill: drag Density to the right",
+            Box::new(|a| {
+                let (x, y) = in_menu(a, 194.0, 17.0, 102.0);
+                super::harness::drag(a, x, y, x + 20.0, y);
+            }),
+        ),
+        Check(
+            "smart fill: Density is up in the box, and nothing in the project changed",
+            Box::new(|c, _| {
+                let density = c.smart.fill.as_ref().map_or(0, |f| f.controls.get(dstudio_core::steer::Control::Density));
+                (density > 30 && c.doc.redo_label() == Some("Smart Fill")).then_some(()).ok_or(format!("density {density}"))
+            }),
+        ),
+        Do("smart fill: Escape closes the Controls", Box::new(|a| key(a, Key::Escape, false, false))),
+        Do(
+            "smart fill: the Record tab",
+            Box::new(|a| {
+                let (x, y) = in_box(a, 268.0, 17.0);
+                click(a, x, y);
+            }),
+        ),
+        Do(
+            "smart fill: its Record button",
+            Box::new(|a| {
+                let (x, y) = in_box(a, 290.0, 43.0);
+                click(a, x, y);
+            }),
+        ),
+        Check(
+            "smart fill: it records from bar 21, and the box says which take",
+            Box::new(|c, a| {
+                if c.engine.device_running() {
+                    return Ok(());
+                }
+                let s = a.global::<Studio>();
+                let bar = c.playhead_ticks() / c.project().ticks_per_bar();
+                (c.rec.recording && s.get_smart_rec() != 0 && s.get_smart_take() == 1 && bar == 20).then_some(()).ok_or(format!(
+                    "recording {} box {} take {} bar {bar}",
+                    c.rec.recording,
+                    s.get_smart_rec(),
+                    s.get_smart_take()
+                ))
+            }),
+        ),
+        Do(
+            "smart fill: Stop",
+            Box::new(|a| {
+                let (x, y) = in_box(a, 300.0, 41.0);
+                click(a, x, y);
+            }),
+        ),
+        Check(
+            "smart fill: nothing was played, so the box is back and says so",
+            Box::new(|c, a| {
+                let s = a.global::<Studio>();
+                let back = s.get_smart_open() && s.get_smart_rec() == 0 && s.get_smart_missed();
+                (c.engine.device_running() || (!c.rec.recording && back)).then_some(()).ok_or(format!(
+                    "recording {} open {} rec {} missed {}",
+                    c.rec.recording,
+                    s.get_smart_open(),
+                    s.get_smart_rec(),
+                    s.get_smart_missed()
+                ))
+            }),
+        ),
+        Do("smart fill: Escape", Box::new(|a| key(a, Key::Escape, false, false))),
         Check(
             "smart fill: Escape closes the box and keeps the mode on",
             Box::new(|c, a| {

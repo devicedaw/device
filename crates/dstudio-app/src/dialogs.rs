@@ -1936,7 +1936,7 @@ mod tests {
         c.rec.loading_takes += 1;
         c.pending_jobs += 1;
         let midi = crate::recording::recorded_note(&c);
-        let done = crate::controller::JobResult::Recorded { doc_epoch: c.doc_epoch, takes: Vec::new(), midi, punch: None, rec_loop: None };
+        let done = crate::controller::JobResult::Recorded { doc_epoch: c.doc_epoch, takes: Vec::new(), midi, end: Default::default() };
         c.jobs_tx.send(done).unwrap();
         c.export_run();
         let exported = dir.join("Untitled.wav").exists();

@@ -402,6 +402,8 @@ pub(super) fn pattern_library_steps() -> Vec<Step> {
         let m = c.pr_clip()?;
         Some((m.composer.as_ref()?.base.clone(), m.notes.clone()))
     }
+    let with_key: Rc<RefCell<Option<std::sync::Arc<crate::assistant::provider::Provider>>>> = Rc::default();
+    let key_back = with_key.clone();
     vec![
         Do("patterns: Escape (close menus)", Box::new(|a| key(a, Key::Escape, false, false))),
         DoC(
@@ -464,6 +466,13 @@ pub(super) fn pattern_library_steps() -> Vec<Step> {
                 ok.then_some(()).ok_or(format!("{:?} made {:?}", k.controls, k.made))
             }),
         ),
+        DoC(
+            "patterns: without an API key",
+            Box::new(move |_, ctl| {
+                let none = std::sync::Arc::new(crate::assistant::provider::Provider::Unavailable);
+                *with_key.borrow_mut() = Some(std::mem::replace(&mut ctl.borrow_mut().provider, none));
+            }),
+        ),
         Do(
             "patterns: describe them, Return, close Controls",
             Box::new(|a| {
@@ -490,7 +499,16 @@ pub(super) fn pattern_library_steps() -> Vec<Step> {
                 ok.then_some(()).ok_or(format!("{m:?} {style:?} text {:?}", s.get_composer_text()))
             }),
         ),
-        DoC("patterns: clear the description", Box::new(|_, ctl| ctl.borrow_mut().composer_describe(""))),
+        DoC(
+            "patterns: clear the description, the test provider back",
+            Box::new(move |_, ctl| {
+                let mut c = ctl.borrow_mut();
+                c.composer_describe("");
+                if let Some(p) = key_back.borrow_mut().take() {
+                    c.provider = p;
+                }
+            }),
+        ),
         Do("patterns: click the third row", Box::new(|a| click(a, bottom_x() + 60.0, bottom_y() + 104.0 + 25.0 + 2.0 * 35.0 + 16.0))),
         Check(
             "patterns: row 3 plays (one undo step 'Load Pattern')",
@@ -526,7 +544,7 @@ pub(super) fn pattern_library_steps() -> Vec<Step> {
             Box::new(|a, ctl| {
                 let mut c = ctl.borrow_mut();
                 c.clip_menu_open(4);
-                c.clip_menu_pick(1);
+                c.clip_menu_pick(2);
                 c.update_ui(a);
             }),
         ),

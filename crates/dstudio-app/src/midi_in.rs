@@ -91,6 +91,7 @@ impl Controller {
         self.midi_poll_pass();
         self.count_in_tick();
         self.takes_tick();
+        self.smart_pass_tick();
     }
 
     /// Rescan the MIDI ports (every 2 s, or 10 times a second while Settings › MIDI shows,
@@ -214,9 +215,8 @@ impl Controller {
     /// The loop range in frames while the loop is on.
     pub(crate) fn loop_frames(&self) -> Option<(i64, i64)> {
         let p = self.project();
-        p.transport
-            .loop_enabled
-            .then(|| (p.ticks_to_frames(p.transport.loop_start, self.rate), p.ticks_to_frames(p.transport.loop_end, self.rate)))
+        let (on, start, end) = self.loop_now();
+        on.then(|| (p.ticks_to_frames(start, self.rate), p.ticks_to_frames(end, self.rate)))
     }
 
     /// The pass's frame range so far (or at stop), as `midi_record` takes it.
@@ -232,10 +232,21 @@ impl Controller {
         }
         self.engine.set_midi_capture(false);
         self.midi_poll_pass();
-        let Some(pass) = self.midi_in.pass.take() else { return Vec::new() };
-        let stop = self.audible_frames();
+        let Some(mut pass) = self.midi_in.pass.take() else { return Vec::new() };
+        let lane = self.smart.pass;
+        let mut stop = self.audible_frames();
+        // A pass over marked bars ends with them: a note still held there stops there.
+        if let Some(l) = lane.filter(|l| !l.looping) {
+            stop = stop.min(l.frames.1);
+            pass.events.retain(|e| e.frame < l.frames.1);
+        }
         let bounds = self.midi_pass_bounds(&pass, stop);
-        midi_record::recordings(self.project(), self.rate, &pass.tracks, &pass.events, &bounds)
+        let mut made = midi_record::recordings(self.project(), self.rate, &pass.tracks, &pass.events, &bounds);
+        if let Some(l) = lane {
+            made.iter_mut().for_each(|r| r.fit(l.start, l.end));
+            made.retain(|r| !r.clip.notes.is_empty());
+        }
+        made
     }
 
     pub(crate) fn push_midi_settings(&self) {

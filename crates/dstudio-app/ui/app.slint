@@ -22,7 +22,7 @@ import { Panel, Icon, Icons, Pill, IconButton, ZoomSlider, SmallButton, HSlider,
 export { Tokens }
 
 import { Studio, TrackRow, TrackLevel, AutoLabel, AutoExtra, RulerLabel, SectionLabel, ClipLabel, MiniBar, TreeRow, AddRow, FileRow, FileGuide, MixerStrip, StripMeter, ChatEntry, HighlightRect, YLabel, MenuItem, SynthParam, SynthDisplay, SynthLabel, SynthArc, SynthKnobItem, SynthFaderItem, SynthPillItem, SynthTextItem, SynthSegItem, SynthScopeItem, SynthLatchItem, SynthRouteRow, SynthMapRow, ChoiceItem, MidiInputRow, DownloadRow, DeviceCard, PluginRow, ShortcutKey, ShortcutRow } from "studio.slint";
-import { ClipSidebar, PianoRoll, ClipEmpty, ContextMenu, DropMenu, LaneToolMenu } from "pianoroll.slint";
+import { ClipSidebar, PianoRoll, ClipEmpty, ContextMenu, DropMenu, LaneToolMenu, WayMenu, WayNames, ControlSliders } from "pianoroll.slint";
 import { StepSequencer } from "stepseq.slint";
 import { MixerPanel } from "mixer.slint";
 import { StripMetrics, StripCanvas, StripReadout, StripButton } from "channel_strip.slint";
@@ -1362,7 +1362,8 @@ export struct LayoutAnchors {
     settings-x: length, settings-y: length, settings-w: length,
 }
 
-// Smart Fill box (src/smart_fill.rs): the track, Create / Record tabs, and the tab's row.
+// Smart Fill box (src/smart_fill.rs): the track, Create / Record tabs, and the tab's rows; how a
+// recording goes while it runs.
 component SmartTab inherits Rectangle {
     in property <string> text;
     in property <bool> on;
@@ -1370,6 +1371,8 @@ component SmartTab inherits Rectangle {
     callback clicked;
     width: label.preferred-width + 17px; height: 15.3px; border-radius: self.height / 2;
     background: root.on ? Tokens.accent : transparent;
+    accessible-role: button; accessible-label: root.text; accessible-checked: root.on; accessible-enabled: root.enabled;
+    accessible-action-default => { root.clicked(); }
     label := Text {
         text: root.text; font-size: 9.35px; font-weight: 600; vertical-alignment: center; horizontal-alignment: center;
         color: root.on ? Tokens.on-accent : root.enabled ? (ta.has-hover ? Tokens.ink(#e5e5e8) : Tokens.ink(#a0a1a5)) : Tokens.ink(#55565a);
@@ -1379,16 +1382,18 @@ component SmartTab inherits Rectangle {
 
 component SmartPick inherits Rectangle {
     in property <string> text;
-    in property <bool> open;
+    in property <int> menu;
     in property <bool> lit;
-    callback clicked;
+    property <bool> open: Studio.smart-menu == root.menu;
     width: label.preferred-width + 13px; height: 15px;
+    accessible-role: button; accessible-label: root.text;
+    accessible-action-default => { Studio.smart-open-menu(root.menu); }
     label := Text {
         x: 0; text: root.text; font-size: 8.9px; font-weight: 500; vertical-alignment: center;
-        color: root.open || ta.has-hover || root.lit ? Tokens.ink(#d3d3d6) : Tokens.ink(#8e8f93);
+        color: root.open || ta.has-hover || root.lit ? Tokens.ink(#e5e5e8) : Tokens.ink(#8e8f93);
     }
-    Icon { x: label.preferred-width + 3.5px; y: 4.5px; width: 7px; height: 7px; d: Icons.chevron-down; ink: label.color; stroke-width: 1.4px; }
-    ta := TouchArea { clicked => { root.clicked(); } }
+    Icon { x: label.preferred-width + 3.5px; y: 4px; width: 8.5px; height: 8.5px; d: Icons.chevron-down; ink: label.color; stroke-width: 1.1px; }
+    ta := TouchArea { clicked => { Studio.smart-open-menu(root.menu); } }
 }
 
 component SmartSwitch inherits Rectangle {
@@ -1398,85 +1403,152 @@ component SmartSwitch inherits Rectangle {
     callback toggled;
     width: row.preferred-width; height: 15px;
     row := HorizontalLayout {
-        spacing: 5px;
-        if root.icon != "": Rectangle { width: 10px; Icon { y: 2.5px; width: 10px; height: 10px; d: root.icon; ink: Tokens.ink(#a0a1a5); } }
-        Text { text: root.text; font-size: 9.35px; font-weight: 500; vertical-alignment: center; color: root.on ? Tokens.ink(#e5e5e8) : Tokens.ink(#a0a1a5); }
+        spacing: 6.5px;
+        if root.icon != "": Rectangle { width: 10.5px; Icon { y: 2.25px; width: 10.5px; height: 10.5px; d: root.icon; filled: true; ink: Tokens.ink(#a0a1a5); } }
+        Text { text: root.text; font-size: 9.35px; font-weight: 600; vertical-alignment: center; color: root.on ? Tokens.ink(#ffffff) : Tokens.ink(#8e8f93); }
         Rectangle { width: 20px; Switch { y: 2px; on: root.on; toggled => { root.toggled(); } } }
     }
 }
 
+// Create, Record and Stop, with an optional line under the pointer that says what it does.
+component SmartButton inherits Rectangle {
+    in property <string> text;
+    in property <string> tip;
+    in property <color> fill;
+    in property <color> ink: #ffffff;
+    in property <bool> dot;
+    callback clicked;
+    height: 20.4px; border-radius: self.height / 2; background: ta.has-hover ? root.fill.brighter(12%) : root.fill;
+    accessible-role: button; accessible-label: root.text; accessible-description: root.tip;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        alignment: center; spacing: 4.5px;
+        if root.dot: Rectangle { width: 6px; Rectangle { y: (parent.height - 6px) / 2; width: 6px; height: 6px; border-radius: 3px; background: root.ink; } }
+        Text { text: root.text; font-size: 9.35px; font-weight: 600; color: root.ink; vertical-alignment: center; }
+    }
+    if root.tip != "" && ta.has-hover: Rectangle {
+        x: (parent.width - self.width) / 2; y: parent.height + 5px; width: tip.preferred-width + 13px; height: 18px; border-radius: 5px;
+        background: Tokens.ink(#212227); border-width: 0.75px; border-color: Tokens.ink(#ffffff1c);
+        tip := Text { text: root.tip; font-size: 8.9px; font-weight: 500; color: Tokens.ink(#d6d6d9); horizontal-alignment: center; vertical-alignment: center; }
+    }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
 component SmartFillBox inherits Rectangle {
-    width: 329px; height: Studio.smart-tab == 0 ? 79px : 57px;
+    // The keyboard goes back to the window when the field is not there to take it.
+    callback focus-main();
+    property <bool> has-field: Studio.smart-rec == 0 && Studio.smart-tab == 0;
+    changed has-field => { if (!root.has-field) { root.focus-main(); } }
+    width: 329px; height: Studio.smart-h;
     border-radius: 8.5px;
-    background: Tokens.bg-raised;
+    background: Tokens.ink(#1b1c20);
     border-width: 0.5px;
     border-color: @linear-gradient(180deg, Tokens.popup-border-top 0%, Tokens.popup-border 8%);
     drop-shadow-blur: 12px; drop-shadow-color: Tokens.ink(#00000080); drop-shadow-offset-y: 3px;
     TouchArea { }
     // The track chip.
     Rectangle {
-        x: 8.5px; y: 7.6px; width: chip.preferred-width + 30px; height: 18.7px; border-radius: self.height / 2;
-        border-width: 0.75px; border-color: Tokens.ink(#3b6f5c); background: Tokens.ink(#1f2a26);
-        Icon { x: 6px; y: 4.35px; width: 10px; height: 10px; d: Studio.smart-audio ? Icons.track-audio : Icons.keys; ink: Tokens.ink(#6fd3ad); }
-        chip := Text { x: 20px; text: Studio.smart-track; font-size: 8.9px; font-weight: 600; color: Tokens.ink(#e5e5e8); vertical-alignment: center; }
+        x: 7.8px; y: 7.6px; width: min(170px, chip.preferred-width + 30px); height: 18.7px; border-radius: self.height / 2;
+        border-width: 0.75px; border-color: Studio.smart-color.with-alpha(0.6); background: Tokens.ink(#1a1b1f);
+        Icon { x: 7px; y: 4px; width: 10.5px; height: 10.5px; d: Studio.smart-audio ? Icons.track-audio : Icons.track-instrument; filled: !Studio.smart-audio; ink: Tokens.text-ink(Studio.smart-color); }
+        chip := Text { x: 23px; width: parent.width - 29px; text: Studio.smart-track; font-size: 8.9px; font-weight: 600; color: Tokens.ink(#ffffff); vertical-alignment: center; overflow: elide; }
     }
     // Create | Record, and ×.
-    Rectangle {
-        x: parent.width - 132px; y: 7.6px; width: 102px; height: 18.7px; border-radius: self.height / 2; background: Tokens.ink(#2a2b30);
+    if Studio.smart-rec == 0: Rectangle {
+        x: parent.width - 135px; y: 7.6px; width: 102px; height: 18.7px; border-radius: self.height / 2; background: Tokens.ink(#2a2b30);
         HorizontalLayout {
             padding: 1.7px; spacing: 0;
             SmartTab { text: "Create"; on: Studio.smart-tab == 0; enabled: !Studio.smart-audio; clicked => { Studio.smart-pick-tab(0); } }
             SmartTab { text: "Record"; on: Studio.smart-tab == 1; clicked => { Studio.smart-pick-tab(1); } }
         }
     }
-    Icon {
-        x: parent.width - 20px; y: 11.5px; width: 11px; height: 11px; d: Icons.close; ink: close-ta.has-hover ? Tokens.ink(#e5e5e8) : Tokens.ink(#8e8f93);
+    if Studio.smart-rec == 0: Icon {
+        x: parent.width - 23px; y: 11.5px; width: 11px; height: 11px; d: Icons.close; ink: close-ta.has-hover ? Tokens.ink(#e5e5e8) : Tokens.ink(#8e8f93);
         accessible-role: button; accessible-label: "Close Smart Fill";
         close-ta := TouchArea { x: -4px; y: -4px; width: 19px; height: 19px; clicked => { Studio.smart-close(); } }
     }
-    if Studio.smart-tab == 0: Rectangle {
+    if root.has-field: Rectangle {
         x: 0; y: 33px; width: parent.width; height: 46px;
-        // Describe a musical part… and Create.
+        // How it is made, and in words what.
         Rectangle {
-            x: 8.5px; y: 0; width: parent.width - 70px; height: 20.4px; border-radius: self.height / 2; background: Tokens.ink(#2a2b30);
-            Icon { x: 8px; y: 5.2px; width: 10px; height: 10px; d: Icons.search; ink: Tokens.ink(#8e8f93); stroke-width: 1.5px; }
-            if field.text == "": Text { x: 24px; height: parent.height; text: "Describe a musical part…"; font-size: 8.9px; color: Tokens.ink(#8e8f93); vertical-alignment: center; }
+            x: 7.8px; y: 0; width: parent.width - 73.5px; height: 20.4px; border-radius: self.height / 2; background: Tokens.ink(#2a2b30);
+            way := Rectangle {
+                x: 0; width: way-text.x + way-text.preferred-width + 17px;
+                accessible-role: button; accessible-label: "How it is made: " + way-text.text;
+                accessible-action-default => { Studio.smart-open-menu(4); }
+                Icon {
+                    x: 7px; y: 5.2px; width: 10px; height: 10px; filled: Studio.smart-way != 0; ink: way-text.color; stroke-width: 1.3px;
+                    d: Studio.smart-way == 0 ? Icons.forward : Studio.smart-way == 1 ? Icons.speech : Icons.bolt;
+                }
+                way-text := Text { x: 20px; text: WayNames.title(Studio.smart-way); font-size: 8.9px; font-weight: 600; color: way-ta.has-hover ? Tokens.ink(#ffffff) : Tokens.ink(#d3d3d6); vertical-alignment: center; }
+                Icon { x: way-text.x + way-text.preferred-width + 4.5px; y: 6.2px; width: 8.5px; height: 8.5px; d: Icons.chevron-down; ink: way-text.color; stroke-width: 1.1px; }
+                way-ta := TouchArea { clicked => { Studio.smart-open-menu(4); } }
+            }
+            Rectangle { x: way.width; y: 4.5px; width: max(0.75px, 1phx); height: 11.4px; background: Tokens.ink(#46474d); }
+            if Studio.smart-way == 2 || field.text == "": Text {
+                x: way.width + 6px; height: parent.height; text: Studio.smart-way == 2 ? "From the Type, Genre and Controls" : "Describe a musical part…";
+                font-size: 8.9px; color: Tokens.ink(#8e8f93); vertical-alignment: center;
+            }
             field := TextInput {
-                x: 24px; width: parent.width - 30px; height: parent.height; text: Studio.smart-text; font-size: 8.9px;
+                x: way.width + 6px; width: parent.width - self.x - 8px; height: parent.height; text: Studio.smart-text; font-size: 8.9px;
+                visible: Studio.smart-way != 2; read-only: Studio.smart-way == 2;
                 color: Tokens.text-primary; vertical-alignment: center; single-line: true; accessible-label: "Describe a musical part";
                 init => { self.focus(); }
                 edited => { Studio.smart-edited(self.text); }
                 accepted => { Studio.smart-create(); }
             }
         }
-        Text {
-            x: parent.width - 52px; y: 0; width: 44px; height: 20.4px; text: "Create"; font-size: 9.35px; font-weight: 600;
-            horizontal-alignment: center; vertical-alignment: center;
-            color: create-ta.has-hover ? Tokens.ink(#ffffff) : Studio.smart-text != "" ? Tokens.ink(#e5e5e8) : Tokens.ink(#8e8f93);
-            accessible-role: button; accessible-label: "Create";
-            create-ta := TouchArea { clicked => { Studio.smart-create(); } }
-        }
+        SmartButton { x: parent.width - self.width - 7.8px; y: 0; width: 51.5px; text: "Create"; fill: Tokens.accent; ink: Tokens.on-accent; clicked => { Studio.smart-create(); } }
         HorizontalLayout {
-            x: 14px; y: 24.5px; height: 15px; spacing: 11px; alignment: start;
-            SmartPick { text: Studio.smart-type == "Any" ? "Type" : Studio.smart-type; lit: Studio.smart-type != "Any"; open: Studio.smart-menu == 1; clicked => { Studio.smart-open-menu(1); } }
-            SmartPick { text: Studio.smart-genre; lit: Studio.smart-genre != "Genre"; open: Studio.smart-menu == 2; clicked => { Studio.smart-open-menu(2); } }
+            x: 14px; y: 24.5px; height: 15px; spacing: 10px; alignment: start;
+            type := SmartPick { text: Studio.smart-type == "Any" ? "Type" : Studio.smart-type; lit: Studio.smart-type != "Any"; menu: 1; }
+            genre := SmartPick { text: Studio.smart-genre; lit: Studio.smart-genre != "Genre"; menu: 2; }
+            SmartPick { text: "Controls"; menu: 3; }
         }
     }
-    if Studio.smart-tab == 1: HorizontalLayout {
-        x: 14px; y: 33px; width: parent.width - 22px; height: 17px; spacing: 17px;
-        SmartSwitch { text: "Typing"; icon: Icons.keys; on: Studio.smart-typing; toggled => { Studio.smart-switch(0); } }
-        SmartSwitch { text: "Count-in"; on: Studio.smart-count-in; toggled => { Studio.smart-switch(1); } }
-        SmartSwitch { text: "Loop"; on: Studio.smart-loop; toggled => { Studio.smart-switch(2); } }
-        Rectangle { horizontal-stretch: 1; }
+    out property <length> genre-x: 14px + pick-width.preferred-width + 23px;
+    out property <length> controls-x: root.genre-x + genre-width.preferred-width + 23px;
+    // The widths of Type and Genre, for the menus under them.
+    pick-width := Text { visible: false; text: Studio.smart-type == "Any" ? "Type" : Studio.smart-type; font-size: 8.9px; font-weight: 500; }
+    genre-width := Text { visible: false; text: Studio.smart-genre; font-size: 8.9px; font-weight: 500; }
+    // The input of an audio track.
+    if Studio.smart-rec == 0 && Studio.smart-tab == 1 && Studio.smart-audio: Rectangle {
+        x: 7.8px; y: 34.5px; width: input.preferred-width + 27px; height: 18.7px; border-radius: self.height / 2;
+        background: input-ta.has-hover ? Tokens.ink(#33343a) : Tokens.ink(#2a2b30);
+        accessible-role: button; accessible-label: "Input " + input.text;
+        accessible-action-default => { Studio.open-input-menu(); }
+        input := Text { x: 9.5px; text: Studio.sel-input-text == "None" ? "Choose an input" : Studio.sel-input-text; font-size: 9.35px; font-weight: 500; color: Tokens.ink(#c9c9cc); vertical-alignment: center; }
+        Icon { x: parent.width - 14px; y: 5.1px; width: 8.5px; height: 8.5px; d: Icons.chevron-down; ink: Tokens.ink(#a0a1a5); stroke-width: 1.1px; }
+        input-ta := TouchArea { clicked => { Studio.open-input-menu(); } }
+    }
+    if Studio.smart-rec == 0 && Studio.smart-tab == 1: Rectangle {
+        x: 0; y: Studio.smart-audio ? 60px : 33px; width: parent.width; height: 20.4px;
+        HorizontalLayout {
+            x: 12px; y: 2.7px; height: 15px; spacing: 16px; alignment: start;
+            if !Studio.smart-audio: SmartSwitch { text: "Typing"; icon: Icons.track-instrument; on: Studio.smart-typing; toggled => { Studio.smart-switch(0); } }
+            SmartSwitch { text: "Count-in"; on: Studio.smart-count-in; toggled => { Studio.smart-switch(1); } }
+            SmartSwitch { text: "Loop"; on: Studio.smart-loop; toggled => { Studio.smart-switch(2); } }
+        }
+        SmartButton {
+            x: parent.width - self.width - 7.8px; width: 63px; text: "Record"; tip: "Record these bars (↵)"; dot: true; fill: #e91c09;
+            clicked => { Studio.smart-record(); }
+        }
+    }
+    if Studio.smart-rec == 0 && Studio.smart-tab == 1 && Studio.smart-missed: Text {
+        x: 0; y: root.height - 22px; width: parent.width; height: 14px; text: "Nothing came in. Play while it records."; font-size: 8.9px; font-weight: 500;
+        color: Tokens.text-ink(#ff6b5e); horizontal-alignment: center; vertical-alignment: center;
+    }
+    if Studio.smart-rec != 0: Rectangle {
+        x: 0; y: 31px; width: parent.width; height: 20.4px;
         Rectangle {
-            width: 61px; height: 17px; border-radius: self.height / 2; background: rec-ta.has-hover ? Tokens.record-red.mix(Tokens.ink(#ffffff), 0.85) : Tokens.record-red;
-            accessible-role: button; accessible-label: "Record";
-            HorizontalLayout {
-                alignment: center; spacing: 4px;
-                Rectangle { width: 6px; Rectangle { y: 5.5px; width: 6px; height: 6px; border-radius: 3px; background: #ffffff; } }
-                Text { text: "Record"; font-size: 9.35px; font-weight: 600; color: #ffffff; vertical-alignment: center; }
-            }
-            rec-ta := TouchArea { clicked => { Studio.smart-record(); } }
+            x: 10.5px; y: 7.2px; width: 6px; height: 6px; border-radius: 3px;
+            background: Studio.smart-rec == 1 ? Tokens.ink(#8e8f93) : #e91c09;
+            opacity: Studio.smart-rec == 1 || mod(animation-tick() / 1ms, 1000) < 500 ? 1 : 0.25;
+        }
+        Text { x: 23px; text: Studio.smart-rec == 1 ? "Counting in…" : "Recording take " + Studio.smart-take + "…"; font-size: 8.9px; font-weight: 500; color: Tokens.ink(#a0a1a5); vertical-alignment: center; }
+        SmartButton {
+            x: parent.width - self.width - 8.4px; y: 0.7px; width: 40px; height: 19px; text: "Stop"; tip: "Stop and keep what was played";
+            fill: Tokens.ink(#33343a); ink: Tokens.ink(#ffffff); clicked => { Studio.smart-stop(); }
         }
     }
 }
@@ -1616,6 +1688,9 @@ export component AppWindow inherits Window {
     property <length> top-y: 78.2px;
     property <length> chat-x: root.width - 5px - root.chat-w;
     property <length> bottom-y: root.height - 5px - root.bottom-h;
+    // The Smart Fill box, 329 wide, centred on its bars.
+    out property <length> smart-box-x: max(5px, min(root.width - 334px, root.anchors.lanes-x + Studio.smart-x - 164.5px));
+    out property <length> smart-box-y: max(5px, min(root.height - Studio.smart-h - 5px, root.anchors.lanes-y + Studio.smart-y));
     // Full-height assistant: it runs down to the window's bottom edge and the bottom panel
     // (or the mixer) ends where it begins.
     property <bool> chat-full: Studio.assistant-open && Studio.assistant-full;
@@ -1801,13 +1876,13 @@ export component AppWindow inherits Window {
         // Smart Fill box under the marked range (src/smart_fill.rs); a click outside closes it.
         if Studio.smart-open: Rectangle {
             x: 0; y: 0; width: root.width; height: root.height;
-            TouchArea { pointer-event(e) => { if (e.kind == PointerEventKind.down) { Studio.smart-close(); } } }
-            sbox := SmartFillBox {
-                x: max(5px, min(root.width - self.width - 5px, root.anchors.lanes-x + Studio.smart-x - self.width / 2));
-                y: min(root.height - self.height - 5px, root.anchors.lanes-y + Studio.smart-y + 8px);
-            }
+            // While it records, the rest of the window stays in reach.
+            if Studio.smart-rec == 0: TouchArea { pointer-event(e) => { if (e.kind == PointerEventKind.down) { Studio.smart-close(); } } }
+            sbox := SmartFillBox { x: root.smart-box-x; y: root.smart-box-y; focus-main => { fs.focus(); } }
+            // Under their button, or up from the box where there is no room.
+            property <length> menu-y: sbox.y + sbox.height;
             if Studio.smart-menu == 2: Rectangle {
-                x: sbox.x + 62px; y: sbox.y + sbox.height + 3px; width: 160px; height: min(Studio.smart-menu-h, 200px) + 27px;
+                x: sbox.x + sbox.genre-x - 5px; y: min(parent.menu-y, root.height - self.height - 5px); width: 160px; height: min(Studio.smart-menu-h, 200px) + 27px;
                 border-radius: 6px; background: Tokens.bg-raised; border-width: 0.5px; border-color: Tokens.popup-border;
                 drop-shadow-blur: 10px; drop-shadow-color: Tokens.ink(#00000070); drop-shadow-offset-y: 2px;
                 TouchArea { }
@@ -1831,8 +1906,22 @@ export component AppWindow inherits Window {
                 }
             }
             if Studio.smart-menu == 1: ChoiceList {
-                x: sbox.x + 14px; y: sbox.y + sbox.height + 3px; width: 110px; height: Studio.smart-menu-h;
+                x: sbox.x + 9px; y: min(parent.menu-y, root.height - self.height - 5px); width: 110px; height: Studio.smart-menu-h;
                 items: Studio.smart-items;
+                picked(i) => { Studio.smart-pick(i); }
+            }
+            if Studio.smart-menu == 3: Rectangle {
+                x: min(sbox.x + sbox.controls-x, root.width - self.width - 5px); y: min(parent.menu-y, root.height - self.height - 5px);
+                width: 241px; height: ceil(Studio.smart-controls.length / 2) * 22.2px + 14px;
+                border-radius: 6.8px; background: Tokens.ink(#212227); border-width: 0.85px; border-color: Tokens.ink(#ffffff1c);
+                drop-shadow-blur: 20px; drop-shadow-color: Tokens.ink(#00000066); drop-shadow-offset-y: 6.8px;
+                accessible-role: list; accessible-label: "Controls";
+                TouchArea { }
+                ControlSliders { y: 2px; height: parent.height - 2px; rows: Studio.smart-controls; left: 11px; column: 114.5px; slider-w: 59px; set(i, op, v) => { Studio.smart-control(i, op, v); } }
+            }
+            if Studio.smart-menu == 4: WayMenu {
+                auto: true; active: Studio.smart-way;
+                x: sbox.x + 7.8px; y: min(sbox.y + 59.4px, root.height - self.height - 5px);
                 picked(i) => { Studio.smart-pick(i); }
             }
         }
@@ -1890,12 +1979,14 @@ export component AppWindow inherits Window {
             }
             if Studio.key-menu-open: KeyPicker { x: header.transport-x + 808px; y: 66.4px; }
         }
-        // Inspector "In" selector (audio tracks): below the In field (bottom panel y + 59, x 5 + 11).
+        // "In" selector of an audio track: below the inspector's In field (bottom panel y + 59,
+        // x 5 + 11), or the Smart Fill box's.
         if Studio.input-menu-open: Rectangle {
             x: 0; y: 0; width: root.width; height: root.height;
             TouchArea { pointer-event(e) => { if (e.kind == PointerEventKind.down) { Studio.input-menu-dismiss(); } } }
             ChoiceList {
-                x: 16px; y: root.height - 5px - root.bottom-h + 59px;
+                x: Studio.smart-open ? root.smart-box-x + 7.8px : 16px;
+                y: Studio.smart-open ? root.smart-box-y + 57px : root.height - 5px - root.bottom-h + 59px;
                 width: Studio.input-menu-w; height: Studio.input-menu-h;
                 items: Studio.input-menu-items;
                 hint-clickable: true;
@@ -1941,18 +2032,22 @@ export component AppWindow inherits Window {
             if cm.m == 11: LaneToolMenu {
                 x: root.width - 5.5px - 3.4px - self.width; y: min(cm.lane-y + 25.5px, root.height - 5px - self.height);
             }
-            if cm.m != 11: DropMenu {
+            if cm.m == 13: WayMenu {
+                x: 22.5px; y: root.height - 5px - 59.5px - 5.1px - self.height;
+                active: Studio.composer-quick ? 2 : 1;
+                picked(i) => { Studio.clip-menu-pick(i - 1); }
+            }
+            if cm.m != 11 && cm.m != 13: DropMenu {
                 row-h: cm.m <= 2 ? 18.7px : 20.4px;
                 text-size: cm.m <= 2 ? 9.35px : 10.2px;
                 check: cm.m == 3 || cm.m >= 6;
                 max-rows: cm.m == 5 || cm.m >= 8 ? 12 : 99;
                 section: cm.m == 3 ? 4 : cm.m == 7 ? 6 : -1;
-                width: cm.m <= 1 ? 47.6px : cm.m == 2 ? 56px : cm.m == 3 || cm.m == 12 ? 108px : cm.m == 4 || cm.m == 5 ? 114px : cm.m == 8 ? 60px : cm.m == 9 ? 150px : cm.m == 10 ? 105px : cm.m == 13 ? 146px : 72px;
-                x: cm.m == 13 ? 22.5px : cm.m == 10 ? 260px + 3.4px : cm.m == 12 ? 260px + 387px : cm.m >= 8 ? 260px + 883.5px : cm.m == 0 ? 260px + 206.2px : cm.m == 1 ? 260px + 273.95px : cm.m == 2 ? 260px + 347.6px : cm.m == 3 ? 260px + 550.5px : cm.m == 4 ? 15.5px
+                width: cm.m <= 1 ? 47.6px : cm.m == 2 ? 56px : cm.m == 3 || cm.m == 12 ? 108px : cm.m == 4 || cm.m == 5 ? 114px : cm.m == 8 ? 60px : cm.m == 9 ? 150px : cm.m == 10 ? 105px : 72px;
+                x: cm.m == 10 ? 260px + 3.4px : cm.m == 12 ? 260px + 387px : cm.m >= 8 ? 260px + 883.5px : cm.m == 0 ? 260px + 206.2px : cm.m == 1 ? 260px + 273.95px : cm.m == 2 ? 260px + 347.6px : cm.m == 3 ? 260px + 550.5px : cm.m == 4 ? 15.5px
                     : cm.m == 6 ? 260px + 211.5px : cm.m == 7 ? 260px + 264px : Studio.composer-drums ? 15.5px : 135.5px;
                 y: cm.m <= 2 ? cm.bp-y + 27px + 24.4px
                     : cm.m == 10 ? cm.lane-y + 1.7px - self.height
-                    : cm.m == 13 ? root.height - 5px - 59.5px - 5.1px - self.height
                     : cm.m == 3 || cm.m >= 6 ? root.height - 5px - 24.5px + 7px - 10.2px - self.height
                     : cm.bp-y + cm.fy + 20.4px + self.height <= root.height - 5px ? cm.bp-y + cm.fy + 20.4px : cm.bp-y + cm.fy - 5.1px - self.height;
                 picked(i) => { Studio.clip-menu-pick(i); }

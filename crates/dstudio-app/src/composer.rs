@@ -2,12 +2,13 @@
 //! Controls, the description and the button that makes patterns, backed by DStudio's own library (`dstudio_core::library`; no online
 //! service is called). Every action is one `SetComposer` command, so one undo step.
 //!
-//! A MIDI clip lists the Type's set (Chords, Bass, Lead, Arp); a pattern clip
+//! A MIDI clip lists the Type's set (Chords, Pads, Bass, Lead, Arp); a pattern clip
 //! (Drum Rack) lists drum grooves and shows Genre only. Loading a row plays it
 //! in place of the clip's own notes, which the card keeps behind its Original pill.
 //!
-//! The description is read by its words (`dstudio_core::steer`), or, when the strip says so, sent
-//! to the Assistant with the clip as its context.
+//! The strip's menu picks how patterns are made. Detailed has the description: with an API key it
+//! goes to the Assistant with the clip as its context, without one it is read by its words
+//! (`dstudio_core::steer`). Quick has one button and goes by the fields and the Controls alone.
 //!
 //! Shape tab (MIDI clips): the rack and its curves are in `devices_ui/shape_rack.rs`. Each
 //! part, and the kept notes, keep their own Shape; a loaded pattern plays under it.
@@ -22,8 +23,8 @@ use dstudio_core::{ClipId, Command, PPQ};
 use slint::{Model, VecModel};
 use std::rc::Rc;
 
-/// How the button makes patterns: from the library, or by asking the Assistant.
-pub(crate) const WAYS: [&str; 2] = ["Library", "Assistant"];
+/// The strip's menu: how patterns are made.
+pub(crate) const WAYS: [&str; 2] = ["Detailed", "Quick"];
 
 /// What a slider callback does (`Studio.composer-control`); any other op sets the value.
 pub(crate) mod control_op {
@@ -34,8 +35,8 @@ pub(crate) mod control_op {
 /// The foot's view state; the Controls themselves are saved with the clip.
 #[derive(Default)]
 pub struct ComposerUi {
-    /// Ask the Assistant instead of the library.
-    pub ask: bool,
+    /// The strip says Quick: no description.
+    pub quick: bool,
     pub text: String,
     pub controls_open: bool,
     pub controls: Rc<VecModel<crate::PatternControl>>,
@@ -54,6 +55,36 @@ pub struct RowView {
 }
 
 const PREVIEW_MAX: usize = 96;
+
+/// The value a slider callback sets a control to. The middle holds a little, so a control is easy
+/// to put back.
+pub(crate) fn control_value(op: i32, value: f32) -> i32 {
+    let to = if op == control_op::RESET { 0 } else { ((2.0 * value - 1.0) * steer::MAX as f32).round() as i32 };
+    if to.abs() < 6 { 0 } else { to }
+}
+
+/// The sliders of `controls`. Rows are changed in place: a new model would take the slider from
+/// under a drag.
+pub(crate) fn push_controls(model: &VecModel<crate::PatternControl>, controls: &[(Control, i8)]) {
+    let rows =
+        controls.iter().map(|&(c, v)| crate::PatternControl { label: c.label().into(), value: v as f32 / steer::MAX as f32 / 2.0 + 0.5 });
+    if model.row_count() != controls.len() {
+        model.set_vec(rows.collect::<Vec<_>>());
+        return;
+    }
+    for (i, row) in rows.enumerate() {
+        if model.row_data(i).as_ref() != Some(&row) {
+            model.set_row_data(i, row);
+        }
+    }
+}
+
+/// The Controls that are set, in words for the Assistant.
+pub(crate) fn controls_said(which: &[Control], controls: &Controls) -> String {
+    let said = |&k: &Control| (controls.get(k) != 0).then(|| format!("{} {:+}", k.label().to_lowercase(), controls.get(k)));
+    let set: Vec<String> = which.iter().filter_map(said).collect();
+    if set.is_empty() { String::new() } else { format!(" ({}, each from -100 to +100)", set.join(", ")) }
+}
 
 pub struct SidebarView {
     pub drums: bool,
@@ -196,16 +227,15 @@ impl Controller {
     /// Controls and what the description says; its genre wins over the Genre field's.
     pub fn composer_create(&mut self) {
         let Some(c) = self.composer_clip() else { return };
-        if self.composer_ui.ask {
+        let text = if self.composer_ui.quick { "" } else { self.composer_ui.text.trim() };
+        if !text.is_empty() && self.provider.available() {
             self.composer_ask(&c);
             return;
         }
+        let text = text.to_string();
         let mut comp = self.composer_keeping(&c);
         let part = if Self::is_drum_clip(&c) { None } else { Some(comp.part) };
-        let wish = steer::read_wish(&self.composer_ui.text, part);
-        if wish.is_empty() && !self.composer_ui.text.trim().is_empty() {
-            self.set_status("Create found no genre, style or feel in the description. The Assistant reads whole sentences.", 6);
-        }
+        let wish = self.read_wish(&text, part);
         let set = comp.set_for(part).map_or(0, |m| m.set + 1);
         comp.made.retain(|m| m.part != part);
         let made = MadeSet {
@@ -223,23 +253,26 @@ impl Controller {
         self.commit_composer(&c, ComposerEdit::Create, comp, first);
     }
 
+    /// What a description says by its words, with a note when that is nothing.
+    pub(crate) fn read_wish(&mut self, text: &str, part: Option<PartType>) -> steer::Wish {
+        let wish = steer::read_wish(text, part);
+        if wish.is_empty() && !text.trim().is_empty() {
+            self.set_status(
+                "Create found no genre, style or feel in the description. With an API key the Assistant reads whole sentences.",
+                6,
+            );
+        }
+        wish
+    }
+
     /// The Assistant writes the part (in Assist mode, whatever the panel's): told the clip, Type, Genre and Controls.
     fn composer_ask(&mut self, c: &MidiClip) {
         let text = self.composer_ui.text.trim().to_string();
-        if text.is_empty() {
-            self.set_status("Describe the part for the Assistant first", 4);
-            return;
-        }
         let comp = c.composer.clone().unwrap_or_default();
         let drums = Self::is_drum_clip(c);
         let kind = if drums { "drum groove".into() } else { format!("{} part", comp.part.label().to_lowercase()) };
         let genre = if comp.genre == 0 { String::new() } else { format!(" in a {} style", library::GENRES[comp.genre as usize]) };
-        let set: Vec<String> = Self::controls_of(drums)
-            .iter()
-            .filter(|&&k| comp.controls.get(k) != 0)
-            .map(|&k| format!("{} {:+}", k.label().to_lowercase(), comp.controls.get(k)))
-            .collect();
-        let controls = if set.is_empty() { String::new() } else { format!(" ({}, each from -100 to +100)", set.join(", ")) };
+        let controls = controls_said(Self::controls_of(drums), &comp.controls);
         self.ask_about_clip(c.id);
         if self.assistant_do(&format!("Write a {kind}{genre}{controls} in this clip, in place of its notes: {text}")) {
             self.composer_ui.text.clear();
@@ -247,9 +280,9 @@ impl Controller {
         self.ui_dirty = true;
     }
 
-    /// The strip's menu: the library or the Assistant.
-    pub(crate) fn composer_way(&mut self, ask: bool) {
-        self.composer_ui.ask = ask;
+    /// The strip's menu (`WAYS`).
+    pub(crate) fn composer_way(&mut self, quick: bool) {
+        self.composer_ui.quick = quick;
         self.ui_dirty = true;
     }
 
@@ -278,12 +311,8 @@ impl Controller {
         let Some(c) = self.composer_clip() else { return };
         let Some(&control) = Self::controls_of(Self::is_drum_clip(&c)).get(i.max(0) as usize) else { return };
         let mut comp = c.composer.clone().unwrap_or_default();
-        let max = steer::MAX as f32;
-        let to = if op == control_op::RESET { 0 } else { ((2.0 * value - 1.0) * max).round() as i32 };
-        // The middle holds a little, so a control is easy to put back.
-        let to = if to.abs() < 6 { 0 } else { to };
         let old: Controls = comp.controls;
-        comp.controls.set(control, to);
+        comp.controls.set(control, control_value(op, value));
         if comp.controls != old {
             self.execute(Command::SetComposer {
                 clip: c.id,
@@ -298,29 +327,20 @@ impl Controller {
         }
     }
 
+    /// Who reads the description of a Detailed part (Patterns tab, Smart Fill box).
+    pub(crate) fn push_words_hint(&self, s: &crate::Studio) {
+        s.set_composer_words_hint(if self.provider.available() { "Ask the Assistant" } else { "In your own words" }.into());
+    }
+
     pub(crate) fn push_composer_foot(&self, s: &crate::Studio, controls: &[(Control, i8)]) {
         let ui = &self.composer_ui;
-        s.set_composer_ask(ui.ask);
-        s.set_composer_ask_text(WAYS[ui.ask as usize].into());
-        s.set_composer_ask_hint(if ui.ask { "Write it for me" } else { "Made in Device" }.into());
-        s.set_composer_hint(if ui.ask { "Describe the part" } else { "Describe (optional)" }.into());
+        s.set_composer_quick(ui.quick);
+        self.push_words_hint(s);
         if s.get_composer_text() != ui.text.as_str() {
             s.set_composer_text(ui.text.as_str().into());
         }
         s.set_composer_controls_open(ui.controls_open);
-        let rows = controls
-            .iter()
-            .map(|&(c, v)| crate::PatternControl { label: c.label().into(), value: v as f32 / steer::MAX as f32 / 2.0 + 0.5 });
-        // Rows are changed in place: a new model would take the slider from under a drag.
-        if ui.controls.row_count() == controls.len() {
-            for (i, row) in rows.enumerate() {
-                if ui.controls.row_data(i).as_ref() != Some(&row) {
-                    ui.controls.set_row_data(i, row);
-                }
-            }
-        } else {
-            ui.controls.set_vec(rows.collect::<Vec<_>>());
-        }
+        push_controls(&ui.controls, controls);
     }
 
     /// Click a list row: it plays in place of the clip.

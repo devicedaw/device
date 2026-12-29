@@ -1161,7 +1161,7 @@ notes from MIDI clips. The clip is rendered as Consolidate renders it, on a work
 
 `steer.rs` in the core bends the notes a pattern style has written: eight Controls, and `read_wish` turns a description into
 Controls, a genre and a style. A made set stores them, so its patterns come out the same when the project opens. The app's part
-is `composer.rs`; with **Assistant** picked, the request goes the same way as Smart Fill's.
+is `composer.rs`; a request to the Assistant goes the same way as Smart Fill's.
 
 ### 2026-12-27: audio to MIDI (spec 054)
 
@@ -1262,3 +1262,11 @@ of the schema other apps get (`project_tool_schema`).
 Marquee tool. `shown_clip` is a clip the editors show without it being selected. `smart_press`, `smart_move` and `smart_release` turn a
 selection box that stays on one empty lane into a marked range for Smart Fill. The timeline draws the range itself (`RangeVis`),
 under notes and waveforms. Audio and MIDI clips share `clip_box`.
+
+### 2026-12-29: the Smart Fill box (spec 070)
+
+Record in the box starts a `LanePass`. While it runs, `Controller::loop_now` answers for the project's loop, so the engine, the ruler and
+the takes go round the marked bars and nothing has to be put back afterwards. `smart_pass_tick` ends the pass with the bars; the few
+milliseconds a UI tick is late are cut from the audio in `finish_recorded` and from the notes by `Recorded::fit`. `PassEnd` carries the
+pass to the takes that load on a worker, so `smart_landed` can select what came of it. The Patterns tab and the box share `WayMenu` and
+`ControlSliders`. `PartType::Pads` is the last variant because a part's number is part of what its sets are made from.

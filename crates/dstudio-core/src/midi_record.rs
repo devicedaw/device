@@ -151,6 +151,22 @@ pub struct Recorded {
     pub span: (Ticks, Ticks),
 }
 
+impl Recorded {
+    /// The recording as a clip that fills `start..end`: notes begun outside go, and one that rings
+    /// on past the end stops there.
+    pub fn fit(&mut self, start: Ticks, end: Ticks) {
+        let shift = start - self.clip.start;
+        let length = end - start;
+        for n in &mut self.clip.notes {
+            n.start -= shift;
+            n.length = n.length.min(length - n.start);
+        }
+        self.clip.notes.retain(|n| n.start >= 0 && n.length > 0);
+        (self.clip.start, self.clip.length) = (start, length);
+        self.span = (self.span.0.max(start), self.span.1.min(end));
+    }
+}
+
 /// The recording of each track (in track order), each holding every note of the pass. `tracks`
 /// are the instrument tracks that were armed when the pass started (the ones that received its
 /// notes); tracks deleted or no longer instrument tracks since are skipped. Empty when nothing

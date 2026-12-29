@@ -353,11 +353,22 @@ impl Steer<'_> {
         }
     }
 
-    /// Up: notes on a beat (bar lines aside) move half a beat on. Down: notes between the beats
-    /// move back to theirs.
+    /// Up: notes on a beat (bar lines aside) move half a beat on; chords that only change on bar
+    /// lines come in half a beat early. Down: notes between the beats move back to theirs.
     fn offbeat(&self, v: &mut Vec<Onset>) {
         let f = self.controls.amount(Control::Offbeat);
         if f == 0.0 {
+            return;
+        }
+        if f > 0.0 && v.iter().all(|o| o.start % self.bar == 0) {
+            for i in 1..v.len() {
+                if self.chance(Control::Offbeat, i) < f {
+                    v[i].start -= HALF;
+                    v[i].notes.iter_mut().for_each(|n| n.length += HALF);
+                    let room = v[i].start - v[i - 1].start;
+                    v[i - 1].notes.iter_mut().for_each(|n| n.length = n.length.min(room));
+                }
+            }
             return;
         }
         let mut taken: Vec<Ticks> = v.iter().map(|o| o.start).collect();

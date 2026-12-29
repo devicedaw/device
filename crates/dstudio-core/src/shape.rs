@@ -423,16 +423,16 @@ fn polyphonic(notes: &[Note]) -> bool {
     v.windows(2).any(|w| w[1].start == w[0].start || w[1].start + PPQ / 8 < w[0].start + w[0].length)
 }
 
-/// Whether Voices has anything to add: a single line that is not a bass line or chords.
+/// Whether Voices has anything to add: a single line that is not a bass line, chords or pads.
 pub fn has_voices(notes: &[Note], part: Option<PartType>) -> bool {
-    !matches!(part, Some(PartType::Bass | PartType::Chords)) && !notes.is_empty() && !polyphonic(notes)
+    part.is_none_or(|p| p != PartType::Bass && !p.is_harmony()) && !notes.is_empty() && !polyphonic(notes)
 }
 
-/// Whether the chord controls (Air, Sub, Spread, Tension, Inversion) apply: chords,
+/// Whether the chord controls (Air, Sub, Spread, Tension, Inversion) apply: chords, pads,
 /// or kept notes that play several at once.
 pub fn has_harmony(notes: &[Note], part: Option<PartType>) -> bool {
     match part {
-        Some(p) => p == PartType::Chords,
+        Some(p) => p.is_harmony(),
         None => polyphonic(notes),
     }
 }
@@ -472,7 +472,7 @@ pub fn apply(notes: &[Note], shape: &Shape, part: Option<PartType>, key: Option<
         v = harmonise(&v, shape, scale);
     }
     if on(ShapeKey::Density) || on(ShapeKey::Vary) {
-        v = thin(&v, shape, part == Some(PartType::Chords) || (part.is_none() && polyphonic(&v)));
+        v = thin(&v, shape, part.is_some_and(PartType::is_harmony) || (part.is_none() && polyphonic(&v)));
     }
     if on(ShapeKey::Octave) {
         shift_octaves(&mut v, |start| 12 * (shape.index_at(ShapeKey::Octave, beat(start)) as i32 - MAX_OCTAVE as i32));

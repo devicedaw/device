@@ -60,7 +60,7 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
 - **Timeline.** Double-click an empty spot on an instrument track to make a MIDI clip there (or right-click it, or
   use Create › MIDI Clip), import audio, move and trim clips, loop a range, and play against a metronome.
   Drag along an empty stretch of a track to fill it with a part from the pattern library (or describe one for the
-  assistant to write), or to record straight into it. With Smart Fill on, a click on an empty bar does the same.
+  assistant to write), or to record those bars, once or round and round. With Smart Fill on, a click on an empty bar does the same.
   A clip moves by its title. Drag over its body, across tracks if you like, to mark a stretch of time, then delete, cut,
   copy, paste, duplicate, split or loop it with the usual keys. A click there puts the playhead at that spot.
   ⌘-click or ⇧-click track headers to select several and edit them together.
