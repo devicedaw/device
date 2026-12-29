@@ -136,11 +136,14 @@ impl Controller {
         }
     }
 
-    /// Delete the selected tracks. A group's tracks stay, unless they are selected too.
+    /// Delete the selected tracks, a group with everything in it (Ungroup keeps its tracks).
     pub fn delete_tracks(&mut self) {
-        let ids = self.selected_tracks();
-        let Some(first) = ids.first().and_then(|&t| self.project().track_index(t)) else { return };
-        let mut commands: Vec<Command> = ids.into_iter().map(|track| Command::RemoveTrack { track }).collect();
+        let p = self.project();
+        let ids = outermost(p, &self.selected_tracks());
+        let Some(first) = ids.first().and_then(|&t| p.track_index(t)) else { return };
+        // What is inside goes first: a group that is removed hands its tracks on.
+        let all = ids.iter().flat_map(|&t| p.group_contents(t).map(|t| t.id).chain([t]));
+        let mut commands: Vec<Command> = all.map(|track| Command::RemoveTrack { track }).collect();
         let done = if commands.len() == 1 {
             self.execute(commands.remove(0))
         } else {
@@ -186,6 +189,20 @@ mod tests {
         assert_eq!(c.selected_tracks(), t[2..], "a second range starts where the first did");
         c.track_click(t[0], false, false);
         assert_eq!(c.selected_tracks(), [t[0]]);
+    }
+
+    #[test]
+    fn deleting_a_group_takes_its_tracks_and_undo_selects_them_again() {
+        let (mut c, t) = four_tracks();
+        c.group_tracks(&t[1..3]);
+        let group = c.selected_track.unwrap();
+        c.select_track(group);
+        c.delete_tracks();
+        assert_eq!((order(&c), c.selected_track), (vec![1, 4], Some(t[3])), "the next track is selected");
+        c.select_track(t[0]);
+        c.undo();
+        assert_eq!(order(&c), [1, group.0, 2, 3, 4]);
+        assert_eq!((c.selected_tracks(), c.selected_track), (vec![group, t[1], t[2]], Some(group)));
     }
 
     #[test]

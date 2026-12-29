@@ -7,7 +7,8 @@
 
 use crate::controller::{ClipboardItem, Controller};
 use crate::timeline::ClipVis;
-use dstudio_core::{ClipId, Command, PPQ, Ticks, TrackId};
+use dstudio_core::{AudioLoop, ClipId, Command, PPQ, Project, Ticks, TrackId};
+use std::collections::{HashMap, HashSet};
 
 /// Pointer travel (px) before a press on empty lane space becomes a selection box.
 pub const BOX_START: f32 = 4.0;
@@ -85,7 +86,51 @@ impl Nudge {
     }
 }
 
+/// Where a clip stands and how much of its material it plays.
+type Place = (TrackId, Ticks, u64, u64, Option<AudioLoop>);
+
+/// The tracks and clips of a project, to tell what an undone or redone step brings back or changes.
+pub(crate) struct Placed {
+    tracks: HashSet<TrackId>,
+    clips: HashMap<ClipId, Place>,
+}
+
+impl Placed {
+    pub fn of(p: &Project) -> Self {
+        Placed { tracks: p.tracks.iter().map(|t| t.id).collect(), clips: places(p).collect() }
+    }
+}
+
+fn places(p: &Project) -> impl Iterator<Item = (ClipId, Place)> {
+    p.tracks.iter().flat_map(|t| {
+        let audio = t.clips.iter().map(|c| (c.id, (t.id, c.start, c.source_offset, c.source_length, c.clip_loop)));
+        audio.chain(t.midi_clips.iter().map(|c| (c.id, (t.id, c.start, 0, c.length as u64, None))))
+    })
+}
+
 impl Controller {
+    /// After an undo or a redo: select the tracks it brought back, and the clips it brought back, moved or
+    /// resized. A step that did none of this leaves the selection alone. The bottom panel keeps its tab.
+    pub(crate) fn select_changed(&mut self, before: &Placed) {
+        let p = self.project();
+        let tracks: Vec<TrackId> = p.tracks.iter().map(|t| t.id).filter(|t| !before.tracks.contains(t)).collect();
+        let clips: Vec<ClipId> = places(p).filter(|(id, at)| before.clips.get(id) != Some(at)).map(|(id, _)| id).collect();
+        let tab = self.bottom_tab;
+        match tracks.split_first() {
+            Some((&lead, others)) => {
+                self.select_tracks(lead, others.to_vec());
+                // Their clips are on several tracks, and the tracks stay selected with them.
+                if let Some((&first, rest)) = clips.split_first() {
+                    self.select_clip(Some(first));
+                    self.extra_clips = rest.to_vec();
+                }
+            }
+            None if !clips.is_empty() => self.set_clip_selection(clips),
+            None => return,
+        }
+        self.set_bottom_tab(tab);
+    }
+
     /// Every selected clip, the focused one first.
     pub fn selected_clips(&self) -> Vec<ClipId> {
         let shown_only = self.shown_clip == self.selected_clip;
@@ -574,6 +619,37 @@ mod tests {
         assert_eq!(group_offset(0, -1, &clips, &kinds), (0, 0));
         // A clip alone on track 0 can go to track 1 (same kind).
         assert_eq!(group_offset(0, 1, &[(0, 0)], &kinds), (0, 1));
+    }
+
+    #[test]
+    fn undo_and_redo_select_the_clips_they_bring_back_or_move() {
+        use dstudio_core::{MidiClip, Track};
+        let engine = std::sync::Arc::new(dstudio_engine::Engine::new(dstudio_engine::Config::default()).unwrap());
+        let mut c = Controller::new(engine, Project::empty("Song"));
+        let track = |id, name| Track::new(TrackId(id), Instrument, name, dstudio_core::ColorIndex::FIRST);
+        let mut keys = track(1, "Keys");
+        keys.midi_clips = [0, 4].map(|b| MidiClip { id: ClipId(10 + b as u64), ..MidiClip::empty(b * PPQ, 4 * PPQ) }).to_vec();
+        for t in [keys, track(2, "Bass")] {
+            assert!(c.execute(Command::AddTrack { index: None, track: t }));
+        }
+        c.set_clip_selection(vec![ClipId(10), ClipId(14)]);
+        c.delete_selection();
+        c.select_track(TrackId(2));
+        let tab = c.bottom_tab;
+        c.undo();
+        assert_eq!(c.selected_clips(), [ClipId(10), ClipId(14)]);
+        assert_eq!(c.bottom_tab, tab, "the bottom panel stays as it was");
+        assert!(c.execute(Command::MoveMidiClip { clip: ClipId(14), track: TrackId(1), start: 8 * PPQ }));
+        c.select_track(TrackId(2));
+        c.undo();
+        assert_eq!(c.selected_clips(), [ClipId(14)]);
+        c.select_track(TrackId(2));
+        c.redo();
+        assert_eq!(c.selected_clips(), [ClipId(14)]);
+        c.toggle_mute(TrackId(2));
+        c.select_track(TrackId(2));
+        c.undo();
+        assert_eq!((c.selected_track, c.selected_clips()), (Some(TrackId(2)), vec![]), "a mute has no clips to show");
     }
 
     #[test]

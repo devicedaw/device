@@ -12,6 +12,7 @@ use crate::clip_editor::pianoroll::{self, PrState};
 use crate::devices_ui::synth::SynthUi;
 use crate::mixer::{self, Ballistics, MASTER_METER_ID};
 use crate::peaks::{L0_FRAMES, PeakStore, Pyramid};
+use crate::selection::Placed;
 use crate::takes::Folder;
 use crate::timeline::{self, ClipVis, Hit, TrackVis, View, Zone};
 pub(crate) use crate::ui_helpers::{
@@ -1260,9 +1261,11 @@ impl Controller {
         }
         self.synth.drop_gesture();
         self.auto.sel = None;
+        let before = Placed::of(self.project());
         match self.doc.undo() {
             Ok(true) => {
                 self.after_change();
+                self.select_changed(&before);
                 Ok(true)
             }
             Ok(false) => Ok(false),
@@ -1280,9 +1283,11 @@ impl Controller {
         }
         self.synth.drop_gesture();
         self.auto.sel = None;
+        let before = Placed::of(self.project());
         match self.doc.redo() {
             Ok(true) => {
                 self.after_change();
+                self.select_changed(&before);
                 Ok(true)
             }
             Ok(false) => Ok(false),
