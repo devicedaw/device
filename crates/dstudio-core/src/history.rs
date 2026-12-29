@@ -478,7 +478,7 @@ mod dirty_tests {
 mod failing_entry_tests {
     use super::{Document, Entry, Origin};
     use crate::command::Command;
-    use crate::model::{Project, Ticks, TrackId};
+    use crate::model::{Project, TrackId};
     use std::time::{Instant, SystemTime};
 
     #[test]
