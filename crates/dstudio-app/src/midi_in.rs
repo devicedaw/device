@@ -250,6 +250,12 @@ impl Controller {
             made.iter_mut().for_each(|r| r.fit(l.start, l.end));
             made.retain(|r| !r.clip.notes.is_empty());
         }
+        // The rounds of a loop that become takes are called by their numbers.
+        let takes = self.settings.prefs.midi_record == midi_record::RecordMode::Replace;
+        let name = crate::recording::recording_name("MIDI");
+        for r in made.iter_mut().filter(|r| !takes || r.rounds.is_none()) {
+            r.clip.name.clone_from(&name);
+        }
         made
     }
 

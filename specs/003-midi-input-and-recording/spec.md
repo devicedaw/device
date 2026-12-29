@@ -42,7 +42,7 @@ playback and recording. While recording, each armed instrument track shows a red
 that grows with the playhead, with the notes drawn as they are played. Stop ends the pass, and
 each armed instrument track that received notes gets a new MIDI clip:
 
-- named after the track, starting at the bar where recording started and ending at the bar after
+- named after the time it was made ("MIDI Recording 3:34:36 PM"), starting at the bar where recording started and ending at the bar after
   the last note or the stop position, whichever is later;
 - holding every note played, with its velocity, at the position it was heard (the output latency
   of the audio device is compensated). Notes still held at stop end at the stop position;
