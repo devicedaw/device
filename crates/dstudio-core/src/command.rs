@@ -1176,7 +1176,7 @@ fn set_project_key(p: &mut Project, key: Option<ProjectKey>) -> Result<Command, 
     Ok(Command::SetProjectKey { key: old })
 }
 
-fn set_loop(p: &mut Project, enabled: bool, start: Ticks, end: Ticks) -> Result<Command, EditError> {
+pub(crate) fn set_loop(p: &mut Project, enabled: bool, start: Ticks, end: Ticks) -> Result<Command, EditError> {
     if !(0..=MAX_TICKS).contains(&start) || end <= start || end > 2 * MAX_TICKS {
         return Err(invalid("loop", format!("requires 0 <= start <= {MAX_TICKS} and start < end <= {}", 2 * MAX_TICKS)));
     }

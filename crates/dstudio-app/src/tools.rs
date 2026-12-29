@@ -283,15 +283,11 @@ impl Controller {
         }
     }
 
-    /// ⌘L with a range: loop it.
+    /// ⌘L with a range: loop it. Again: turn the loop off.
     pub fn range_loop(&mut self) {
-        let Some(r) = self.tools.range.clone() else { return };
-        let tr = &self.project().transport;
-        if tr.loop_enabled && tr.loop_start == r.start && tr.loop_end == r.end {
-            return;
+        if let Some((start, end)) = self.tools.range.as_ref().map(|r| (r.start, r.end)) {
+            self.toggle_loop_over(start, end);
         }
-        self.doc.seal_coalescing();
-        self.execute(Command::SetLoop { enabled: true, start: r.start, end: r.end });
     }
 
     /// The range as the timeline draws it.
@@ -393,6 +389,25 @@ mod tests {
         assert_eq!(c.selected_clips(), [ClipId(11)]);
         c.undo();
         assert_eq!(c.project().tracks.iter().map(|t| (t.midi_clips.len(), t.midi_clips[0].end() / PPQ)).collect::<Vec<_>>(), [(1, 8); 2]);
+    }
+
+    #[test]
+    fn select_all_loop_and_a_click_below_the_tracks() {
+        let mut c = controller();
+        c.select_all_clips();
+        assert_eq!(c.selected_clips(), [ClipId(11), ClipId(12)]);
+
+        // ⌘L loops them, and turns that loop off again. Undo doesn't touch it.
+        let steps = c.doc.undo_depth();
+        let loops = |c: &Controller| (c.project().transport.loop_enabled, c.project().transport.loop_start, c.project().transport.loop_end);
+        c.loop_selection();
+        assert_eq!(loops(&c), (true, 0, 8 * PPQ));
+        c.loop_selection();
+        assert_eq!((loops(&c), c.doc.undo_depth()), ((false, 0, 8 * PPQ), steps));
+
+        let below = c.view.track_top(1) + 200.0;
+        drag(&mut c, (6.0, below), (6.0, below));
+        assert_eq!((c.selected_clips(), c.selected_track, c.playhead_ticks()), (vec![], None, 6 * PPQ));
     }
 
     #[test]

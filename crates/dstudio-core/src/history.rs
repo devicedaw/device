@@ -1,7 +1,7 @@
 //! Undo/redo history built on invertible [`Command`]s.
 
 use crate::command::{Command, EditError};
-use crate::model::{Project, TrackId};
+use crate::model::{Project, Ticks, TrackId};
 use std::time::{Duration, Instant, SystemTime};
 
 #[derive(Debug, Clone)]
@@ -249,6 +249,17 @@ impl Document {
         Ok(())
     }
 
+    /// Moves the loop range, or turns it on or off. It says what you listen to, not what the song
+    /// is: like the playhead, undo leaves it alone.
+    pub fn set_loop(&mut self, enabled: bool, start: Ticks, end: Ticks) -> Result<(), EditError> {
+        let t = &self.project.transport;
+        if (t.loop_enabled, t.loop_start, t.loop_end) != (enabled, start, end) {
+            crate::command::set_loop(&mut self.project, enabled, start, end)?;
+            self.revision += 1;
+        }
+        Ok(())
+    }
+
     /// Folds track `track`'s row to one line, or opens it again. A view change, like
     /// [Self::set_track_height].
     pub fn set_track_slim(&mut self, track: TrackId, slim: bool) -> Result<(), EditError> {
@@ -467,7 +478,7 @@ mod dirty_tests {
 mod failing_entry_tests {
     use super::{Document, Entry, Origin};
     use crate::command::Command;
-    use crate::model::{Project, TrackId};
+    use crate::model::{Project, Ticks, TrackId};
     use std::time::{Instant, SystemTime};
 
     #[test]

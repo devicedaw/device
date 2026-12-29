@@ -426,6 +426,7 @@ pub struct Controller {
     /// Selection box being drawn over the lanes (src/selection.rs).
     pub(crate) marquee: Option<crate::selection::Marquee>,
     pub view: View,
+    pub(crate) fit_back: crate::fit::FitBack,
     pub lanes_size: (f32, f32),
     drag: Option<Drag>,
     /// Track-height drag preview (src/splitters.rs).
@@ -701,6 +702,7 @@ impl Controller {
             extra_clips: Vec::new(),
             marquee: None,
             view: View::default(),
+            fit_back: Default::default(),
             lanes_size: (983.0, 398.5),
             drag: None,
             track_resize: None,
@@ -1239,11 +1241,22 @@ impl Controller {
             return;
         }
         let tr = self.doc.project().transport.clone();
-        let cmd = Command::SetLoop { enabled: !tr.loop_enabled, start: tr.loop_start, end: tr.loop_end };
-        match self.doc.execute(cmd, Origin::User) {
+        self.set_loop(!tr.loop_enabled, tr.loop_start, tr.loop_end);
+    }
+
+    /// The song's loop range, and whether it is on. Not an undo step.
+    pub(crate) fn set_loop(&mut self, enabled: bool, start: Ticks, end: Ticks) {
+        match self.doc.set_loop(enabled, start, end) {
             Ok(()) => self.after_change(),
             Err(e) => self.set_status(format!("Loop: {e}"), 4),
         }
+    }
+
+    /// ⌘L: loop from `start` to `end`, or turn the loop off when it plays just that.
+    pub(crate) fn toggle_loop_over(&mut self, start: Ticks, end: Ticks) {
+        let t = &self.project().transport;
+        let on = !(t.loop_enabled && (t.loop_start, t.loop_end) == (start, end));
+        self.set_loop(on, start, end);
     }
 
     pub fn toggle_metronome(&mut self) {
@@ -1268,7 +1281,7 @@ impl Controller {
         }
         self.synth.drop_gesture();
         self.auto.sel = None;
-        let before = Placed::of(self.project());
+        let before = Placed::of(self.project(), self.pr_clip());
         match self.doc.undo() {
             Ok(true) => {
                 self.after_change();
@@ -1290,7 +1303,7 @@ impl Controller {
         }
         self.synth.drop_gesture();
         self.auto.sel = None;
-        let before = Placed::of(self.project());
+        let before = Placed::of(self.project(), self.pr_clip());
         match self.doc.redo() {
             Ok(true) => {
                 self.after_change();
@@ -1429,7 +1442,7 @@ impl Controller {
         self.add_audio_track_at(None)
     }
 
-    /// ⌘L with clips or a section selected: loop exactly that span and turn the loop on.
+    /// ⌘L with clips or a section selected: loop exactly that span. Again: turn the loop off.
     pub fn loop_selection(&mut self) {
         let p = self.project();
         let span = if let Some(i) = self.selected_section.and_then(|s| p.section_index(s)) {
@@ -1445,12 +1458,7 @@ impl Controller {
             self.toggle_loop();
             return;
         };
-        let tr = &p.transport;
-        if tr.loop_enabled && tr.loop_start == start && tr.loop_end == end {
-            return;
-        }
-        self.doc.seal_coalescing();
-        self.execute(Command::SetLoop { enabled: true, start, end });
+        self.toggle_loop_over(start, end);
     }
 
     pub fn delete_selection(&mut self) {
@@ -2442,11 +2450,12 @@ impl Controller {
                     }
                     Hit::Empty => {
                         if !shift {
-                            self.select_clip(None);
+                            self.select_nothing();
                         }
                         self.pr.focused = false;
                         self.smart_dismiss();
                         self.range_clear();
+                        self.seek_beats(self.snapped_beat(x));
                         self.marquee_press(x, y, shift);
                     }
                     Hit::Master => {}
@@ -2600,7 +2609,7 @@ impl Controller {
                     Some(Drag::Move { orig_start, start, new_track: true, .. }) => self.copy_clips_to_new_tracks(start - orig_start),
                     Some(Drag::LoopRegion { orig, cur, .. }) if orig != cur => {
                         let enabled = self.project().transport.loop_enabled;
-                        self.execute(Command::SetLoop { enabled, start: cur.0, end: cur.1 });
+                        self.set_loop(enabled, cur.0, cur.1);
                     }
                     Some(Drag::Move { orig_track, orig_start, track, start, .. }) if !self.extra_clips.is_empty() => {
                         if (track, start) != (orig_track, orig_start) {

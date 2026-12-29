@@ -95,6 +95,7 @@ pub(crate) fn app_keymap() -> Keymap {
         ("view.toggle_mixer", &["primary+alt+m"][..]),
         ("view.toggle_assistant", &["primary+k", "primary+shift+a"][..]),
         ("view.escape", &["escape"][..]),
+        ("clip.select_all", &["primary+a"][..]),
     ] {
         let chords = chords.iter().map(|c| Chord::parse(c).expect("valid chord")).collect();
         k.bindings.push(Binding { action: action.into(), chords, when: Condition::Always });
@@ -308,6 +309,7 @@ pub(crate) fn run_action(ctl: &Ctl, action: &str) -> bool {
             let mut c = ctl.borrow_mut();
             if c.chords_selected() { c.chords_split(None) } else { c.split_clip() }
         }
+        "clip.select_all" => ctl.borrow_mut().select_all_clips(),
         "clip.mute" => ctl.borrow_mut().toggle_clip_disabled(),
         "clip.cut" => {
             let mut c = ctl.borrow_mut();
@@ -469,6 +471,9 @@ pub(crate) fn run_action(ctl: &Ctl, action: &str) -> bool {
             c.tool_menu_dismiss();
             if c.smart_close() || (!popup_open && c.walk_close()) {
                 return true;
+            }
+            if !popup_open && c.tools.range.is_none() {
+                c.let_go();
             }
             c.range_clear();
             c.effect_select_clear();

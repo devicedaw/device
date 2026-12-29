@@ -3,7 +3,6 @@
 
 use crate::LessonCard;
 use crate::controller::Controller;
-use dstudio_core::Command;
 use dstudio_core::assistant::{Lesson, LessonPart, PointAt};
 use serde::{Deserialize, Serialize};
 
@@ -169,8 +168,7 @@ impl Controller {
         }
         if let Some((first, last)) = bars {
             let bar = self.project().ticks_per_bar();
-            self.doc.seal_coalescing();
-            self.execute(Command::SetLoop { enabled: true, start: (first - 1) * bar, end: last * bar });
+            self.set_loop(true, (first - 1) * bar, last * bar);
             if !self.engine.transport().playing && self.engine.device_running() {
                 self.seek_beats(((first - 1) * bar) as f64 / dstudio_core::PPQ as f64);
                 self.play_toggle();

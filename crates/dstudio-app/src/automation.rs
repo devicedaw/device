@@ -924,6 +924,10 @@ impl Controller {
 
     pub fn auto_toggle_draw(&mut self) {
         self.auto.draw_mode = !self.auto.draw_mode;
+        // There is nothing to draw on until the lanes show.
+        if self.auto.draw_mode && !self.auto.shown {
+            self.auto_toggle_shown();
+        }
         self.ui_dirty = true;
     }
 

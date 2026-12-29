@@ -85,13 +85,14 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   deleting a marker takes its clips and automation with it.
   Copy, move or delete a clip with automation under it and Device asks whether the automation goes along; Settings ›
   General › Automation makes it always or never.
-  Press W to fit the song (or the selected clips) to the width of the timeline, and H to fit every track into its height;
+  Press W to fit the song (or the selected clips) to the width of the timeline, and H to fit every track into its height
+  (again to go back);
   the two zoom sliders in the timeline header set the zoom and the track height directly (double-click resets them).
   The tool button in the timeline header picks the Selector, the Marquee tool (marks time anywhere, also from a title or an
   empty lane) or Scissors (T toggles them; click a clip to cut it at the pointer).
   Waveforms, clips and the playhead are drawn on the GPU, so the timeline stays at 60 fps with thousands of clips.
-  Shortcuts cover the common moves: ⇧⌘T adds an instrument track, ⌘R reverses the selected clips, ⌘L loops the selected
-  clips or marker, ⌘D duplicates the selected clips or marker. Click an effect's header to select it (⇧ or ⌘ for more);
+  Shortcuts cover the common moves: ⇧⌘T adds an instrument track, ⌘R reverses the selected clips, ⌘A selects every clip, ⌘L loops the selected
+  clips or marker (again to stop looping), ⌘D duplicates the selected clips or marker. Click an effect's header to select it (⇧ or ⌘ for more);
   ⌘C, ⌘X, ⌘V, ⌘D and Delete work on the selected effects, ⌘G puts them in a new chain and ⌘⇧G unpacks a selected chain.
   Settings › Shortcuts lists them all by section; click
   one's keys to record new ones, search by name or key, and reset to the defaults at any time. Its Preset menu swaps in

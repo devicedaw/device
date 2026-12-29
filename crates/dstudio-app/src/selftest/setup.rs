@@ -704,11 +704,11 @@ pub(super) fn steps() -> Vec<Step> {
         ),
         Do("click loop button", Box::new(|a| click(a, transport_x() + 481.0, 52.0))),
         Check(
-            "loop enabled in project + UI, undoable (SetLoop)",
+            "loop enabled in project + UI, not an undo step",
             Box::new(|c, a| {
                 let on = c.project().transport.loop_enabled;
                 let ui = a.global::<Studio>().get_loop_enabled();
-                (on && ui && c.doc.undo_label() == Some("Loop Change"))
+                (on && ui && c.doc.undo_label() != Some("Loop Change"))
                     .then_some(())
                     .ok_or(format!("model {on} ui {ui} undo {:?}", c.doc.undo_label()))
             }),
@@ -738,11 +738,11 @@ pub(super) fn steps() -> Vec<Step> {
             }),
         ),
         Check(
-            "loop end extended by 4 beats (single Loop Change undo step)",
+            "loop end extended by 4 beats, not an undo step",
             Box::new(|c, _| {
                 let tr = &c.project().transport;
                 let want_end = (8 * 4 + 4) * PPQ;
-                (tr.loop_start == 0 && tr.loop_end == want_end && c.doc.undo_label() == Some("Loop Change")).then_some(()).ok_or(format!(
+                (tr.loop_start == 0 && tr.loop_end == want_end && c.doc.undo_label() != Some("Loop Change")).then_some(()).ok_or(format!(
                     "loop={}..{} undo={:?}",
                     tr.loop_start,
                     tr.loop_end,
@@ -793,14 +793,7 @@ pub(super) fn steps() -> Vec<Step> {
                     .ok_or(format!("loop={}..{}", tr.loop_start, tr.loop_end))
             }),
         ),
-        Do(
-            "undo the three timeline loop bar drags",
-            Box::new(|a| {
-                for _ in 0..3 {
-                    key(a, "z", true, false);
-                }
-            }),
-        ),
+        DoC("put the timeline loop back", Box::new(|_, ctl| ctl.borrow_mut().set_loop(false, 0, 32 * PPQ))),
         Check(
             "loop region restored to default 0..32 beats",
             Box::new(|c, _| {
