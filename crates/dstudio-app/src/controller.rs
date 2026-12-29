@@ -307,7 +307,8 @@ pub enum MenuAction {
     ToMidi,
     Ask,
     Paste,
-    /// Empty-lane menu: a new one-bar MIDI clip where the menu was opened.
+    /// A new one-bar MIDI clip: where the empty-lane menu was opened, or at the playhead from the
+    /// track header menu.
     InsertMidiClip,
     SectionRename,
     SectionColor,
@@ -323,6 +324,9 @@ pub enum MenuAction {
     /// A group track's menu: remove the group, keeping its tracks.
     TrackUngroup,
     TrackDelete,
+    /// The usual row height for the menu's tracks, and for all of them.
+    TrackHeightReset,
+    TrackHeightsReset,
     /// Track header menu: Bounce track in place (src/clip_render.rs).
     TrackBounce,
     /// Track header menu: show or hide the automation lanes ("Hide automation" while shown).

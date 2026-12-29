@@ -1311,3 +1311,8 @@ coalescing key, so the drag is one step.
 rest to the window's key handler, which it sits in. A field that closes from the keyboard has to hand the focus on: Slint drops keys
 when the focused item is gone. `KeyRest` is there for places without a key scope of their own. `KnobDrag.travel` in `widgets.slint`
 and `panel::KNOB_RATE` are the one knob speed.
+
+### 2026-12-29: the track menu for several tracks (spec 081)
+
+`Controller::menu_label` asks `several_tracks_label` when the open track menu is for more than one track (`menu_track_count`), and
+`track_menu_items` leaves out the rows that act on one. The empty-lane menu is the same list with Paste put in.

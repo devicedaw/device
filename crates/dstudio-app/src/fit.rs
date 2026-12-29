@@ -119,6 +119,21 @@ impl Controller {
         self.view.clamp_scroll(n, self.lanes_size.1);
     }
 
+    /// The rows of tracks `ids` back to the usual height, those folded to one line open again. The
+    /// return rows keep theirs.
+    pub fn reset_track_heights(&mut self, ids: &[TrackId]) {
+        for &id in ids {
+            if self.project().track(id).is_some_and(|t| !t.is_return()) {
+                let _ = self.doc.set_track_height(id, 1.0);
+                let _ = self.doc.set_track_slim(id, false);
+            }
+        }
+        self.auto_sync_view();
+        let n = self.lane_tracks();
+        self.view.clamp_scroll(n, self.lanes_size.1);
+        self.ui_dirty = true;
+    }
+
     /// W: the song (or the selected clips) across the lanes. When they are already, back to the
     /// zoom before that.
     pub fn zoom_to_fit_width(&mut self) {

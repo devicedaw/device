@@ -1,5 +1,6 @@
-//! Track header menu (right-click a track header): Open instrument, Rename, Duplicate track, Duplicate with clips,
-//! Bounce track in place, Show automation, Group track, Delete track, the add-track rows (Audio,
+//! Track header menu (right-click a track header): Open instrument, Insert empty MIDI clip, Rename, Duplicate
+//! track, Duplicate with clips, Bounce track in place, Reset track height, Reset all track heights,
+//! Show automation, Group track, Copy effects, Delete track, the add-track rows (Audio,
 //! Instrument, Sampler, Drum and Return track, inserted below the track) and Color; the Add track
 //! menu with the same add-track rows; and dragging a track header up or down to reorder the tracks,
 //! into a group or out of one.
@@ -26,11 +27,25 @@ pub struct TrackDrag {
     pub spot: Option<DropSpot>,
 }
 
+/// What a track menu for `n` tracks calls row `a`: "Delete 2 tracks".
+pub(crate) fn several_tracks_label(a: MenuAction, n: usize) -> String {
+    match a {
+        MenuAction::TrackDuplicate => format!("Duplicate {n} tracks"),
+        MenuAction::TrackDuplicateClips => format!("Duplicate {n} tracks with clips"),
+        MenuAction::TrackHeightReset => format!("Reset {n} track heights"),
+        MenuAction::TrackGroup => format!("Group {n} tracks"),
+        MenuAction::TrackDelete => format!("Delete {n} tracks"),
+        _ => a.label().to_string(),
+    }
+}
+
 impl Controller {
-    /// The track header menu's rows for track `id`, in order (also the end of the empty-lane menu).
+    /// The track header menu's rows for track `id`, in order (also in the empty-lane menu). For
+    /// several selected tracks it has the rows that act on all of them.
     pub(crate) fn track_menu_items(&self, id: TrackId) -> Vec<(MenuAction, bool)> {
         let Some(t) = self.project().track(id) else { return Vec::new() };
         let (is_return, is_bus, is_group) = (t.is_return(), t.is_bus(), t.is_group());
+        let one = self.tracks_with(id).len() == 1;
         let p = self.project();
         let buses = p.tracks.iter().filter(|t| t.is_bus()).count();
         let copied = p.track_copies(&outermost(p, &self.tracks_with(id)), false).iter().filter(|t| t.is_bus()).count();
@@ -39,13 +54,18 @@ impl Controller {
         let can_bounce = !is_bus;
         use MenuAction::*;
         let mut items = Vec::new();
-        if t.kind == TrackKind::Instrument {
-            items.push((OpenInstrument, true));
+        if one && t.kind == TrackKind::Instrument {
+            items.extend([(OpenInstrument, true), (InsertMidiClip, true)]);
         }
         items.extend([(TrackRename, true), (TrackDuplicate, can_copy), (TrackDuplicateClips, true)]);
-        if !is_bus {
+        if one && !is_bus {
             items.push((TrackBounce, can_bounce));
         }
+        // The return rows at the bottom keep their height.
+        if !is_return {
+            items.push((TrackHeightReset, true));
+        }
+        items.push((TrackHeightsReset, true));
         items.push((TrackAutomation, true));
         if !is_return {
             items.push((TrackGroup, true));
@@ -53,7 +73,7 @@ impl Controller {
         if is_group {
             items.push((TrackUngroup, true));
         }
-        if !is_bus {
+        if one && !is_bus {
             items.push((TrackCopyEffects, true));
             if !self.effects_clipboard.is_empty() {
                 items.push((TrackPasteEffects, true));
@@ -210,6 +230,14 @@ impl Controller {
                 self.delete_tracks();
             }
             MenuAction::OpenInstrument => self.open_instrument(id),
+            MenuAction::InsertMidiClip => {
+                self.insert_and_open_midi_clip();
+            }
+            MenuAction::TrackHeightReset => self.reset_track_heights(&self.tracks_with(id)),
+            MenuAction::TrackHeightsReset => {
+                let all: Vec<_> = self.project().tracks.iter().map(|t| t.id).collect();
+                self.reset_track_heights(&all);
+            }
             MenuAction::TrackBounce => self.bounce_track_in_place(id),
             MenuAction::TrackCopyEffects => {
                 let devices = self.project().track(id).map(|t| t.devices.clone()).unwrap_or_default();
@@ -345,5 +373,46 @@ mod tests {
         // One added at the top scrolls back up.
         let id = c.add_audio_track_at(Some(0)).unwrap();
         assert_eq!((c.project().track_index(id), c.view.scroll_y), (Some(0), 0.0));
+    }
+
+    /// For several tracks the menu has only what acts on all of them, and says how many.
+    #[test]
+    fn the_menu_counts_several_tracks_and_resets_their_heights() {
+        let engine = std::sync::Arc::new(dstudio_engine::Engine::new(dstudio_engine::Config::default()).unwrap());
+        let mut c = Controller::new(engine, dstudio_core::Project::default());
+        let t: Vec<_> = (0..3).map(|_| c.add_instrument_track_at(None, None).unwrap()).collect();
+        for &id in &t {
+            c.doc.set_track_height(id, 2.0).unwrap();
+        }
+        c.doc.set_track_slim(t[1], true).unwrap();
+
+        c.track_click(t[0], false, false);
+        c.track_click(t[1], false, true);
+        c.open_track_menu(t[1], 100.0, 100.0);
+        let labels: Vec<String> = c.menu.items.iter().map(|&(a, _)| c.menu_label(a)).collect();
+        assert_eq!(
+            labels[..8],
+            [
+                "Rename…",
+                "Duplicate 2 tracks",
+                "Duplicate 2 tracks with clips",
+                "Reset 2 track heights",
+                "Reset all track heights",
+                "Show automation",
+                "Group 2 tracks",
+                "Delete 2 tracks"
+            ]
+        );
+        let heights =
+            |c: &Controller| -> Vec<(f32, bool)> { t.iter().filter_map(|&id| c.project().track(id)).map(|t| (t.height, t.slim)).collect() };
+        c.menu_activate(3);
+        assert_eq!(heights(&c), [(1.0, false), (1.0, false), (2.0, false)]);
+
+        c.open_track_menu(t[2], 100.0, 100.0);
+        assert_eq!(c.menu.items[1].0, MenuAction::InsertMidiClip, "one track: its own rows too");
+        let all = c.menu.items.iter().position(|r| r.0 == MenuAction::TrackHeightsReset).unwrap();
+        c.menu_activate(all);
+        assert_eq!(heights(&c), [(1.0, false); 3]);
+        assert_eq!(c.doc.undo_label(), Some("Add Instrument Track"), "no undo step");
     }
 }

@@ -278,12 +278,15 @@ pub(super) fn track_menu_steps() -> Vec<Step> {
             Box::new(|c, a| {
                 // An instrument track (what track 1 is after the sections before) has its instrument first.
                 let first = c.project().tracks.first().ok_or("no tracks")?;
-                let open = (first.kind == TrackKind::Instrument).then(|| c.menu_label(crate::controller::MenuAction::OpenInstrument));
+                let open = (first.kind == TrackKind::Instrument)
+                    .then(|| [c.menu_label(crate::controller::MenuAction::OpenInstrument), "Insert empty MIDI clip".into()]);
                 let rows = [
                     "Rename…",
                     "Duplicate track",
                     "Duplicate with clips",
                     "Bounce track in place",
+                    "Reset track height",
+                    "Reset all track heights",
                     if c.auto.shown { "Hide automation" } else { "Show automation" },
                     "Group track",
                     "Copy effects",
@@ -294,7 +297,7 @@ pub(super) fn track_menu_steps() -> Vec<Step> {
                     "Drum track",
                     "Return track",
                 ];
-                let want: Vec<String> = open.into_iter().chain(rows.map(String::from)).collect();
+                let want: Vec<String> = open.into_iter().flatten().chain(rows.map(String::from)).collect();
                 let l = menu_labels(a);
                 let ok = a.global::<Studio>().get_menu_open() && l == want && c.selected_track == Some(first.id);
                 ok.then_some(()).ok_or(format!("open {} {l:?} selected {:?}", a.global::<Studio>().get_menu_open(), c.selected_track))
