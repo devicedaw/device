@@ -2,7 +2,7 @@
 
 use super::harness::*;
 use crate::controller::Controller;
-use crate::{AppWindow, Studio};
+use crate::{AppWindow, Studio, Tips};
 use dstudio_core::PPQ;
 use slint::platform::{Key, PointerEventButton, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition, Model};
@@ -834,6 +834,24 @@ pub(super) fn transport_fields_steps() -> Vec<Step> {
                     .ok_or(format!("bpm {} sig {}/{} key {:?}", bpm(c), t.time_signature.numerator, t.time_signature.denominator, t.key))
             }),
         ),
+        Do(
+            "hint: rest on the loop button for a second",
+            Box::new(|a| {
+                dispatch(a.window(), WindowEvent::PointerMoved { position: LogicalPosition::new(transport_x() + 481.0, 52.0) });
+            }),
+        ),
+        Do("hint: the second passes", Box::new(|_| std::thread::sleep(std::time::Duration::from_millis(1100)))),
+        Do("wait", Box::new(|_| {})),
+        Check(
+            "hint: it says what the button does, with its key",
+            Box::new(|_, a| {
+                let t = a.global::<Tips>();
+                let want = format!("Toggle loop{}", a.global::<Studio>().get_key_hints().toggle_loop);
+                (t.get_on() && t.get_text() == want).then_some(()).ok_or(format!("shown {} {:?}", t.get_on(), t.get_text()))
+            }),
+        ),
+        Do("hint: press Escape", Box::new(|a| key(a, Key::Escape, false, false))),
+        Check("hint: a key takes it away", Box::new(|_, a| (!a.global::<Tips>().get_on()).then_some(()).ok_or("still there".to_string()))),
         Do(
             "transport: drag the tempo 25 points (right and up), pausing past the merge window",
             Box::new(|a| {

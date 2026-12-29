@@ -17,7 +17,7 @@ import "fonts/Inter-SemiBold.ttf";
 import "fonts/Inter-Bold.ttf";
 import { Tokens } from "tokens.slint";
 import { Palette } from "std-widgets.slint";
-import { Panel, Icon, Icons, Pill, IconButton, ZoomSlider, SmallButton, HSlider, Knob, Switch, Label, Raised, Field, Inset, DashedOutline } from "widgets.slint";
+import { Panel, Icon, Icons, Pill, IconButton, Tip, Tips, TipLayer, ZoomSlider, SmallButton, HSlider, Knob, Switch, Label, Raised, Field, Inset, DashedOutline } from "widgets.slint";
 
 export { Tokens }
 
@@ -38,6 +38,7 @@ import { KeyPicker, RecordOptions } from "transport.slint";
 import { SongUi, ChordLabel, KeyName, SongRowsButton, SongRowHeaders, SongRowLabels, TempoField, ChordEditorPopup } from "chords.slint";
 
 export { SongUi, ChordLabel, KeyName }
+export { Tips }
 export { Studio, TrackRow, TrackLevel, AutoLabel, AutoExtra, RulerLabel, SectionLabel, ClipLabel, TreeRow, AddRow, FileRow, FileGuide, MixerStrip, StripMeter, ChatEntry, HighlightRect, YLabel, MenuItem, SynthParam, SynthDisplay, SynthLabel, SynthArc, SynthKnobItem, SynthFaderItem, SynthPillItem, SynthTextItem, SynthSegItem, SynthScopeItem, SynthLatchItem, SynthRouteRow, SynthMapRow, ChoiceItem, MidiInputRow, DownloadRow, DeviceCard, PluginRow, ShortcutKey, ShortcutRow }
 
 // ------------------------------------------------------------------ header
@@ -123,7 +124,8 @@ component Header inherits Rectangle {
         accessible-role: checkbox; accessible-label: "Browser"; accessible-checked: Studio.sounds-visible;
         Icon { x: 6px; width: 14px; height: 14px; d: Icons.library; ink: Studio.sounds-visible ? Tokens.ink(#c9c9cc) : Tokens.icon; }
         Text { x: 22px; y: 1.5px; height: parent.height; text: "Browser"; font-size: 10.2px; font-weight: 700; letter-spacing: -0.41px; color: Studio.sounds-visible ? Tokens.ink(#cfd0d3) : Tokens.text-tertiary; vertical-alignment: center; }
-        TouchArea { clicked => { Studio.sounds-visible = !Studio.sounds-visible; } }
+        browser-ta := TouchArea { clicked => { Studio.sounds-visible = !Studio.sounds-visible; } }
+        Tip { text: Studio.sounds-visible ? "Hide browser" : "Show browser"; hover: browser-ta.has-hover; pressed: browser-ta.pressed; }
     }
 
     // Transport block (buttons, pill, master volume). Coordinates are for a 1440-unit-wide
@@ -147,6 +149,7 @@ component Header inherits Rectangle {
             accessible-role: button; accessible-label: "Record options"; accessible-action-default => { Studio.record-options-toggle(); }
             Icon { x: 1px; y: 8.5px; width: 11px; height: 11px; d: Icons.chevron-down; stroke-width: 1.8px; ink: Studio.record-options-open || options-ta.has-hover ? Tokens.text-primary : Tokens.ink(#63656c); }
             options-ta := TouchArea { clicked => { Studio.record-options-toggle(); } }
+            Tip { text: "Record options"; hover: options-ta.has-hover; pressed: options-ta.pressed; }
         }
 
         // Transport capsule 464.5..1008.5 x 34.85..68.85 (40 CSS px high)
@@ -212,6 +215,7 @@ component Header inherits Rectangle {
             tap-ta := TouchArea {
                 pointer-event(e) => { if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { Studio.tap-tempo(); } }
             }
+            Tip { text: "Tap tempo"; hover: tap-ta.has-hover; pressed: tap-ta.pressed; }
         }
         Rectangle { x: 798px; y: 43px; width: 1px; height: 18px; background: Tokens.separator-dim; }
         Label { x: 812px; y: 45px; text: "Key"; color: Tokens.ink(#565656); font-size: 10.2px; font-weight: 700; letter-spacing: -0.41px; }
@@ -237,7 +241,7 @@ component Header inherits Rectangle {
             accessible-action-default => { Studio.sig-menu-toggle(); }
             clicked => { Studio.sig-menu-toggle(); }
         }
-        IconButton { x: 981px; y: 41px; width: 22px; height: 22px; icon: Icons.metronome; filled: true; ink: Tokens.ink(#63656c); tooltip: "Metronome"; active: Studio.metronome-on; clicked => { Studio.toggle-metronome(); } }
+        IconButton { x: 981px; y: 41px; width: 22px; height: 22px; icon: Icons.metronome; filled: true; ink: Tokens.ink(#63656c); tooltip: "Metronome" + Studio.key-hints.metronome; active: Studio.metronome-on; clicked => { Studio.toggle-metronome(); } }
 
         // Master volume (header), real: SetMasterGain
         HSlider {
@@ -390,12 +394,14 @@ component Browser inherits Panel {
     Icon {
         x: 218px; y: 6.5px; width: 13px; height: 13px; d: Icons.chevron-left; ink: Studio.browser-can-back ? Tokens.ink(#ffffff) : Tokens.ink(#63656d);
         accessible-role: button; accessible-label: "Back";
-        TouchArea { x: -2px; y: -4px; width: 16px; height: 20px; clicked => { Studio.browser-back(); } }
+        back-ta := TouchArea { x: -2px; y: -4px; width: 16px; height: 20px; clicked => { Studio.browser-back(); } }
+        Tip { text: "Back"; hover: back-ta.has-hover; pressed: back-ta.pressed; }
     }
     Icon {
         x: 234px; y: 6.5px; width: 13px; height: 13px; d: Icons.chevron-right; ink: Studio.browser-can-forward ? Tokens.ink(#ffffff) : Tokens.ink(#63656d);
         accessible-role: button; accessible-label: "Forward";
-        TouchArea { x: -2px; y: -4px; width: 16px; height: 20px; clicked => { Studio.browser-forward(); } }
+        forward-ta := TouchArea { x: -2px; y: -4px; width: 16px; height: 20px; clicked => { Studio.browser-forward(); } }
+        Tip { text: "Forward"; hover: forward-ta.has-hover; pressed: forward-ta.pressed; }
     }
     // Section separator (01/05/06: 0.5 pt at panel y 27).
     Rectangle { x: 0; y: 27px; width: root.width; height: max(0.5px, 1phx); background: Tokens.line-separator; }
@@ -495,17 +501,21 @@ component Browser inherits Panel {
         }
         Icon { x: 8px; y: 8.5px; width: 17px; height: 17px; d: Icons.wave; ink: Tokens.ink(#6a6b6f);
             accessible-role: button; accessible-label: "Show the previewed file";
-            TouchArea { clicked => { Studio.preview-toggle(); } double-clicked => { Studio.preview-reveal(); } } }
+            reveal-ta := TouchArea { clicked => { Studio.preview-toggle(); } double-clicked => { Studio.preview-reveal(); } }
+            Tip { text: Studio.preview-active ? "Double-click to show the file" : "No file picked yet"; hover: reveal-ta.has-hover; pressed: reveal-ta.pressed; } }
         Icon { x: 42.5px; y: 9.5px; width: 13px; height: 14px; d: Icons.skip-back; ink: Tokens.ink(#55565c); stroke-width: 1.6px;
             accessible-role: button; accessible-label: "Previous file";
-            TouchArea { x: -1px; y: -3px; width: 14px; height: 20px; clicked => { Studio.preview-step(-1); } } }
+            prev-ta := TouchArea { x: -1px; y: -3px; width: 14px; height: 20px; clicked => { Studio.preview-step(-1); } }
+            Tip { text: "Previous file"; hover: prev-ta.has-hover; pressed: prev-ta.pressed; } }
         Icon { x: 56.5px; y: 9.5px; width: 13px; height: 14px; d: Studio.preview-playing ? Icons.pause : Icons.play; filled: true;
             ink: Studio.preview-playing ? Tokens.ink(#f0f0f2) : Tokens.ink(#55565c);
             accessible-role: button; accessible-label: Studio.preview-playing ? "Pause preview" : "Play preview";
-            TouchArea { x: -1px; y: -3px; width: 14px; height: 20px; clicked => { Studio.preview-toggle(); } } }
+            hear-ta := TouchArea { x: -1px; y: -3px; width: 14px; height: 20px; clicked => { Studio.preview-toggle(); } }
+            Tip { text: !Studio.preview-active ? "No file to play" : Studio.preview-playing ? "Pause preview" : "Play preview"; hover: hear-ta.has-hover; pressed: hear-ta.pressed; } }
         Icon { x: 71.5px; y: 9.5px; width: 13px; height: 14px; d: Icons.skip-fwd; ink: Tokens.ink(#55565c); stroke-width: 1.6px;
             accessible-role: button; accessible-label: "Next file";
-            TouchArea { x: -1px; y: -3px; width: 14px; height: 20px; clicked => { Studio.preview-step(1); } } }
+            next-ta := TouchArea { x: -1px; y: -3px; width: 14px; height: 20px; clicked => { Studio.preview-step(1); } }
+            Tip { text: "Next file"; hover: next-ta.has-hover; pressed: next-ta.pressed; } }
         Rectangle {
             x: 94.5px; y: 13px; width: 66.5px; height: 7px;
             accessible-role: slider; accessible-label: "Preview volume"; accessible-value: Studio.preview-volume;
@@ -530,7 +540,8 @@ component Browser inherits Panel {
         Rectangle { x: 168.5px; y: 11px; width: 11px; height: 11px; border-radius: 2px; background: Studio.preview-solo ? Tokens.ink(#f5950a) : Tokens.ink(#2f3032);
             accessible-role: button; accessible-label: "Solo preview"; accessible-checked: Studio.preview-solo;
             Text { text: "S"; font-size: 5.5px; font-weight: 700; color: Studio.preview-solo ? #1a1a1a : Tokens.ink(#acacad); horizontal-alignment: center; vertical-alignment: center; }
-            TouchArea { clicked => { Studio.preview-solo-toggle(); } } }
+            solo-ta := TouchArea { clicked => { Studio.preview-solo-toggle(); } }
+            Tip { text: "Solo preview" + Studio.key-hints.solo-preview; hover: solo-ta.has-hover; pressed: solo-ta.pressed; } }
         Icon { x: 227px; y: 9.5px; width: 16px; height: 15px; d: Icons.link; ink: Tokens.text-tertiary; }
     }
 }
@@ -631,6 +642,7 @@ component DevMinimap inherits Rectangle {
             viewbox-width: 127; viewbox-height: 75;
             commands: t.art; fill: Tokens.ink(t.art-fill);
         }
+        Tip { text: t.name; hover: ta.has-hover && ta.mouse-x >= t.x && ta.mouse-x < t.x + t.w; pressed: ta.pressed; }
         if t.art != "": Path {
             width: parent.width; height: parent.height;
             viewbox-width: 127; viewbox-height: 75;
@@ -677,7 +689,7 @@ component Timeline inherits Panel {
     Pill {
         x: 60.35px; y: 5px; width: 59.5px; height: 18px; text: "Returns"; icon: Icons.returns; font-size: 8.75px;
         active: Studio.returns-shown; text-color: Studio.returns-shown ? Tokens.on-accent : Tokens.ink(#a0a1a5);
-        accessible-role: checkbox; accessible-label: Studio.returns-shown ? "Hide return tracks" : "Show return tracks"; accessible-checked: Studio.returns-shown;
+        accessible-role: checkbox; accessible-label: self.tip; tip: Studio.returns-shown ? "Hide return tracks" : "Show return tracks"; accessible-checked: Studio.returns-shown;
         clicked => { Studio.toggle-returns(); }
     }
     Pill { x: 124.1px; y: 5px; width: 59.5px; height: 18px; text: "Master"; icon: Icons.master; active: true; font-size: 8.75px; }
@@ -692,7 +704,7 @@ component Timeline inherits Panel {
             Pill {
                 x: 0; y: 5px; width: 63.75px; height: 18px; text: "Smart Fill"; icon: Icons.marquee; font-size: 8.25px;
                 active: Studio.smart-on; text-color: Studio.smart-on ? Tokens.on-accent : Tokens.ink(#a0a1a5);
-                accessible-role: checkbox; accessible-label: "Smart Fill"; accessible-checked: Studio.smart-on;
+                accessible-role: checkbox; accessible-label: "Smart Fill"; tip: "Rest on an empty stretch to get a fill for it"; accessible-checked: Studio.smart-on;
                 clicked => { Studio.smart-toggle(); }
             }
         }
@@ -702,7 +714,8 @@ component Timeline inherits Panel {
             Icon {
                 x: 0; y: 8.1px; width: 11.05px; height: 11.05px; d: Icons.automation; ink: Studio.auto-shown ? Tokens.ink(#e5e5e8) : Tokens.ink(#6b6c70);
                 accessible-role: checkbox; accessible-label: Studio.auto-shown ? "Hide automation lanes" : "Show automation lanes"; accessible-checked: Studio.auto-shown;
-                TouchArea { x: -3px; y: -2px; width: 20px; height: 18px; clicked => { Studio.auto-toggle-shown(); } }
+                lanes-ta := TouchArea { x: -3px; y: -2px; width: 20px; height: 18px; clicked => { Studio.auto-toggle-shown(); } }
+                Tip { text: (Studio.auto-shown ? "Hide automation" : "Show automation") + Studio.key-hints.automation; hover: lanes-ta.has-hover; pressed: lanes-ta.pressed; }
             }
         }
         Rectangle {
@@ -710,7 +723,8 @@ component Timeline inherits Panel {
             Icon {
                 x: 0; y: 8.1px; width: 11.05px; height: 11.05px; d: Icons.pencil; ink: Studio.auto-draw ? Tokens.ink(#e5e5e8) : Tokens.ink(#6b6c70);
                 accessible-role: checkbox; accessible-label: "Draw mode (B)"; accessible-checked: Studio.auto-draw;
-                TouchArea { x: -3px; y: -2px; width: 19px; height: 18px; clicked => { Studio.auto-toggle-draw(); } }
+                draw-ta := TouchArea { x: -3px; y: -2px; width: 19px; height: 18px; clicked => { Studio.auto-toggle-draw(); } }
+                Tip { text: "Draw mode" + Studio.key-hints.draw; hover: draw-ta.has-hover; pressed: draw-ta.pressed; }
             }
         }
         // Edit tool: the active tool's icon; the button opens the tool menu (src/tools.rs).
@@ -721,7 +735,8 @@ component Timeline inherits Panel {
                 d: Studio.tool == 1 ? Icons.plus : Studio.tool == 2 ? Icons.scissors : Icons.cursor;
             }
             Icon { x: 14px; y: 8px; width: 11px; height: 11px; d: Icons.chevron-down; ink: Studio.tool-menu-open ? Tokens.ink(#ffffff) : Tokens.ink(#8e8f93); }
-            TouchArea {
+            Tip { text: "Tool: " + (Studio.tool == 1 ? "Marquee" : Studio.tool == 2 ? "Scissors" : "Selector"); hover: tool-ta.has-hover; pressed: tool-ta.pressed; }
+            tool-ta := TouchArea {
                 x: -3px; width: parent.width + 3px;
                 accessible-role: button; accessible-label: "Edit tool";
                 clicked => { Studio.tool-menu-toggle(parent.absolute-position.x, (parent.absolute-position.y - Studio.menu-dy) + parent.height); }
@@ -1764,6 +1779,7 @@ export component AppWindow inherits Window {
         changed choosing => { if (!self.choosing) { Studio.search-focused = false; self.focus(); } }
         init => { self.focus(); }
         key-pressed(e) => {
+            Tips.hide();
             if (Studio.voice-talk-key(e.text, true, e.modifiers.control, e.modifiers.alt, e.modifiers.meta)) { return accept; }
             if (e.text == Key.Escape) { self.focus(); }
             if (Studio.typing-key(e.text, true, e.repeat, e.modifiers.control || e.modifiers.shift || e.modifiers.alt || e.modifiers.meta)) { return accept; }
@@ -2249,5 +2265,6 @@ export component AppWindow inherits Window {
             drop-shadow-blur: 10px; drop-shadow-color: Tokens.ink(#00000070); drop-shadow-offset-y: 2px;
             status := Text { text: Studio.status-text; color: Tokens.ink(#f2f2f5); font-size: 10.5px; font-weight: 500; vertical-alignment: center; horizontal-alignment: center; }
         }
+        TipLayer { x: 0; y: 0; width: root.width; height: root.height; }
     }
 }

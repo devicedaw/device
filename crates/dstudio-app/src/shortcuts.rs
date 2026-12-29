@@ -459,7 +459,7 @@ impl Controller {
         if badges.is_empty() { key.to_string() } else { format!("{}{gap}{key}", badges.concat()) }
     }
 
-    /// The keys that the tooltips of buttons with a shortcut end with: " (⌘L)", or nothing.
+    /// The keys that the hints of buttons with a shortcut end with: " (⌘L)", or nothing.
     pub(crate) fn push_key_hints(&self, s: &Studio) {
         let hint = |action: &str| match self.key_text(action, "") {
             keys if keys.is_empty() => SharedString::new(),
@@ -479,6 +479,13 @@ impl Controller {
             solo: hint("track.solo"),
             arm: hint("track.arm"),
             monitor: hint("track.monitor"),
+            metronome: hint("transport.metronome"),
+            automation: hint("view.toggle_automation"),
+            draw: hint("draw_mode.toggle"),
+            solo_preview: hint("browser.solo"),
+            quantize: hint("clip.quantize"),
+            reverse: hint("midi.reverse"),
+            pen: hint("midi.pen"),
         };
         if s.get_key_hints() != hints {
             s.set_key_hints(hints);

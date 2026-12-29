@@ -5,7 +5,7 @@ use crate::controller::{self, BottomTab, Controller, ImportTarget};
 use crate::dialogs::{ExportMenu, ExportRange};
 use crate::downloads::Download;
 use crate::{
-    AppWindow, Ctl, Studio, clip_editor, devices, devices_ui, files, midi_in, prefs, recording, relink, shortcuts, smart_fill, tools,
+    AppWindow, Ctl, Studio, Tips, clip_editor, devices, devices_ui, files, midi_in, prefs, recording, relink, shortcuts, smart_fill, tools,
     wavgen,
 };
 use dstudio_core::Project;
@@ -677,11 +677,10 @@ fn patterns(args: &Args, app: &AppWindow, ctl: &Ctl) {
                 }
                 if lane == 6 {
                     // The Velocity tab's tooltip, as after a second of hover.
-                    let s = app.global::<Studio>();
-                    s.set_seq_tip(StepLane::Velocity.spec().tip.into());
-                    s.set_seq_tip_ax(208.0 - 13.35);
-                    s.set_seq_tip_ay(24.0);
-                    s.set_seq_tip_on(true);
+                    let tips = app.global::<Tips>();
+                    let panel = app.window().size().to_logical(app.window().scale_factor()).height - 5.0 - c.bottom_h();
+                    tips.invoke_enter(StepLane::Velocity.spec().tip.into(), 260.0 + 208.0 - 13.35, panel + 27.0 + 3.0, 21.0);
+                    tips.set_on(true);
                 }
             }
         }

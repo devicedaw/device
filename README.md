@@ -94,7 +94,7 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   Shortcuts cover the common moves: ⇧⌘T adds an instrument track, ⌘R reverses the selected clips, ⌘A selects every clip, ⌘L loops the selected
   clips or marker (again to stop looping), ⌘D duplicates the selected clips or marker. Click an effect's header to select it (⇧ or ⌘ for more);
   ⌘C, ⌘X, ⌘V, ⌘D and Delete work on the selected effects, ⌘G puts them in a new chain and ⌘⇧G unpacks a selected chain.
-  Settings › Shortcuts lists them all by section; click
+  Rest the pointer on a button to see what it does and its key. Settings › Shortcuts lists them all by section; click
   one's keys to record new ones, search by name or key, and reset to the defaults at any time. Its Preset menu swaps in
   the keys of Ableton Live, Logic Pro, GarageBand, FL Studio, Fender Studio Pro, Bitwig, Pro Tools or BandLab. ↑/↓ select the track above
   or below, ⇧↑/⇧↓ (⌘⇧ for an octave) transpose the selected MIDI clips, U folds the selected tracks to one line (their right-click

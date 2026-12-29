@@ -2,7 +2,7 @@
 // src/chord_editor.rs). The rows' line, points and blocks are in the timeline texture; the labels,
 // the tempo field and the editor are here.
 import { Tokens } from "tokens.slint";
-import { Icon, Icons, Raised, Field, Pill } from "widgets.slint";
+import { Icon, Icons, Raised, Field, Pill, Tip } from "widgets.slint";
 import { ChoiceItem } from "studio.slint";
 import { ChoiceList } from "settings.slint";
 
@@ -75,6 +75,7 @@ export component SongRowsButton inherits Raised {
         ink: SongUi.shown ? Tokens.ink(#f0f0f2) : Tokens.ink(#a0a1a5);
     }
     ta := TouchArea { clicked => { SongUi.toggle(); } }
+    Tip { text: root.accessible-label; hover: ta.has-hover; pressed: ta.pressed; }
 }
 
 component RowName inherits Text {
