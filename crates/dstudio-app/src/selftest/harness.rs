@@ -93,6 +93,14 @@ pub(super) fn key(app: &AppWindow, text: impl Into<SharedString> + Clone, primar
     }
 }
 
+/// Space reached the transport: it plays, or says that it can't in a run without an audio device.
+pub(super) fn space_plays(c: &Controller) -> bool {
+    if c.engine.device_running() {
+        return c.engine.transport().playing;
+    }
+    c.status_message().is_some_and(|s| s.starts_with("No audio device"))
+}
+
 /// Press `text` with Alt (⌥) held, and the primary modifier too when `primary`.
 pub(super) fn key_alt(app: &AppWindow, text: impl Into<SharedString> + Clone, primary: bool) {
     let w = app.window();

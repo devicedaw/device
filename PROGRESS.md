@@ -1304,3 +1304,10 @@ The pill's menu is the "+" menu of the Devices tab (`insert_rows`) under the act
 `channel_strip.slint` is a value that a double-click opens for typing; `Studio.strip-text` takes them all, by the control numbers of
 `strip-menu`. A drag over several tracks (`LinkedDrag`) works from the values it began with, and a `Batch` of volumes or pans has a
 coalescing key, so the drag is one step.
+
+### 2026-12-29: keys after a control (spec 080)
+
+`ParamKeys` in `device_panel.slint` takes the arrows, Return and Space only when Tab brought the focus (`FocusReason`), and leaves the
+rest to the window's key handler, which it sits in. A field that closes from the keyboard has to hand the focus on: Slint drops keys
+when the focused item is gone. `KeyRest` is there for places without a key scope of their own. `KnobDrag.travel` in `widgets.slint`
+and `panel::KNOB_RATE` are the one knob speed.

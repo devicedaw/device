@@ -42,6 +42,8 @@ export { Studio, TrackRow, TrackLevel, AutoLabel, AutoExtra, RulerLabel, Section
 
 // ------------------------------------------------------------------ header
 component Header inherits Rectangle {
+    // A field closed from the keyboard: the shortcuts get the keys back.
+    callback focus-main();
     property <bool> bpm-editing;
     // Left edge of the 1440-unit transport block (it stays centred in the window).
     out property <length> transport-x: (root.width - 1440px) / 2;
@@ -75,9 +77,9 @@ component Header inherits Rectangle {
             vertical-alignment: center; single-line: true;
             selection-background-color: Tokens.ink(#263a7d); selection-foreground-color: Tokens.ink(#e5e5e8);
             init => { self.focus(); self.select-all(); Studio.title-focused = true; }
-            accepted => { Studio.title-editing = false; Studio.title-focused = false; Studio.project-rename(self.text); }
+            accepted => { Studio.title-editing = false; Studio.title-focused = false; Studio.project-rename(self.text); root.focus-main(); }
             key-pressed(e) => {
-                if (e.text == Key.Escape) { Studio.title-editing = false; Studio.title-focused = false; return accept; }
+                if (e.text == Key.Escape) { Studio.title-editing = false; Studio.title-focused = false; root.focus-main(); return accept; }
                 reject
             }
             changed has-focus => {
@@ -192,9 +194,9 @@ component Header inherits Rectangle {
                 text: Studio.bpm-text; color: Tokens.ink(#ffffff); font-size: 10.2px; font-weight: 700; letter-spacing: -0.41px;
                 vertical-alignment: center; single-line: true; selection-background-color: Tokens.ink(#ffffff47);
                 init => { self.focus(); self.select-all(); }
-                accepted => { root.bpm-editing = false; Studio.tempo-text(self.text); }
+                accepted => { root.bpm-editing = false; Studio.tempo-text(self.text); root.focus-main(); }
                 key-pressed(e) => {
-                    if (e.text == Key.Escape) { root.bpm-editing = false; return accept; }
+                    if (e.text == Key.Escape) { root.bpm-editing = false; root.focus-main(); return accept; }
                     reject
                 }
                 changed has-focus => { if (!self.has-focus && root.bpm-editing) { root.bpm-editing = false; Studio.tempo-text(self.text); } }
@@ -1773,7 +1775,7 @@ export component AppWindow inherits Window {
         changed has-focus => {
             if (!self.has-focus) { Studio.typing-release(); }
         }
-        header := Header { x: 0; y: 0; width: root.width; height: 73px; }
+        header := Header { x: 0; y: 0; width: root.width; height: 73px; focus-main => { fs.focus(); } }
         if Studio.sounds-visible: Browser { x: 5px; y: root.top-y; width: 252.45px; height: root.top-h; }
         timeline := Timeline {
             focus-main => { fs.focus(); }

@@ -3,7 +3,7 @@
 // Values are for the default (100 %) zoom, converted to our design units
 // (1 unit = 1/0.85 pt, see src/zoom.rs): a CSS px p is p × 0.85 here.
 import { Tokens } from "tokens.slint";
-import { Icon, Icons, Inset } from "widgets.slint";
+import { Icon, Icons, Inset, KnobDrag } from "widgets.slint";
 import { Studio, TrackRow, TrackLevel, GroupRail } from "studio.slint";
 
 // A track's name that renames on double-click (Studio.track-rename): Enter, focus loss or the
@@ -190,7 +190,7 @@ export component TrackPan inherits Rectangle {
         }
         moved => {
             // ⇧-drag: a tenth of the speed.
-            if (!root.reset-held) { root.value-changed(max(-1, min(1, root.start-value + (self.pressed-y - self.mouse-y) / 1px / 150 * 2 * (root.fine ? 0.1 : 1)))); }
+            if (!root.reset-held) { root.value-changed(max(-1, min(1, root.start-value + (self.pressed-y - self.mouse-y) / 1px / KnobDrag.travel * 2 * (root.fine ? 0.1 : 1)))); }
         }
         double-clicked => { root.edit(); }
     }

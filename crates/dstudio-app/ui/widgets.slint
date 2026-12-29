@@ -318,6 +318,12 @@ export component HSlider inherits Rectangle {
     }
 }
 
+/// How a knob follows the mouse.
+export global KnobDrag {
+    /// Pixels up or down for the whole range; Rust's `panel::KNOB_RATE` is one over it.
+    out property <float> travel: 136;
+}
+
 // Rotary knob: dark body, value tick, optional value arc. Angles in degrees, 0 = up, clockwise.
 export component Knob inherits Rectangle {
     in property <float> value-angle: 0;
@@ -341,7 +347,6 @@ export component Knob inherits Rectangle {
     in property <float> value;      // current value forwarded to drags
     in property <float> min-value: -1;
     in property <float> max-value: 1;
-    in property <float> sensitivity: 150; // px for the full range
     callback value-changed(float);
     callback released();
     callback reset();
@@ -431,7 +436,7 @@ export component Knob inherits Rectangle {
             // ⇧-drag: a tenth of the speed, for fine changes.
             if (!root.alt-reset) {
                 root.value-changed(max(root.min-value, min(root.max-value,
-                    root.start-value + (self.pressed-y - self.mouse-y) / 1px / root.sensitivity * (root.fine ? 0.1 : 1) * (root.max-value - root.min-value))));
+                    root.start-value + (self.pressed-y - self.mouse-y) / 1px / KnobDrag.travel * (root.fine ? 0.1 : 1) * (root.max-value - root.min-value))));
             }
         }
         double-clicked => { root.reset(); }

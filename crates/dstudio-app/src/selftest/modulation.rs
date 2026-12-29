@@ -103,23 +103,23 @@ pub(super) fn modulation_steps() -> Vec<Step> {
             }),
         ),
         DoC(
-            "modulation: drag the target amount up 30 px",
+            "modulation: drag the target amount up 34 px",
             Box::new(|_, ctl| {
                 let Some(id) = lfo_device(&ctl.borrow()).map(|d| d.id) else { return };
                 let mut c = ctl.borrow_mut();
                 c.mod_amount_drag(id, 0, 0, 0.0, false);
-                for _ in 0..30 {
+                for _ in 0..34 {
                     c.mod_amount_drag(id, 0, 1, 1.0, false);
                 }
                 c.mod_amount_drag(id, 0, 2, 0.0, false);
             }),
         ),
         Check(
-            "modulation: amount 25% → 45% (±), one undo step",
+            "modulation: amount 25% → 50% (±), one undo step",
             Box::new(move |c, _| {
                 one(&h2, c, "Modulation Amount Change")?;
                 let l = lfo_device(c).and_then(|d| d.links.first().cloned()).ok_or("no link")?;
-                (approx(l.max, 0.45, 1e-4) && approx(l.min, -l.max, 1e-6)).then_some(()).ok_or(format!("link {l:?}"))
+                (approx(l.max, 0.5, 1e-4) && approx(l.min, -l.max, 1e-6)).then_some(()).ok_or(format!("link {l:?}"))
             }),
         ),
         Do(

@@ -22,7 +22,7 @@ pub(crate) mod follow;
 
 use crate::controller::Controller;
 use crate::devices::{DevMenu, MenuPick};
-use crate::devices_ui::panel::{DIAL_Y, Z};
+use crate::devices_ui::panel::{DIAL_Y, KNOB_RATE, Z};
 use crate::text_measure::value_width;
 use crate::{DeviceCard, PanelCanvas, PanelKnob, PanelPath, PanelText};
 use dstudio_core::builtin::DeviceDef;
@@ -1786,7 +1786,7 @@ impl Controller {
                 let last = self.devices.panel.editors.hover.map(|h| h.2).unwrap_or(p);
                 self.devices.panel.editors.hover = Some((device, self.devices.panel.editors.hover.map_or(Hit::None, |h| h.1), p));
                 let index = self.panel_drag_index().unwrap_or(-1);
-                self.panel_drag(device, index, 1, (last.1 - p.1) * Z, 1.0 / 160.0, e.shift);
+                self.panel_drag(device, index, 1, (last.1 - p.1) * Z, KNOB_RATE, e.shift);
             }
             Gesture::Paint { device, on, last } => {
                 let Some((d, _)) = self.panel_def(device) else { return };
@@ -1859,7 +1859,7 @@ impl Controller {
             Gesture::Param { menu, .. } => {
                 let moved = self.panel_drag_active();
                 let index = self.panel_drag_index().unwrap_or(-1);
-                self.panel_drag(device, index, 2, 0.0, 1.0 / 160.0, false);
+                self.panel_drag(device, index, 2, 0.0, KNOB_RATE, false);
                 if !moved && let Some(which) = menu {
                     let (x, y) = self.devices.panel.editors.menu_at;
                     self.editor_menu(device, def, which, x, y);
@@ -1890,7 +1890,7 @@ impl Controller {
     fn begin_param(&mut self, device: DeviceId, index: usize, hit: Hit, p: (f32, f32), e: CanvasEvent, menu: Option<i32>) {
         self.devices.panel.editors.hover = Some((device, hit, p));
         self.devices.panel.editors.menu_at = (e.wx, e.wy);
-        self.panel_drag(device, index as i32, 0, 0.0, 1.0 / 160.0, false);
+        self.panel_drag(device, index as i32, 0, 0.0, KNOB_RATE, false);
         self.devices.panel.editors.gesture = Some(Gesture::Param { device, menu });
     }
 

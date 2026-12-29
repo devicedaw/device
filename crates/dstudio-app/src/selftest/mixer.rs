@@ -46,12 +46,12 @@ pub(super) fn strip_steps() -> Vec<Step> {
             }),
         ),
         Check(
-            "strip: trim raised (+9.6 dB), readout '+9.6 dB', one 'Trim Change' step",
+            "strip: trim raised (+10.6 dB), readout '+10.6 dB', one 'Trim Change' step",
             Box::new(move |c, a| {
                 let t = c.project().tracks[0].trim_db;
                 let txt = a.global::<Studio>().get_sel_trim_text();
                 let n = count(c, "Trim Change");
-                (approx(t, 9.6, 0.25) && txt.starts_with('+') && txt.ends_with(" dB") && n == n1.get() + 1)
+                (approx(t, 10.6, 0.25) && txt.starts_with('+') && txt.ends_with(" dB") && n == n1.get() + 1)
                     .then_some(())
                     .ok_or(format!("trim {t} text {txt} steps {n} (was {})", n1.get()))
             }),
@@ -79,11 +79,11 @@ pub(super) fn strip_steps() -> Vec<Step> {
             }),
         ),
         Check(
-            "strip: width 60 %, readout '60%'",
+            "strip: width 56 %, readout '56%'",
             Box::new(|c, a| {
                 let w = c.project().tracks[0].width;
                 let txt = a.global::<Studio>().get_sel_width_text();
-                (approx(w, 0.6, 0.02) && txt == "60%").then_some(()).ok_or(format!("width {w} text {txt}"))
+                (approx(w, 0.56, 0.02) && txt == "56%").then_some(()).ok_or(format!("width {w} text {txt}"))
             }),
         ),
         Do(
@@ -107,7 +107,7 @@ pub(super) fn strip_steps() -> Vec<Step> {
             "strip: undo turned mono off and kept the width",
             Box::new(|c, _| {
                 let t = &c.project().tracks[0];
-                (!t.mono && approx(t.width, 0.6, 0.02)).then_some(()).ok_or(format!("mono {} width {}", t.mono, t.width))
+                (!t.mono && approx(t.width, 0.56, 0.02)).then_some(()).ok_or(format!("mono {} width {}", t.mono, t.width))
             }),
         ),
         DoC(

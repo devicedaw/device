@@ -8,7 +8,7 @@
 // pictures and texts come from Rust; edits leave through Studio callbacks.
 // Icons are line drawings.
 import { Tokens } from "tokens.slint";
-import { Icon, Icons } from "widgets.slint";
+import { Icon, Icons, KnobDrag } from "widgets.slint";
 import { CardHeader } from "device_panel.slint";
 import { Studio, MenuItem, SynthKnobItem, SynthFaderItem, SynthSegItem, SynthScopeItem, SynthLatchItem } from "studio.slint";
 
@@ -182,7 +182,7 @@ component SynthKnobView inherits Rectangle {
         moved => {
             if (self.pressed) {
                 root.moved = true;
-                Studio.synth-param(root.k.idx, max(0, min(1, root.start + (self.pressed-y - self.mouse-y) / 1px / 150)));
+                Studio.synth-param(root.k.idx, max(0, min(1, root.start + (self.pressed-y - self.mouse-y) / 1px / KnobDrag.travel)));
             }
         }
         double-clicked => { Studio.synth-param-reset(root.k.idx); }

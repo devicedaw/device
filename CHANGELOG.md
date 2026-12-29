@@ -176,12 +176,15 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 - The Shape tab shows all its controls at once, two to a row, with the curve brushes under them.
 - The Settings window is smaller and tidier. The plugin window switches moved to its Plugins page, and the assistant's
   voice input to its Audio page.
+- Knobs turn a little faster, and all at the same pace: 136 pixels for the whole range.
 - Saving is more than twice as fast on large projects, and so are the backups Device makes while you work.
 - Exports say "Device" instead of the old name "DStudio": the default folder is now "Device Exports" in your Music
   folder. If you already have a "DStudio Exports" folder there, new exports keep going into it.
 
 ### Fixed
 
+- Space plays after you turn a device's knob. Before, it opened the knob's text field, and Musical Typing went quiet.
+- The shortcuts work right after you type a tempo, a project name or a device's value and press Return.
 - The end of a long assistant answer is no longer left out of the chat.
 - A new track scrolls into view. Before, one added at the end of a longer song stayed out of sight.
 - Delete with an effect selected removes the effect. It used to delete the whole track.

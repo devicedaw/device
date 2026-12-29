@@ -7,7 +7,7 @@
 // the rest of the UI is in 85% units, so every length is
 // multiplied by PanelStyle.z.
 import { Tokens } from "tokens.slint";
-import { Icon, Icons } from "widgets.slint";
+import { Icon, Icons, KnobDrag } from "widgets.slint";
 import { Studio, DeviceCard, PanelKnob, PanelPick, PanelSlider, PanelStrip, PanelField, PanelBands, PanelBand, PanelXover, PanelCanvas, PanelZone, PanelButton, PanelEq, EqCell, ModCard, ModTarget, PanelSampler, PanelPad, PanelHandle } from "studio.slint";
 
 export global PanelStyle {
@@ -36,7 +36,7 @@ export global PanelStyle {
 export component ParamDrag inherits TouchArea {
     in property <int> device;
     in property <int> param;
-    in property <float> rate: 1 / 160;
+    in property <float> rate: 1 / KnobDrag.travel;
     callback grabbed();
     property <length> last-y;
     mouse-cursor: ns-resize;
@@ -72,7 +72,7 @@ export component ParamDrag inherits TouchArea {
 component ParamDragX inherits TouchArea {
     in property <int> device;
     in property <int> param;
-    in property <float> rate: 1 / 160;
+    in property <float> rate: 1 / KnobDrag.travel;
     callback grabbed();
     property <length> last-x;
     mouse-cursor: col-resize;
@@ -92,30 +92,46 @@ component ParamDragX inherits TouchArea {
     }
 }
 
-// Keyboard for a focused parameter control: arrows step (Shift fine), Return or Space edits
-// the value, everything else stays a window shortcut (undo, transport, Escape...).
+// Keyboard for a parameter control reached with Tab: arrows step (Shift fine), Return or Space
+// edits the value. Everything else goes on to the window (shortcuts, Musical Typing), and after a
+// mouse press on the control all keys do: Space plays, the arrows change tracks.
 export component ParamKeys inherits FocusScope {
     in property <int> device;
     in property <int> param;
     callback edit();
+    property <bool> tabbed;
+    focus-gained(reason) => { if (reason != FocusReason.window-activation) { root.tabbed = reason == FocusReason.tab-navigation; } }
     key-pressed(e) => {
-        if (e.text == Key.UpArrow || e.text == Key.RightArrow) { Studio.panel-step(root.device, root.param, 1, e.modifiers.shift); return accept; }
-        if (e.text == Key.DownArrow || e.text == Key.LeftArrow) { Studio.panel-step(root.device, root.param, -1, e.modifiers.shift); return accept; }
-        if (e.text == Key.Return || e.text == " ") { root.edit(); return accept; }
-        if (Studio.key(e.text, e.modifiers.control, e.modifiers.shift, e.modifiers.alt, e.modifiers.meta, e.repeat)) { return accept; }
+        if (root.tabbed) {
+            if (e.text == Key.UpArrow || e.text == Key.RightArrow) { Studio.panel-step(root.device, root.param, 1, e.modifiers.shift); return accept; }
+            if (e.text == Key.DownArrow || e.text == Key.LeftArrow) { Studio.panel-step(root.device, root.param, -1, e.modifiers.shift); return accept; }
+            if (e.text == Key.Return || e.text == " ") { root.edit(); return accept; }
+        }
         reject
     }
 }
 
+// Takes the focus from a field that closed, so the keys reach the window's shortcuts again.
+component KeyRest inherits FocusScope { focus-on-tab-navigation: false; focus-on-click: false; }
+
 // Inline value editor (double-click on a value): Enter or blur commits, Escape cancels.
 export component ValueEditor inherits FocusScope {
-    in property <int> device;
-    in property <int> param;
     in property <string> initial;
     in property <length> font-size;
-    callback done();
+    // The text to use, when it changed.
+    callback take(string);
+    // True: closed from the keyboard, so the caller takes the focus.
+    callback done(bool);
+    property <bool> closed;
+    function close(text: string, use: bool, keyboard: bool) {
+        if (!root.closed) {
+            root.closed = true;
+            if (use && text != root.initial) { root.take(text); }
+            root.done(keyboard);
+        }
+    }
     key-pressed(e) => {
-        if (e.text == Key.Escape) { root.done(); return accept; }
+        if (e.text == Key.Escape) { root.close("", false, true); return accept; }
         reject
     }
     Rectangle {
@@ -125,8 +141,8 @@ export component ValueEditor inherits FocusScope {
             text: root.initial; color: PanelStyle.ink; font-size: root.font-size; font-weight: 600;
             horizontal-alignment: center; vertical-alignment: center; single-line: true;
             init => { self.focus(); self.select-all(); }
-            accepted => { Studio.panel-text(root.device, root.param, self.text); root.done(); }
-            changed has-focus => { if (!self.has-focus) { if (self.text != root.initial) { Studio.panel-text(root.device, root.param, self.text); } root.done(); } }
+            accepted => { root.close(self.text, true, true); }
+            changed has-focus => { if (!self.has-focus) { root.close(self.text, true, false); } }
         }
     }
 }
@@ -303,8 +319,9 @@ export component KnobCell inherits Rectangle {
             double-clicked => { root.editing = true; }
         }
         if root.editing: ValueEditor {
-            x: -6px * zm; width: parent.width + 12px * zm; device: root.device; param: root.k.param; initial: root.k.edit != "" ? root.k.edit : root.k.value; font-size: 11px * zm;
-            done => { root.editing = false; }
+            x: -6px * zm; width: parent.width + 12px * zm; initial: root.k.edit != "" ? root.k.edit : root.k.value; font-size: 11px * zm;
+            take(text) => { Studio.panel-text(root.device, root.k.param, text); }
+            done(keyboard) => { root.editing = false; if (keyboard) { fs.focus(); } }
         }
     }
     // The name box is wider than the cell (76 pt) so "Compression" / "Downsample" fit.
@@ -369,8 +386,9 @@ component SliderCol inherits Rectangle {
             double-clicked => { root.editing = true; }
         }
         if root.editing: ValueEditor {
-            x: -6px * zm; width: parent.width + 12px * zm; device: root.device; param: root.s.param; initial: root.s.value; font-size: 11px * zm;
-            done => { root.editing = false; }
+            x: -6px * zm; width: parent.width + 12px * zm; initial: root.s.value; font-size: 11px * zm;
+            take(text) => { Studio.panel-text(root.device, root.s.param, text); }
+            done(keyboard) => { root.editing = false; if (keyboard) { fs.focus(); } }
         }
     }
     Text {
@@ -455,11 +473,15 @@ export component DeviceCanvas inherits Rectangle {
     property <float> zm: PanelStyle.z;
     property <MouseCursor> mouse-cursor: root.f.cursor == 1 ? MouseCursor.move : root.f.cursor == 2 ? MouseCursor.ew-resize : root.f.cursor == 3 ? MouseCursor.ns-resize
         : root.f.cursor == 4 ? MouseCursor.pointer : root.f.cursor == 5 ? MouseCursor.crosshair : MouseCursor.default;
+    // As ParamKeys: the arrows, Return and Space reach the handle only when Tab got here. Delete
+    // always does, so it takes the band away and nothing outside the device.
     keys := FocusScope {
+        property <bool> tabbed;
+        focus-gained(reason) => { if (reason != FocusReason.window-activation) { self.tabbed = reason == FocusReason.tab-navigation; } }
         key-pressed(e) => {
+            if (!self.tabbed && e.text != Key.Delete && e.text != Key.Backspace) { return reject; }
             Studio.canvas-surface(root.window);
             if (root.f.pointer && Studio.panel-graph-key(root.device, e.text, e.modifiers.shift, e.modifiers.alt)) { return accept; }
-            if (Studio.key(e.text, e.modifiers.control, e.modifiers.shift, e.modifiers.alt, e.modifiers.meta, e.repeat)) { return accept; }
             reject
         }
     }
@@ -706,6 +728,7 @@ component DynamicsStrip inherits Rectangle {
     property <bool> hot: (root.dragging && (root.pair || root.line == 0)) || (well-ta.has-hover && !root.dragging && root.near == 0);
     property <bool> hot2: (root.dragging && (root.pair || root.line == 1)) || (well-ta.has-hover && !root.dragging && root.near == 1);
     property <int> editing: -1;
+    rest := KeyRest { }
     // 3 x 3 dot-grid grip of the line pills.
     property <string> grip: "M0.6 0.6m-0.6 0a0.6 0.6 0 1 0 1.2 0a0.6 0.6 0 1 0 -1.2 0 M3.5 0.6m-0.6 0a0.6 0.6 0 1 0 1.2 0a0.6 0.6 0 1 0 -1.2 0 M6.4 0.6m-0.6 0a0.6 0.6 0 1 0 1.2 0a0.6 0.6 0 1 0 -1.2 0 M0.6 3.5m-0.6 0a0.6 0.6 0 1 0 1.2 0a0.6 0.6 0 1 0 -1.2 0 M3.5 3.5m-0.6 0a0.6 0.6 0 1 0 1.2 0a0.6 0.6 0 1 0 -1.2 0 M6.4 3.5m-0.6 0a0.6 0.6 0 1 0 1.2 0a0.6 0.6 0 1 0 -1.2 0 M0.6 6.4m-0.6 0a0.6 0.6 0 1 0 1.2 0a0.6 0.6 0 1 0 -1.2 0 M3.5 6.4m-0.6 0a0.6 0.6 0 1 0 1.2 0a0.6 0.6 0 1 0 -1.2 0 M6.4 6.4m-0.6 0a0.6 0.6 0 1 0 1.2 0a0.6 0.6 0 1 0 -1.2 0";
     accessible-role: groupbox; accessible-label: "Reduction"; accessible-value: root.s.readout;
@@ -822,9 +845,10 @@ component DynamicsStrip inherits Rectangle {
         if root.editing >= 0: ValueEditor {
             x: root.editing == 1 ? 30px * zm + pill-w.preferred-width + 6px * zm : 30px * zm;
             y: (root.editing == 1 ? root.s.second-y : root.s.thresh-y) - 9px * zm; width: 58px * zm; height: 18px * zm;
-            device: root.device; param: root.editing == 1 ? root.s.second-param : root.s.thresh-param;
+            
             initial: root.editing == 1 ? root.s.second-value : root.s.thresh-value; font-size: 10px * zm;
-            done => { root.editing = -1; }
+            take(text) => { Studio.panel-text(root.device, root.editing == 1 ? root.s.second-param : root.s.thresh-param, text); }
+            done(keyboard) => { root.editing = -1; if (keyboard) { rest.focus(); } }
         }
     }
 }
@@ -1235,8 +1259,9 @@ component EqCellView inherits Rectangle {
         double-clicked => { root.editing = true; }
     }
     if root.editing: ValueEditor {
-        device: root.device; param: root.c.param; initial: root.c.value; font-size: 11px * zm;
-        done => { root.editing = false; }
+        initial: root.c.value; font-size: 11px * zm;
+        take(text) => { Studio.panel-text(root.device, root.c.param, text); }
+        done(keyboard) => { root.editing = false; if (keyboard) { keys.focus(); } }
     }
 }
 
@@ -1383,28 +1408,6 @@ export component FoldedStrip inherits Rectangle {
     }
 }
 
-// Inline amount editor of a target row.
-component AmountEditor inherits FocusScope {
-    in property <int> device;
-    in property <int> index;
-    in property <string> initial;
-    callback done();
-    key-pressed(e) => {
-        if (e.text == Key.Escape) { root.done(); return accept; }
-        reject
-    }
-    Rectangle {
-        border-radius: self.height / 2; background: PanelStyle.pill-hot; border-width: 1px; border-color: Tokens.accent;
-        TextInput {
-            x: 4px; width: parent.width - 8px; text: root.initial; color: PanelStyle.ink; font-size: 10px * PanelStyle.z; font-weight: 600;
-            horizontal-alignment: center; vertical-alignment: center; single-line: true;
-            init => { self.focus(); self.select-all(); }
-            accepted => { Studio.mod-amount-text(root.device, root.index, self.text); root.done(); }
-            changed has-focus => { if (!self.has-focus) { if (self.text != root.initial) { Studio.mod-amount-text(root.device, root.index, self.text); } root.done(); } }
-        }
-    }
-}
-
 // One target row: name, draggable amount (up or right raises), x on hover.
 component TargetRow inherits Rectangle {
     in property <int> device;
@@ -1421,11 +1424,14 @@ component TargetRow inherits Rectangle {
         x: 0; width: parent.width - 80px * zm; text: root.t.name; color: PanelStyle.text;
         font-size: 11px * zm; font-weight: 600; letter-spacing: -0.02 * 11px * zm; vertical-alignment: center; overflow: elide;
     }
+    // As ParamKeys: the arrows and Return only when Tab got here.
     keys := FocusScope {
+        property <bool> tabbed;
+        focus-gained(reason) => { if (reason != FocusReason.window-activation) { self.tabbed = reason == FocusReason.tab-navigation; } }
         key-pressed(e) => {
-            if (e.text == Key.UpArrow || e.text == Key.RightArrow) { Studio.mod-amount-step(root.device, root.t.index, 1, e.modifiers.shift); return accept; }
-            if (e.text == Key.DownArrow || e.text == Key.LeftArrow) { Studio.mod-amount-step(root.device, root.t.index, -1, e.modifiers.shift); return accept; }
-            if (e.text == Key.Return) { root.editing = true; return accept; }
+            if (self.tabbed && (e.text == Key.UpArrow || e.text == Key.RightArrow)) { Studio.mod-amount-step(root.device, root.t.index, 1, e.modifiers.shift); return accept; }
+            if (self.tabbed && (e.text == Key.DownArrow || e.text == Key.LeftArrow)) { Studio.mod-amount-step(root.device, root.t.index, -1, e.modifiers.shift); return accept; }
+            if (self.tabbed && e.text == Key.Return) { root.editing = true; return accept; }
             if (e.text == Key.Escape) { Studio.mod-amount-drag(root.device, root.t.index, 3, 0, false); return accept; }
             reject
         }
@@ -1453,7 +1459,7 @@ component TargetRow inherits Rectangle {
             }
             double-clicked => { root.editing = true; }
         }
-        if root.editing: AmountEditor { device: root.device; index: root.t.index; initial: root.t.amount; done => { root.editing = false; } }
+        if root.editing: ValueEditor { initial: root.t.amount; font-size: 10px * zm; take(text) => { Studio.mod-amount-text(root.device, root.t.index, text); } done(keyboard) => { root.editing = false; if (keyboard) { keys.focus(); } } }
     }
     Rectangle {
         opacity: row-ta.has-hover || amt-ta.has-hover || x-ta.has-hover ? 1 : 0;
@@ -1606,6 +1612,7 @@ export component CardHeader inherits Rectangle {
     property <length> pill-w: root.narrow ? 16px * zm : min(preset-measure.preferred-width, 120px * zm) + 4px * zm;
     property <length> ask-x: root.pill-right - root.pill-w - 30px * zm;
     property <length> lead-right: root.fx ? root.ask-x - 6px * zm : root.chain ? root.width - 92px * zm : root.first-x - 6px * zm;
+    rest := KeyRest { }
     height: 32px * zm;
     preset-measure := Text {
         visible: false; text: root.card.preset == "" ? "Presets" : root.card.preset;
@@ -1668,13 +1675,14 @@ export component CardHeader inherits Rectangle {
         }
         if root.renaming: Rectangle {
             x: -4px; y: (parent.height - 18px * zm) / 2; height: 18px * zm; width: max(parent.width + 8px, 120px); border-radius: 4px; background: PanelStyle.pill-hot; border-width: 1px; border-color: Tokens.accent;
-            FocusScope {
-                key-pressed(e) => { if (e.text == Key.Escape) { Studio.device-rename-cancel(); return accept; } reject }
+            rename-keys := FocusScope {
+                property <bool> closed;
+                key-pressed(e) => { if (e.text == Key.Escape) { self.closed = true; Studio.device-rename-cancel(); rest.focus(); return accept; } reject }
                 TextInput {
                     x: 4px; width: parent.width - 8px; text: root.card.name; color: Tokens.ink(#ffffff); font-size: 12px * zm; font-weight: 700; vertical-alignment: center; single-line: true;
                     init => { self.focus(); self.select-all(); }
-                    accepted => { Studio.device-rename(root.card.id, self.text); }
-                    changed has-focus => { if (!self.has-focus && root.renaming) { Studio.device-rename(root.card.id, self.text); } }
+                    accepted => { rename-keys.closed = true; Studio.device-rename(root.card.id, self.text); rest.focus(); }
+                    changed has-focus => { if (!self.has-focus && root.renaming && !rename-keys.closed) { Studio.device-rename(root.card.id, self.text); } }
                 }
             }
         }
@@ -1769,6 +1777,7 @@ component ModulatorBody inherits Rectangle {
 component ChainBody inherits Rectangle {
     in property <DeviceCard> card;
     property <float> zm: PanelStyle.z;
+    rest := KeyRest { }
     for k in root.card.knobs: MacroCell { x: k.x + 28px * zm; y: k.y; device: root.card.id; k: k; accent: k.mod-color; }
     if root.card.modv.macro-open: Rectangle {
         x: 240px * zm; y: 32px * zm; width: root.width - 240px * zm; height: root.height - 32px * zm;
@@ -1783,7 +1792,7 @@ component ChainBody inherits Rectangle {
             name-in := TextInput {
                 x: 8px * zm; width: parent.width - 16px * zm; text: root.card.modv.macro-name; color: PanelStyle.ink;
                 font-size: 11px * zm; font-weight: 600; vertical-alignment: center; single-line: true;
-                accepted => { Studio.macro-rename(root.card.id, root.card.modv.slot, self.text); }
+                accepted => { rest.focus(); }
                 changed has-focus => { if (!self.has-focus && self.text != root.card.modv.macro-name) { Studio.macro-rename(root.card.id, root.card.modv.slot, self.text); } }
             }
         }
