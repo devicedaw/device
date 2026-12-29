@@ -219,6 +219,8 @@ pub fn push_wave(
             color,
             params: [(s.frames.0 + (p0 - x0) * fpp) as f32, fpp as f32, s.frames.1 as f32, 0.0],
             src: [slot.base, slot.len0, slot.levels, 0],
+            fade_in: [0.0; 4],
+            fade_out: [0.0; 4],
         });
     }
 }

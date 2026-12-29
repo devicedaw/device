@@ -139,14 +139,15 @@ struct ClipNode {
     float curve_out = 0.0f;
 };
 
-// The gain along one curved fade (see se_session_publish_v15): its curve at every kStep-th
+// The gain along one curved fade (see se_session_publish_v15): its S at every kStep-th
 // frame from the silent end, straight in between. Reads that move along the fade evaluate the
 // curve once per step.
 class FadeCurve {
 public:
     static constexpr int64_t kStep = 16;
 
-    FadeCurve(int64_t frames, float curve) noexcept : frames_(frames), curve_(curve) {}
+    FadeCurve(int64_t frames, float curve) noexcept
+        : frames_(frames), power_(1.0f + 1.7f * std::fabs(curve)), weight_((2.0f + curve) / (2.0f - curve)) {}
 
     // d: frames from the silent end, >= 0; 1 from the end of the fade on.
     float gain(int64_t d) noexcept {
@@ -163,11 +164,13 @@ public:
 
 private:
     float point(int64_t d) const noexcept {
-        return auto_shape(static_cast<float>(d) / static_cast<float>(frames_), curve_);
+        if (d <= 0) return 0.0f;
+        return 1.0f / (1.0f + weight_ * std::pow(static_cast<float>(frames_ - d) / static_cast<float>(d), power_));
     }
 
     int64_t frames_;
-    float curve_;
+    float power_;
+    float weight_;
     int64_t step_ = -1;
     float from_ = 0.0f;
     float slope_ = 0.0f;

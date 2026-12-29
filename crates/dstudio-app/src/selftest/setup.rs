@@ -22,6 +22,8 @@ thread_local! {
     static RESAMPLE_BEFORE: Cell<(usize, u64)> = const { Cell::new((0, 0)) };
     /// Undo history length before the audio loop bar drags.
     static AUDIO_LOOP_HISTORY: Cell<usize> = const { Cell::new(0) };
+    /// How many columns of the clip editor's waveform the screen shows.
+    static WAVE_COLUMNS: Cell<usize> = const { Cell::new(0) };
 }
 
 fn clip_start_beats(c: &Controller, track: usize) -> Option<f64> {
@@ -839,7 +841,10 @@ pub(super) fn steps() -> Vec<Step> {
             "select clip 1 and open the Clip tab",
             Box::new(move |a, ctl| {
                 click(a, bx(11.0), track0_y() + 9.0);
-                ctl.borrow_mut().set_bottom_tab(BottomTab::Clip);
+                let mut c = ctl.borrow_mut();
+                c.set_bottom_tab(BottomTab::Clip);
+                // As the tab does: the panel takes the new state before the next frame, or its cached picture stays.
+                c.update_ui(a);
             }),
         ),
         Check(
@@ -1296,11 +1301,40 @@ pub(super) fn steps() -> Vec<Step> {
         ),
         DoC(
             "back to clip 1 in the Clip tab",
-            Box::new(|_, ctl| {
+            Box::new(|a, ctl| {
                 let mut c = ctl.borrow_mut();
                 let id = c.project().tracks[0].clips.first().map(|cl| cl.id);
                 c.select_clip(id);
                 c.set_bottom_tab(BottomTab::Clip);
+                c.update_ui(a);
+            }),
+        ),
+        DoC(
+            "look at the clip editor's waveform on the screen",
+            Box::new(|a, ctl| {
+                ctl.borrow_mut().update_ui(a);
+                let shot = Shot::take(a);
+                let c = ctl.borrow();
+                let mut dl = crate::gpu::DrawList::default();
+                if let Some(sc) = c.pr_scene(1.0, &[]) {
+                    crate::clip_editor::pianoroll::build(&mut dl, &sc);
+                }
+                // Columns across the clip with the wave's colour just under its centre line.
+                let (Some(shot), Some(w)) = (shot, dl.waves.first()) else { return };
+                let (ox, oy) = pr_origin();
+                let y = oy + w.rect[1] + w.rect[3] / 2.0 + 3.0;
+                let drawn = |x: f32| {
+                    let near = |seen: u8, want: f32| (f32::from(seen) / 255.0 - want * w.color[3]).abs() < 0.12;
+                    shot.at(x, y).is_some_and(|p| (0..3).all(|i| near(p[i], w.color[i])))
+                };
+                WAVE_COLUMNS.set((0..60).filter(|i| drawn(ox + w.rect[0] + w.rect[2] * (*i as f32 + 0.5) / 60.0)).count());
+            }),
+        ),
+        Check(
+            "the clip editor's waveform is on the screen, without a fade too",
+            Box::new(|_, _| {
+                let n = WAVE_COLUMNS.get();
+                (n >= 5).then_some(()).ok_or(format!("{n} of 60 columns show it"))
             }),
         ),
         DoC(

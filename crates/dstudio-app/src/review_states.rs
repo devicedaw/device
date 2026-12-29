@@ -16,8 +16,8 @@ use std::time::{Duration, Instant};
 static CLIP_MENU_AUDIO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// With `review-clip-bounce-menu`: the audio clip menu opens with its Bounce submenu showing.
 pub(crate) static CLIP_MENU_BOUNCE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-/// review-clip-fades: once the default project's audio clip is in, give it a fade-in and a
-/// longer fade-out and select it so its handles show.
+/// review-clip-fades: once the default project's audio clip is in, give it a bent
+/// fade-in and a straight fade-out, with the pointer on it so that they show.
 pub(crate) static CLIP_FADES_REVIEW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// review-clip-takes: a 2 s loop recorded three times round (each pass louder) on the Audio
 /// track, playing take 3, with its menu's Takes submenu open.
@@ -1972,10 +1972,11 @@ pub(crate) fn clip_imported(c: &mut Controller) {
         let found = c.project().tracks.iter().find_map(|t| t.clips.first().map(|k| (t.id, k.id, c.project().clip_length_ticks(k))));
         if let Some((track, id, len)) = found {
             CLIP_FADES_REVIEW.store(false, std::sync::atomic::Ordering::Relaxed);
-            let fades = dstudio_core::ClipFades { fade_in: len / 5, fade_out: len / 3, ..Default::default() };
+            let fades = dstudio_core::ClipFades { fade_in: len / 3, in_curve: 1.0, fade_out: len / 3, ..Default::default() };
             c.execute(dstudio_core::Command::SetClipFades { clip: id, fades });
             c.select_track(track);
             c.select_clip(Some(id));
+            c.hover_clip = Some(id);
             c.view.px_per_beat = 48.0;
         }
     }

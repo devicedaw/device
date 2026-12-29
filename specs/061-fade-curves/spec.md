@@ -17,7 +17,8 @@ middle; there was no way to change either. Removing a fade meant dragging its ha
 
 ## Requirements
 
-- R1. The curve is that of an automation segment, so the same bend looks and sounds the same in both.
+- R1. The curve is that of an automation segment, so the same bend looks and sounds the same in both. (Since
+  [072](../072-fade-shapes/spec.md) it is an S.)
 - R2. Playback, exports and everything rendered from a clip follow the curve that is drawn.
 - R3. Straight fades cost and sound exactly what they did; projects without curves are saved as before.
 
@@ -29,7 +30,7 @@ middle; there was no way to change either. Removing a fade meant dragging its ha
 
 ## Out of scope
 
-- S-shaped fades.
+- S-shaped fades: [072](../072-fade-shapes/spec.md).
 
 ## Open questions
 

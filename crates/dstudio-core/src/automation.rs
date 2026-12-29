@@ -288,13 +288,6 @@ pub fn shape(t: f32, c: f32) -> f32 {
     }
 }
 
-/// The curve whose segment is at `s` halfway along (0..1), as near as a curve gets there.
-pub fn curve_with_middle(s: f32) -> f32 {
-    // shape(0.5, c) is 0.5^(1 + 3c) for c > 0, and mirrored below 0.
-    let bend = |s: f32| (-s.max(f32::MIN_POSITIVE).log2() - 1.0) / 3.0;
-    if s < 0.5 { bend(s).min(1.0) } else { (-bend(1.0 - s)).max(-1.0) }
-}
-
 /// Interpolate between two plain values (geometric for logarithmic targets).
 pub fn lerp_value(a: f32, b: f32, s: f32, logarithmic: bool) -> f32 {
     if logarithmic && a > 0.0 && b > 0.0 { (a.ln() + (b.ln() - a.ln()) * s).exp() } else { a + (b - a) * s }
@@ -414,10 +407,6 @@ mod tests {
 
     #[test]
     fn curve_shapes() {
-        for c in [-1.0, -0.4, 0.0, 0.25, 1.0] {
-            assert!((curve_with_middle(shape(0.5, c)) - c).abs() < 1e-5, "{c}");
-        }
-        assert_eq!((curve_with_middle(0.0), curve_with_middle(1.0)), (1.0, -1.0));
         assert_eq!(shape(0.5, 0.0), 0.5);
         assert!(shape(0.5, 1.0) < 0.1 && shape(0.5, -1.0) > 0.9);
         for c in [-1.0, -0.3, 0.0, 0.4, 1.0] {

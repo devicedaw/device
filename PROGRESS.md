@@ -1277,3 +1277,9 @@ pass to the takes that load on a worker, so `smart_landed` can select what came 
 part above the lanes, which the height drag, Zoom to fit and the automation row use. A `TakeVis` holds a `ClipVis`, so a lane is drawn
 by the code that draws clips, with a dark cover where another take plays. `rebuild_live` cuts a recording in progress with `loop_cut`,
 as the finished one is: the last whole pass in the track's colour and the one going on in red over it.
+
+### 2026-12-29: S-shaped fades (spec 072)
+
+`model::fade_gain` is the shape of a clip's fade; `FadeCurve` in the engine and `fade_gain` in `gpu/shaders.wgsl` are the same formula.
+The curve's range and sign are those of spec 061, so projects saved since then open with a similar bend. A wave instance carries the
+clip's fades, so the waveform shrinks in the shader and a fade costs no more instances.

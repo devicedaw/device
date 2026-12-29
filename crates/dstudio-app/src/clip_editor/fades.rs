@@ -1,10 +1,10 @@
 //! Audio clip fades in the timeline: the square handles at a clip's top corners (shown while
-//! the clip is hovered or selected) drag its fade-in and fade-out lengths, the diamonds on the
+//! the pointer is on the clip) drag its fade-in and fade-out lengths, the diamonds on the
 //! fades bend their curves. A double-click on a handle removes its fade, on a diamond its bend.
 
 use crate::controller::Controller;
 use crate::timeline::{self, FadeGrip};
-use dstudio_core::automation::{curve_with_middle, shape};
+use dstudio_core::model::{fade_curve_through, fade_gain};
 use dstudio_core::{ClipFades, ClipId, Command, PPQ, Ticks};
 
 /// A fade handle or diamond being dragged.
@@ -52,9 +52,9 @@ impl Controller {
         ((f.fade_in as f64 / PPQ as f64, f.fade_out as f64 / PPQ as f64), (f.in_curve, f.out_curve))
     }
 
-    /// Whether a clip shows its fade handles: hovered, selected or being faded.
+    /// Whether a clip shows its fade lines and handles: hovered or being faded.
     pub(crate) fn shows_fade_handles(&self, id: ClipId) -> bool {
-        self.hover_clip == Some(id) || self.is_clip_selected(id) || self.fade_drag.is_some_and(|d| d.clip == id)
+        self.hover_clip == Some(id) || self.fade_drag.is_some_and(|d| d.clip == id)
     }
 
     /// Lane hover: remembers the audio clip under the pointer so its handles show.
@@ -88,7 +88,7 @@ impl Controller {
         let edge = if grip.out { start + len - cur.fade_out } else { start + cur.fade_in };
         let grab = self.pointer_tick(x) - edge;
         let curve = if grip.out { cur.out_curve } else { cur.in_curve };
-        let grab_y = y - (ys.1 - shape(0.5, curve) * (ys.1 - ys.0));
+        let grab_y = y - (ys.1 - fade_gain(0.5, curve) * (ys.1 - ys.0));
         self.fade_drag = Some(FadeDrag { clip: id, grip, start, len, orig, cur, grab, grab_y, ys });
         self.ui_dirty = true;
         true
@@ -103,7 +103,7 @@ impl Controller {
         let Some(mut d) = self.fade_drag else { return };
         d.cur = if d.grip.curve {
             let middle = (d.ys.1 - (y - d.grab_y)) / (d.ys.1 - d.ys.0).max(1.0);
-            with_curve(d.cur, d.grip.out, (curve_with_middle(middle) * 100.0).round() / 100.0)
+            with_curve(d.cur, d.grip.out, (fade_curve_through(middle) * 100.0).round() / 100.0)
         } else {
             dragged_fades(d.cur, d.grip.out, d.start, d.len, self.pointer_tick(x) - d.grab)
         };
@@ -189,7 +189,7 @@ mod tests {
         let (top, bottom) = c.fade_ys(&v);
         c.fade_curves = (1.0, 0.0);
         let [Some((dx, dy)), None] = c.fade_diamonds(&v) else { panic!("only the fade-in has one") };
-        assert!((dx - (x + ix) / 2.0).abs() < 1e-3 && (dy - (bottom - (bottom - top) / 16.0)).abs() < 1e-3);
+        assert!((dx - (x + ix) / 2.0).abs() < 1e-3 && (dy - (bottom - (bottom - top) / 4.0)).abs() < 1e-3);
         assert_eq!(timeline::fade_hit(&v, &[c.clone()], dx, dy), grip(false, true));
         c.fade_handles = false;
         assert_eq!(timeline::fade_hit(&v, &[c], ix, iy), None);

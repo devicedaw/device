@@ -51,7 +51,7 @@ Fixed or Removed. Write it for people who use Device, not for developers.
   has it done. In Point mode, "do it for me" does just that one thing.
 - Rate an answer with the thumbs button under it.
 - The assistant's message box names a selected section or effect, and says how many clips or tracks are selected.
-- Fade curves: drag the diamond on a clip's fade to bend it. Double-click a fade handle to remove the fade.
+- Fade curves: drag the diamond on a clip's fade to bend it into a smooth S; the waveform shrinks with it. Double-click a fade handle to remove the fade.
 - Select several tracks: ⌘-click headers or mixer strips, or ⇧-click for all up to one. Group, duplicate, delete, fold,
   colour, mute, solo, arm and drag them together.
 - ⌥-drag a clip below the last track to copy it to a new track with the same instrument and effects.

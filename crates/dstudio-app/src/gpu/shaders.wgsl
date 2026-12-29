@@ -106,6 +106,8 @@ struct WaveIn {
     @location(1) color: vec4<f32>,
     @location(2) params: vec4<f32>, // x: asset frame at rect.x, y: frames per px, z: last frame (exclusive)
     @location(3) src: vec4<u32>,    // x: base texel of the asset's pyramid, y: level-0 length, z: level count
+    @location(4) fade_in: vec4<f32>, // x: its silent end, px, y: length, px (0 = none), z: curve
+    @location(5) fade_out: vec4<f32>,
 };
 struct WaveOut {
     @builtin(position) pos: vec4<f32>,
@@ -113,6 +115,8 @@ struct WaveOut {
     @location(1) @interpolate(flat) rect: vec4<f32>,
     @location(2) @interpolate(flat) params: vec4<f32>,
     @location(3) @interpolate(flat) src: vec4<u32>,
+    @location(4) @interpolate(flat) fade_in: vec4<f32>,
+    @location(5) @interpolate(flat) fade_out: vec4<f32>,
 };
 
 @vertex
@@ -123,11 +127,21 @@ fn vs_wave(@builtin(vertex_index) vi: u32, inst: WaveIn) -> WaveOut {
     o.rect = inst.rect;
     o.params = inst.params;
     o.src = inst.src;
+    o.fade_in = inst.fade_in;
+    o.fade_out = inst.fade_out;
     return o;
 }
 
 fn load_peak(index: u32) -> vec2<f32> {
     return textureLoad(peaks, vec2<i32>(i32(index % PEAK_TEX_WIDTH), i32(index / PEAK_TEX_WIDTH)), 0).xy;
+}
+
+// The gain `d` px from the silent end of a fade (dstudio_core::model::fade_gain).
+fn fade_gain(d: f32, fade: vec4<f32>) -> f32 {
+    if (fade.y <= 0.0 || d >= fade.y) { return 1.0; }
+    if (d <= 0.0) { return 0.0; }
+    let power = 1.0 + 1.7 * abs(fade.z);
+    return 1.0 / (1.0 + (2.0 + fade.z) / (2.0 - fade.z) * pow((fade.y - d) / d, power));
 }
 
 @fragment
@@ -158,7 +172,8 @@ fn fs_wave(i: WaveOut) -> @location(0) vec4<f32> {
         mx = max(mx, p.y);
     }
     let mid = i.rect.y + i.rect.w * 0.5;
-    let half = i.rect.w * 0.5 * 0.92;
+    let gain = fade_gain(i.pos.x - i.fade_in.x, i.fade_in) * fade_gain(i.fade_out.x - i.pos.x, i.fade_out);
+    let half = i.rect.w * 0.5 * 0.92 * gain;
     let top = mid - clamp(mx, -1.0, 1.0) * half - 0.5;
     let bot = mid - clamp(mn, -1.0, 1.0) * half + 0.5;
     let y = i.pos.y;

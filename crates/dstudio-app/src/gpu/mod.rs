@@ -57,6 +57,10 @@ pub struct WaveInst {
     pub params: [f32; 4],
     /// x: base texel, y: level-0 length, z: level count
     pub src: [u32; 4],
+    /// The clip's fades, which the wave shrinks with. x: where the fade is silent, y: its length
+    /// (0 = none), z: its curve
+    pub fade_in: [f32; 4],
+    pub fade_out: [f32; 4],
 }
 
 /// Instances for one frame, all in physical pixels.
@@ -201,7 +205,8 @@ impl Renderer {
             write_mask: wgpu::ColorWrites::ALL,
         })];
         let rect_attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4];
-        let wave_attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Uint32x4];
+        let wave_attrs =
+            wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Uint32x4, 4 => Float32x4, 5 => Float32x4];
         let pipeline = |label: &str, vs: &str, fs: &str, stride: usize, attrs: &[wgpu::VertexAttribute]| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
