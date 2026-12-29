@@ -46,12 +46,12 @@ pub(super) fn strip_steps() -> Vec<Step> {
             }),
         ),
         Check(
-            "strip: trim raised (+9.6 dB), readout '+9.6 dB', one 'Trim Change' step",
+            "strip: trim raised (+10.6 dB), readout '+10.6 dB', one 'Trim Change' step",
             Box::new(move |c, a| {
                 let t = c.project().tracks[0].trim_db;
                 let txt = a.global::<Studio>().get_sel_trim_text();
                 let n = count(c, "Trim Change");
-                (approx(t, 9.6, 0.25) && txt.starts_with('+') && txt.ends_with(" dB") && n == n1.get() + 1)
+                (approx(t, 10.6, 0.25) && txt.starts_with('+') && txt.ends_with(" dB") && n == n1.get() + 1)
                     .then_some(())
                     .ok_or(format!("trim {t} text {txt} steps {n} (was {})", n1.get()))
             }),
@@ -79,11 +79,11 @@ pub(super) fn strip_steps() -> Vec<Step> {
             }),
         ),
         Check(
-            "strip: width 60 %, readout '60%'",
+            "strip: width 56 %, readout '56%'",
             Box::new(|c, a| {
                 let w = c.project().tracks[0].width;
                 let txt = a.global::<Studio>().get_sel_width_text();
-                (approx(w, 0.6, 0.02) && txt == "60%").then_some(()).ok_or(format!("width {w} text {txt}"))
+                (approx(w, 0.56, 0.02) && txt == "56%").then_some(()).ok_or(format!("width {w} text {txt}"))
             }),
         ),
         Do(
@@ -107,7 +107,7 @@ pub(super) fn strip_steps() -> Vec<Step> {
             "strip: undo turned mono off and kept the width",
             Box::new(|c, _| {
                 let t = &c.project().tracks[0];
-                (!t.mono && approx(t.width, 0.6, 0.02)).then_some(()).ok_or(format!("mono {} width {}", t.mono, t.width))
+                (!t.mono && approx(t.width, 0.56, 0.02)).then_some(()).ok_or(format!("mono {} width {}", t.mono, t.width))
             }),
         ),
         DoC(
@@ -143,11 +143,9 @@ pub(super) fn returns_steps() -> Vec<Step> {
     let knob =
         move |k: usize| (bottom_x() + if k.is_multiple_of(2) { 47.0 } else { 123.0 }, sends_y() + 6.0 + (k / 2) as f32 * 78.0 + 33.0);
     let chip = move |k: usize| (bottom_x() + if k.is_multiple_of(2) { 47.0 } else { 123.0 }, sends_y() + 6.0 + (k / 2) as f32 * 78.0 + 6.0);
-    // Mixer: the letter tag of send row `r` on strip 0, in the expanded Sends section of a
-    // project with `n` returns (rows stack upward from the Sends row 302 pt above the strip foot).
-    let tag = move |r: usize, n: usize| {
-        (bottom_x() + 8.0 * u + 9.0 * u, bottom_end() - 302.0 * u - (n as f32 * 20.0 + 4.0) * u + r as f32 * 20.0 * u + 10.0 * u)
-    };
+    // Mixer: the pill of send slot `r` on strip 0, in the expanded Sends section, whose first row
+    // is 5 pt under its rule and which ends at the Sends row 302 pt above the strip foot.
+    let tag = move |r: usize| (bottom_x() + 21.0 * u, bottom_end() - (302.0 + 51.0 - 5.0 - 10.0 - 22.0 * r as f32) * u);
     let one_send = |c: &Controller, want_pre: bool| -> Result<(), String> {
         let p = c.project();
         let a = p.returns().next().map(|t| t.id).ok_or("no Return A")?;
@@ -344,7 +342,7 @@ pub(super) fn returns_steps() -> Vec<Step> {
                     .ok_or(format!("mixer {} open {} rows {rows} returns {ret}", c.mixer_open, c.routing.sends_open))
             }),
         ),
-        Do("returns: click the A tag on the first strip", Box::new(move |a| click(a, tag(0, 2).0, tag(0, 2).1))),
+        Do("returns: click the A tag on the first strip", Box::new(move |a| click(a, tag(0).0, tag(0).1))),
         Check(
             "returns: the send options list Post-fader, Pre-fader (checked), Reset to 0 dB and Remove send",
             Box::new(|c, _| {
@@ -375,7 +373,7 @@ pub(super) fn returns_steps() -> Vec<Step> {
         ),
         Do("returns: Cmd+Z", Box::new(|a| key(a, "z", true, false))),
         Check("returns: send restored, still pre-fader", Box::new(move |c, _| one_send(c, true))),
-        Do("returns: close the mixer", Box::new(|a| key_alt(a, "m", true))),
+        DoC("returns: close the mixer", Box::new(|_, ctl| ctl.borrow_mut().toggle_mixer())),
         DoC(
             "returns: route track 1 to Return A (as an older project could), then delete Return A",
             Box::new(|_, ctl| {
@@ -542,14 +540,11 @@ pub(super) fn returns_steps() -> Vec<Step> {
 pub(super) fn return_send_steps() -> Vec<Step> {
     use Step::*;
     let u = 0.85;
-    // As in returns_steps: the first Sends tab knob, and a mixer send tag (row `r` of `n`) on
+    // As in returns_steps: the first Sends tab knob, and the pill of the first mixer send slot on
     // the return strip in `column`, of two beside the master.
     let knob = move || (bottom_x() + 47.0, bottom_y() + 128.0 * u + 6.0 + 33.0);
-    let tag = move |column: i32, r: usize, n: usize| {
-        (
-            bottom_x() + geo().bottom_w + (column - 3) as f32 * 108.0 * u + 8.0 * u + 9.0 * u,
-            bottom_end() - 302.0 * u - (n as f32 * 20.0 + 4.0) * u + r as f32 * 20.0 * u + 10.0 * u,
-        )
+    let tag = move |column: i32| {
+        (bottom_x() + geo().bottom_w + ((column - 3) as f32 * 108.0 + 21.0) * u, bottom_end() - (302.0 + 51.0 - 5.0 - 10.0) * u)
     };
     let ab = |c: &Controller| -> Option<(dstudio_core::TrackId, dstudio_core::TrackId)> {
         let r: Vec<_> = c.project().returns().map(|t| t.id).collect();
@@ -628,7 +623,7 @@ pub(super) fn return_send_steps() -> Vec<Step> {
             }),
         ),
         Check(
-            "return sends: Return A's strip has one row (on Return B's line), Return B's none",
+            "return sends: Return A's strip has one row, for Return B, and Return B's none",
             Box::new(move |c, a| {
                 let s = a.global::<Studio>();
                 let (ra, rb) = ab(c).ok_or("no returns")?;
@@ -636,8 +631,8 @@ pub(super) fn return_send_steps() -> Vec<Step> {
                 let strip =
                     |id: dstudio_core::TrackId| strips.iter().find(|st| st.id == id.0 as i32).map(|st| (st.send_count, st.send_first));
                 let (Some((na, fa)), Some((nb, _))) = (strip(ra), strip(rb)) else { return Err("no return strips".into()) };
-                let row = s.get_strip_sends().row_data(fa as usize).map(|r| r.row);
-                (na == 1 && nb == 0 && row == Some(1)).then_some(()).ok_or(format!("A {na} rows (row {row:?}), B {nb}"))
+                let to = s.get_strip_sends().row_data(fa as usize).map(|r| r.target);
+                (na == 1 && nb == 0 && to == Some(rb.0 as i32)).then_some(()).ok_or(format!("A {na} rows (to {to:?}), B {nb}"))
             }),
         ),
         DoC(
@@ -648,7 +643,7 @@ pub(super) fn return_send_steps() -> Vec<Step> {
                     let ra = ab(&c).map(|(a, _)| a.0 as i32);
                     a.global::<Studio>().get_strips().iter().find(|st| Some(st.id) == ra).map_or(0, |st| st.column)
                 };
-                let (x, y) = tag(column, 1, 2);
+                let (x, y) = tag(column);
                 click(a, x, y);
             }),
         ),
@@ -723,6 +718,9 @@ pub(super) fn return_send_steps() -> Vec<Step> {
 pub(super) fn master_steps() -> Vec<Step> {
     use Step::*;
     let master = dstudio_core::TrackId::MASTER;
+    // On the master's mixer strip: a point `x` pt from its left edge, and the middle of insert pill `k`.
+    let strip = |x: f32| bottom_x() + geo().bottom_w - (108.0 - x) * 0.85;
+    let pill = |k: usize| bottom_y() + 26.5 + (28.0 + 10.0 + 22.0 * k as f32) * 0.85;
     vec![
         // On its own, so that the timeline is laid out again before the click.
         DoC(
@@ -798,11 +796,50 @@ pub(super) fn master_steps() -> Vec<Step> {
             "master: selected again",
             Box::new(move |c, _| (c.selected_track == Some(master)).then_some(()).ok_or(format!("{:?}", c.selected_track))),
         ),
+        Do("master: click the power button of the Compressor on its strip", Box::new(move |a| click(a, strip(19.0), pill(0)))),
+        Check(
+            "master: the Compressor is off, its pill too",
+            Box::new(|c, a| {
+                let s = a.global::<Studio>();
+                let shown = s.get_strip_inserts().row_data(s.get_master_insert_first() as usize).map(|e| (e.name.to_string(), e.on));
+                (!c.project().master.devices[0].enabled && shown == Some(("Compressor".into(), false)))
+                    .then_some(())
+                    .ok_or(format!("{shown:?}"))
+            }),
+        ),
+        Do("master: click the empty pill under it", Box::new(move |a| click(a, strip(54.0), pill(1)))),
+        Check(
+            "master: it offers to paste and to add an effect",
+            Box::new(|c, _| {
+                let rows: Vec<&str> = c.devices.menu.iter().flat_map(|m| m.rows.iter().map(|r| r.0.as_str())).collect();
+                (rows.starts_with(&["Copy", "Paste", "Create chain"]) && rows.contains(&"Built-in"))
+                    .then_some(())
+                    .ok_or(format!("{rows:?}"))
+            }),
+        ),
+        DoC("master: close the menu", Box::new(|_, ctl| ctl.borrow_mut().devmenu_dismiss())),
+        Do(
+            "master: type -6 over its level",
+            Box::new(move |a| {
+                double_click(a, strip(78.0), bottom_end() - (280.0 - 17.0 - 9.0) * 0.85);
+                type_text(a, "-6");
+                key(a, Key::Return, false, false);
+            }),
+        ),
+        Check(
+            "master: its level is -6 dB",
+            Box::new(|c, _| {
+                let db = dstudio_core::gain_to_db(c.project().master.gain);
+                ((db + 6.0).abs() < 0.01).then_some(()).ok_or(format!("{db} dB"))
+            }),
+        ),
         DoC(
             "master: clean up",
             Box::new(|_, ctl| {
                 let mut c = ctl.borrow_mut();
                 c.mixer_open = false;
+                c.undo();
+                c.undo();
                 c.undo();
                 c.undo();
                 let t = c.project().tracks[0].id;

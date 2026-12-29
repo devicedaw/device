@@ -24,4 +24,4 @@ deleting several tracks was one step for each.
 
 ## Out of scope
 
-- Volume, pan, sends and devices: these change the track they belong to.
+- Sends and devices: these change the track they belong to. Volume and pan came with [079](../079-mixer-strips/spec.md).

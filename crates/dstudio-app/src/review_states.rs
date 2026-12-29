@@ -1501,6 +1501,17 @@ fn mixer(args: &Args, app: &AppWindow, ctl: &Ctl) {
                 }
             }
             c.routing.sends_open = matches!(args.returns_review, 1 | 4 | 5);
+            // Effects on the mixer's strips, more than one of them has room for.
+            if args.returns_review == 1 {
+                for (track, effects) in [(audio, &["channeleq", "compressor", "delay", "reverb"][..]), (inst, &["chorus"])] {
+                    for def in effects.iter().filter_map(|id| dstudio_core::builtin::find(id)) {
+                        c.add_item_to_track(&crate::devices::Item::Builtin(def), track, None);
+                    }
+                }
+                if let Some(d) = c.project().tracks[1].devices.first().map(|d| d.id) {
+                    c.device_power(d);
+                }
+            }
         }
         let first_return = c.project().returns().next().map(|r| r.id);
         if let Some(id) = if matches!(args.returns_review, 5 | 6) { first_return } else { ids.first().copied() } {

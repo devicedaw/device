@@ -65,12 +65,6 @@ pub fn fmt_send_db(gain: f32) -> String {
     if !db.is_finite() || db <= -60.0 { "−∞ dB".into() } else { format!("{db:.1} dB").replace('-', "−") }
 }
 
-/// Mixer send row readout (no unit): "0.0", "−12.5", "−∞".
-fn fmt_send_short(gain: f32) -> String {
-    let db = gain_to_db(gain);
-    if !db.is_finite() || db <= -60.0 { "−∞".into() } else { format!("{db:.1}").replace('-', "−") }
-}
-
 impl Controller {
     /// The Returns pill is lit: return rows show on the timeline.
     pub fn returns_shown(&self) -> bool {
@@ -366,8 +360,7 @@ impl Controller {
     }
 
     /// One send slot per return track `track` can send into, in return order: the stored send,
-    /// or a silent one. `row` is the return's index, so a return's rows line up with the same
-    /// returns' rows on the other strips.
+    /// or a silent one.
     pub(crate) fn send_rows(&self, track: &Track) -> Vec<SendRow> {
         self.send_slots(track)
             .map(|(ri, r)| {
@@ -375,17 +368,15 @@ impl Controller {
                 let level = s.map_or(0.0, |s| s.level);
                 SendRow {
                     track: track.id.0 as i32,
-                    row: ri as i32,
                     target: r.id.0 as i32,
                     letter: return_letter(ri).to_string().into(),
                     name: r.name.clone().into(),
                     color: slint_color(track_color(r.color)),
                     pos: slider_from_gain(level),
                     db_text: fmt_send_db(level).into(),
-                    short_text: fmt_send_short(level).into(),
                     pre: s.is_some_and(|s| s.pre_fader),
                     stored: s.is_some(),
-                    live: fmt_send_short(level) != "−∞",
+                    live: fmt_send_db(level) != "−∞ dB",
                 }
             })
             .collect()
@@ -467,10 +458,10 @@ mod tests {
         assert_eq!(slots, [(a.0 as i32, "Return A".into(), true, true), (b.0 as i32, "Return B".into(), false, false)]);
         let other = c.project().tracks[1].clone();
         assert_eq!(c.send_rows(&other).len(), 2, "a slot per return on every ordinary track");
-        // A return has a slot for each later return only, on that return's row.
+        // A return has a slot for each later return only.
         let ret = c.project().track(a).unwrap().clone();
         let rows = c.send_rows(&ret);
-        assert_eq!(rows.iter().map(|r| (r.target, r.row)).collect::<Vec<_>>(), [(b.0 as i32, 1)]);
+        assert_eq!(rows.iter().map(|r| r.target).collect::<Vec<_>>(), [b.0 as i32]);
         let last = c.project().track(b).unwrap().clone();
         assert!(c.send_rows(&last).is_empty(), "the last return sends nowhere");
     }
@@ -540,7 +531,7 @@ mod tests {
     fn send_readouts() {
         assert_eq!(fmt_send_db(1.0), "0.0 dB");
         assert_eq!(fmt_send_db(0.0), "−∞ dB");
-        assert_eq!(fmt_send_short(0.5), "−6.0");
-        assert_eq!(fmt_send_short(TrackSend::MAX_LEVEL), "6.0");
+        assert_eq!(fmt_send_db(0.5), "−6.0 dB");
+        assert_eq!(fmt_send_db(TrackSend::MAX_LEVEL), "6.0 dB");
     }
 }

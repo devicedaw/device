@@ -19,6 +19,8 @@ pub enum CardAction {
     Copy,
     Paste,
     Duplicate,
+    /// A new chain with the effect in it.
+    Group,
     Remove,
 }
 
@@ -218,6 +220,7 @@ impl Controller {
             CardAction::Copy => self.copy_selected_effects(),
             CardAction::Paste => self.paste_effects(None),
             CardAction::Duplicate => self.duplicate_selected_effects(),
+            CardAction::Group => self.group_selected_effects(),
             CardAction::Remove if instrument => self.device_remove(id),
             CardAction::Remove => self.delete_selected_effects(),
         }

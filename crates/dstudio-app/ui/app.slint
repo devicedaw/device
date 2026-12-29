@@ -25,7 +25,7 @@ import { Studio, TrackRow, TrackLevel, AutoLabel, AutoExtra, RulerLabel, Section
 import { ClipSidebar, PianoRoll, ClipEmpty, ContextMenu, DropMenu, LaneToolMenu, WayMenu, WayNames, ControlSliders } from "pianoroll.slint";
 import { StepSequencer } from "stepseq.slint";
 import { MixerPanel } from "mixer.slint";
-import { StripMetrics, StripCanvas, StripReadout, StripButton } from "channel_strip.slint";
+import { StripMetrics, StripCanvas, StripReadout, StripButton, StripValue } from "channel_strip.slint";
 import { AssistantPanel, HighlightOverlay, CoachMark, WalkOverlay } from "assistant.slint";
 import { SynthDevice, SynthMenuList } from "synth.slint";
 import { SettingsPanel, ChoiceList } from "settings.slint";
@@ -42,6 +42,8 @@ export { Studio, TrackRow, TrackLevel, AutoLabel, AutoExtra, RulerLabel, Section
 
 // ------------------------------------------------------------------ header
 component Header inherits Rectangle {
+    // A field closed from the keyboard: the shortcuts get the keys back.
+    callback focus-main();
     property <bool> bpm-editing;
     // Left edge of the 1440-unit transport block (it stays centred in the window).
     out property <length> transport-x: (root.width - 1440px) / 2;
@@ -75,9 +77,9 @@ component Header inherits Rectangle {
             vertical-alignment: center; single-line: true;
             selection-background-color: Tokens.ink(#263a7d); selection-foreground-color: Tokens.ink(#e5e5e8);
             init => { self.focus(); self.select-all(); Studio.title-focused = true; }
-            accepted => { Studio.title-editing = false; Studio.title-focused = false; Studio.project-rename(self.text); }
+            accepted => { Studio.title-editing = false; Studio.title-focused = false; Studio.project-rename(self.text); root.focus-main(); }
             key-pressed(e) => {
-                if (e.text == Key.Escape) { Studio.title-editing = false; Studio.title-focused = false; return accept; }
+                if (e.text == Key.Escape) { Studio.title-editing = false; Studio.title-focused = false; root.focus-main(); return accept; }
                 reject
             }
             changed has-focus => {
@@ -192,9 +194,9 @@ component Header inherits Rectangle {
                 text: Studio.bpm-text; color: Tokens.ink(#ffffff); font-size: 10.2px; font-weight: 700; letter-spacing: -0.41px;
                 vertical-alignment: center; single-line: true; selection-background-color: Tokens.ink(#ffffff47);
                 init => { self.focus(); self.select-all(); }
-                accepted => { root.bpm-editing = false; Studio.tempo-text(self.text); }
+                accepted => { root.bpm-editing = false; Studio.tempo-text(self.text); root.focus-main(); }
                 key-pressed(e) => {
-                    if (e.text == Key.Escape) { root.bpm-editing = false; return accept; }
+                    if (e.text == Key.Escape) { root.bpm-editing = false; root.focus-main(); return accept; }
                     reject
                 }
                 changed has-focus => { if (!self.has-focus && root.bpm-editing) { root.bpm-editing = false; Studio.tempo-text(self.text); } }
@@ -947,9 +949,12 @@ component StripKnob inherits Rectangle {
     in property <float> high;
     in property <float> value;
     in property <float> step;
+    // Studio.strip-text's control number.
+    in property <int> control;
     callback changed-to(float);
     callback released();
     callback context(length, length);
+    callback edit-done();
     width: 74px; height: 60px;
     Knob {
         x: 18px; y: 0; width: 38px; height: 38px; body: 20.5px; groove: true; tick-color: root.tick; arc-color: root.ink;
@@ -962,7 +967,7 @@ component StripKnob inherits Rectangle {
         accessible-action-increment => { root.changed-to(min(root.high, root.value + root.step)); root.released(); }
         accessible-action-decrement => { root.changed-to(max(root.low, root.value - root.step)); root.released(); }
     }
-    Text { x: 0; y: 33.5px; width: parent.width; height: 13px; text: root.text; color: root.ink; font-size: 9px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+    StripValue { x: 8px; y: 33.5px; width: parent.width - 16px; height: 13px; text: root.text; ink: root.ink; track: Studio.sel-id; control: root.control; accent: root.ink; edit-done => { root.edit-done(); } }
     Text { x: 0; y: 46px; width: parent.width; height: 14px; text: root.label; color: Tokens.text-primary; font-size: 9.5px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
 }
 
@@ -1099,14 +1104,14 @@ component Inspector inherits Rectangle {
     if Studio.sel-master: Rectangle {
         x: 0; y: 0; width: 170px; height: root.height;
         StripKnob {
-            x: 34.7px; y: 74px; label: "Trim"; text: Studio.sel-trim-text; ink: root.value-color;
+            x: 34.7px; y: 74px; label: "Trim"; text: Studio.sel-trim-text; ink: root.value-color; control: 3; edit-done => { root.focus-main(); }
             low: -24; high: 24; value: Studio.sel-trim; step: 0.5;
             changed-to(v) => { Studio.track-trim(Studio.sel-id, v); }
             released => { Studio.strip-gesture-end(); }
             context(x, y) => { Studio.strip-menu(Studio.sel-id, 3, x, y - Studio.menu-dy); }
         }
         StripKnob {
-            x: 34.7px; y: 133.5px; label: "Pan"; text: Studio.sel-pan-text; ink: root.value-color;
+            x: 34.7px; y: 133.5px; label: "Pan"; text: Studio.sel-pan-text; ink: root.value-color; control: 1; edit-done => { root.focus-main(); }
             tick: Studio.sel-pan-auto ? Tokens.ink(#65bce3) : Tokens.ink(#ffffff);
             low: -1; high: 1; value: Studio.sel-pan; step: 0.05;
             changed-to(v) => { Studio.track-pan(Studio.sel-id, v); }
@@ -1130,7 +1135,7 @@ component Inspector inherits Rectangle {
             accessible-action-increment => { if (Studio.has-selection) { Studio.track-trim(Studio.sel-id, min(24, Studio.sel-trim + 0.5)); Studio.strip-gesture-end(); } }
             accessible-action-decrement => { if (Studio.has-selection) { Studio.track-trim(Studio.sel-id, max(-24, Studio.sel-trim - 0.5)); Studio.strip-gesture-end(); } }
         }
-        Text { x: 10px; y: 158px; width: 74px; height: 13px; text: Studio.sel-trim-text; color: root.value-color; font-size: 9px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+        StripValue { x: 18px; y: 158px; width: 58px; height: 13px; text: Studio.sel-trim-text; ink: root.value-color; track: Studio.sel-id; control: Studio.has-selection ? 3 : -1; accent: Studio.sel-color; edit-done => { root.focus-main(); } }
         Text { x: 10px; y: 173px; width: 74px; height: 14px; text: "Trim"; color: Tokens.text-primary; font-size: 9.5px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
         Knob {
             x: 104px; y: 122px; width: 38px; height: 38px; body: 20.5px; groove: true; show-arc: true; arc-from: -135; tick-color: Tokens.ink(#ffffff); arc-color: root.value-color;
@@ -1144,7 +1149,7 @@ component Inspector inherits Rectangle {
             accessible-action-increment => { if (Studio.has-selection) { Studio.track-width(Studio.sel-id, min(2, Studio.sel-width + 0.05)); Studio.strip-gesture-end(); } }
             accessible-action-decrement => { if (Studio.has-selection) { Studio.track-width(Studio.sel-id, max(0, Studio.sel-width - 0.05)); Studio.strip-gesture-end(); } }
         }
-        Text { x: 86px; y: 158px; width: 74px; height: 13px; text: Studio.sel-width-text; color: root.value-color; font-size: 9px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+        StripValue { x: 94px; y: 158px; width: 58px; height: 13px; text: Studio.sel-width-text; ink: root.value-color; track: Studio.sel-id; control: Studio.has-selection ? 4 : -1; accent: Studio.sel-color; edit-done => { root.focus-main(); } }
         Text { x: 86px; y: 173px; width: 74px; height: 14px; text: "Width"; color: Tokens.text-primary; font-size: 9.5px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
         Knob {
             x: 28px; y: 191px; width: 38px; height: 38px; body: 20.5px; groove: true; arc-color: root.value-color;
@@ -1154,7 +1159,7 @@ component Inspector inherits Rectangle {
             reset => { if (Studio.has-selection) { Studio.track-pan(Studio.sel-id, 0); Studio.gesture-end(); } }
             context(x, y) => { if (Studio.has-selection) { Studio.strip-menu(Studio.sel-id, 1, x, y - Studio.menu-dy); } }
         }
-        Text { x: 10px; y: 228px; width: 74px; height: 13px; text: Studio.sel-pan-text; color: root.value-color; font-size: 9px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+        StripValue { x: 18px; y: 228px; width: 58px; height: 13px; text: Studio.sel-pan-text; ink: root.value-color; track: Studio.sel-id; control: Studio.has-selection ? 1 : -1; accent: Studio.sel-color; edit-done => { root.focus-main(); } }
         Text { x: 10px; y: 243px; width: 74px; height: 13px; text: "Pan"; color: Tokens.text-primary; font-size: 9.5px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
         Switch {
             x: 112.5px; y: 205px; on: Studio.sel-mono;
@@ -1183,7 +1188,9 @@ component Inspector inherits Rectangle {
     }
 
     // Meter column (92 pt at x 196): gain readout, fader canvas, peak box (6 pt gaps).
-    StripReadout { x: 218 * StripMetrics.u; y: 44.5 * StripMetrics.u; width: 70 * StripMetrics.u; height: 20 * StripMetrics.u; text: Studio.sel-db-text; }
+    StripReadout { x: 218 * StripMetrics.u; y: 44.5 * StripMetrics.u; width: 70 * StripMetrics.u; height: 20 * StripMetrics.u; text: Studio.sel-db-text;
+        track: Studio.sel-id; control: Studio.has-selection ? 0 : -1; accent: Studio.sel-color; edit-done => { root.focus-main(); }
+    }
     StripCanvas {
         x: 196 * StripMetrics.u; y: 70.5 * StripMetrics.u; height: 248 * StripMetrics.u;
         enabled: Studio.has-selection;
@@ -1768,7 +1775,7 @@ export component AppWindow inherits Window {
         changed has-focus => {
             if (!self.has-focus) { Studio.typing-release(); }
         }
-        header := Header { x: 0; y: 0; width: root.width; height: 73px; }
+        header := Header { x: 0; y: 0; width: root.width; height: 73px; focus-main => { fs.focus(); } }
         if Studio.sounds-visible: Browser { x: 5px; y: root.top-y; width: 252.45px; height: root.top-h; }
         timeline := Timeline {
             focus-main => { fs.focus(); }
@@ -1795,7 +1802,7 @@ export component AppWindow inherits Window {
         }
         // Bottom panel: inspector + devices, or the mixer (taller; the row above shrinks).
         if !Studio.mixer-open: BottomPanel { x: 5px; y: root.bottom-y; width: root.bottom-w; height: root.bottom-h; focus-main => { fs.focus(); } }
-        if Studio.mixer-open: MixerPanel { x: 5px; y: root.bottom-y; width: root.bottom-w; height: root.bottom-h; }
+        if Studio.mixer-open: MixerPanel { x: 5px; y: root.bottom-y; width: root.bottom-w; height: root.bottom-h; focus-main => { fs.focus(); } }
         // Timeline / bottom-panel splitter: an invisible 14 px strip across the gap, 8 px of it
         // above the panel's top edge (the resize handle).
         TouchArea {

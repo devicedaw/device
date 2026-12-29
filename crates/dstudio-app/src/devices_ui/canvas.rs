@@ -13,7 +13,7 @@
 
 use crate::controller::Controller;
 use crate::devices_ui::model;
-use crate::devices_ui::panel::{VIEW_BOTTOM, VIEW_Y, Z, view_right};
+use crate::devices_ui::panel::{KNOB_RATE, VIEW_BOTTOM, VIEW_Y, Z, view_right};
 use crate::devices_ui::stage::{Stage, StageArt};
 use crate::{EqCell, EqGlyph, EqTab, PanelCanvas, PanelDot, PanelEq, PanelGrip, PanelPath, PanelText};
 use dstudio_core::builtin::eq::{self, EqView, NodeDoubleClick, Shape};
@@ -700,7 +700,7 @@ impl Controller {
                 value: s(value.as_str()),
                 param: idx(id),
                 enabled,
-                rate: 1.0 / 160.0,
+                rate: KNOB_RATE,
             }
         };
         let second = match (shape, v.slope_param(sel, shape)) {

@@ -1052,9 +1052,9 @@ fn window_knob_drag_survives_frame_rebuilds() {
     let mut shown = card(view(&c, did, def));
     let k = shown.win.knobs.row_data(0).unwrap();
     let start = k.value.clone();
-    c.panel_drag(did, k.param, 0, 0.0, 1.0 / 160.0, false);
+    c.panel_drag(did, k.param, 0, 0.0, crate::devices_ui::panel::KNOB_RATE, false);
     for _ in 0..16 {
-        c.panel_drag(did, k.param, 1, -5.0, 1.0 / 160.0, false);
+        c.panel_drag(did, k.param, 1, -5.0, crate::devices_ui::panel::KNOB_RATE, false);
         let mut next = card(view(&c, did, def));
         crate::devices_ui::panel::reuse_card_models(&shown, &mut next);
         assert!(next.win.knobs == shown.win.knobs, "knob rows rebuilt");
@@ -1064,5 +1064,5 @@ fn window_knob_drag_survives_frame_rebuilds() {
     let fresh = view(&c, did, def).knobs.row_data(0).unwrap();
     assert_eq!(shown.win.knobs.row_data(0).unwrap(), fresh, "kept rows show the new value");
     assert_ne!(fresh.value, start, "80 px of drag down moves the knob");
-    c.panel_drag(did, k.param, 2, 0.0, 1.0 / 160.0, false);
+    c.panel_drag(did, k.param, 2, 0.0, crate::devices_ui::panel::KNOB_RATE, false);
 }

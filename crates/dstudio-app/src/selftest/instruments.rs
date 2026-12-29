@@ -181,7 +181,7 @@ pub(super) fn synth_steps() -> Vec<Step> {
                 let before = r4.borrow().before.clone();
                 let v = values(c)?;
                 let (i, p) = (sx("cutoff"), &SYNTH_V2.params[sx("cutoff")]);
-                let want = p.from_normalized(p.to_normalized(before[i]) - 0.4);
+                let want = p.from_normalized(p.to_normalized(before[i]) - 60.0 / 136.0);
                 let text = param_text(a, i);
                 (v[i] < before[i] && (v[i] - want).abs() < want * 0.03 && others_equal(&v, &before, &[i]) && text.ends_with("Hz"))
                     .then_some(())

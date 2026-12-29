@@ -101,12 +101,78 @@ export component StripCanvas inherits Rectangle {
     }
 }
 
-/// Raised value box: the gain readout above the fader and the peak box below it.
-export component StripReadout inherits Rectangle {
+// The field a value opens for typing. Enter or a click elsewhere takes what was typed, Escape
+// leaves the value. It goes to the track the field opened on, also when another one is selected
+// meanwhile; a field left open while another project replaces the open one changes nothing.
+component StripField inherits Rectangle {
+    in property <int> track;
+    in property <int> control;
+    in property <string> initial;
+    in property <color> accent;
+    in property <length> font-size;
+    // From the keyboard (Enter or Escape).
+    callback done(bool);
+    property <int> opened-on;
+    property <string> opened-with;
+    property <int> epoch: Studio.doc-epoch;
+    property <bool> closed;
+    function close(take: bool, keyboard: bool) {
+        if (!root.closed) {
+            root.closed = true;
+            if (take && ti.text != root.opened-with) { Studio.strip-text(root.opened-on, root.control, ti.text); }
+            root.done(keyboard);
+        }
+    }
+    changed track => { root.close(true, false); }
+    changed epoch => { root.close(false, false); }
+    init => { root.opened-on = root.track; root.opened-with = root.initial; }
+    border-radius: 3 * StripMetrics.u; background: Tokens.ink(#17181b); border-width: 1px; border-color: root.accent;
+    ti := TextInput {
+        x: 3 * StripMetrics.u; width: parent.width - 6 * StripMetrics.u; height: parent.height;
+        text: root.initial; color: Tokens.ink(#ffffff); font-size: root.font-size; font-weight: 600;
+        horizontal-alignment: root.control == 0 ? left : center;
+        vertical-alignment: center; single-line: true; selection-background-color: Tokens.ink(#ffffff59);
+        accessible-label: "Value";
+        init => { self.focus(); self.select-all(); }
+        accepted => { root.close(true, true); }
+        key-pressed(e) => {
+            if (e.text == Key.Escape) { root.close(false, true); return accept; }
+            reject
+        }
+        changed has-focus => { if (!self.has-focus) { root.close(true, false); } }
+    }
+}
+
+/// A channel control's value; with `control` set, a double-click types another one.
+export component StripValue inherits Rectangle {
     in property <string> text;
-    in property <bool> boxed: true;
-    in property <color> ink: Tokens.ink(#ffffffcc);
+    in property <color> ink;
+    in property <length> font-size: 9px;
+    in property <int> font-weight: 600;
+    in property <int> track;
+    /// Studio.strip-text's control number, -1 for a value that is only shown.
+    in property <int> control: -1;
+    /// What the field starts with.
+    in property <string> initial: root.text;
+    in property <color> accent: Tokens.accent;
     callback clicked();
+    /// The field closed from the keyboard: give focus back to the window.
+    callback edit-done();
+    property <bool> editing;
+    if !root.editing: Text { text: root.text; color: root.ink; font-size: root.font-size; font-weight: root.font-weight; horizontal-alignment: center; vertical-alignment: center; }
+    if !root.editing: TouchArea {
+        clicked => { root.clicked(); }
+        double-clicked => { if (root.control >= 0) { root.editing = true; } }
+    }
+    if root.editing: StripField {
+        track: root.track; control: root.control; initial: root.initial; accent: root.accent; font-size: root.font-size;
+        done(keyboard) => { root.editing = false; if (keyboard) { root.edit-done(); } }
+    }
+}
+
+/// Raised value box: the gain readout above the fader and the peak box below it.
+export component StripReadout inherits StripValue {
+    in property <bool> boxed: true;
     property <length> u: StripMetrics.u;
     height: 18 * root.u;
     border-radius: 3 * root.u;
@@ -116,8 +182,9 @@ export component StripReadout inherits Rectangle {
     drop-shadow-offset-y: root.boxed ? 0.6 * root.u : 0px;
     drop-shadow-blur: root.boxed ? 2.4 * root.u : 0px;
     drop-shadow-color: root.boxed ? Tokens.ink(#00000040) : transparent;
-    Text { text: root.text; color: root.ink; font-size: 10 * root.u; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
-    TouchArea { clicked => { root.clicked(); } }
+    ink: Tokens.ink(#ffffffcc);
+    font-size: 10 * root.u;
+    font-weight: 700;
 }
 
 /// M / S / R / I square: 9 % ink at rest; mute lights accent blue, solo yellow, record red,

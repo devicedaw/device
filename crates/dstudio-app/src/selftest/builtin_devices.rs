@@ -141,7 +141,7 @@ pub(super) fn builtin_device_steps() -> Vec<Step> {
             .then_some(())
             .ok_or(format!("history {was} -> {n}, last {:?} (want {label})", c.doc.undo_label()))
     }
-    let (h0, h1, h2, h3, h4, h5, h6, h7, h8) = (h(), h(), h(), h(), h(), h(), h(), h(), h());
+    let (h0, h1, h2, h3, h4, h5, h6, h7, h8, h9) = (h(), h(), h(), h(), h(), h(), h(), h(), h(), h());
     vec![
         Do("builtin: Escape (close menus)", Box::new(|a| key(a, Key::Escape, false, false))),
         DoC(
@@ -193,15 +193,15 @@ pub(super) fn builtin_device_steps() -> Vec<Step> {
             }),
         ),
         DoC(
-            "builtin: drag the Threshold knob up 40 px",
+            "builtin: drag the Threshold knob up 34 px",
             Box::new(|a, _| {
                 if let Some((x, y)) = card_named(a, "Compressor").and_then(|cd| panel_knob_xy(&cd, 0)) {
-                    drag(a, x, y, x, y - 40.0);
+                    drag(a, x, y, x, y - 34.0);
                 }
             }),
         ),
         Check(
-            "builtin: Threshold −24 → −9 dB (40 px at 1/160 per px), ONE undo step for the drag",
+            "builtin: Threshold −24 → −9 dB (34 of the 136 px for all of it), ONE undo step for the drag",
             Box::new(move |c, a| {
                 one(&h2, c, "Device Parameter Change")?;
                 let v = builtin_value(c, "threshold").unwrap_or(f32::NAN);
@@ -212,6 +212,37 @@ pub(super) fn builtin_device_steps() -> Vec<Step> {
                 (approx(v, -9.0, 0.05) && shown == "\u{2212}9.0 dB").then_some(()).ok_or(format!("threshold {v}, knob shows {shown:?}"))
             }),
         ),
+        Do("builtin: press Space with the knob just used", Box::new(|a| key(a, " ", false, false))),
+        Check("builtin: Space plays, and opens no value field", Box::new(|c, _| space_plays(c).then_some(()).ok_or("stopped".to_string()))),
+        DoC(
+            "builtin: press Space again (stop)",
+            Box::new(|a, ctl| {
+                key(a, " ", false, false);
+                ctl.borrow_mut().status = None;
+            }),
+        ),
+        DoC(
+            "builtin: type -12 into the Threshold's value, Return, then Space",
+            Box::new(|a, _| {
+                if let Some((x, y)) = card_named(a, "Compressor").and_then(|cd| panel_knob_xy(&cd, 0)) {
+                    double_click(a, x, y + 31.0 * crate::devices_ui::panel::Z);
+                    key(a, "a", true, false);
+                    type_text(a, "-12");
+                    key(a, Key::Return, false, false);
+                    key(a, " ", false, false);
+                }
+            }),
+        ),
+        Check(
+            "builtin: the typed value is in, and Space plays again",
+            Box::new(move |c, _| {
+                one(&h9, c, "Device Parameter Change")?;
+                let v = builtin_value(c, "threshold").unwrap_or(f32::NAN);
+                let plays = space_plays(c);
+                (v == -12.0 && plays).then_some(()).ok_or(format!("threshold {v}, playing {plays}"))
+            }),
+        ),
+        Do("builtin: press Space once more (stop)", Box::new(|a| key(a, " ", false, false))),
         DoC(
             "builtin: double-click the Threshold knob",
             Box::new(|a, _| {

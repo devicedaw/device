@@ -66,7 +66,9 @@ const SCOPES: [&str; 2] = ["gain-scope", "envelope-follower"];
 /// Picker index of a card's view selector (not a parameter, e.g. the
 /// multiband band tabs): \`panel_choice\` with it changes the view state.
 pub(crate) const VIEW_SELECT: i32 = -3;
-/// Detent snap distance of a drag, in the 0..1 range (4 / 160).
+/// Share of a knob's range per pixel of a drag, as `KnobDrag.travel` in ui/widgets.slint.
+pub(crate) const KNOB_RATE: f32 = 1.0 / 136.0;
+/// Detent snap distance of a drag, in the 0..1 range (3.4 px of a knob's travel).
 const DETENT_SNAP: f32 = 0.025;
 /// Plot area inside a field's well: tick gutter on the left, top and bottom insets.
 const FIELD_GUTTER: f32 = 24.0;

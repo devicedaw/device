@@ -11,7 +11,7 @@
 use crate::controller::Controller;
 use crate::devices::{DevMenu, Item, MenuPick, format_badge};
 use crate::devices_ui::model;
-use crate::devices_ui::panel::Z;
+use crate::devices_ui::panel::{KNOB_RATE, Z};
 use crate::{ChainFrame, DeviceCard, ModCard, ModTarget, PanelCanvas, PanelKnob, PanelPath, PanelPick, PanelSlider, PanelText, PanelZone};
 use dstudio_core::builtin::{self, DeviceDef};
 use dstudio_core::modulation as modu;
@@ -1226,7 +1226,7 @@ impl Controller {
                     return;
                 }
                 g.active = true;
-                g.value = (g.value + std::mem::take(&mut g.held) / 150.0 * if fine { 0.2 } else { 1.0 }).clamp(0.0, 1.0);
+                g.value = (g.value + std::mem::take(&mut g.held) * KNOB_RATE * if fine { 0.2 } else { 1.0 }).clamp(0.0, 1.0);
                 let value = g.value;
                 let Some((min, max)) = self.amount_range(source, index, value) else {
                     return;

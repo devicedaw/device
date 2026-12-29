@@ -127,8 +127,9 @@ component WinKnob inherits Rectangle {
         }
         if !root.editing: TouchArea { enabled: !root.k.inert; double-clicked => { root.editing = true; } }
         if root.editing: ValueEditor {
-            x: -6px * zm; width: parent.width + 12px * zm; device: root.device; param: root.k.param; initial: root.k.edit != "" ? root.k.edit : root.k.value; font-size: 11px * zm;
-            done => { root.editing = false; }
+            x: -6px * zm; width: parent.width + 12px * zm; initial: root.k.edit != "" ? root.k.edit : root.k.value; font-size: 11px * zm;
+            take(text) => { Studio.panel-text(root.device, root.k.param, text); }
+            done(keyboard) => { root.editing = false; if (keyboard) { fs.focus(); } }
         }
     }
     Text {

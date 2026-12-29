@@ -856,14 +856,23 @@ pub(super) fn transport_fields_steps() -> Vec<Step> {
         ),
         DoC("transport: one undo takes the whole drag back", Box::new(|_, ctl| ctl.borrow_mut().undo())),
         Check("transport: 120 BPM again", Box::new(move |c, _| (bpm(c) == 120.0).then_some(()).ok_or(format!("bpm {}", bpm(c))))),
-        Do("transport: type 97.5", Box::new(|a| a.global::<Studio>().invoke_tempo_text("97.5".into()))),
-        Check(
-            "transport: 97.5 BPM shown with its decimal",
-            Box::new(move |c, a| {
-                let t = a.global::<Studio>().get_bpm_text();
-                (bpm(c) == 97.5 && t == "97.5").then_some(()).ok_or(format!("bpm {} text {t}", bpm(c)))
+        Do(
+            "transport: double-click the tempo, type 97.5, Return, then Space",
+            Box::new(|a| {
+                double_click(a, transport_x() + 744.0, 52.0);
+                type_text(a, "97.5");
+                key(a, Key::Return, false, false);
+                key(a, " ", false, false);
             }),
         ),
+        Check(
+            "transport: 97.5 BPM shown with its decimal, and Space plays",
+            Box::new(move |c, a| {
+                let (t, playing) = (a.global::<Studio>().get_bpm_text(), space_plays(c));
+                (bpm(c) == 97.5 && t == "97.5" && playing).then_some(()).ok_or(format!("bpm {} text {t} playing {playing}", bpm(c)))
+            }),
+        ),
+        Do("transport: Space (stop)", Box::new(|a| key(a, " ", false, false))),
         DoC(
             "transport: tap four times half a second apart",
             Box::new(|_, ctl| {
