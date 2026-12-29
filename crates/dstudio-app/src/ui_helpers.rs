@@ -181,8 +181,8 @@ pub fn card_color(c: ColorIndex) -> slint::Color {
     slint_color(CARD_ACCENT.get().copied().unwrap_or_else(|| track_color(c)))
 }
 
-/// Record-armed / recording red. Mirrors `Tokens.record-red` (#e5484d).
-pub const RECORD_RED: [f32; 3] = [0xe5 as f32 / 255.0, 0x48 as f32 / 255.0, 0x4d as f32 / 255.0];
+/// A clip while it is being recorded. Darker than `Tokens.record-red`: whole clips are drawn in it.
+pub const RECORD_RED: [f32; 3] = [0xb6 as f32 / 255.0, 0x12 as f32 / 255.0, 0x01 as f32 / 255.0];
 
 pub(crate) fn slint_color(c: [f32; 3]) -> slint::Color {
     slint::Color::from_rgb_f32(c[0], c[1], c[2])

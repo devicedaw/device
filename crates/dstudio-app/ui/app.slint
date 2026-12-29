@@ -778,13 +778,17 @@ component Timeline inherits Panel {
         }
         for c in Studio.clip-labels: Rectangle {
             x: c.x; y: c.y; width: c.w; height: c.h;
-            if c.fold > 0: Icon {
-                x: 4px; y: 3.5px; width: 10px; height: 10px; stroke-width: 1.3px; ink: #15161a;
-                d: c.fold == 2 ? Icons.chevron-down : Icons.chevron-right;
+            if c.fold > 0: Path {
+                x: 5.5px; y: 5.4px; width: 6px; height: 6px; viewbox-width: 6; viewbox-height: 6; fill: #15161a;
+                commands: c.fold == 2 ? "M0 0.5h6l-3 4.6z" : "M0.7 0v6l4.6-3z";
+            }
+            if c.fold > 0: Rectangle {
+                x: 15.2px; y: 3.1px; width: 10.8px; height: 10.8px; border-radius: 5.4px; background: #0000008c;
+                Text { width: 100%; height: 100%; text: c.takes; color: white; font-size: 7px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
             }
             Text {
-                x: c.fold > 0 ? 15px : 5px; width: max(0px, c.w - 3px - self.x); height: c.h;
-                text: c.text; color: c.dim ? Tokens.text-secondary : #15161a; font-size: 7.75px; font-weight: 500;
+                x: c.fold > 0 ? 30px : 5px; width: max(0px, c.w - 3px - self.x); height: c.h;
+                text: c.text; color: c.live ? white : #15161a; font-size: 7.75px; font-weight: 500;
                 vertical-alignment: center; overflow: elide;
             }
         }

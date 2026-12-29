@@ -673,8 +673,16 @@ fn loop_take_steps() -> Vec<Step> {
     /// The body of the lane of `take` at `beat`, in the window.
     fn take_xy(ctl: &Ctl, take: usize, beat: f64) -> Option<(f32, f32)> {
         let c = ctl.borrow();
-        let (_, y, _, h) = c.takes.vis.get(take)?.rect(&c.view);
-        Some((lane_x() + c.view.x_of(beat), lane_y0() + y + (h + crate::takes::TAKE_NAME_H) / 2.0))
+        let (_, y, _, h) = c.takes.vis.iter().find(|t| t.take == take)?.rect(&c.view);
+        Some((lane_x() + c.view.x_of(beat), lane_y0() + y + h / 2.0))
+    }
+    /// Scrolls until the lane of `take` is on screen (a short window hides it).
+    fn show_take(ctl: &Ctl, take: usize) {
+        let mut c = ctl.borrow_mut();
+        let Some((_, y, _, h)) = c.takes.vis.iter().find(|t| t.take == take).map(|t| t.rect(&c.view)) else { return };
+        let by = (y + h - c.view.pinned_top()).max(0.0) + (y - c.view.tracks_top()).min(0.0);
+        c.view.scroll_y += f64::from(by);
+        c.ui_dirty = true;
     }
     /// What a clip plays: (frames from its start, take) at each change.
     fn played(cl: &dstudio_core::Clip) -> Vec<(u64, usize)> {
@@ -702,8 +710,8 @@ fn loop_take_steps() -> Vec<Step> {
         ),
         Do("takes: press R", Box::new(|a| key(a, "r", false, false))),
         DoC(
-            "takes: play 3.5 times round the loop, each pass louder, then press R (stop)",
-            Box::new(|a, ctl| {
+            "takes: play 3.5 times round the loop, each pass louder",
+            Box::new(|_, ctl| {
                 {
                     let c = ctl.borrow();
                     if !offline(&c) || !c.rec.recording {
@@ -721,10 +729,23 @@ fn loop_take_steps() -> Vec<Step> {
                         std::thread::sleep(std::time::Duration::from_millis(30));
                     }
                 }
-                ctl.borrow_mut().midi_tick();
-                key(a, "r", false, false);
+                let mut c = ctl.borrow_mut();
+                c.midi_tick();
+                c.ui_dirty = true;
             }),
         ),
+        Check(
+            "takes: the third pass is drawn over the loop and the fourth over half of it, from its start",
+            Box::new(|c, _| {
+                if !offline(c) {
+                    return Ok(());
+                }
+                let shown: Vec<_> = c.rec.live_vis.iter().map(|v| (v.start_beats, v.len_beats.round())).collect();
+                let named = c.rec.live_vis.iter().filter(|v| v.name == "Take 3").count();
+                (named == 1 && shown == [(4.0, 4.0), (4.0, 2.0)]).then_some(()).ok_or(format!("{shown:?}, {named} named"))
+            }),
+        ),
+        Do("takes: press R (stop)", Box::new(|a| key(a, "r", false, false))),
         Check(
             "takes: one Record step; the clip covers the loop, plays the third pass and has three takes",
             Box::new(|c, _| {
@@ -810,8 +831,20 @@ fn loop_take_steps() -> Vec<Step> {
                     .ok_or(format!("current {:?} undo {:?} rms {rms:.3} name {name:?}", cl.current_take(), c.doc.undo_label()))
             }),
         ),
+        Check(
+            "takes: the folder opened by itself, a lane per take in the track's row, the newest on top and Take 1 lit",
+            Box::new(|c, _| {
+                if !offline(c) {
+                    return Ok(());
+                }
+                let lanes: Vec<(usize, bool)> = c.takes.vis.iter().map(|t| (t.take, !t.used.is_empty())).collect();
+                (lanes == [(2, false), (1, false), (0, true)] && c.view.pitch(0) > c.view.own_pitch(0) + 200.0)
+                    .then_some(())
+                    .ok_or(format!("lanes {lanes:?} track {} high", c.view.pitch(0)))
+            }),
+        ),
         DoC(
-            "takes: click the chevron in the clip's title",
+            "takes: click the triangle in the clip's title",
             Box::new(|a, ctl| {
                 let at = {
                     let c = ctl.borrow();
@@ -824,32 +857,23 @@ fn loop_take_steps() -> Vec<Step> {
             }),
         ),
         Check(
-            "takes: the folder is open, a lane per take under the track, the first one lit",
+            "takes: the folder is closed",
             Box::new(|c, _| {
-                if !offline(c) {
-                    return Ok(());
-                }
-                let lit: Vec<bool> = c.takes.vis.iter().map(|t| !t.used.is_empty()).collect();
-                (lit == [true, false, false] && c.view.track_span(0) > c.view.pitch(0) + 100.0)
+                (!offline(c) || (c.takes.vis.is_empty() && c.view.pitch(0) == c.view.own_pitch(0)))
                     .then_some(())
-                    .ok_or(format!("lanes {lit:?} track {} high", c.view.track_span(0)))
+                    .ok_or(format!("{} lanes", c.takes.vis.len()))
             }),
         ),
         DoC(
-            "takes: scroll the last lane into view (a short window hides it)",
+            "takes: open it again",
             Box::new(|_, ctl| {
                 let mut c = ctl.borrow_mut();
-                let bottom = c.takes.vis.last().map_or(0.0, |t| {
-                    let (_, y, _, h) = t.rect(&c.view);
-                    y + h
-                });
-                let over = bottom - c.view.pinned_top();
-                if over > 0.0 {
-                    c.view.scroll_y += f64::from(over);
-                    c.ui_dirty = true;
+                if let Some(id) = take_clip(&c).map(|cl| cl.id) {
+                    c.toggle_take_lanes(id);
                 }
             }),
         ),
+        DoC("takes: scroll Take 3 into view", Box::new(|_, ctl| show_take(ctl, 2))),
         DoC(
             "takes: drag over Take 3 from beat 6 to 7",
             Box::new(|a, ctl| {
@@ -871,6 +895,7 @@ fn loop_take_steps() -> Vec<Step> {
                     .ok_or(format!("{:?} copied {copied} undo {:?}", played(cl), c.doc.undo_label()))
             }),
         ),
+        DoC("takes: scroll Take 2 into view", Box::new(|_, ctl| show_take(ctl, 1))),
         DoC(
             "takes: click Take 2 before the first boundary",
             Box::new(|a, ctl| {
@@ -889,6 +914,7 @@ fn loop_take_steps() -> Vec<Step> {
                 (got == [(0, 1), (48_000, 2), (72_000, 0)]).then_some(()).ok_or(format!("{got:?}"))
             }),
         ),
+        DoC("takes: scroll Take 3 into view again", Box::new(|_, ctl| show_take(ctl, 2))),
         DoC(
             "takes: right-click Take 3, Delete Take 3",
             Box::new(|a, ctl| {
@@ -924,7 +950,7 @@ fn loop_take_steps() -> Vec<Step> {
             "takes: click the name of Take 2",
             Box::new(|a, ctl| {
                 if let Some((x, y)) = take_xy(ctl, 1, 5.0) {
-                    click(a, x, y - crate::takes::TAKE_NAME_H);
+                    click(a, x, y - crate::takes::TAKE_PITCH / 2.0 + 8.0);
                 }
             }),
         ),

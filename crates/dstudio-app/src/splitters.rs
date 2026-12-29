@@ -284,7 +284,7 @@ impl Controller {
             0 => {
                 let Some(i) = self.project().track_index(track) else { return };
                 let scale = self.project().tracks[i].height;
-                self.track_resize = Some(TrackResize { track, start_y: y, start_pitch: self.view.pitch(i), scale });
+                self.track_resize = Some(TrackResize { track, start_y: y, start_pitch: self.view.own_pitch(i), scale });
             }
             1 => {
                 if let Some(r) = self.track_resize {

@@ -6,7 +6,8 @@
 
 use crate::gpu::{DrawList, RectInst};
 use crate::peaks::{self, Slot, WaveSeg};
-use crate::takes::{TAKE_NAME_H, TakeVis};
+use crate::takes::TakeVis;
+use crate::ui_helpers::RECORD_RED;
 pub(crate) use crate::ui_helpers::rgb;
 use dstudio_core::automation::shape;
 
@@ -282,10 +283,10 @@ pub struct View {
     pub scroll_y: f64,
     /// Extra height below each track (expanded automation lanes, src/automation.rs), by track index.
     pub extra: Vec<f32>,
-    /// Height of the open take lanes under each track (src/takes.rs).
+    /// Height of the open take lanes at the bottom of each track's row (src/takes.rs).
     pub takes: Vec<f32>,
-    /// Row pitch of each track (its height scale × [TRACK_PITCH]), by track index; missing
-    /// entries use [TRACK_PITCH].
+    /// Row pitch of each track (its height scale × [TRACK_PITCH]) without its take lanes, by
+    /// track index; missing entries use [TRACK_PITCH].
     pub pitches: Vec<f32>,
     /// Height of the master row pinned to the bottom (taller while automation is shown).
     pub master_h: f32,
@@ -329,28 +330,21 @@ impl View {
     pub fn beat_at(&self, x: f32) -> f64 {
         self.start_beats + x as f64 / self.px_per_beat
     }
-    /// Row pitch of track `i` (lane plus its 0.5 pt rule), without automation rows.
+    /// Row pitch of track `i` (lane, open take lanes and the 0.5 pt rule), without automation rows.
     pub fn pitch(&self, i: usize) -> f32 {
+        self.own_pitch(i) + self.takes.get(i).copied().unwrap_or(0.0)
+    }
+    /// The part of track `i`'s row above its take lanes: all of it while none are open.
+    pub fn own_pitch(&self, i: usize) -> f32 {
         self.pitches.get(i).copied().unwrap_or(TRACK_PITCH)
     }
     /// Content offset of track `i` (sum of the rows above it, without the ruler or scroll).
     pub fn track_offset(&self, i: usize) -> f32 {
         (0..i).map(|k| self.track_span(k)).sum()
     }
-    /// Height under track `i`'s own row: its open take lanes, then its expanded automation rows.
-    pub fn added(&self, i: usize) -> f32 {
-        self.takes_h(i) + self.extra.get(i).copied().unwrap_or(0.0)
-    }
-    fn takes_h(&self, i: usize) -> f32 {
-        self.takes.get(i).copied().unwrap_or(0.0)
-    }
-    /// Offset of track `i`'s first expanded automation row from the top of the track.
-    pub fn auto_rows_offset(&self, i: usize) -> f32 {
-        self.pitch(i) + self.takes_h(i)
-    }
-    /// Total height of track `i` including its take lanes and expanded automation rows.
+    /// Total height of track `i` including its expanded automation rows.
     pub fn track_span(&self, i: usize) -> f32 {
-        self.pitch(i) + self.added(i)
+        self.pitch(i) + self.extra.get(i).copied().unwrap_or(0.0)
     }
     /// Pinned rows plus the master row: the band at the bottom that does not scroll.
     pub fn footer_h(&self) -> f32 {
@@ -453,7 +447,14 @@ pub struct ClipVis {
     pub fade_curves: (f32, f32),
     /// Draw (and hit-test) the fade handles: the clip is hovered or selected.
     pub fade_handles: bool,
+    /// The clip's take lanes are open under it.
+    pub folder_open: bool,
+    /// Where the clip changes to another take, in beats from its start.
+    pub cuts: Vec<f64>,
 }
+
+/// Between a clip and its open take lanes.
+const FOLDER_GAP: f32 = 2.5;
 
 /// Half the side of a fade handle's square (its outline is one more).
 pub const FADE_HANDLE: f32 = 2.0;
@@ -467,7 +468,9 @@ impl ClipVis {
     pub fn rect(&self, v: &View) -> (f32, f32, f32, f32) {
         let x = v.x_of(self.start_beats);
         let w = (self.len_beats * v.px_per_beat) as f32;
-        (x, v.track_top(self.track_index) + 0.5, w.max(1.0), v.pitch(self.track_index) - 1.5)
+        // The other clips on the track stand beside the take lanes, over the whole row.
+        let h = if self.folder_open { v.own_pitch(self.track_index) - 0.5 - FOLDER_GAP } else { v.pitch(self.track_index) - 1.5 };
+        (x, v.track_top(self.track_index) + 0.5, w.max(1.0), h)
     }
 
     /// Fade-in and fade-out widths in px.
@@ -840,13 +843,19 @@ pub fn build(dl: &mut DrawList, sc: &Scene) {
         }
         fade_overlay(dl, sc, &px, c, body);
     }
+    for c in sc.clips.iter().filter(|c| !c.cuts.is_empty()) {
+        let (_, y, _, ch) = c.rect(v);
+        for x in c.cuts.iter().map(|b| v.x_of(c.start_beats + b)).filter(|x| (0.0..w).contains(x)) {
+            dl.top.push(px.rect(x, y + CLIP_HEADER, 1.0f32.max(1.0 / sc.scale), ch - CLIP_HEADER, rgba(BLACK, 0.55)));
+        }
+    }
 
     // ---- open take lanes ----
     for t in sc.takes {
         take_lane(dl, sc, &px, t);
     }
 
-    // ---- takes being recorded: red-tinted growing clips with a live waveform (audio) or notes (MIDI) ----
+    // ---- takes being recorded: growing red clips with a live waveform (audio) or notes (MIDI) ----
     for c in sc.live {
         live_clip(&mut dl.base, sc, &px, c);
     }
@@ -1023,41 +1032,40 @@ fn automation_row(out: &mut Vec<RectInst>, px: &Px, w: f32, row: &crate::automat
     }
 }
 
-/// A take's lane under the track's row (src/takes.rs).
+/// A take's lane under its clip (src/takes.rs): the take drawn as a clip, dark where the clip
+/// above plays another.
 fn take_lane(dl: &mut DrawList, sc: &Scene, px: &Px, t: &TakeVis) {
-    let v = &sc.view;
-    let w = sc.size.0;
+    let (v, w) = (&sc.view, sc.size.0);
     let (x, y, tw, th) = t.rect(v);
     if x > w || x + tw < 0.0 || y > sc.size.1 - v.footer_h() || y + th < v.tracks_top() {
         return;
     }
-    let color = if t.muted { rgb(0x8a8a8a) } else { t.color };
-    let r = 2.5;
-    // The lane in the track's colour, dimmed, and lit where the clip plays this take.
-    let dim = mix(rgb(LANE[1]), color, if t.hover { 0.34 } else { 0.24 });
-    dl.base.push(px.rounded(x, y, tw, th, r, rgba(dim, 1.0)));
-    dl.base.push(px.rect(x, y + TAKE_NAME_H, tw, 1.0 / sc.scale, rgba(BLACK, 0.4)));
-    let (wy, wh) = (y + TAKE_NAME_H + 1.5, th - TAKE_NAME_H - 3.0);
-    let visible = (x.max(0.0), (x + tw).min(w));
-    let mut wave = |span: (f32, f32), ink: [f32; 4]| {
-        if let Some((slot, segs)) = &t.wave {
-            peaks::push_wave(&mut dl.waves, *slot, segs, |b| v.x_of(t.start_beats + b), span, (wy, wh), sc.scale, ink);
+    // The lanes stand edge to edge: only the first one's top corners are round.
+    let (head, body) = clip_colors(&t.look);
+    if t.row > 0 {
+        dl.base.push(px.rect(x, y, tw, CLIP_HEADER, rgba(head, 1.0)));
+    }
+    dl.base.push(px.rect(x, y + CLIP_HEADER, tw, th - CLIP_HEADER, rgba(body, 1.0)));
+    let (_, ink) = clip_box(&mut dl.base, sc, px, &t.look, (x, y, tw, th));
+    let mut at = 0.0;
+    let mut dark = |from: f64, to: f64| {
+        let (x0, x1) = (v.x_of(t.look.start_beats + from).max(0.0), v.x_of(t.look.start_beats + to).min(w));
+        if x1 > x0 {
+            dl.base.push(px.rect(x0, y, x1 - x0, th, rgba(BLACK, 0.56)));
+            if t.hover {
+                dl.base.push(px.rect(x0, y, x1 - x0, th, rgba(WHITE, 0.12)));
+            }
         }
     };
-    // The wave is one colour per stretch: neither may be drawn over the other.
-    let mut used: Vec<(f32, f32)> =
-        t.used.iter().map(|&(a, b)| (v.x_of(t.start_beats + a).max(visible.0), v.x_of(t.start_beats + b).min(visible.1))).collect();
-    used.retain(|(a, b)| b > a);
-    used.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let mut at = visible.0;
-    for &(a, b) in &used {
-        wave((at, a), rgba(color, 0.55));
-        wave((a, b), rgba(mix(color, BLACK, 0.92), 0.89));
-        at = b;
+    for &(from, to) in &t.used {
+        dark(at, from);
+        at = to;
     }
-    wave((at, visible.1), rgba(color, 0.55));
-    for (a, b) in used {
-        dl.base.push(px.rounded(a, y, b - a, th, r, rgba(color, 1.0)));
+    dark(at, t.look.len_beats);
+    if let Some((slot, segs)) = &t.look.wave {
+        let start = t.look.start_beats;
+        let (wy, wh) = (y + CLIP_HEADER + 2.0, th - CLIP_HEADER - 4.0);
+        peaks::push_wave(&mut dl.waves, *slot, segs, |b| v.x_of(start + b), (x.max(0.0), (x + tw).min(w)), (wy, wh), sc.scale, ink);
     }
 }
 
@@ -1122,13 +1130,20 @@ fn fade_overlay(dl: &mut DrawList, sc: &Scene, px: &Px, c: &ClipVis, body: [f32;
     }
 }
 
+/// The colours of a clip's title strip and of its body.
+fn clip_colors(c: &ClipVis) -> ([f32; 3], [f32; 3]) {
+    if c.muted {
+        return (rgb(0xa8a8a8), rgb(0x6b6b6b));
+    }
+    (c.color, if c.selected { mix(c.color, WHITE, 0.67) } else { c.color })
+}
+
 /// A clip without its content: the outline and title strip in the track's colour (grey while the
 /// clip or its track is off) and the body in the same colour, lifted toward white while the clip
 /// is selected, with the grid's lines. Returns the body's colour and that of what is drawn on it.
 fn clip_box(out: &mut Vec<RectInst>, sc: &Scene, px: &Px, c: &ClipVis, (x, y, cw, ch): (f32, f32, f32, f32)) -> ([f32; 3], [f32; 4]) {
     let (v, w, r) = (&sc.view, sc.size.0, 3.0);
-    let (head, body) =
-        if c.muted { (rgb(0xa8a8a8), rgb(0x6b6b6b)) } else { (c.color, if c.selected { mix(c.color, WHITE, 0.67) } else { c.color }) };
+    let (head, body) = clip_colors(c);
     let (by, bh) = (y + CLIP_HEADER, ch - CLIP_HEADER);
     out.push(px.rounded(x, y, cw, ch, r, rgba(head, 1.0)));
     out.push(px.rect(x, by, cw, bh - r, rgba(body, 1.0)));
@@ -1168,8 +1183,12 @@ fn clip_box(out: &mut Vec<RectInst>, sc: &Scene, px: &Px, c: &ClipVis, (x, y, cw
 }
 
 /// MIDI clip: its box and a mini note view.
-fn midi_clip(out: &mut Vec<RectInst>, sc: &Scene, px: &Px, c: &ClipVis, notes: &[[f32; 4]], (x, y, cw, ch): (f32, f32, f32, f32)) {
-    let (_, ink) = clip_box(out, sc, px, c, (x, y, cw, ch));
+fn midi_clip(out: &mut Vec<RectInst>, sc: &Scene, px: &Px, c: &ClipVis, notes: &[[f32; 4]], rect: (f32, f32, f32, f32)) {
+    let (_, ink) = clip_box(out, sc, px, c, rect);
+    clip_notes(out, px, notes, rect, ink);
+}
+
+fn clip_notes(out: &mut Vec<RectInst>, px: &Px, notes: &[[f32; 4]], (x, y, cw, ch): (f32, f32, f32, f32), ink: [f32; 4]) {
     let nh = ch - CLIP_HEADER - 6.0;
     let bar_h = (nh / 24.0).clamp(1.5, 3.0);
     for n in notes {
@@ -1182,39 +1201,24 @@ fn midi_clip(out: &mut Vec<RectInst>, sc: &Scene, px: &Px, c: &ClipVis, notes: &
     }
 }
 
-/// A take in progress: recording-red header strip, dark red body, live peaks.
+/// A take in progress in recording red with its notes or live peaks in white, or, in the track's
+/// colour, the pass around the loop before it.
 fn live_clip(out: &mut Vec<RectInst>, sc: &Scene, px: &Px, c: &ClipVis) {
     let v = &sc.view;
     let w = sc.size.0;
-    let lanes_bottom = sc.size.1 - sc.view.master_h;
     let (x, y, cw, ch) = c.rect(v);
-    if x > w || x + cw < 0.0 || y > lanes_bottom || y + ch < v.tracks_top() {
+    if x > w || x + cw < 0.0 || y > sc.size.1 - v.master_h || y + ch < v.tracks_top() {
         return;
     }
-    let r = 3.0;
-    let body = mix(rgb(0x131417), c.color, 0.28);
-    out.push(px.rounded(x, y, cw, ch, r, rgba(c.color, 1.0)));
-    out.push(px.rect(x, y + CLIP_HEADER, cw, ch - CLIP_HEADER - r, rgba(body, 1.0)));
-    out.push(px.rounded(x, y + ch - 2.0 * r, cw, 2.0 * r, r, rgba(body, 1.0)));
-    // MIDI being recorded: the notes played so far, as on a MIDI clip.
+    let (_, ink) = clip_box(out, sc, px, c, (x, y, cw, ch));
+    let ink = if c.color == RECORD_RED { rgba(WHITE, 1.0) } else { ink };
     if let Some(notes) = &c.midi {
-        let by = y + CLIP_HEADER + 0.5;
-        let nh = ch - CLIP_HEADER - 6.0;
-        let bar_h = (nh / 24.0).clamp(1.5, 3.0);
-        let ink = mix(c.color, WHITE, 0.35);
-        for n in notes {
-            let nx = x + n[0] * cw;
-            let nw = (n[1] * cw).max(1.0).min(x + cw - nx);
-            if nw > 0.0 {
-                out.push(px.rect(nx, by + 2.5 + n[2] * (nh - bar_h), nw, bar_h, rgba(ink, n[3])));
-            }
-        }
+        clip_notes(out, px, notes, (x, y, cw, ch), ink);
     }
     let Some((peaks, step)) = &c.live else { return };
     let wy = y + CLIP_HEADER + 2.0;
     let wh = ch - CLIP_HEADER - 4.0;
     let mid = wy + wh / 2.0;
-    let ink = rgba(mix(c.color, WHITE, 0.25), 1.0);
     let lw = (*step).max(1.0 / px.s);
     for (i, p) in peaks.iter().enumerate() {
         let px_x = x + i as f32 * step;
@@ -1495,6 +1499,8 @@ mod tests {
             fades: (0.0, 0.0),
             fade_curves: (0.0, 0.0),
             fade_handles: false,
+            folder_open: false,
+            cuts: Vec::new(),
         }];
         let size = (900.0, 400.0);
         assert_eq!(hit_test(&v, size, 2, &clips, 10.0, 5.0), Hit::Ruler);

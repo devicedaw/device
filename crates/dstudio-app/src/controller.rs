@@ -2769,6 +2769,7 @@ impl Controller {
                 let len_beats = p.clip_length_ticks(&shown) as f64 / PPQ as f64;
                 let wave = self.clip_wave(&shown);
                 let (fades, fade_curves) = self.shown_fades(c.id, c.fades, p.clip_length_ticks(&shown));
+                let cuts = crate::takes::cuts(p, &shown);
                 self.clip_vis.push(ClipVis {
                     track_index,
                     start_beats: start as f64 / PPQ as f64,
@@ -2776,17 +2777,15 @@ impl Controller {
                     color: track_color(t.color),
                     selected: self.is_clip_selected(c.id),
                     muted: t.mute || c.disabled,
-                    name: match c.current_take() {
-                        Some(_) if !c.comp.is_empty() => format!("{} · Comp", c.name),
-                        Some(i) if c.takes.len() > 1 => format!("{} · {}", c.name, crate::takes::take_name(i)),
-                        _ => c.name.clone(),
-                    },
+                    name: crate::takes::title(t, c),
                     wave,
                     midi: None,
                     live: None,
                     fades,
                     fade_curves,
                     fade_handles: self.shows_fade_handles(c.id),
+                    folder_open: track_index == ti && self.takes.open.contains(&c.id) && c.takes.len() > 1,
+                    cuts,
                 });
                 self.clip_ids.push(c.id);
             }
@@ -2834,6 +2833,8 @@ impl Controller {
                     fades: (0.0, 0.0),
                     fade_curves: (0.0, 0.0),
                     fade_handles: false,
+                    folder_open: false,
+                    cuts: Vec::new(),
                 });
                 self.clip_ids.push(c.id);
             }
@@ -3371,18 +3372,22 @@ impl Controller {
         let clips = self.clip_vis.iter().chain(self.rec.live_vis.iter()).zip(folders).filter_map(|(c, id)| {
             let (cx, y, cw, _) = c.rect(&v);
             let (x, w) = strip(cx, y, cw, timeline::CLIP_HEADER)?;
-            let fold = match id.and_then(|&id| self.take_chevron(id, cw)) {
-                Some(open) if x == cx => 1 + open as i32,
-                _ => 0,
-            };
-            Some(ClipLabel { x, y, w, h: timeline::CLIP_HEADER, text: c.name.clone().into(), fold, dim: false })
+            let folder = id.filter(|_| x == cx).and_then(|&id| Some((self.take_chevron(id, cw)?, self.project().clip(id)?.takes.len())));
+            Some(ClipLabel {
+                x,
+                y,
+                w,
+                h: timeline::CLIP_HEADER,
+                text: c.name.clone().into(),
+                fold: folder.map_or(0, |(open, _)| 1 + open as i32),
+                takes: folder.map_or(0, |(_, n)| n as i32),
+                live: c.color == RECORD_RED,
+            })
         });
         let takes = self.takes.vis.iter().filter_map(|t| {
             let (tx, y, tw, _) = t.rect(&v);
-            let (x, w) = strip(tx, y, tw, crate::takes::TAKE_NAME_H)?;
-            let at = v.beat_at(x) - t.start_beats + 0.01;
-            let dim = !t.used.iter().any(|&(from, to)| (from..to).contains(&at));
-            Some(ClipLabel { x, y, w, h: crate::takes::TAKE_NAME_H, text: t.name().into(), fold: 0, dim })
+            let (x, w) = strip(tx, y, tw, timeline::CLIP_HEADER)?;
+            Some(ClipLabel { x, y, w, h: timeline::CLIP_HEADER, text: t.look.name.clone().into(), fold: 0, takes: 0, live: false })
         });
         let labels: Vec<ClipLabel> = clips.chain(takes).collect();
         let same = self.clips_model.row_count() == labels.len()

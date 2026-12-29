@@ -16,7 +16,7 @@
 //! recordings/`, which the system may purge: Save moves those takes into
 //! `<project>/media/` (src/unsaved_media.rs).
 
-use crate::controller::{Controller, JobResult, load_and_analyse, sync_model};
+use crate::controller::{Controller, JobResult, RECORD_RED, load_and_analyse, sync_model, track_color};
 use crate::peaks::Pyramid;
 use crate::smart_fill::LanePass;
 use crate::timeline::ClipVis;
@@ -25,6 +25,33 @@ use dstudio_core::midi_record::Recorded;
 use dstudio_core::{Asset, AssetId, Clip, ClipId, Command, InputSource, PPQ, PluginInput, TrackId, TrackKind};
 use dstudio_engine::{AssetInfo, AudioDeviceInfo, RecordedTake};
 use std::path::PathBuf;
+
+/// The most of a live waveform that is read again on every frame: points on screen since the
+/// recording began.
+const MAX_LIVE_PEAKS: usize = 1 << 16;
+/// Room for "Take 12" in a clip's title, in points.
+const NAME_W: f64 = 38.0;
+
+/// A clip being recorded, with its `peaks` one every `step` points.
+fn live(track_index: usize, start_beats: f64, len_beats: f64, color: [f32; 3], name: &str, peaks: Vec<[f32; 2]>, step: f32) -> ClipVis {
+    ClipVis {
+        track_index,
+        start_beats,
+        len_beats,
+        color,
+        selected: false,
+        muted: false,
+        name: name.into(),
+        wave: None,
+        midi: None,
+        live: Some((peaks, step)),
+        fades: (0.0, 0.0),
+        fade_curves: (0.0, 0.0),
+        fade_handles: false,
+        folder_open: false,
+        cuts: Vec::new(),
+    }
+}
 
 /// Where recorded input may come from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -603,6 +630,7 @@ impl Controller {
         let mut loaded = Vec::new();
         let mut errors = Vec::new();
         let mut passes = 0usize; // the most loop passes one take made
+        let mut folders = Vec::new();
         for (take, res) in takes {
             let (info, pyr) = match res {
                 Ok(v) => v,
@@ -682,6 +710,7 @@ impl Controller {
             if clips.is_empty() {
                 clips.push(clip_at(alloc(), first, skip, used - skip, Vec::new()));
             }
+            folders.extend(clips.iter().filter(|c| c.takes.len() > 1).map(|c| c.id));
             cmds.push(Command::AddAsset { asset });
             cmds.extend(clips.into_iter().map(|clip| Command::AddClip { track, clip }));
             loaded.push((asset_id, info.asset_id, pyr));
@@ -715,9 +744,10 @@ impl Controller {
         if self.execute(Command::Batch { label: "Record".into(), commands: cmds }) {
             self.rec.last_pass = Some("Record".into());
             self.smart_landed(lane);
+            self.takes.open.extend(folders);
             let mut extra = if midi_clips > 0 { format!(" and {midi_clips} MIDI clip(s)") } else { String::new() };
             if passes > 1 {
-                extra += &format!(", {passes} loop takes (clip menu › Takes)");
+                extra += &format!(", {passes} loop takes");
             }
             let cut = std::mem::take(&mut self.rec.cut_short);
             extra += &cut_short_note(cut);
@@ -761,25 +791,38 @@ impl Controller {
             } else {
                 t.frames as f64 / fpb
             };
-            let max_pairs = ((t.frames as f64 / fpp as f64).ceil() as usize + 1).min(8192);
+            let max_pairs = ((t.frames as f64 / fpp as f64).ceil() as usize + 1).min(MAX_LIVE_PEAKS);
             // recording_peaks() serves the newest take of a track (a seek starts a new take).
             let newest = !st.takes[k + 1..].iter().any(|n| n.track_id == t.track_id);
             let peaks = if newest { self.engine.recording_peaks(t.track_id, fpp, max_pairs) } else { Vec::new() };
-            self.rec.live_vis.push(ClipVis {
-                track_index: ti,
-                start_beats,
-                len_beats: len_beats.max(0.0),
-                color: crate::controller::RECORD_RED,
-                selected: false,
-                muted: false,
-                name: "Recording".into(),
-                wave: None,
-                midi: None,
-                live: Some((peaks, (fpp as f64 / frames_per_pt) as f32)),
-                fades: (0.0, 0.0),
-                fade_curves: (0.0, 0.0),
-                fade_handles: false,
-            });
+            let step = (fpp as f64 / frames_per_pt) as f32;
+            let beats = |frames: i64| p.frames_to_ticks(frames, self.rate) as f64 / PPQ as f64;
+            // Round the loop: the last whole pass in the track's colour, and this one over it.
+            let around = self.rec.rec_loop.and_then(|l| Some((l, crate::takes::loop_cut(t.start_frame, t.frames as i64, l)?)));
+            if let Some(((ls, le), cut)) = around {
+                let part = |from: i64, frames: i64| {
+                    let at = (from / fpp as i64) as usize;
+                    peaks.iter().skip(at).take((frames / fpp as i64) as usize + 1).copied().collect::<Vec<_>>()
+                };
+                let track = &p.tracks[ti];
+                if cut.lead > 0 {
+                    let (from, to) = (start_beats, beats(cut.start));
+                    self.rec.live_vis.push(live(ti, from, to - from, track_color(track.color), "Recording", part(0, cut.lead), step));
+                }
+                let last = cut.passes[cut.passes.len() - 1];
+                // Where this pass came round, in frames of the recording.
+                let round = last + cut.len;
+                let now = t.frames as i64 - round;
+                let (from, again) = (beats(cut.start), beats(ls));
+                let len = beats(ls + now) - again;
+                // The name is on whichever of the two has room for it, not on both.
+                let name = crate::takes::take_name(cut.passes.len() - 1);
+                let names = if len * self.view.px_per_beat < NAME_W { (&name[..], "") } else { ("", &name[..]) };
+                self.rec.live_vis.push(live(ti, from, beats(le) - from, track_color(track.color), names.0, part(last, cut.len), step));
+                self.rec.live_vis.push(live(ti, again, len, RECORD_RED, names.1, part(round, now), step));
+                continue;
+            }
+            self.rec.live_vis.push(live(ti, start_beats, len_beats.max(0.0), RECORD_RED, "Recording", peaks, step));
         }
         self.rebuild_live_midi();
         // Follow the playhead: page forward when it nears the right edge.
@@ -826,21 +869,9 @@ impl Controller {
         let mini = crate::controller::mini_notes(&rel, 0, len);
         for &t in &pass.tracks {
             let Some(ti) = p.track_index(t) else { continue };
-            self.rec.live_vis.push(ClipVis {
-                track_index: ti,
-                start_beats: from as f64 / PPQ as f64,
-                len_beats: len as f64 / PPQ as f64,
-                color: crate::controller::RECORD_RED,
-                selected: false,
-                muted: false,
-                name: "Recording".into(),
-                wave: None,
-                midi: Some(mini.clone()),
-                live: None,
-                fades: (0.0, 0.0),
-                fade_curves: (0.0, 0.0),
-                fade_handles: false,
-            });
+            let (from, len) = (from as f64 / PPQ as f64, len as f64 / PPQ as f64);
+            let clip = live(ti, from, len, RECORD_RED, "Recording", Vec::new(), 1.0);
+            self.rec.live_vis.push(ClipVis { midi: Some(mini.clone()), live: None, ..clip });
         }
     }
 
