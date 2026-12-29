@@ -597,7 +597,7 @@ impl Scene<'_> {
     fn range_over(&self, px: &Px, row: usize, (x0, x1): (f32, f32), (y0, y1): (f32, f32)) -> Option<RectInst> {
         let r = self.range.filter(|r| (r.rows.0..=r.rows.1).contains(&row))?;
         let (a, b) = (self.view.x_of(r.beats.0).max(x0), self.view.x_of(r.beats.1).min(x1));
-        (b > a).then(|| px.rect(a, y0, b - a, y1 - y0, rgba(rgb(0xa8a8a8), 1.0)))
+        (b > a).then(|| px.rect(a, y0, b - a, y1 - y0, rgba(rgb(MARKED), 1.0)))
     }
 }
 
@@ -702,6 +702,9 @@ const DASH: f32 = 3.4;
 const DASH_GAP: f32 = 2.55;
 const WHITE: [f32; 3] = [1.0, 1.0, 1.0];
 const BLACK: [f32; 3] = [0.0, 0.0, 0.0];
+/// A marked range: grey, with just enough blue for the light theme to leave it as it is (src/theme.rs),
+/// so black notes and waveforms read on it in both.
+pub(crate) const MARKED: u32 = 0xa2a8b3;
 
 pub struct Px {
     pub s: f32,
@@ -1161,7 +1164,7 @@ fn clip_box(out: &mut Vec<RectInst>, sc: &Scene, px: &Px, c: &ClipVis, (x, y, cw
         }
         k += 1;
     }
-    (body, rgba(mix(body, BLACK, 0.92), 0.89))
+    (body, rgba(BLACK, 0.82))
 }
 
 /// MIDI clip: its box and a mini note view.
