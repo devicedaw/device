@@ -1920,7 +1920,7 @@ fade where they play.
   blocks, and clips without fades, take the usual path. Nothing allocates or
   locks.
 - `se_session_publish_v15` bends a clip's fades (`se_clip_fade_curve_desc`) with
-  the curve of an automation segment. `FadeCurve` (render_graph.hpp) evaluates it
+  an S (`specs/072-fade-shapes`). `FadeCurve` (render_graph.hpp) evaluates it
   every 16 frames and goes straight in between, so a curved fade costs two `pow`
   per 16 frames.
 - Overlapping clips on one track still sum, so a fade-out over a fade-in is a

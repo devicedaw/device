@@ -260,6 +260,22 @@ pub struct Clip {
     pub comp: Vec<crate::comp::CompPart>,
 }
 
+/// The gain at `t` (0..1) along a fade from its silent end: an S that starts and ends flat, the
+/// flatter the more it bends, or a straight line for curve 0.
+/// THIS FORMULA IS THE ENGINE CONTRACT (`se_session_publish_v15`); `gpu/shaders.wgsl` has it too.
+pub fn fade_gain(t: f32, curve: f32) -> f32 {
+    let (t, c) = (t.clamp(0.0, 1.0), curve.clamp(-1.0, 1.0));
+    let power = 1.0 + 1.7 * c.abs();
+    let (rise, rest) = (t.powf(power), (2.0 + c) / (2.0 - c) * (1.0 - t).powf(power));
+    rise / (rise + rest)
+}
+
+/// The curve of the fade whose gain halfway along is `middle`, as near as a curve gets there
+/// (0.25 to 0.75).
+pub fn fade_curve_through(middle: f32) -> f32 {
+    (2.0 - 4.0 * middle).clamp(-1.0, 1.0)
+}
+
 /// An audio clip's fades: lengths on the timeline, in ticks, from the clip's start (fade-in)
 /// and back from its end (fade-out). The gain rises from silence to the clip's gain over the
 /// fade-in and falls back to silence over the fade-out, each along its curve. Lengths beyond the
@@ -271,9 +287,8 @@ pub struct ClipFades {
     pub fade_in: Ticks,
     #[serde(default, rename = "out")]
     pub fade_out: Ticks,
-    /// The curve of each fade, from silence to full, as an automation segment's
-    /// ([crate::automation::shape]): 0 is a straight line, above 0 stays quiet for longer, below 0
-    /// is loud sooner.
+    /// The curve of each fade, from silence to full ([fade_gain]): 0 is a straight line, above 0
+    /// stays quiet for longer, below 0 is loud sooner.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub in_curve: f32,
     #[serde(default, skip_serializing_if = "is_zero")]

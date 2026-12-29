@@ -91,6 +91,13 @@ TEST_CASE(clip_fade_ramps_in_and_out) {
     CHECK_EQ(got[9000], 0.0f);
 }
 
+// The S of a curved fade (se_session_publish_v15).
+static float bent(float t, float c) {
+    if (t >= 1.0f) return 1.0f;
+    const float p = 1.0f + 1.7f * std::fabs(c), w = (2.0f + c) / (2.0f - c);
+    return std::pow(t, p) / (std::pow(t, p) + w * std::pow(1.0f - t, p));
+}
+
 TEST_CASE(clip_fade_curves_bend_the_ramps) {
     EngineHandle e;
     const uint64_t a = load_asset(e, {constant(10000, 1.0f)});
@@ -103,14 +110,14 @@ TEST_CASE(clip_fade_curves_bend_the_ramps) {
     const std::vector<float> got = left(render(e, 9000, 333));
     float diff = 0.0f, step = 0.0f;
     for (int64_t r = 0; r < 8000; ++r) {
-        const float in = r < 3000 ? std::pow(static_cast<float>(r) / 3000.0f, 2.5f) : 1.0f;
+        const float in = bent(static_cast<float>(r) / 3000.0f, 0.5f);
         const int64_t left_over = 8000 - r;
-        const float out = left_over < 2005 ? 1.0f - std::pow(1.0f - static_cast<float>(left_over) / 2005.0f, 4.0f) : 1.0f;
+        const float out = bent(static_cast<float>(left_over) / 2005.0f, -1.0f);
         diff = std::max(diff, std::fabs(got[100 + r] - kCentre * in * out));
         step = std::max(step, std::fabs(got[100 + r] - got[99 + r]));
     }
     CHECK(diff < 2e-4f);
-    CHECK(step < 4.1f / 2005.0f); // no jump between the evaluated points
+    CHECK(step < 3.1f / 2005.0f); // no jump between the evaluated points
     s.curves[0].curve_in = 1.5f;
     CHECK_EQ(s.publish(e), SE_ERR_INVALID_ARG);
     s.curves[0] = {7, 0.5f, 0.5f}; // no such faded clip

@@ -159,7 +159,7 @@ pub(super) fn clip_fade_steps() -> Vec<Step> {
             "fades: the fade-in is three quarters up halfway, the same length",
             Box::new(move |c, _| {
                 let f = fades(c, i12.get().1);
-                let middle = dstudio_core::automation::shape(0.5, f.in_curve);
+                let middle = dstudio_core::model::fade_gain(0.5, f.in_curve);
                 ((middle - 0.75).abs() < 0.03 && (f.fade_in - PPQ).abs() < PPQ / 8).then_some(()).ok_or(format!("{f:?} middle {middle}"))
             }),
         ),

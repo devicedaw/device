@@ -1757,11 +1757,12 @@ int32_t se_session_publish_v14(se_engine* engine, const se_session_desc_v14* ses
 /* ---- curved clip fades (ABI v1 addition, specs/061-fade-curves) ------------
  * se_session_publish_v15 is se_session_publish_v14 plus `fade_curves`: the
  * shape of the fades of a clip in `fades`. With d the timeline frames from the
- * silent end of a fade `n` frames long, the clip is scaled by s(d / n), the
- * curve of an automation segment: s(t) = t for curve 0, t^(1 + 3c) for c > 0
- * (quiet for longer) and 1 - (1 - t)^(1 - 3c) for c < 0 (loud sooner). It is
- * computed every 16 frames and straight in between. Clips not listed fade in
- * straight lines, exactly as with se_session_publish_v14.
+ * silent end of a fade `n` frames long, the clip is scaled by s(d / n), an S
+ * that is at (2 - c) / 4 halfway: with p = 1 + 1.7 |c| and
+ * w = (2 + c) / (2 - c), s(t) = t^p / (t^p + w (1 - t)^p), so t for curve 0,
+ * quiet for longer for c > 0 and loud sooner for c < 0 (specs/072-fade-shapes).
+ * It is computed every 16 frames and straight in between. Clips not listed
+ * fade in straight lines, exactly as with se_session_publish_v14.
  *
  * Validation (else SE_ERR_INVALID_ARG): fade_curves non-NULL when counted;
  * clip ids in `fades`, each at most once; curves within -1..1. */

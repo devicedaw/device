@@ -9,7 +9,7 @@ use crate::peaks::{self, Slot, WaveSeg};
 use crate::takes::TakeVis;
 use crate::ui_helpers::RECORD_RED;
 pub(crate) use crate::ui_helpers::rgb;
-use dstudio_core::automation::shape;
+use dstudio_core::model::fade_gain;
 
 pub const RULER_H: f32 = 39.0;
 /// Track rows are 88 px at the default zoom (88 × 0.85), including a 0.5 pt rule.
@@ -445,7 +445,7 @@ pub struct ClipVis {
     /// Audio clip fades (in, out) in beats, clamped to the clip.
     pub fades: (f64, f64),
     pub fade_curves: (f32, f32),
-    /// Draw (and hit-test) the fade handles: the clip is hovered or selected.
+    /// Draw (and hit-test) the fades' lines and handles: the pointer is on the clip.
     pub fade_handles: bool,
     /// The clip's take lanes are open under it.
     pub folder_open: bool,
@@ -459,7 +459,7 @@ const FOLDER_GAP: f32 = 2.5;
 /// Half the side of a fade handle's square (its outline is one more).
 pub const FADE_HANDLE: f32 = 2.0;
 /// Half the width of the diamond on a fade's curve, and the shortest fade (px) that shows one.
-const FADE_DIAMOND: f32 = 4.0;
+const FADE_DIAMOND: f32 = 2.6;
 const FADE_CURVE_MIN: f32 = 24.0;
 /// How far from a fade handle's centre a press still takes it.
 pub const FADE_GRAB: f32 = 6.0;
@@ -500,7 +500,7 @@ impl ClipVis {
         let (x, _, w, _) = self.rect(v);
         let (fi, fo) = self.fade_px(v);
         let (top, bottom) = self.fade_ys(v);
-        let on = |len: f32, at: f32, curve: f32| (len >= FADE_CURVE_MIN).then(|| (at, bottom - shape(0.5, curve) * (bottom - top)));
+        let on = |len: f32, at: f32, curve: f32| (len >= FADE_CURVE_MIN).then(|| (at, bottom - fade_gain(0.5, curve) * (bottom - top)));
         [on(fi, x + fi / 2.0, self.fade_curves.0), on(fo, x + w - fo / 2.0, self.fade_curves.1)]
     }
 }
@@ -827,9 +827,10 @@ pub fn build(dl: &mut DrawList, sc: &Scene) {
             midi_clip(&mut dl.base, sc, &px, c, notes, (x, y, cw, ch));
             continue;
         }
-        let (body, wave) = clip_box(&mut dl.base, sc, &px, c, (x, y, cw, ch));
+        let wave = clip_box(&mut dl.base, sc, &px, c, (x, y, cw, ch));
         if let Some((slot, segs)) = &c.wave {
             let (wy, wh) = (y + CLIP_HEADER + 2.0, ch - CLIP_HEADER - 4.0);
+            let first = dl.waves.len();
             peaks::push_wave(
                 &mut dl.waves,
                 *slot,
@@ -840,8 +841,13 @@ pub fn build(dl: &mut DrawList, sc: &Scene) {
                 sc.scale,
                 wave,
             );
+            let (fi, fo) = c.fade_px(v);
+            for w in &mut dl.waves[first..] {
+                w.fade_in = [x * sc.scale, fi * sc.scale, c.fade_curves.0, 0.0];
+                w.fade_out = [(x + cw) * sc.scale, fo * sc.scale, c.fade_curves.1, 0.0];
+            }
         }
-        fade_overlay(dl, sc, &px, c, body);
+        fade_overlay(dl, sc, &px, c);
     }
     for c in sc.clips.iter().filter(|c| !c.cuts.is_empty()) {
         let (_, y, _, ch) = c.rect(v);
@@ -1046,7 +1052,7 @@ fn take_lane(dl: &mut DrawList, sc: &Scene, px: &Px, t: &TakeVis) {
         dl.base.push(px.rect(x, y, tw, CLIP_HEADER, rgba(head, 1.0)));
     }
     dl.base.push(px.rect(x, y + CLIP_HEADER, tw, th - CLIP_HEADER, rgba(body, 1.0)));
-    let (_, ink) = clip_box(&mut dl.base, sc, px, &t.look, (x, y, tw, th));
+    let ink = clip_box(&mut dl.base, sc, px, &t.look, (x, y, tw, th));
     let mut at = 0.0;
     let mut dark = |from: f64, to: f64| {
         let (x0, x1) = (v.x_of(t.look.start_beats + from).max(0.0), v.x_of(t.look.start_beats + to).min(w));
@@ -1069,16 +1075,15 @@ fn take_lane(dl: &mut DrawList, sc: &Scene, px: &Px, t: &TakeVis) {
     }
 }
 
-/// An audio clip's fades: the body above each fade line darkened, and over the waveform the line
-/// itself, with the square handles and the diamonds on the curves while the clip shows them.
-fn fade_overlay(dl: &mut DrawList, sc: &Scene, px: &Px, c: &ClipVis, body: [f32; 3]) {
+/// An audio clip's fades: the body above each fade a little darker, and while the clip shows them
+/// the line itself over the waveform, with the square handles and the diamonds on the curves.
+fn fade_overlay(dl: &mut DrawList, sc: &Scene, px: &Px, c: &ClipVis) {
     let v = &sc.view;
     let w = sc.size.0;
     let (x, _, cw, _) = c.rect(v);
     let (fi, fo) = c.fade_px(v);
     let (top, bottom) = c.fade_ys(v);
-    let shade = rgba(BLACK, 0.32);
-    let line = rgba(BLACK, 0.7);
+    let shade = rgba(BLACK, 0.105);
     let lw = 1.0f32.max(1.0 / sc.scale);
     // A fade from x0 to x1 whose line rises (fade-in) or falls (fade-out), in 1 px columns.
     let mut fade = |x0: f32, x1: f32, rising: bool, curve: f32| {
@@ -1088,7 +1093,7 @@ fn fade_overlay(dl: &mut DrawList, sc: &Scene, px: &Px, c: &ClipVis, body: [f32;
         }
         let line_y = |gx: f32| {
             let t = ((gx - x0) / span).clamp(0.0, 1.0);
-            let g = shape(if rising { t } else { 1.0 - t }, curve);
+            let g = fade_gain(if rising { t } else { 1.0 - t }, curve);
             bottom - g * (bottom - top)
         };
         let mut gx = x0.max(0.0);
@@ -1100,23 +1105,27 @@ fn fade_overlay(dl: &mut DrawList, sc: &Scene, px: &Px, c: &ClipVis, body: [f32;
             if lo > top {
                 dl.base.push(px.rect(gx, top, nx - gx, lo - top, shade));
             }
-            dl.top.push(px.rect(gx, lo - 0.5 * lw, nx - gx, hi - lo + lw, line));
+            if c.fade_handles {
+                dl.top.push(px.rect(gx, lo - 0.5 * lw, nx - gx, hi - lo + lw, rgba(BLACK, 0.85)));
+            }
             gx = nx;
         }
     };
     fade(x, x + fi, true, c.fade_curves.0);
     fade(x + cw - fo, x + cw, false, c.fade_curves.1);
     if c.fade_handles {
+        // The track's colour, enough of it that the light theme leaves the handles light.
+        let light = rgba(mix(c.color, WHITE, 0.78), 1.0);
         let o = 1.0;
         for (hx, hy) in c.fade_handle_centres(v) {
             let s = FADE_HANDLE;
             dl.top.push(px.rect(hx - s - o, hy - s - o, 2.0 * (s + o), 2.0 * (s + o), rgba(BLACK, 0.85)));
-            dl.top.push(px.rect(hx - s, hy - s, 2.0 * s, 2.0 * s, rgba(mix(body, WHITE, 0.6), 1.0)));
+            dl.top.push(px.rect(hx - s, hy - s, 2.0 * s, 2.0 * s, light));
         }
         // One row of pixels at a time: the outline, then the light inside.
         let row = 1.0 / sc.scale;
         for (hx, hy) in c.fade_diamonds(v).into_iter().flatten() {
-            for (half, ink) in [(FADE_DIAMOND + o, rgba(BLACK, 0.85)), (FADE_DIAMOND, rgba(mix(body, WHITE, 0.6), 1.0))] {
+            for (half, ink) in [(FADE_DIAMOND + o, rgba(BLACK, 0.85)), (FADE_DIAMOND, light)] {
                 let rows = (half / row).round() as i32;
                 for k in -rows..=rows {
                     let dy = k as f32 * row;
@@ -1140,8 +1149,8 @@ fn clip_colors(c: &ClipVis) -> ([f32; 3], [f32; 3]) {
 
 /// A clip without its content: the outline and title strip in the track's colour (grey while the
 /// clip or its track is off) and the body in the same colour, lifted toward white while the clip
-/// is selected, with the grid's lines. Returns the body's colour and that of what is drawn on it.
-fn clip_box(out: &mut Vec<RectInst>, sc: &Scene, px: &Px, c: &ClipVis, (x, y, cw, ch): (f32, f32, f32, f32)) -> ([f32; 3], [f32; 4]) {
+/// is selected, with the grid's lines. Returns the colour of what is drawn on it.
+fn clip_box(out: &mut Vec<RectInst>, sc: &Scene, px: &Px, c: &ClipVis, (x, y, cw, ch): (f32, f32, f32, f32)) -> [f32; 4] {
     let (v, w, r) = (&sc.view, sc.size.0, 3.0);
     let (head, body) = clip_colors(c);
     let (by, bh) = (y + CLIP_HEADER, ch - CLIP_HEADER);
@@ -1179,12 +1188,12 @@ fn clip_box(out: &mut Vec<RectInst>, sc: &Scene, px: &Px, c: &ClipVis, (x, y, cw
         }
         k += 1;
     }
-    (body, rgba(BLACK, 0.82))
+    rgba(BLACK, 0.82)
 }
 
 /// MIDI clip: its box and a mini note view.
 fn midi_clip(out: &mut Vec<RectInst>, sc: &Scene, px: &Px, c: &ClipVis, notes: &[[f32; 4]], rect: (f32, f32, f32, f32)) {
-    let (_, ink) = clip_box(out, sc, px, c, rect);
+    let ink = clip_box(out, sc, px, c, rect);
     clip_notes(out, px, notes, rect, ink);
 }
 
@@ -1210,7 +1219,7 @@ fn live_clip(out: &mut Vec<RectInst>, sc: &Scene, px: &Px, c: &ClipVis) {
     if x > w || x + cw < 0.0 || y > sc.size.1 - v.master_h || y + ch < v.tracks_top() {
         return;
     }
-    let (_, ink) = clip_box(out, sc, px, c, (x, y, cw, ch));
+    let ink = clip_box(out, sc, px, c, (x, y, cw, ch));
     let ink = if c.color == RECORD_RED { rgba(WHITE, 1.0) } else { ink };
     if let Some(notes) = &c.midi {
         clip_notes(out, px, notes, (x, y, cw, ch), ink);

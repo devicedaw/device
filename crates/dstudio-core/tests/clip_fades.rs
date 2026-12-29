@@ -121,3 +121,16 @@ fn snapshot_carries_fades_in_timeline_frames() {
     assert_eq!(cs.fades, (144_000, 48_000));
     assert!(cs.fades.0 + cs.fades.1 <= cs.length);
 }
+
+#[test]
+fn a_bent_fade_is_an_s_through_the_height_it_was_dragged_to() {
+    use dstudio_core::model::{fade_curve_through, fade_gain};
+    for middle in [0.25, 0.4, 0.5, 0.63, 0.75] {
+        let gain = |t| fade_gain(t, fade_curve_through(middle));
+        assert!((gain(0.5) - middle).abs() < 1e-6 && gain(0.0) == 0.0 && gain(1.0) == 1.0, "{middle}");
+        // Flatter than a line at both ends once it bends.
+        assert!(middle == 0.5 || (gain(0.02) < 0.02 && gain(0.98) > 0.98), "{middle}");
+    }
+    assert!((fade_gain(0.3, 0.0) - 0.3).abs() < 1e-6, "no bend: a line");
+    assert_eq!((fade_curve_through(0.0), fade_curve_through(1.0)), (1.0, -1.0), "that far and no further");
+}
