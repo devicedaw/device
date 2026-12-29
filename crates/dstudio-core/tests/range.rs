@@ -88,6 +88,14 @@ fn duplicate_copies_the_inside_after_the_range() {
     assert_eq!((copy.start, copy.length), (2 * BAR, BAR));
     // The second bar's note, now at the copy's start.
     assert_eq!(copy.notes.iter().map(|n| (n.pitch, n.start)).collect::<Vec<_>>(), vec![(62, 0)]);
+    // Another range, copied over what was there.
+    let (cmd, ids) = range::duplicate(d.project(), &TimeRange { start: 0, end: BAR, tracks: vec![inst] }).unwrap();
+    d.execute(cmd, Origin::User).unwrap();
+    let clips = &d.project().track(inst).unwrap().midi_clips;
+    let mut starts: Vec<_> = clips.iter().map(|c| (c.start / BAR, c.end() / BAR, c.notes[0].pitch)).collect();
+    starts.sort();
+    assert_eq!(starts, [(0, 1, 60), (1, 2, 60), (2, 3, 62)]);
+    assert_eq!(d.project().midi_clip(ids[0]).unwrap().start, BAR);
 }
 
 #[test]

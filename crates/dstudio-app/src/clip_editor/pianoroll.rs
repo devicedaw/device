@@ -1574,11 +1574,11 @@ impl Controller {
                     self.commit_notes(clip.id, preview, None);
                 }
                 Some(PrDrag::ClipEnd { end }) if end != clip.length => {
-                    self.execute(Command::ResizeMidiClip { clip: clip.id, start: clip.start, length: end });
+                    self.execute_over(Command::ResizeMidiClip { clip: clip.id, start: clip.start, length: end });
                 }
                 Some(PrDrag::ClipStart { start }) if start != 0 => {
                     if let Some(cmd) = midi_left_resize(&clip, clip.start + start) {
-                        self.execute(cmd);
+                        self.execute_over(cmd);
                     }
                 }
                 Some(PrDrag::Loop { orig, cur, .. }) if orig != cur => {
@@ -1745,7 +1745,7 @@ impl Controller {
                 if let Some(l) = clip.clip_loop.filter(|l| l.start == 0 && l.end == clip.length) {
                     cmds.push(Command::SetMidiLoop { clip: clip.id, clip_loop: Some(ClipLoop { end: len, ..l }), length: len });
                 }
-                self.execute(Command::Batch { label: "Double".into(), commands: cmds });
+                self.execute_over(Command::Batch { label: "Double".into(), commands: cmds });
                 return;
             }
             _ => return,
@@ -2008,7 +2008,7 @@ impl Controller {
                             if let Some(len) = d.length
                                 && len != clip.length
                             {
-                                self.execute(Command::ResizeMidiClip { clip: clip.id, start: clip.start, length: len });
+                                self.execute_over(Command::ResizeMidiClip { clip: clip.id, start: clip.start, length: len });
                             }
                         }
                     }

@@ -74,7 +74,7 @@ the CI history and the website. It replaces 010 as the list contributors and age
   back to instruments and plugins, and exported to MIDI files.
 - [ ] **S1.6 Punch in and out.** Done when a punch range (from the loop brace) limits what a pass records.
 - [ ] **S1.7 Crossfades and click-free clip edges.** Done when audio clip edges get a short automatic declick
-  and overlapping clips on one track can crossfade.
+  and overlapping clips on one track can crossfade. Crossfades are in ([077](../077-clips-over-clips/spec.md)); the declick is open.
 - [ ] **S1.8 Smaller workflow gaps.** Project templates (File › Save as Template), loops following the song's
   tempo on import, metronome volume and modes, and send-level automation.
 

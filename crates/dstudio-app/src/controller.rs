@@ -1094,6 +1094,13 @@ impl Controller {
         }
     }
 
+    /// Runs an edit that puts clips somewhere, or makes them longer: what they cover of the other
+    /// clips there goes in the same step.
+    pub(crate) fn execute_over(&mut self, cmd: Command) -> bool {
+        let cmd = dstudio_core::overlap::over(self.project(), cmd);
+        self.execute(cmd)
+    }
+
     /// Publish a new engine snapshot if the document changed.
     pub fn after_change(&mut self) {
         self.reload_moved_assets();
@@ -1923,7 +1930,7 @@ impl Controller {
             self.asset_map.insert(asset_id, info.asset_id);
             analysed.extend(analysis.map(|a| (info.asset_id, a)));
         }
-        if self.execute(Command::Batch { label: "Import Audio".into(), commands: cmds }) {
+        if self.execute_over(Command::Batch { label: "Import Audio".into(), commands: cmds }) {
             self.selected_track = Some(track_id);
             self.selected_clip = clip_id;
             self.extra_clips.clear();
@@ -2611,7 +2618,7 @@ impl Controller {
                     Some(Drag::Move { clip, orig_track, orig_start, track, start, .. }) if (track, start) != (orig_track, orig_start) => {
                         let midi = self.project().find_midi_clip(clip).is_some();
                         let before = self.automation_under(&[clip]);
-                        let moved = self.execute(if midi {
+                        let moved = self.execute_over(if midi {
                             Command::MoveMidiClip { clip, track, start }
                         } else {
                             Command::MoveClip { clip, track, start }
@@ -2622,27 +2629,27 @@ impl Controller {
                         }
                     }
                     Some(Drag::MidiRight { clip, orig, cur, corner: Some(l) }) if orig != cur => {
-                        self.execute(Command::SetMidiLoop { clip, clip_loop: Some(l), length: cur.1 });
+                        self.execute_over(Command::SetMidiLoop { clip, clip_loop: Some(l), length: cur.1 });
                     }
                     Some(Drag::MidiRight { clip, orig, cur, .. }) if orig != cur => {
-                        self.execute(Command::ResizeMidiClip { clip, start: cur.0, length: cur.1 });
+                        self.execute_over(Command::ResizeMidiClip { clip, start: cur.0, length: cur.1 });
                     }
                     Some(Drag::MidiLeft { clip, orig, cur }) if orig != cur => {
                         if let Some(cmd) = self.project().midi_clip(clip).and_then(|c| pianoroll::midi_left_resize(c, cur.0)) {
-                            self.execute(cmd);
+                            self.execute_over(cmd);
                         }
                     }
                     Some(Drag::TrimLeft { clip, orig, cur } | Drag::TrimRight { clip, orig, cur }) if orig != cur => {
-                        self.execute(Command::TrimClip { clip, start: cur.0, source_offset: cur.1, source_length: cur.2 });
+                        self.execute_over(Command::TrimClip { clip, start: cur.0, source_offset: cur.1, source_length: cur.2 });
                     }
                     Some(Drag::Stretch { clip, orig, cur, .. }) if orig != cur => {
                         if let Some(warp) = self.project().clip(clip).and_then(|c| self.stretched_warp(c, orig, cur)) {
-                            self.execute(Command::SetClipWarp { clip, warp, label: "Stretch Clip".into() });
+                            self.execute_over(Command::SetClipWarp { clip, warp, label: "Stretch Clip".into() });
                         }
                     }
                     Some(Drag::LoopRight { clip, orig, cur, .. }) if orig != cur => {
                         if let Some(l) = self.project().clip(clip).map(|c| self.loop_or_whole(c)) {
-                            self.execute(Command::SetClipLoop {
+                            self.execute_over(Command::SetClipLoop {
                                 clip,
                                 clip_loop: Some(dstudio_core::model::AudioLoop { length: cur, ..l }),
                             });

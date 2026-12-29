@@ -258,7 +258,7 @@ impl Controller {
             return false;
         }
         let label = if cmds.len() == 1 { "Paste Clip".to_string() } else { format!("Paste {} Clips", cmds.len()) };
-        if self.execute(Command::Batch { label, commands: cmds }) {
+        if self.execute_over(Command::Batch { label, commands: cmds }) {
             self.set_clip_selection(ids);
         }
         true
@@ -380,6 +380,19 @@ mod tests {
         drag(&mut c, (2.0, title), (6.0, title));
         assert_eq!((spans(&c, 0), c.tools.range.clone()), (vec![(4, 12)], None), "the title moves the clip and drops the range");
         assert_eq!(c.selected_clips(), [ClipId(11)]);
+    }
+
+    #[test]
+    fn a_clip_dropped_on_another_replaces_what_it_covers() {
+        let mut c = controller();
+        let title = |c: &Controller, t| c.view.track_top(t) + 8.0;
+        let (from, to) = (title(&c, 0), title(&c, 1));
+        drag(&mut c, (1.0, from), (5.0, to));
+        let bass: Vec<_> = c.project().tracks[1].midi_clips.iter().map(|m| (m.id.0, m.start / PPQ, m.end() / PPQ)).collect();
+        assert_eq!(bass, [(12, 0, 4), (11, 4, 12)]);
+        assert_eq!(c.selected_clips(), [ClipId(11)]);
+        c.undo();
+        assert_eq!(c.project().tracks.iter().map(|t| (t.midi_clips.len(), t.midi_clips[0].end() / PPQ)).collect::<Vec<_>>(), [(1, 8); 2]);
     }
 
     #[test]

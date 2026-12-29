@@ -118,19 +118,23 @@ pub(super) fn clip_render_steps() -> Vec<Step> {
             }),
         ),
         DoC(
-            "clip render: import the second at beat 6 on the same track (overlaps the first by 1 s)",
+            "clip render: import the second right after it on the same track",
             Box::new(move |_, ctl| {
                 let mut c = ctl.borrow_mut();
                 let t = c.selected_track.unwrap();
                 s2.borrow_mut().audio_track = t.0;
-                c.import_files(vec![dir().join("b.wav")], crate::controller::ImportTarget::Track(t), Some(6 * PPQ));
+                c.import_files(vec![dir().join("b.wav")], crate::controller::ImportTarget::Track(t), Some(8 * PPQ));
             }),
         ),
         DoC(
-            "clip render: add an instrument track with a 2 s MIDI clip of two notes at beat 4",
+            "clip render: overlap the two by 1 s, as in an older project; add an instrument track with a 2 s MIDI clip of two notes at beat 4",
             Box::new(move |_, ctl| {
                 let mut c = ctl.borrow_mut();
                 let mut s = s3.borrow_mut();
+                let audio = TrackId(s.audio_track);
+                let ids: Vec<u64> = c.project().track(audio).map(|t| t.clips.iter().map(|k| k.id.0).collect()).unwrap_or_default();
+                s.first = ids.first().copied().unwrap_or(0);
+                s.second = ids.get(1).copied().unwrap_or(0);
                 let id = c.project().next_id;
                 let mut clip = MidiClip::empty(4 * PPQ, 4 * PPQ);
                 clip.id = ClipId(id + 1);
@@ -148,6 +152,7 @@ pub(super) fn clip_render_steps() -> Vec<Step> {
                 c.execute(Command::Batch {
                     label: "clip render test".into(),
                     commands: vec![
+                        Command::MoveClip { clip: ClipId(s.second), track: audio, start: 6 * PPQ },
                         Command::AddTrack { index: None, track },
                         Command::AddMidiClip { track: TrackId(id), clip },
                         Command::SetAutomationLane { track: Some(TrackId(id)), target: fader.target.clone(), lane: Some(fader) },
@@ -155,10 +160,6 @@ pub(super) fn clip_render_steps() -> Vec<Step> {
                 });
                 s.midi_track = id;
                 s.midi_clip = id + 1;
-                let ids: Vec<u64> =
-                    c.project().track(TrackId(s.audio_track)).map(|t| t.clips.iter().map(|k| k.id.0).collect()).unwrap_or_default();
-                s.first = ids.first().copied().unwrap_or(0);
-                s.second = ids.get(1).copied().unwrap_or(0);
                 c.select_track(TrackId(s.audio_track));
                 c.select_clip(None);
             }),

@@ -378,7 +378,7 @@ impl Controller {
         clip.composer =
             Some(Composer { part, genre: f.genre as u8, made: vec![made], playing: Some(0), controls: f.controls, ..Default::default() });
         let cmd = Command::Batch { label: "Smart Fill".into(), commands: vec![Command::AddMidiClip { track: f.track, clip }] };
-        if self.execute(cmd) {
+        if self.execute_over(cmd) {
             self.select_clip(Some(id));
             true
         } else {

@@ -63,6 +63,7 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   assistant to write), or to record those bars, once or round and round. With Smart Fill on, a click on an empty bar does the same.
   A clip moves by its title. Drag over its body, across tracks if you like, to mark a stretch of time, then delete, cut,
   copy, paste, duplicate, split or loop it with the usual keys. A click there puts the playhead at that spot.
+  A clip put over others replaces what it covers of them; an audio clip with a fade crosses over with its neighbour instead.
   ⌘-click or ⇧-click track headers to select several and edit them together.
   Right-click a track header to rename, recolour, delete, group, bounce in place or duplicate the track (with or without
   its clips), show its automation, or add an audio, instrument, Sampler, Drum or return track right below it; the same

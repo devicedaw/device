@@ -109,12 +109,22 @@ fn places(p: &Project) -> impl Iterator<Item = (ClipId, Place)> {
 }
 
 impl Controller {
-    /// After an undo or a redo: select the tracks it brought back, and the clips it brought back, moved or
-    /// resized. A step that did none of this leaves the selection alone. The bottom panel keeps its tab.
+    /// After an undo or a redo: select the tracks it brought back and the clips it brought back, else the
+    /// clips it moved, else those it resized (a clip put over others cuts them in the same step). A step
+    /// that did none of this leaves the selection alone. The bottom panel keeps its tab.
     pub(crate) fn select_changed(&mut self, before: &Placed) {
         let p = self.project();
         let tracks: Vec<TrackId> = p.tracks.iter().map(|t| t.id).filter(|t| !before.tracks.contains(t)).collect();
-        let clips: Vec<ClipId> = places(p).filter(|(id, at)| before.clips.get(id) != Some(at)).map(|(id, _)| id).collect();
+        let mut changed: [Vec<ClipId>; 3] = Default::default();
+        for (id, at) in places(p) {
+            match before.clips.get(&id) {
+                None => changed[0].push(id),
+                Some(old) if old == &at => {}
+                Some(old) if (old.0, old.1) != (at.0, at.1) => changed[1].push(id),
+                Some(_) => changed[2].push(id),
+            }
+        }
+        let clips = changed.into_iter().find(|c| !c.is_empty()).unwrap_or_default();
         let tab = self.bottom_tab;
         match tracks.split_first() {
             Some((&lead, others)) => {
@@ -248,7 +258,7 @@ impl Controller {
             .collect();
         let n = cmds.len();
         let before = self.automation_under(&self.selected_clips());
-        if self.execute(Command::Batch { label: format!("Move {n} Clips"), commands: cmds }) {
+        if self.execute_over(Command::Batch { label: format!("Move {n} Clips"), commands: cmds }) {
             self.automation_moved(before);
         }
     }
@@ -296,7 +306,7 @@ impl Controller {
             .collect();
         let label = if ids.len() == 1 { "Move Clip".to_string() } else { format!("Move {} Clips", ids.len()) };
         let before = self.automation_under(&ids);
-        if self.execute(Command::Batch { label, commands }) {
+        if self.execute_over(Command::Batch { label, commands }) {
             self.automation_moved(before);
         }
     }
@@ -325,7 +335,7 @@ impl Controller {
         let focus = p.tracks[(places[0].1 as isize + d) as usize].id;
         let label = if cmds.len() == 1 { "Move Clip".to_string() } else { format!("Move {} Clips", cmds.len()) };
         let before = self.automation_under(&places.iter().map(|p| p.0).collect::<Vec<_>>());
-        if self.execute(Command::Batch { label, commands: cmds }) {
+        if self.execute_over(Command::Batch { label, commands: cmds }) {
             self.select_track(focus);
             self.automation_moved(before);
         }
@@ -370,7 +380,7 @@ impl Controller {
             carried.extend(self.carried(id).map(|c| (new, c)));
         }
         let n = cmds.len();
-        if self.execute(Command::Batch { label: format!("Duplicate {n} Clips"), commands: cmds }) {
+        if self.execute_over(Command::Batch { label: format!("Duplicate {n} Clips"), commands: cmds }) {
             self.set_clip_selection(new_ids);
             self.automation_copied(carried);
         }
@@ -398,7 +408,7 @@ impl Controller {
             carried.extend(self.carried(id).map(|c| (new, c)));
         }
         let label = if cmds.len() == 1 { "Duplicate Clip".to_string() } else { format!("Duplicate {} Clips", cmds.len()) };
-        if !cmds.is_empty() && self.execute(Command::Batch { label, commands: cmds }) {
+        if !cmds.is_empty() && self.execute_over(Command::Batch { label, commands: cmds }) {
             self.set_clip_selection(new_ids);
             self.automation_copied(carried);
         }
@@ -646,6 +656,10 @@ mod tests {
         c.select_track(TrackId(2));
         c.redo();
         assert_eq!(c.selected_clips(), [ClipId(14)]);
+        c.undo();
+        assert!(c.execute_over(Command::MoveMidiClip { clip: ClipId(14), track: TrackId(1), start: 2 * PPQ }));
+        c.undo();
+        assert_eq!(c.selected_clips(), [ClipId(14)], "the clip that moved, not the one it cut");
         c.toggle_mute(TrackId(2));
         c.select_track(TrackId(2));
         c.undo();

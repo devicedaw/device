@@ -35,6 +35,7 @@ pub mod midi_record;
 pub mod midi_takes;
 pub mod model;
 pub mod modulation;
+pub mod overlap;
 pub mod persist;
 pub mod range;
 pub mod render_plan;

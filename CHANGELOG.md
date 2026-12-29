@@ -122,6 +122,9 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 
 ### Changed
 
+- A clip put over others on its track replaces what it covers instead of playing together with it: drag, copy, paste, import or
+  lengthen it, and the others get shorter, are cut in two or go. Undo brings them back.
+- Crossfades: drop an audio clip with a fade onto its neighbour and the two blend as far as the fade reaches.
 - U folds the selected tracks to one line that still has the name, M, S and volume. The row height slider in the timeline
   header goes down to that line too. To hide a group's tracks, click the chevron beside its name.
 - Undo and Redo select the tracks and clips they bring back, and the clips they move or resize.
