@@ -31,9 +31,9 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 - **Controls** in the Smart Fill box: say how dense, long, high or wide the part should be before you create it.
 - **Pads**, a new Type of pattern beside Chords, Bass, Lead and Arp.
 - **Quick** in a clip's Patterns tab: one button makes the next patterns, with nothing to type.
-- Take lanes: the chevron in the title of a clip recorded in a loop opens a lane for each take. Drag over a lane to use
-  that take there, click it to use it between the nearest boundaries, or click its name to use all of it. Crossfades at
-  the boundaries are made for you.
+- Take lanes: a clip recorded in a loop opens with a lane for each take, the newest on top, and the triangle in its
+  title closes them. Drag over a lane to use that take there, click it to use it between the nearest boundaries, or
+  click its name to use all of it. Crossfades at the boundaries are made for you.
 - Recording on a Drum Rack makes a step pattern: every hit lands on its step, as loud as you played it, ready for the step
   sequencer.
 - In a clip's Patterns, ↑ and ↓ play the pattern above or below, and **Keep** on a pattern makes it the clip's own notes.

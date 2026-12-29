@@ -1270,3 +1270,10 @@ the takes go round the marked bars and nothing has to be put back afterwards. `s
 milliseconds a UI tick is late are cut from the audio in `finish_recorded` and from the notes by `Recorded::fit`. `PassEnd` carries the
 pass to the takes that load on a worker, so `smart_landed` can select what came of it. The Patterns tab and the box share `WayMenu` and
 `ControlSliders`. `PartType::Pads` is the last variant because a part's number is part of what its sets are made from.
+
+### 2026-12-29: take lanes as clips (spec 071)
+
+`View::pitch` is a track's whole row, its open take lanes included, so the header and the other clips stretch with it; `own_pitch` is the
+part above the lanes, which the height drag, Zoom to fit and the automation row use. A `TakeVis` holds a `ClipVis`, so a lane is drawn
+by the code that draws clips, with a dark cover where another take plays. `rebuild_live` cuts a recording in progress with `loop_cut`,
+as the finished one is: the last whole pass in the track's colour and the one going on in red over it.

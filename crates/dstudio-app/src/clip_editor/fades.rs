@@ -171,6 +171,8 @@ mod tests {
             fades: (0.0, 0.0),
             fade_curves: (0.0, 0.0),
             fade_handles: false,
+            folder_open: false,
+            cuts: Vec::new(),
         };
         c.fade_handles = true;
         c.fades = (2.0, 0.0);

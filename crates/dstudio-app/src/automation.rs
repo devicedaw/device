@@ -665,22 +665,25 @@ impl Controller {
             Vec::new()
         };
         self.view.extra = extra;
-        self.view.takes = self.take_lane_heights(pinned_from);
+        let takes = self.take_lane_heights(pinned_from);
         let preview = self.track_resize.as_ref().map(|r| (r.track, r.scale));
         self.view.pitches = self
             .project()
             .tracks
             .iter()
             .take(n)
-            .map(|t| {
+            .enumerate()
+            .map(|(i, t)| {
                 // Tracks of a folded group have no row.
                 if self.hidden_by_fold(t) {
                     0.0
                 } else {
-                    timeline::pitch_for_scale(preview.filter(|(id, _)| *id == t.id).map_or(t.height, |(_, s)| s))
+                    let own = timeline::pitch_for_scale(preview.filter(|(id, _)| *id == t.id).map_or(t.height, |(_, s)| s));
+                    if takes.get(i).is_some_and(|&h| h > 0.0) { own.max(crate::takes::FOLDER_PITCH) } else { own }
                 }
             })
             .collect();
+        self.view.takes = takes;
         self.view.master_h = if self.auto.shown { timeline::MASTER_H_AUTO } else { timeline::MASTER_H };
         self.view.pinned_from = if pinned_from < n { pinned_from } else { usize::MAX };
         // In a short timeline the pinned band leaves half a track row of scrolling lanes; return
@@ -711,7 +714,7 @@ impl Controller {
             let key = Some(t.id);
             let top = v.track_top(i);
             let pinned = v.is_pinned(i);
-            let mut rh = v.pitch(i) - 0.5;
+            let mut rh = v.own_pitch(i) - 0.5;
             if pinned {
                 rh = rh.min(master_top - top - 0.5);
                 if rh < MIN_PINNED_ROW_H {
@@ -724,7 +727,7 @@ impl Controller {
                     rows.push(Row {
                         key,
                         target,
-                        y0: top + v.auto_rows_offset(i) + k as f32 * EXTRA_PITCH,
+                        y0: top + v.pitch(i) + k as f32 * EXTRA_PITCH,
                         h: EXTRA_H,
                         master: false,
                         extra: true,
@@ -1835,7 +1838,7 @@ impl Controller {
                     extras.push(AutoExtra {
                         track_id: id.0 as i32,
                         index: k as i32,
-                        y: self.view.track_offset(i) + self.view.auto_rows_offset(i) + k as f32 * EXTRA_PITCH,
+                        y: self.view.track_offset(i) + self.view.pitch(i) + k as f32 * EXTRA_PITCH,
                         cat: cat.into(),
                         param: param.into(),
                         state: self.auto_style(Some(id), &t).code(),

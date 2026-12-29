@@ -2,25 +2,25 @@
 //! clip. The engine writes a looped pass as one growing file, so the passes sit one after
 //! another in it; the clip covers the loop and plays one pass.
 //!
-//! The chevron in such a clip's title opens its take lanes: one under the other below the
-//! track's row, as wide as the clip, each with its take's waveform. Dragging over a lane plays
-//! that take there, a click plays it between the nearest boundaries, and a click on its name
-//! plays it all through (`dstudio_core::comp`). The clip menu's Takes picks a whole take too.
+//! The triangle in such a clip's title opens and closes its take lanes, which open by themselves
+//! after a recording: one under the other in the track's row, the newest first, each as wide as
+//! the clip and drawn like one. Dragging over a lane plays that take there, a click plays it
+//! between the nearest boundaries, and a click on its name plays it all through
+//! (`dstudio_core::comp`). The clip menu's Takes picks a whole take too.
 
 use crate::controller::{Controller, MenuAction};
-use crate::peaks::{Slot, WaveSeg};
-use crate::timeline;
-use dstudio_core::{Clip, ClipId, Command, PPQ};
+use crate::timeline::{self, CLIP_HEADER, ClipVis};
+use dstudio_core::{Clip, ClipId, Command, PPQ, Project, Track};
 use std::collections::HashSet;
 
-/// A take lane and the gap under it.
-pub const TAKE_PITCH: f32 = 37.0;
-const TAKE_H: f32 = TAKE_PITCH - 2.0;
-/// The strip at the top of a lane that holds the take's name.
-pub const TAKE_NAME_H: f32 = 13.0;
-/// A clip with takes shows its chevron from this width on, in the first `CHEVRON_W` of its title.
+/// Height of a take lane.
+pub const TAKE_PITCH: f32 = 78.5;
+/// The least height of the row above open take lanes.
+pub const FOLDER_PITCH: f32 = 84.5;
+/// A clip with takes shows its triangle and their number from this width on, in the first
+/// `CHEVRON_W` of its title.
 const CHEVRON_MIN_CLIP: f32 = 28.0;
-const CHEVRON_W: f32 = 16.0;
+const CHEVRON_W: f32 = 27.0;
 /// A press on a lane is a drag once the pointer moved this far.
 const DRAG_PX: f32 = 3.0;
 
@@ -30,6 +30,8 @@ pub struct TakesUi {
     pub open: HashSet<ClipId>,
     drag: Option<TakeDrag>,
     hover: Option<(ClipId, usize)>,
+    /// The lane pressed last: light while its clip is selected, as the clip is.
+    picked: Option<(ClipId, usize)>,
     /// The lanes as drawn, rebuilt with the clips (`Controller::rebuild_vis`).
     pub vis: Vec<TakeVis>,
 }
@@ -51,32 +53,48 @@ struct TakeDrag {
 pub struct TakeVis {
     pub clip: ClipId,
     pub take: usize,
-    pub track_index: usize,
-    pub start_beats: f64,
-    pub len_beats: f64,
-    pub color: [f32; 3],
-    pub muted: bool,
+    /// Counted from the top.
+    pub row: usize,
+    /// The take as a clip of its own.
+    pub look: ClipVis,
     pub hover: bool,
-    pub wave: Option<(Slot, Vec<WaveSeg>)>,
-    /// Where the clip plays this take, in beats from its start, or will after the drag going on.
+    /// Where the clip plays this take, in beats from its start and in order, or will after the
+    /// drag going on.
     pub used: Vec<(f64, f64)>,
 }
 
 impl TakeVis {
-    pub fn name(&self) -> String {
-        take_name(self.take)
-    }
-
     /// (x, y, width, height) of the lane.
     pub fn rect(&self, v: &timeline::View) -> (f32, f32, f32, f32) {
-        let w = (self.len_beats * v.px_per_beat) as f32;
-        let y = v.track_top(self.track_index) + v.pitch(self.track_index) + self.take as f32 * TAKE_PITCH;
-        (v.x_of(self.start_beats), y + 0.5, w.max(1.0), TAKE_H)
+        let (x, _, w, _) = self.look.rect(v);
+        let y = v.track_top(self.look.track_index) + v.own_pitch(self.look.track_index) + self.row as f32 * TAKE_PITCH;
+        (x, y, w, TAKE_PITCH)
     }
 }
 
 pub fn take_name(take: usize) -> String {
     format!("Take {}", take + 1)
+}
+
+/// A clip's title: of one with takes, the take it plays or "Comp" when it plays several, after
+/// the name unless that is still its track's.
+pub fn title(track: &Track, c: &Clip) -> String {
+    let plays = match c.current_take() {
+        Some(_) if !c.comp.is_empty() => "Comp".into(),
+        Some(i) if c.takes.len() > 1 => take_name(i),
+        _ => return c.name.clone(),
+    };
+    if c.name == track.name { plays } else { format!("{} · {plays}", c.name) }
+}
+
+/// Where a clip changes to another take, in beats from its start (once through, also while it loops).
+pub fn cuts(p: &Project, c: &Clip) -> Vec<f64> {
+    if c.comp.is_empty() {
+        return Vec::new();
+    }
+    let content = Clip { clip_loop: None, ..c.clone() };
+    let inner = content.take_parts().into_iter().skip(1);
+    inner.map(|(at, ..)| p.played_ticks_at(&content, at as f64) / PPQ as f64).collect()
 }
 
 /// `ranges` with `span` in or taken out.
@@ -85,6 +103,7 @@ fn with_span(ranges: Vec<(f64, f64)>, span: (f64, f64), used: bool) -> Vec<(f64,
         ranges.into_iter().flat_map(|(a, b)| [(a, b.min(span.0)), (a.max(span.1), b)]).filter(|(a, b)| b > a).collect();
     if used {
         out.push(span);
+        out.sort_by(|a, b| a.0.total_cmp(&b.0));
     }
     out
 }
@@ -123,14 +142,14 @@ impl Controller {
         c.takes.len() > 1
     }
 
-    /// The folder chevron in clip `index`'s title: `None` for a clip without one, else whether
-    /// its lanes are open.
+    /// The folder triangle in clip `id`'s title: `None` for a clip without one, else whether its
+    /// lanes are open.
     pub(crate) fn take_chevron(&self, id: ClipId, width: f32) -> Option<bool> {
         let c = self.project().clip(id)?;
         (Self::has_take_lanes(c) && width >= CHEVRON_MIN_CLIP).then(|| self.takes.open.contains(&id))
     }
 
-    /// Height of the open take lanes under each of the first `n` tracks.
+    /// Height of the open take lanes in the row of each of the first `n` tracks.
     pub(crate) fn take_lane_heights(&self, n: usize) -> Vec<f32> {
         if self.takes.open.is_empty() {
             return Vec::new();
@@ -164,7 +183,8 @@ impl Controller {
             let beats = |t: f64| t / PPQ as f64;
             let len_beats = beats(p.content_length_ticks(&content) as f64);
             let parts = content.take_parts();
-            for take in 0..c.takes.len() {
+            let picked = self.takes.picked.filter(|p| p.0 == id).map(|p| p.1).or(c.current_take());
+            for (row, take) in (0..c.takes.len()).rev().enumerate() {
                 let mut used: Vec<(f64, f64)> = parts
                     .iter()
                     .filter(|p| p.2 == take)
@@ -190,13 +210,16 @@ impl Controller {
                 vis.push(TakeVis {
                     clip: id,
                     take,
-                    track_index: clip.track_index,
-                    start_beats: clip.start_beats,
-                    len_beats,
-                    color: clip.color,
-                    muted: clip.muted,
+                    row,
+                    look: ClipVis {
+                        len_beats,
+                        selected: clip.selected && picked == Some(take),
+                        name: take_name(take),
+                        wave,
+                        cuts: Vec::new(),
+                        ..clip.clone()
+                    },
                     hover: self.takes.hover == Some((id, take)),
-                    wave,
                     used,
                 });
             }
@@ -211,7 +234,7 @@ impl Controller {
         }
         self.takes.vis.iter().find_map(|t| {
             let (lx, ly, w, h) = t.rect(&self.view);
-            (x >= lx && x < lx + w && y >= ly && y < ly + h).then_some((t.clip, t.take, y < ly + TAKE_NAME_H))
+            (x >= lx && x < lx + w && y >= ly && y < ly + h).then_some((t.clip, t.take, y < ly + CLIP_HEADER))
         })
     }
 
@@ -222,7 +245,7 @@ impl Controller {
         }
         self.clip_vis.iter().zip(&self.clip_ids).rev().find_map(|(c, &id)| {
             let (cx, cy, w, _) = c.rect(&self.view);
-            let on = x >= cx && x < cx + CHEVRON_W && y >= cy && y < cy + timeline::CLIP_HEADER;
+            let on = x >= cx && x < cx + CHEVRON_W && y >= cy && y < cy + CLIP_HEADER;
             (on && self.take_chevron(id, w).is_some()).then_some(id)
         })
     }
@@ -270,6 +293,7 @@ impl Controller {
             }
             self.focus_clip(clip);
             let at = self.take_beat(clip, x);
+            self.takes.picked = Some((clip, take));
             self.takes.drag = Some(TakeDrag { clip, take, on_name, x0: x, moved: false, from: at, to: at });
             self.ui_dirty = true;
             return true;
