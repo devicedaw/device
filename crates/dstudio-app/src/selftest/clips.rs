@@ -234,10 +234,11 @@ pub(super) fn clip_selection_steps() -> Vec<Step> {
     fn clips(c: &Controller) -> Vec<(u64, i64)> {
         c.project().tracks.first().map(|t| t.midi_clips.iter().map(|k| (k.id.0, k.start)).collect()).unwrap_or_default()
     }
+    // The middle of a clip's title, what moves it.
     fn clip_xy(c: &Controller, id: u64) -> (f32, f32) {
         let i = c.clip_ids.iter().position(|&k| k == ClipId(id)).unwrap_or(0);
-        let (x, y, w, h) = c.clip_vis[i].rect(&c.view);
-        (lane_x() + x + w / 2.0, lane_y0() + y + h * 0.7)
+        let (x, y, w, _) = c.clip_vis[i].rect(&c.view);
+        (lane_x() + x + w / 2.0, lane_y0() + y + 8.0)
     }
     // A point on track 0's lane at `beat`, low in the row (clear of the clip name).
     fn lane_at(c: &Controller, beat: f64) -> (f32, f32) {

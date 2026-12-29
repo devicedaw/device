@@ -1,5 +1,6 @@
-//! Smart Fill (spec 021): the timeline header's Smart Fill pill switches a mode in which dragging
-//! over empty lane space marks a time range on one track and opens the Smart Fill box under it.
+//! Smart Fill (specs 021, 069): a drag along the empty lane of one track marks bars and opens the
+//! Smart Fill box for them. With the mode on (the timeline header's Smart Fill pill) the bar under
+//! the pointer is outlined and a click opens the box for it.
 //! Create fills the range with a MIDI clip from Device's pattern library (or asks the assistant,
 //! when a part is described); Record records into the range with the typing, count-in and loop
 //! switches. The mode, the range and the box are view state; only Create and Record edit.
@@ -17,8 +18,10 @@ pub const TYPES: [&str; 5] = ["Any", "Chords", "Bass", "Lead", "Arp"];
 pub struct SmartFill {
     /// The mode is on (the pill is lit).
     pub on: bool,
-    /// A drag marking a range: start beat and track index.
+    /// A press on an empty lane that may mark bars: its beat and track index.
     drag: Option<(f64, usize)>,
+    /// The bar a click would open the box for.
+    hover: Option<TimeRange>,
     pub fill: Option<FillBox>,
 }
 
@@ -54,69 +57,107 @@ pub fn part_of(row: usize) -> PartType {
 impl Controller {
     pub fn smart_fill_toggle(&mut self) {
         self.smart.on = !self.smart.on;
+        self.smart.hover = None;
         self.smart_close();
+        if self.smart.on {
+            self.set_tool(crate::tools::Tool::Selector);
+        }
         self.ui_dirty = true;
     }
 
-    /// A lane press, move or release (0, 1, 2) while the mode is on: whether Smart Fill took it.
-    /// A press on a clip, the ruler or the master lane is left to the timeline.
-    pub fn smart_pointer(&mut self, kind: i32, x: f32, y: f32) -> bool {
-        if !self.smart.on {
-            return false;
+    /// The marked range is Smart Fill's: outlined, not the grey one the edit keys act on.
+    pub(crate) fn smart_marks(&self) -> bool {
+        self.tools.range.is_some() && (self.smart.drag.is_some() || self.smart.fill.is_some())
+    }
+
+    /// A press on the empty lane of track `track`: a drag along it marks bars for the box.
+    pub(crate) fn smart_press(&mut self, x: f32, track: usize) {
+        let kind = self.project().tracks.get(track).map(|t| t.kind);
+        if matches!(kind, Some(TrackKind::Audio | TrackKind::Instrument)) {
+            self.smart.drag = Some((self.view.beat_at(x).max(0.0), track));
         }
-        let beat = {
-            let b = self.view.beat_at(x).max(0.0);
-            if self.snap_active() { self.ruler_steps().snap(b).max(0.0) } else { b }
-        };
-        match kind {
-            0 => {
-                let hit = crate::timeline::hit_test(&self.view, self.lanes_size, self.lane_tracks(), &self.clip_vis, x, y);
-                if !matches!(hit, Hit::Track(_)) {
-                    return false;
-                }
-                let Some(track) = self.view.track_at(y).filter(|&i| i < self.lane_tracks()) else { return false };
-                if self.project().tracks.get(track).is_none_or(|t| !matches!(t.kind, TrackKind::Audio | TrackKind::Instrument)) {
-                    return false;
-                }
-                self.smart.fill = None;
-                self.smart.drag = Some((beat, track));
-                self.tools.range = None;
-                self.select_clip(None);
-            }
-            1 => {
-                let Some((from, track)) = self.smart.drag else { return false };
-                self.tools.range = self.smart_range(from, beat, track);
-            }
-            _ => {
-                let Some((from, track)) = self.smart.drag.take() else { return false };
-                let range = self.smart_range(from, beat, track);
-                self.tools.range = range.clone();
-                if let Some(r) = range {
-                    let t = &self.project().tracks[track];
-                    let tab = if t.kind == TrackKind::Instrument { 0 } else { 1 };
-                    self.smart.fill = Some(FillBox {
-                        track: t.id,
-                        start: r.start,
-                        end: r.end,
-                        tab,
-                        text: String::new(),
-                        part: 0,
-                        genre: 0,
-                        menu: 0,
-                        query: String::new(),
-                        looping: false,
-                    });
-                }
-            }
+    }
+
+    /// The move of a selection box that started with `smart_press`: while it stays on that track and
+    /// touches no clip, it marks bars instead.
+    pub(crate) fn smart_move(&mut self, x: f32, y: f32) {
+        let Some((from, track)) = self.smart.drag else { return };
+        let marks = self.marquee_active() && self.view.track_at(y) == Some(track) && self.selected_clips().is_empty();
+        self.tools.range = marks.then(|| self.smart_range(from, self.view.beat_at(x).max(0.0), track)).flatten();
+        self.ui_dirty = true;
+    }
+
+    /// Its release: the box opens for the bars marked, or, with the mode on, for the bar clicked.
+    pub(crate) fn smart_release(&mut self, x: f32) -> bool {
+        let clicked = !self.marquee_active() && self.smart.on;
+        let Some((from, track)) = self.smart.drag.take() else { return false };
+        if clicked {
+            self.tools.range = self.smart_range(from, self.view.beat_at(x).max(0.0), track);
         }
+        let Some(r) = self.tools.range.clone() else { return false };
+        self.marquee_release();
+        self.seek_beats(r.start as f64 / PPQ as f64);
+        self.smart.hover = None;
+        let t = &self.project().tracks[track];
+        self.smart.fill = Some(FillBox {
+            track: t.id,
+            start: r.start,
+            end: r.end,
+            tab: if t.kind == TrackKind::Instrument { 0 } else { 1 },
+            text: String::new(),
+            part: 0,
+            genre: 0,
+            menu: 0,
+            query: String::new(),
+            looping: false,
+        });
         self.ui_dirty = true;
         true
     }
 
+    /// A press elsewhere in the lanes puts the box away.
+    pub(crate) fn smart_dismiss(&mut self) {
+        self.smart.drag = None;
+        if self.smart.fill.take().is_some() {
+            self.tools.range = None;
+            self.ui_dirty = true;
+        }
+    }
+
+    /// The pointer over the lanes with the mode on: the empty bar under it, which a click opens.
+    pub(crate) fn smart_hover(&mut self, x: f32, y: f32) {
+        use crate::timeline::hit_test;
+        let hover = (self.smart.on && self.smart.fill.is_none() && !self.auto.shown).then(|| {
+            let hit = hit_test(&self.view, self.lanes_size, self.lane_tracks(), &self.clip_vis, x, y);
+            let Hit::Track(i) = hit else { return None };
+            let kind = self.project().tracks.get(i)?.kind;
+            let beat = self.view.beat_at(x).max(0.0);
+            matches!(kind, TrackKind::Audio | TrackKind::Instrument).then(|| self.smart_range(beat, beat, i)).flatten()
+        });
+        let hover = hover.flatten();
+        if hover != self.smart.hover {
+            self.smart.hover = hover;
+            self.ui_dirty = true;
+        }
+    }
+
+    /// The range between two beats of a track, grown to whole bars, or to the lines of the grid that
+    /// is picked. With snapping off it is what was marked.
     fn smart_range(&self, a: f64, b: f64, track: usize) -> Option<TimeRange> {
-        let ticks = |x: f64| (x * PPQ as f64).round() as Ticks;
         let id = self.project().tracks.get(track)?.id;
-        let r = TimeRange { start: ticks(a.min(b)), end: ticks(a.max(b)), tracks: vec![id] };
+        let (a, b) = (a.min(b), a.max(b));
+        let step = match self.snap.grid {
+            None => self.project().ticks_per_bar() as f64 / PPQ as f64,
+            Some(_) => self.ruler_steps().line_beats,
+        };
+        let (a, b) = if self.snap_active() {
+            let first = (a / step).floor();
+            (first * step, (b / step).ceil().max(first + 1.0) * step)
+        } else {
+            (a, b)
+        };
+        let ticks = |x: f64| (x * PPQ as f64).round() as Ticks;
+        let r = TimeRange { start: ticks(a), end: ticks(b), tracks: vec![id] };
         (!r.is_empty()).then_some(r)
     }
 
@@ -295,6 +336,26 @@ impl Controller {
     pub(crate) fn push_smart_fill(&self, s: &crate::Studio) {
         use slint::{Model, ModelRc, SharedString, VecModel};
         s.set_smart_on(self.smart.on);
+        let marked = if self.smart_marks() { &self.tools.range } else { &self.smart.hover };
+        let place = |r: &TimeRange| {
+            let i = self.project().track_index(*r.tracks.first()?)?;
+            let (x0, x1) = (self.view.x_of(r.start as f64 / PPQ as f64), self.view.x_of(r.end as f64 / PPQ as f64));
+            Some((x0, x1 - x0, self.view.track_top(i), self.view.pitch(i) - 0.5))
+        };
+        let place = marked.as_ref().and_then(place);
+        s.set_smart_mark(if place.is_none() {
+            0
+        } else if self.smart_marks() {
+            1
+        } else {
+            2
+        });
+        if let Some((x, w, y, h)) = place {
+            s.set_smart_mark_x(x);
+            s.set_smart_mark_w(w);
+            s.set_smart_mark_y(y);
+            s.set_smart_mark_h(h);
+        }
         let Some(f) = &self.smart.fill else {
             s.set_smart_open(false);
             return;
@@ -346,6 +407,33 @@ impl Controller {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_drag_along_an_empty_lane_opens_the_box_for_whole_bars() {
+        let engine = std::sync::Arc::new(dstudio_engine::Engine::new(dstudio_engine::Config::default()).unwrap());
+        let mut c = Controller::new(engine, dstudio_core::Project::default());
+        c.lanes_size = (1200.0, 600.0);
+        c.rebuild_vis();
+        let bar = c.project().ticks_per_bar();
+        let y = [0, 1].map(|i| c.view.track_top(i) + 30.0);
+        let drag = |c: &mut Controller, (b0, y0): (f64, f32), (b1, y1): (f64, f32)| {
+            let (x0, x1) = (c.view.x_of(b0), c.view.x_of(b1));
+            c.pointer_mods(0, x0, y0, false, false);
+            c.pointer_mods(1, x1, y1, false, false);
+            c.pointer_mods(2, x1, y1, false, false);
+        };
+        drag(&mut c, (5.0, y[1]), (13.0, y[1]));
+        let f = c.smart.fill.clone().expect("the box, with the mode off");
+        assert_eq!((f.start, f.end, f.tab), (bar, 4 * bar, 0));
+        assert_eq!((c.range_vis(), c.playhead_ticks()), (None, bar), "outlined, not a range for the edit keys");
+        drag(&mut c, (5.0, y[0]), (13.0, y[1]));
+        assert!(c.smart.fill.is_none() && c.tools.range.is_none(), "across tracks it is a selection box");
+        drag(&mut c, (5.0, y[0]), (5.0, y[0]));
+        assert!(c.smart.fill.is_none(), "a click opens nothing while the mode is off");
+        c.smart_fill_toggle();
+        drag(&mut c, (5.0, y[0]), (5.0, y[0]));
+        assert_eq!(c.smart.fill.as_ref().map(|f| (f.start, f.end, f.tab)), Some((bar, 2 * bar, 1)));
+    }
 
     #[test]
     fn any_makes_chords_and_the_other_types_their_part() {

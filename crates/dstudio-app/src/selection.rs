@@ -88,11 +88,21 @@ impl Nudge {
 impl Controller {
     /// Every selected clip, the focused one first.
     pub fn selected_clips(&self) -> Vec<ClipId> {
-        self.selected_clip.into_iter().chain(self.extra_clips.iter().copied()).collect()
+        let shown_only = self.shown_clip == self.selected_clip;
+        self.selected_clip.filter(|_| !shown_only).into_iter().chain(self.extra_clips.iter().copied()).collect()
+    }
+
+    /// A click on a clip's body: the editors show it, but it isn't selected (the edit keys leave it
+    /// alone). A clip that was selected already stays so.
+    pub(crate) fn show_clip(&mut self, id: ClipId) {
+        if !self.is_clip_selected(id) {
+            self.select_clip(Some(id));
+            self.shown_clip = Some(id);
+        }
     }
 
     pub fn is_clip_selected(&self, id: ClipId) -> bool {
-        self.selected_clip == Some(id) || self.extra_clips.contains(&id)
+        (self.selected_clip == Some(id) && self.shown_clip != Some(id)) || self.extra_clips.contains(&id)
     }
 
     /// Shift-click: add a clip to the selection (it becomes the focused one), or take it out.
@@ -496,6 +506,11 @@ impl Controller {
         self.marquee = Some(Marquee { from: (x, y), to: (x, y), active: false, base });
     }
 
+    /// The selection box is being drawn.
+    pub(crate) fn marquee_active(&self) -> bool {
+        self.marquee.as_ref().is_some_and(|m| m.active)
+    }
+
     /// Pointer move during a possible selection box; true when a box is (now) being drawn.
     pub(crate) fn marquee_move(&mut self, x: f32, y: f32) -> bool {
         let Some(mut m) = self.marquee.take() else { return false };
@@ -521,7 +536,7 @@ impl Controller {
     }
 
     pub(crate) fn push_marquee(&self, s: &crate::Studio) {
-        let m = self.marquee.as_ref().filter(|m| m.active);
+        let m = self.marquee.as_ref().filter(|m| m.active && !self.smart_marks());
         s.set_marquee_on(m.is_some());
         if let Some(m) = m {
             let (x, y, w, h) = m.rect();

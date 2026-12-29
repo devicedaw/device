@@ -17,7 +17,7 @@ import "fonts/Inter-SemiBold.ttf";
 import "fonts/Inter-Bold.ttf";
 import { Tokens } from "tokens.slint";
 import { Palette } from "std-widgets.slint";
-import { Panel, Icon, Icons, Pill, IconButton, ZoomSlider, SmallButton, HSlider, Knob, Switch, Label, Raised, Field, Inset } from "widgets.slint";
+import { Panel, Icon, Icons, Pill, IconButton, ZoomSlider, SmallButton, HSlider, Knob, Switch, Label, Raised, Field, Inset, DashedOutline } from "widgets.slint";
 
 export { Tokens }
 
@@ -795,12 +795,12 @@ component Timeline inherits Panel {
         }
         if SongUi.shown: SongRowLabels { x: 0; y: 39px; width: parent.width; height: SongUi.rows-h; }
         // Marquee tool range and the Scissors cut line (src/tools.rs).
-        if Studio.range-on: Rectangle {
-            x: Studio.range-x; y: Studio.range-y; width: Studio.range-w; height: Studio.range-h;
-            // Smart Fill marks its range with an outline (src/smart_fill.rs).
-            background: Studio.smart-on ? Tokens.ink(#ffffff0a) : Tokens.ink(#ffffff85);
-            border-width: Studio.smart-on ? 1px : 0;
+        if Studio.smart-mark != 0: Rectangle {
+            x: Studio.smart-mark-x; y: Studio.smart-mark-y; width: Studio.smart-mark-w; height: Studio.smart-mark-h;
+            background: Studio.smart-mark == 1 ? Tokens.ink(#ffffff0a) : transparent;
+            border-width: Studio.smart-mark == 1 ? 1px : 0;
             border-color: Tokens.ink(#ffffff59);
+            if Studio.smart-mark == 2: DashedOutline { width: 100%; height: 100%; ink: Tokens.ink(#ffffff59); }
         }
         if Studio.cut-on: Rectangle {
             x: Studio.cut-x - 0.5px; y: Studio.cut-y; width: 1px; height: Studio.cut-h;

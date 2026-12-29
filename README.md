@@ -59,13 +59,15 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
 
 - **Timeline.** Double-click an empty spot on an instrument track to make a MIDI clip there (or right-click it, or
   use Create › MIDI Clip), import audio, move and trim clips, loop a range, and play against a metronome.
-  With Smart Fill on, drag over a gap on a track to fill it with a part from the pattern library (or describe one
-  for the assistant to write), or to record straight into it.
+  Drag along an empty stretch of a track to fill it with a part from the pattern library (or describe one for the
+  assistant to write), or to record straight into it. With Smart Fill on, a click on an empty bar does the same.
+  A clip moves by its title. Drag over its body, across tracks if you like, to mark a stretch of time, then delete, cut,
+  copy, paste, duplicate, split or loop it with the usual keys. A click there puts the playhead at that spot.
   ⌘-click or ⇧-click track headers to select several and edit them together.
   Right-click a track header to rename, recolour, delete, group, bounce in place or duplicate the track (with or without
   its clips), show its automation, or add an audio, instrument, Sampler, Drum or return track right below it; the same
   rows end the menu of an empty lane, which starts with Open <instrument> and Insert empty MIDI clip. Drag headers up
-  and down to reorder the tracks. Shift-click clips, or drag a box over empty lane space, to select
+  and down to reorder the tracks. Shift-click clips, or drag a box from empty lane space over them, to select
   several and move, duplicate, copy, paste, disable or delete them together. Drag the square handles at an audio
   clip's top corners to fade it in and out, and the diamond on a fade to bend it; double-click a handle to remove its fade. Set the tempo in the
   transport bar by dragging, typing or tapping it, and pick the time signature and the project's key there too.
@@ -84,9 +86,8 @@ written in Rust with Slint, and the timeline, waveforms, piano roll and meters a
   General › Automation makes it always or never.
   Press W to fit the song (or the selected clips) to the width of the timeline, and H to fit every track into its height;
   the two zoom sliders in the timeline header set the zoom and the track height directly (double-click resets them).
-  The tool button in the timeline header picks the Selector, the Marquee tool (drag a stretch of time across tracks,
-  then delete, cut, copy, paste, duplicate, split or loop it with the usual keys) or Scissors (T toggles them; click a
-  clip to cut it at the pointer).
+  The tool button in the timeline header picks the Selector, the Marquee tool (marks time anywhere, also from a title or an
+  empty lane) or Scissors (T toggles them; click a clip to cut it at the pointer).
   Waveforms, clips and the playhead are drawn on the GPU, so the timeline stays at 60 fps with thousands of clips.
   Shortcuts cover the common moves: ⇧⌘T adds an instrument track, ⌘R reverses the selected clips, ⌘L loops the selected
   clips or marker, ⌘D duplicates the selected clips or marker. Click an effect's header to select it (⇧ or ⌘ for more);

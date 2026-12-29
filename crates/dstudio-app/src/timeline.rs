@@ -580,11 +580,32 @@ pub struct Scene<'a> {
     pub sections: &'a [crate::sections::SectionVis],
     /// The Tempo and Chords rows while they are shown (src/song_rows.rs).
     pub song: Option<&'a crate::song_rows::SongRowsDraw>,
+    /// The marked time range (src/tools.rs).
+    pub range: Option<RangeVis>,
+}
+
+/// A marked time range: beats, and its first and last track rows.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RangeVis {
+    pub beats: (f64, f64),
+    pub rows: (usize, usize),
+}
+
+impl Scene<'_> {
+    /// The part of the marked range inside x0..x1 of track row `row`, y0..y1 high: a plain grey
+    /// that covers the lane and the clips' bodies, under their notes and waveforms.
+    fn range_over(&self, px: &Px, row: usize, (x0, x1): (f32, f32), (y0, y1): (f32, f32)) -> Option<RectInst> {
+        let r = self.range.filter(|r| (r.rows.0..=r.rows.1).contains(&row))?;
+        let (a, b) = (self.view.x_of(r.beats.0).max(x0), self.view.x_of(r.beats.1).min(x1));
+        (b > a).then(|| px.rect(a, y0, b - a, y1 - y0, rgba(rgb(0xa8a8a8), 1.0)))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Zone {
     Body,
+    /// A clip's title strip: what moves the clip. (Below it, `Body` marks time.)
+    Title,
     Left,
     Right,
 }
@@ -650,6 +671,8 @@ pub fn hit_test(v: &View, size: (f32, f32), tracks: usize, clips: &[ClipVis], x:
                 Zone::Left
             } else if x >= cx + cw - edge {
                 Zone::Right
+            } else if y < cy + CLIP_HEADER {
+                Zone::Title
             } else {
                 Zone::Body
             };
@@ -767,6 +790,7 @@ pub fn build(dl: &mut DrawList, sc: &Scene) {
         if t.selected {
             bands_and_grid(&mut dl.base, sc, &px, top, top + row_h, LANE_SEL);
         }
+        dl.base.extend(sc.range_over(&px, i, (0.0, w), (top, top + row_h)));
         let sep = if t.selected { 0x2c2d30 } else { 0x26272a };
         dl.base.push(px.rect(0.0, top + row_h - 0.5, w, 1.0, rgba(rgb(sep), 1.0)));
     }
@@ -793,39 +817,11 @@ pub fn build(dl: &mut DrawList, sc: &Scene) {
         if x > w || x + cw < 0.0 || y > lanes_bottom || y + ch < tracks_top {
             continue;
         }
-        let r = 3.0;
         if let Some(notes) = &c.midi {
             midi_clip(&mut dl.base, sc, &px, c, notes, (x, y, cw, ch));
             continue;
         }
-        let (head, body) = if c.muted {
-            (rgb(0xa8a8a8), rgb(0x6b6b6b))
-        } else if c.selected {
-            (c.color, mix(c.color, [0.91; 3], 0.69))
-        } else {
-            (c.color, c.color)
-        };
-        let wave = rgba(mix(body, BLACK, 0.92), 0.89);
-        // Clip outline = rounded rect in the header colour; body drawn over it.
-        dl.base.push(px.rounded(x, y, cw, ch, r, rgba(head, 1.0)));
-        dl.base.push(px.rect(x, y + CLIP_HEADER, cw, ch - CLIP_HEADER - r, rgba(body, 1.0)));
-        dl.base.push(px.rounded(x, y + ch - 2.0 * r, cw, 2.0 * r, r, rgba(body, 1.0)));
-        dl.base.push(px.rect(x, y + CLIP_HEADER, cw, 1.0 / sc.scale, rgba(BLACK, 0.4)));
-        let step = sc.steps.line_beats;
-        let gw = 0.85f32.max(1.0 / sc.scale);
-        let mut k = (c.start_beats.max(v.start_beats) / step).floor() as i64 + 1;
-        loop {
-            let beat = k as f64 * step;
-            let gx = v.x_of(beat);
-            if beat >= c.start_beats + c.len_beats || gx > w {
-                break;
-            }
-            if gx >= 0.0 {
-                let a = if RulerSteps::on(beat, sc.beats_per_bar) { 0.2 } else { 0.125 };
-                dl.base.push(px.rect(gx, y + CLIP_HEADER + 1.0 / sc.scale, gw, ch - CLIP_HEADER - 1.0 / sc.scale, rgba(BLACK, a)));
-            }
-            k += 1;
-        }
+        let (body, wave) = clip_box(&mut dl.base, sc, &px, c, (x, y, cw, ch));
         if let Some((slot, segs)) = &c.wave {
             let (wy, wh) = (y + CLIP_HEADER + 2.0, ch - CLIP_HEADER - 4.0);
             peaks::push_wave(
@@ -1123,57 +1119,63 @@ fn fade_overlay(dl: &mut DrawList, sc: &Scene, px: &Px, c: &ClipVis, body: [f32;
     }
 }
 
-/// MIDI clip: track-colour title strip, light lavender body (lifted when selected), grid lines
-/// inside the body and a mini note view.
-fn midi_clip(out: &mut Vec<RectInst>, sc: &Scene, px: &Px, c: &ClipVis, notes: &[[f32; 4]], (x, y, cw, ch): (f32, f32, f32, f32)) {
-    let r = 3.0;
-    // On a track that isn't selected the body is drawn in the plain track colour
-    // with a darker line under the title and no grid; on the
-    // selected track it is the light lavender body with grid lines.
-    // A muted track's clips are grey with no selection tint, like audio clips.
-    let track_selected = !c.muted && sc.tracks.get(c.track_index).is_some_and(|t| t.selected);
-    let head = if c.muted { rgb(0xa8a8a8) } else { c.color };
-    let body = if c.muted {
-        rgb(0x6b6b6b)
-    } else if track_selected {
-        mix(c.color, WHITE, 0.67)
-    } else {
-        c.color
-    };
-    // Selected clips: the body lifted toward white and a light outline, so several selected
-    // clips stand out from the rest (src/selection.rs).
-    let selected = c.selected && !c.muted;
-    let body = if selected { mix(body, WHITE, 0.45) } else { body };
-    // 0.5 pt outline (greyish; light when selected), then title strip and body inset by it.
-    let outline = if selected { rgba(WHITE, 0.85) } else { rgba(mix(body, rgb(0x4a4c58), 0.45), 1.0) };
-    out.push(px.rounded(x, y, cw, ch, r, outline));
-    out.push(px.rounded(x + 0.5, y + 0.5, cw - 1.0, ch - 1.0, r - 0.5, rgba(head, 1.0)));
-    let by = y + CLIP_HEADER + 0.5;
-    out.push(px.rect(x + 0.5, by, cw - 1.0, ch - CLIP_HEADER - 0.5 - r, rgba(body, 1.0)));
-    out.push(px.rounded(x + 0.5, y + ch - 2.0 * r, cw - 1.0, 2.0 * r - 0.5, r - 0.5, rgba(body, 1.0)));
-    let v = &sc.view;
-    if !track_selected {
-        out.push(px.rect(x + 0.5, by - 0.5, cw - 1.0, 0.5, rgba(mix(head, BLACK, 0.4), 1.0)));
-    }
-    let step = sc.steps.line_beats;
-    let mut b = (c.start_beats / step).floor() * step + step;
-    while track_selected && b < c.start_beats + c.len_beats - 1e-6 {
-        let lx = v.x_of(b);
-        if lx > x + 0.5 {
-            out.push(px.rect(lx, by, 1.0 / px.s, ch - CLIP_HEADER - 1.0, rgba(mix(body, BLACK, 0.075), 1.0)));
+/// A clip without its content: the outline and title strip in the track's colour (grey while the
+/// clip or its track is off) and the body in the same colour, lifted toward white while the clip
+/// is selected, with the grid's lines. Returns the body's colour and that of what is drawn on it.
+fn clip_box(out: &mut Vec<RectInst>, sc: &Scene, px: &Px, c: &ClipVis, (x, y, cw, ch): (f32, f32, f32, f32)) -> ([f32; 3], [f32; 4]) {
+    let (v, w, r) = (&sc.view, sc.size.0, 3.0);
+    let (head, body) =
+        if c.muted { (rgb(0xa8a8a8), rgb(0x6b6b6b)) } else { (c.color, if c.selected { mix(c.color, WHITE, 0.67) } else { c.color }) };
+    let (by, bh) = (y + CLIP_HEADER, ch - CLIP_HEADER);
+    out.push(px.rounded(x, y, cw, ch, r, rgba(head, 1.0)));
+    out.push(px.rect(x, by, cw, bh - r, rgba(body, 1.0)));
+    out.push(px.rounded(x, y + ch - 2.0 * r, cw, 2.0 * r, r, rgba(body, 1.0)));
+    let range = sc.range_over(px, c.track_index, (x, x + cw), (by, y + ch));
+    out.extend(range);
+    // On a light body the lane's alternating bands show too.
+    if range.is_some() || (c.selected && !c.muted) {
+        let band = sc.steps.band_beats;
+        let end = c.start_beats + c.len_beats;
+        let mut k = (c.start_beats.max(v.start_beats) / band).floor() as i64;
+        while (k as f64) * band < end && v.x_of(k as f64 * band) < w {
+            if k.rem_euclid(2) == 0 {
+                let (x0, x1) = (v.x_of(k as f64 * band).max(x), v.x_of((k + 1) as f64 * band).min(x + cw));
+                out.push(px.rect(x0, by, x1 - x0, bh, rgba(BLACK, 0.05)));
+            }
+            k += 1;
         }
-        b += step;
     }
+    out.push(px.rect(x, by, cw, 1.0 / sc.scale, rgba(BLACK, 0.4)));
+    let step = sc.steps.line_beats;
+    let gw = 0.85f32.max(1.0 / sc.scale);
+    let mut k = (c.start_beats.max(v.start_beats) / step).floor() as i64 + 1;
+    loop {
+        let beat = k as f64 * step;
+        let gx = v.x_of(beat);
+        if beat >= c.start_beats + c.len_beats || gx > w {
+            break;
+        }
+        if gx >= 0.0 {
+            let a = if RulerSteps::on(beat, sc.beats_per_bar) { 0.2 } else { 0.125 };
+            out.push(px.rect(gx, by + 1.0 / sc.scale, gw, bh - 1.0 / sc.scale, rgba(BLACK, a)));
+        }
+        k += 1;
+    }
+    (body, rgba(mix(body, BLACK, 0.92), 0.89))
+}
+
+/// MIDI clip: its box and a mini note view.
+fn midi_clip(out: &mut Vec<RectInst>, sc: &Scene, px: &Px, c: &ClipVis, notes: &[[f32; 4]], (x, y, cw, ch): (f32, f32, f32, f32)) {
+    let (_, ink) = clip_box(out, sc, px, c, (x, y, cw, ch));
     let nh = ch - CLIP_HEADER - 6.0;
     let bar_h = (nh / 24.0).clamp(1.5, 3.0);
-    let ink = mix(head, BLACK, 0.45);
     for n in notes {
         let nx = x + n[0] * cw;
         let nw = (n[1] * cw).max(1.0).min(x + cw - nx);
         if nw <= 0.0 {
             continue;
         }
-        out.push(px.rect(nx, by + 2.5 + n[2] * (nh - bar_h), nw, bar_h, rgba(ink, n[3])));
+        out.push(px.rect(nx, y + CLIP_HEADER + 3.0 + n[2] * (nh - bar_h), nw, bar_h, [ink[0], ink[1], ink[2], ink[3] * n[3]]));
     }
 }
 
@@ -1351,6 +1353,7 @@ mod tests {
                 auto: None,
                 sections: &[],
                 song: None,
+                range: None,
             };
             let mut dl = DrawList::default();
             build(&mut dl, &sc);
@@ -1492,6 +1495,7 @@ mod tests {
         }];
         let size = (900.0, 400.0);
         assert_eq!(hit_test(&v, size, 2, &clips, 10.0, 5.0), Hit::Ruler);
+        assert_eq!(hit_test(&v, size, 2, &clips, 70.0, 45.0), Hit::Clip { index: 0, zone: Zone::Title });
         assert_eq!(hit_test(&v, size, 2, &clips, 70.0, 60.0), Hit::Clip { index: 0, zone: Zone::Body });
         assert_eq!(hit_test(&v, size, 2, &clips, 52.0, 60.0), Hit::Clip { index: 0, zone: Zone::Left });
         assert_eq!(hit_test(&v, size, 2, &clips, 101.0, 60.0), Hit::Clip { index: 0, zone: Zone::Right });

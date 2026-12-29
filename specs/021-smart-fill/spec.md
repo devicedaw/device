@@ -11,7 +11,7 @@ exactly that gap.
 ## Behaviour
 
 - **Smart Fill** in the timeline header switches a mode on and off; the pill is lit while it is on.
-- In the mode, dragging over empty space on a track's lane marks that time range on that track and opens
+- (Since [069](../069-mark-time-on-clips/spec.md) the drag works without the mode.) In the mode, dragging over empty space on a track's lane marks that time range on that track and opens
   the Smart Fill box under it. Escape, × or a click outside closes it and leaves the mode on.
 - The box shows the track (its icon and name) and two tabs, **Create** and **Record**.
 - **Create** (instrument tracks):
