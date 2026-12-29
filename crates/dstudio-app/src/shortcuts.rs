@@ -315,19 +315,17 @@ impl Controller {
         self.set_bottom_tab(tab);
     }
 
-    /// U: fold or unfold the selected groups (or the innermost group the selected track is in).
-    pub fn fold_selected_group(&mut self) {
-        let Some(t) = self.selected_track.and_then(|id| self.project().track(id)) else { return };
-        let p = self.project();
-        let group = if t.is_group() { Some(t.id) } else { p.groups_around(t).next().map(|g| g.id) };
-        let Some(group) = group else { return };
-        let folded = self.collapsed.contains(&group);
-        let mut groups: Vec<_> = self.selected_tracks();
-        groups.retain(|&g| p.track(g).is_some_and(|t| t.is_group()) && g != group && self.collapsed.contains(&g) == folded);
-        groups.push(group);
-        for g in groups {
-            self.toggle_group_folded(g);
+    /// U: fold the selected tracks' rows to one line, or open them again when the last one
+    /// selected is folded.
+    pub fn slim_selected_tracks(&mut self) {
+        let Some(slim) = self.selected_track.and_then(|id| self.project().track(id)).map(|t| !t.slim) else { return };
+        for id in self.selected_tracks() {
+            // Return rows, pinned at the bottom, keep their height.
+            if self.project().track(id).is_some_and(|t| !t.is_return()) {
+                let _ = self.doc.set_track_slim(id, slim);
+            }
         }
+        self.ui_dirty = true;
     }
 
     /// ⌘⇧G: ungroup the selected group.

@@ -249,4 +249,40 @@ mod tests {
         c.undo();
         assert_eq!(order(&c), [1, 2, 3, 4]);
     }
+
+    #[test]
+    fn u_folds_the_selected_tracks_to_one_line_and_a_drag_opens_one() {
+        let (mut c, t) = four_tracks();
+        c.lanes_size = (1000.0, 600.0);
+        let rows = |c: &mut Controller| {
+            c.auto_sync_view();
+            c.view.pitches.clone()
+        };
+        let (line, row) = (crate::timeline::MIN_TRACK_PITCH, crate::timeline::TRACK_PITCH);
+        c.track_click(t[0], false, false);
+        c.track_click(t[1], true, false);
+        c.slim_selected_tracks();
+        assert_eq!(rows(&mut c), [line, line, row, row]);
+        assert_eq!(c.doc.undo_depth(), 0, "a view setting");
+        // The row height slider works on the open rows.
+        c.timeline_zoom_reset(0);
+        assert_eq!(rows(&mut c)[..2], [line, line]);
+        // Automation needs taller rows.
+        c.auto_toggle_shown();
+        assert_eq!(rows(&mut c)[..2], [crate::timeline::MIN_AUTO_PITCH; 2]);
+        c.auto_toggle_shown();
+        assert_eq!(rows(&mut c)[..2], [line, line]);
+
+        let id = t[1].0 as i32;
+        c.track_resize_drag(id, 0, 100.0);
+        c.track_resize_drag(id, 2, 100.0);
+        assert_eq!(rows(&mut c)[1], line, "a click on the edge changes nothing");
+        c.track_resize_drag(id, 0, 100.0);
+        c.track_resize_drag(id, 1, 120.4);
+        c.track_resize_drag(id, 2, 120.4);
+        assert!((rows(&mut c)[1] - 37.4).abs() < 0.01);
+        c.track_click(t[0], false, false);
+        c.slim_selected_tracks();
+        assert_eq!(rows(&mut c)[0], row);
+    }
 }

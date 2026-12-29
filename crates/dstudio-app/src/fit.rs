@@ -2,7 +2,7 @@
 //! the lanes, H fits every track row into their height. View state only: not undoable.
 
 use crate::controller::Controller;
-use crate::timeline::{ClipVis, DEFAULT_PX_PER_BEAT, MAX_PX_PER_BEAT, MIN_PX_PER_BEAT, TRACK_PITCH};
+use crate::timeline::{ClipVis, DEFAULT_PX_PER_BEAT, MAX_PX_PER_BEAT, MIN_AUTO_PITCH, MIN_PX_PER_BEAT, MIN_TRACK_PITCH, TRACK_PITCH};
 use dstudio_core::Track;
 
 /// Shortest span W zooms to (one 4/4 bar), so a single short clip doesn't fill the screen.
@@ -45,12 +45,12 @@ pub fn fit_vertical(rows: usize, extra: f32, room: f32) -> f32 {
     ((room - extra).max(0.0) / rows as f32 / TRACK_PITCH).clamp(lo, hi)
 }
 
-/// The timeline header's zoom sliders (log scales). Horizontal: half the default zoom at the left
+/// The timeline header's zoom sliders. Horizontal, a log scale: half the default zoom at the left
 /// end to the closest zoom at the right, so the default sits near the left as in a new project;
-/// vertical: the track height scale from 0.75 to the tallest row. ⌘-scroll and ⌥-scroll reach
-/// past the left ends, where the knobs rest at 0.
+/// ⌘-scroll reaches past the left end, where the knob rests at 0. Vertical, even steps: the track
+/// height scale from one line to five default rows; taller rows leave the knob at the right end.
 pub const H_SLIDER: (f64, f64) = (DEFAULT_PX_PER_BEAT / 2.0, MAX_PX_PER_BEAT);
-pub const V_SLIDER: (f32, f32) = (0.75, Track::HEIGHT_RANGE.1);
+pub const V_SLIDER: (f32, f32) = (MIN_TRACK_PITCH / TRACK_PITCH, 5.0);
 
 /// Slider position 0..1 of `v` on the log scale `lo..hi`.
 pub fn slider_pos(v: f64, (lo, hi): (f64, f64)) -> f32 {
@@ -63,10 +63,17 @@ pub fn slider_value(z: f32, (lo, hi): (f64, f64)) -> f64 {
 }
 
 impl Controller {
+    /// The height slider's ends: [V_SLIDER], from the shortest row an automation lane fits in while
+    /// those are shown.
+    fn height_slider(&self) -> (f32, f32) {
+        if self.auto.shown { (MIN_AUTO_PITCH / TRACK_PITCH, V_SLIDER.1) } else { V_SLIDER }
+    }
+
     /// The header sliders' positions: (vertical, horizontal).
     pub fn timeline_zoom_pos(&self) -> (f32, f32) {
         let h = self.project().tracks.iter().take(self.view.pinned_from).find(|t| !self.hidden_by_fold(t)).map_or(1.0, |t| t.height);
-        let v = slider_pos(h as f64, (V_SLIDER.0 as f64, V_SLIDER.1 as f64));
+        let (lo, hi) = self.height_slider();
+        let v = ((h - lo) / (hi - lo)).clamp(0.0, 1.0);
         (v, slider_pos(self.view.px_per_beat, H_SLIDER))
     }
 
@@ -74,8 +81,8 @@ impl Controller {
     /// (around the middle of the lanes).
     pub fn timeline_zoom(&mut self, axis: i32, z: f32) {
         if axis == 0 {
-            let h = slider_value(z, (V_SLIDER.0 as f64, V_SLIDER.1 as f64)) as f32;
-            self.set_shown_track_heights(h);
+            let (lo, hi) = self.height_slider();
+            self.set_shown_track_heights(lo + z.clamp(0.0, 1.0) * (hi - lo));
         } else {
             let ppb = slider_value(z, H_SLIDER);
             self.view.zoom_at(ppb / self.view.px_per_beat, self.lanes_size.0 / 2.0);
@@ -128,13 +135,15 @@ impl Controller {
         self.ui_dirty = true;
     }
 
-    /// H: every shown track row (not the pinned return rows, not the rows of folded groups)
+    /// H: every shown track row (not the pinned return rows, not the rows of folded groups or slim ones)
     /// sized to fill the lanes' height, scrolled to the top.
     pub fn zoom_to_fit_height(&mut self) {
         let p = self.project();
         let n = p.tracks.len().min(self.view.pinned_from);
-        let shown: Vec<_> = p.tracks[..n].iter().enumerate().filter(|(_, t)| !self.hidden_by_fold(t)).map(|(i, t)| (i, t.id)).collect();
-        let extra: f32 = shown.iter().map(|&(i, _)| self.view.track_span(i) - self.view.own_pitch(i)).sum();
+        let rows = p.tracks[..n].iter().enumerate().filter(|(_, t)| !self.hidden_by_fold(t));
+        let (slim, shown): (Vec<_>, Vec<_>) = rows.map(|(i, t)| (i, t.id)).partition(|&(i, _)| p.tracks[i].slim);
+        let extra = slim.iter().map(|&(i, _)| self.view.track_span(i)).sum::<f32>()
+            + shown.iter().map(|&(i, _)| self.view.track_span(i) - self.view.own_pitch(i)).sum::<f32>();
         // Lanes height less the ruler, the master and pinned rows, and the room under the last row.
         let room = self.lanes_size.1 - self.view.tracks_top() - self.view.footer_h() - 1.0;
         let scale = fit_vertical(shown.len(), extra, room);

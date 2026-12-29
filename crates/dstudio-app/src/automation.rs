@@ -666,7 +666,7 @@ impl Controller {
         };
         self.view.extra = extra;
         let takes = self.take_lane_heights(pinned_from);
-        let preview = self.track_resize.as_ref().map(|r| (r.track, r.scale));
+        let preview = self.track_resize.and_then(|r| Some((r.track, r.scale?)));
         self.view.pitches = self
             .project()
             .tracks
@@ -678,7 +678,12 @@ impl Controller {
                 if self.hidden_by_fold(t) {
                     0.0
                 } else {
-                    let own = timeline::pitch_for_scale(preview.filter(|(id, _)| *id == t.id).map_or(t.height, |(_, s)| s));
+                    let own = match preview.filter(|(id, _)| *id == t.id) {
+                        Some((_, scale)) => timeline::pitch_for_scale(scale),
+                        None if t.slim => timeline::MIN_TRACK_PITCH,
+                        None => timeline::pitch_for_scale(t.height),
+                    };
+                    let own = if self.auto.shown && i < pinned_from { own.max(timeline::MIN_AUTO_PITCH) } else { own };
                     if takes.get(i).is_some_and(|&h| h > 0.0) { own.max(crate::takes::FOLDER_PITCH) } else { own }
                 }
             })
@@ -692,6 +697,12 @@ impl Controller {
         let room = (self.lanes_size.1 - self.view.tracks_top() - self.view.master_h - timeline::TRACK_PITCH * 0.5).max(0.0);
         self.view.pinned_h = full.min(room);
         self.view.height = self.lanes_size.1;
+    }
+
+    /// Whether track `t`'s row is folded to one line. Its automation needs more room than
+    /// that, so the row is taller while the lanes are shown.
+    pub(crate) fn on_one_line(&self, t: &dstudio_core::Track) -> bool {
+        t.slim && !self.auto.shown
     }
 
     /// All automation rows (lane-local), track rows first, master last.

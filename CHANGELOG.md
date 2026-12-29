@@ -122,6 +122,8 @@ Fixed or Removed. Write it for people who use Device, not for developers.
 
 ### Changed
 
+- U folds the selected tracks to one line that still has the name, M, S and volume. The row height slider in the timeline
+  header goes down to that line too. To hide a group's tracks, click the chevron beside its name.
 - Undo and Redo select the tracks and clips they bring back, and the clips they move or resize.
 - Delete on a group deletes its tracks too. Ungroup (⌘⇧G) keeps them.
 - A recorded clip is named after the time it was made, as in "MIDI Recording 3:34:36 PM", so you can tell takes of the same

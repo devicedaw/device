@@ -2759,7 +2759,7 @@ impl Controller {
                     fades,
                     fade_curves,
                     fade_handles: self.shows_fade_handles(c.id),
-                    folder_open: track_index == ti && self.takes.open.contains(&c.id) && folder.is_some(),
+                    folder_open: track_index == ti && !self.on_one_line(t) && self.takes.open.contains(&c.id) && folder.is_some(),
                     cuts,
                 });
                 self.clip_ids.push(c.id);
@@ -2809,7 +2809,7 @@ impl Controller {
                     fades: (0.0, 0.0),
                     fade_curves: (0.0, 0.0),
                     fade_handles: false,
-                    folder_open: track_index == ti && self.takes.open.contains(&c.id) && folder.is_some(),
+                    folder_open: track_index == ti && !self.on_one_line(t) && self.takes.open.contains(&c.id) && folder.is_some(),
                     cuts: crate::takes::cuts(p, folder),
                 });
                 self.clip_ids.push(c.id);

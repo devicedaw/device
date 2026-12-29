@@ -378,7 +378,8 @@ export component TrackHeaderRow inherits Rectangle {
     in property <bool> rename-target: true;
     in property <length> row-h: Tokens.track-h;
     // Layout by row height: full (48 px and up) shows the automation row
-    // when lanes are shown, compact drops it, minimal (under 28 px) keeps only the name row.
+    // when lanes are shown, compact drops it, minimal (under 28 px, or a slim track) is one line:
+    // name, M, S and volume.
     property <bool> full: root.row-h >= 40.8px;
     property <bool> minimal: root.row-h < 23.8px;
     property <bool> show-auto: root.automation && root.full;
@@ -459,19 +460,19 @@ export component TrackHeaderRow inherits Rectangle {
             }
         }
         TrackName {
-            x: 43.35px; y: root.top-y; width: content.width - self.x - 6.8px; height: 13.6px;
+            x: 43.35px; y: root.top-y; width: content.width - self.x - (root.minimal ? 106.25px : 6.8px); height: 13.6px;
             track-id: root.t.id; text: root.t.name; keyboard-target: root.rename-target;
             clicked(command, shift) => { Studio.track-click(root.t.id, command, shift); }
             pointer(e, x, y) => { root.pointer(e, x, y); }
             edit-done => { root.edit-done(); }
         }
-        if !root.minimal: TrackButton {
-            x: 28.05px; y: root.bottom-y + 1.7px; text: "M"; label: root.t.mute ? "Unmute track" : "Mute track";
+        TrackButton {
+            x: root.minimal ? content.width - 102.2px : 28.05px; y: root.minimal ? root.top-y + 1.7px : root.bottom-y + 1.7px; text: "M"; label: root.t.mute ? "Unmute track" : "Mute track";
             on: root.t.mute; on-color: Tokens.accent; pressed => { Studio.track-mute(root.t.id); }
             context(x, y) => { Studio.strip-menu(root.t.id, 2, x, y); }
         }
-        if !root.minimal: TrackButton {
-            x: 41.65px; y: root.bottom-y + 1.7px; text: "S"; label: root.t.solo ? "Unsolo track" : "Solo track";
+        TrackButton {
+            x: root.minimal ? content.width - 88.6px : 41.65px; y: root.minimal ? root.top-y + 1.7px : root.bottom-y + 1.7px; text: "S"; label: root.t.solo ? "Unsolo track" : "Solo track";
             on: root.t.solo; on-color: Tokens.track-solo-on; on-text: #1a1a1a; pressed => { Studio.track-solo(root.t.id); }
         }
         // Return and group tracks record nothing: no R.
@@ -497,6 +498,15 @@ export component TrackHeaderRow inherits Rectangle {
             volume-reset => { Studio.track-volume(root.t.id, Tokens.slider-zero-db); Studio.gesture-end(); }
             released => { Studio.gesture-end(); }
             context(kind, x, y) => { Studio.strip-menu(root.t.id, kind, x, y); }
+        }
+        if root.minimal: TrackVolume {
+            x: content.width - self.width - 6.8px; y: (root.row-h - self.height) / 2 + 0.85px; width: 59.5px;
+            pos: root.t.volume-pos; level-l: root.level.l; level-r: root.level.r;
+            meter-color: root.level.clip ? Tokens.track-arm-on : root.t.color; automated: root.t.vol-auto;
+            moved(p) => { Studio.track-volume(root.t.id, p); }
+            released => { Studio.gesture-end(); }
+            reset => { Studio.track-volume(root.t.id, Tokens.slider-zero-db); Studio.gesture-end(); }
+            context(x, y) => { Studio.strip-menu(root.t.id, 0, x, y); }
         }
         // Automation row: fold button in the gutter, then the pill (16 px in from the content box).
         // Return rows automate volume and pan through the pill but have no expanded lanes to fold.
